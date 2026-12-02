@@ -23,7 +23,7 @@ Run `dotnet test src/GhaylStack.slnx -c Release` with Docker running. Install Ch
 
 The API uses independent tenant and permission checks. DbMigrator owns migrations and seeding. Keep module references behind Contracts. Use synthetic data when reproducing issues and check tenant boundaries before submitting a change.
 
-AppHost uses the HTTPS launch profile for both React API proxies. Reserve ports 5050, 5540, 9000 and 9001 for pgAdmin, RedisInsight and RustFS. If those ports are occupied, map just the host ports in your local AppHost, leaving the resource target ports unchanged.
+AppHost uses the HTTPS launch profile for both React API proxies. Reserve ports 5050, 9000 and 9001 for pgAdmin and RustFS. Valkey runs by default. To start the optional RedisInsight UI on port 5540, set the AppHost environment variable `DevelopmentTools__RedisInsight=true` after reviewing its terms. If those ports are occupied, map just the host ports in your local AppHost, leaving the resource target ports unchanged.
 
 ## Mobile development
 

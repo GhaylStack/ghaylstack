@@ -13,7 +13,11 @@ name: ghaylstack
 
 services:
   postgres:
-    image: postgres:18-alpine
+    build:
+      context: ./postgres
+      args:
+        POSTGRES_IMAGE: postgres:18.7-alpine
+    image: ghaylstack-postgres:18.7-alpine-local
     container_name: ghaylstack-postgres
     restart: unless-stopped
     environment:

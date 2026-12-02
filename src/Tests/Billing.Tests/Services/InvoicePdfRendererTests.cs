@@ -12,12 +12,36 @@ namespace Billing.Tests.Services;
 public sealed class InvoicePdfRendererTests : IDisposable
 {
     private readonly ReportCapacity _capacity = new(Options.Create(new ReportingOptions()));
-    public void Dispose() => _capacity.Dispose();
+    private readonly SharedChromium _chromium = new(Options.Create(new ReportingOptions()));
+    public void Dispose()
+    {
+        _chromium.Dispose();
+        _capacity.Dispose();
+    }
 
     private InvoicePdfRenderer CreateRenderer()
     {
         var limits = Options.Create(new ReportingOptions());
-        return new InvoicePdfRenderer(new PdfReportRenderer(limits, NullLogger<PdfReportRenderer>.Instance, _capacity));
+        return new InvoicePdfRenderer(new PdfReportRenderer(limits, NullLogger<PdfReportRenderer>.Instance, _capacity, _chromium));
+    }
+
+    [Fact]
+    public async Task PrintAsync_Should_KeepOtherContextAlive_AndRecoverCapacity_WhenFirstRequestIsCancelled()
+    {
+        var limits = Options.Create(new ReportingOptions());
+        var printer = new PdfReportRenderer(limits, NullLogger<PdfReportRenderer>.Instance, _capacity, _chromium);
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = printer.PrintAsync("<p>First tenant</p>", cancellation.Token);
+        var surviving = printer.PrintAsync("<p>Second tenant</p>");
+        var busy = await Should.ThrowAsync<GhaylStack.Framework.Core.Exceptions.CustomException>(
+            () => printer.PrintAsync("<p>Third tenant</p>"));
+        busy.StatusCode.ShouldBe(System.Net.HttpStatusCode.TooManyRequests);
+
+        await cancellation.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => cancelled);
+        (await surviving).AsSpan(0, 4).ToArray().ShouldBe("%PDF"u8.ToArray());
+        var next = await printer.PrintAsync("<p>Next request</p>");
+        next.AsSpan(0, 4).ToArray().ShouldBe("%PDF"u8.ToArray());
     }
 
     [Fact]

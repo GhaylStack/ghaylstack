@@ -31,6 +31,7 @@ public sealed class ReportingModule : IModule
         builder.Services.AddScoped<ReportService>();
         builder.Services.AddScoped<IReportRenderer, CsvReportRenderer>();
         builder.Services.AddScoped<IReportRenderer, ExcelReportRenderer>();
+        builder.Services.AddSingleton<SharedChromium>();
         builder.Services.AddSingleton<PdfReportRenderer>();
         builder.Services.AddSingleton<IHtmlPdfPrinter>(sp => sp.GetRequiredService<PdfReportRenderer>());
         builder.Services.AddScoped<IReportRenderer>(sp => sp.GetRequiredService<PdfReportRenderer>());

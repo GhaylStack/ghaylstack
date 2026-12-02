@@ -318,11 +318,13 @@ export function Button({
   disabled,
   primary,
   icon,
+  expand,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
+  expand?: boolean;
   icon?: keyof typeof navigationIcons;
 }) {
   const u = useUI();
@@ -336,6 +338,7 @@ export function Button({
       style={({ pressed }) => ({
         minHeight: 48,
         minWidth: 48,
+        ...(expand && { flexGrow: 1, flexBasis: 144 }),
         flexDirection: "row",
         alignItems: "center",
         gap: 8,

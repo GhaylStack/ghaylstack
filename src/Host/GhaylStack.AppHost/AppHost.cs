@@ -12,7 +12,9 @@ var appPrefix = builder.Environment.ApplicationName
 
 // Postgres + pgAdmin sidecar (auto-discovers registered databases); persistent so volumes and saved state survive restarts.
 var postgresServer = builder.AddPostgres("postgres")
-    .WithImageTag("18.7")
+    .WithImage("ghaylstack-postgres")
+    .WithImageTag("18.7-local")
+    .WithDockerfile("../../../deploy/docker/postgres")
     .WithDataVolume($"{appPrefix}-postgres-data")
     .WithLifetime(ContainerLifetime.Persistent)
     .WithPgAdmin(pa => pa
@@ -36,15 +38,17 @@ var redisEndpoint = redis.GetEndpoint("tcp");
 var redisConnectionString = ReferenceExpression.Create(
     $"{redisEndpoint.Property(EndpointProperty.HostAndPort)}");
 
-// RedisInsight cache browser (dev-only) sidecar; RI_REDIS_* pre-registers the Valkey connection via the container-network alias "redis".
-builder.AddContainer("redis-insight", "redis/redisinsight", "3.10.2")
-    .WithHttpEndpoint(port: 5540, targetPort: 5540, name: "http")
-    .WithEnvironment("RI_REDIS_HOST0", "redis")
-    .WithEnvironment("RI_REDIS_PORT0", "6379")
-    .WithEnvironment("RI_REDIS_ALIAS0", "ghaylstack-cache")
-    .WithEnvironment("RI_ACCEPT_TERMS_AND_CONDITIONS", "true")
-    .WithLifetime(ContainerLifetime.Persistent)
-    .WaitFor(redis);
+// The cache is always available. Start the development administration UI only on explicit opt-in.
+if (bool.TryParse(builder.Configuration["DevelopmentTools:RedisInsight"], out bool enableRedisInsight) && enableRedisInsight)
+{
+    builder.AddContainer("redis-insight", "redis/redisinsight", "3.10.2")
+        .WithHttpEndpoint(port: 5540, targetPort: 5540, name: "http")
+        .WithEnvironment("RI_REDIS_HOST0", "redis")
+        .WithEnvironment("RI_REDIS_PORT0", "6379")
+        .WithEnvironment("RI_REDIS_ALIAS0", "ghaylstack-cache")
+        .WithEnvironment("RI_ACCEPT_TERMS_AND_CONDITIONS", "true")
+        .WaitFor(redis);
+}
 
 // Object storage (RustFS, S3-compatible; replaces MinIO, whose images were withdrawn). CORS via RUSTFS_CORS_ALLOWED_ORIGINS so browser presigned PUTs from the admin (:5173)/dashboard (:5174) dev origins work without proxying through the API.
 const string S3Bucket = "ghaylstack-uploads";

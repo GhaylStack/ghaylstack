@@ -70,6 +70,7 @@ export function Inbox({ compact = false }: { compact?: boolean; id?: string }) {
             <Row>
               {!n.readAtUtc && u.can("Notifications.Inbox.MarkRead") && (
                 <Button
+                  expand
                   title={u.t("read")}
                   disabled={a.busy}
                   onPress={() =>
@@ -82,6 +83,7 @@ export function Inbox({ compact = false }: { compact?: boolean; id?: string }) {
               )}
               {dest && (
                 <Button
+                  expand
                   title={u.t("link")}
                   onPress={() =>
                     void a.run(async () => {
