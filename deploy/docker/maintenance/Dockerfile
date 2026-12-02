@@ -14,7 +14,9 @@ FROM axllent/mailpit:v1.33.0 AS mailpit
 RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
 
 FROM amazon/aws-cli:2.39.3 AS aws-cli
-RUN yum -y update glibc glibc-common glibc-minimal-langpack python3-rpm rpm rpm-build-libs rpm-libs rpm-sign-libs sqlite-libs && yum clean all
+# AL2023 images are locked to the snapshot used to build the parent.
+# Resolve the named security fixes within the same AL2023 release family.
+RUN yum -y --releasever=latest update glibc glibc-common glibc-minimal-langpack python3-rpm rpm rpm-build-libs rpm-libs rpm-sign-libs sqlite-libs && yum clean all
 
 FROM dpage/pgadmin4:9.19.0 AS pgadmin
 USER root
