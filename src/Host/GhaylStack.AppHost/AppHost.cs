@@ -19,6 +19,7 @@ var postgresServer = builder.AddPostgres("postgres")
     .WithLifetime(ContainerLifetime.Persistent)
     .WithPgAdmin(pa => pa
         .WithImageTag("9.19.0")
+        .WithDockerfile("../../../deploy/docker/maintenance", stage: "pgadmin")
         .WithHostPort(5050)
         .WithLifetime(ContainerLifetime.Persistent));
 
@@ -30,6 +31,7 @@ var apiPgConnection = ReferenceExpression.Create(
 
 // Valkey (BSD-3 Redis fork) as a plain container: Aspire 13.4.0 AddRedis() forces TLS-by-default in run mode and never materializes the container, so we drop to plain RESP over TCP. Name stays "redis" so config keys don't churn.
 var redis = builder.AddContainer("redis", "valkey/valkey", "9.1.3")
+    .WithDockerfile("../../../deploy/docker/maintenance", stage: "valkey-debian")
     .WithEndpoint(targetPort: 6379, scheme: "tcp", name: "tcp")
     .WithVolume($"{appPrefix}-redis-data", "/data")
     .WithLifetime(ContainerLifetime.Persistent);
@@ -42,6 +44,7 @@ var redisConnectionString = ReferenceExpression.Create(
 if (bool.TryParse(builder.Configuration["DevelopmentTools:RedisInsight"], out bool enableRedisInsight) && enableRedisInsight)
 {
     builder.AddContainer("redis-insight", "redis/redisinsight", "3.10.2")
+        .WithDockerfile("../../../deploy/docker/maintenance", stage: "redis-insight")
         .WithHttpEndpoint(port: 5540, targetPort: 5540, name: "http")
         .WithEnvironment("RI_REDIS_HOST0", "redis")
         .WithEnvironment("RI_REDIS_PORT0", "6379")
@@ -59,6 +62,7 @@ var s3User = builder.AddParameter("rustfs-user", "rustfsadmin");
 var s3Password = builder.AddParameter("rustfs-password", "rustfsadmin", secret: true);
 
 var rustfs = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.4")
+    .WithDockerfile("../../../deploy/docker/maintenance", stage: "rustfs")
     .WithHttpEndpoint(port: 9000, targetPort: 9000, name: "api")
     .WithHttpEndpoint(port: 9001, targetPort: 9001, name: "console")
     .WithEnvironment("RUSTFS_ACCESS_KEY", s3User)
@@ -80,6 +84,7 @@ aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --bucket {{S3Bucke
 """).ReplaceLineEndings("\n");
 
 var s3Init = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.39.3")
+    .WithDockerfile("../../../deploy/docker/maintenance", stage: "aws-cli")
     .WithEntrypoint("/bin/sh")
     .WithArgs("-c", s3InitScript)
     .WithEnvironment("AWS_ACCESS_KEY_ID", s3User)

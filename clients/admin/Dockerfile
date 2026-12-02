@@ -2,6 +2,8 @@
 
 # Stage 1: build the SPA bundle
 FROM node:26-alpine AS build
+# Install distribution fixes for the build tools covered by the image audit.
+RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client tar
 WORKDIR /app
 
 # Install deps with a cached layer
@@ -17,7 +19,8 @@ FROM nginx:1.31.8-alpine AS runtime
 WORKDIR /usr/share/nginx/html
 
 # nginx alpine images need `envsubst` from gettext (it ships busybox without it).
-RUN apk add --no-cache gettext
+RUN apk add --no-cache gettext && \
+    apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 libxml2 libxslt ssl_client
 
 # Replace the default nginx site
 RUN rm -rf ./* /etc/nginx/conf.d/default.conf
