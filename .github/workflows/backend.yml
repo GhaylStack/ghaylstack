@@ -319,12 +319,12 @@ jobs:
 
       - name: Publish API container image
         run: |
-          dotnet publish src/Host/GhaylStack.Api/GhaylStack.Api.csproj \
-            -c Release -r linux-x64 \
-            /t:PublishContainer \
-            -p:ContainerRegistry=ghcr.io \
-            -p:ContainerRepository=${{ github.repository_owner }}/ghaylstack-api \
-            -p:ContainerImageTags='"dev-${{ github.sha }};dev-latest"'
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ghaylstack-api"
+          docker buildx build --platform linux/amd64 \
+            --file src/Host/GhaylStack.Api/Dockerfile \
+            --tag "$image:dev-$GITHUB_SHA" \
+            --tag "$image:dev-latest" \
+            --push .
 
       - name: Publish DbMigrator container image
         run: |
@@ -418,13 +418,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push API container
+        env:
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          dotnet publish src/Host/GhaylStack.Api/GhaylStack.Api.csproj \
-            -c Release -r linux-x64 \
-            /t:PublishContainer \
-            -p:ContainerRegistry=ghcr.io \
-            -p:ContainerRepository=${{ github.repository_owner }}/ghaylstack-api \
-            -p:ContainerImageTags='"${{ steps.version.outputs.version }};latest"'
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ghaylstack-api"
+          docker buildx build --platform linux/amd64 \
+            --file src/Host/GhaylStack.Api/Dockerfile \
+            --tag "$image:$IMAGE_VERSION" \
+            --tag "$image:latest" \
+            --push .
 
       - name: Build and push DbMigrator container
         run: |
