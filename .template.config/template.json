@@ -1,0 +1,236 @@
+{
+    "$schema": "http://json.schemastore.org/template",
+    "author": "GhaylStack (based on fullstackhero)",
+    "classifications": [
+        "WebAPI",
+        "Modular Monolith",
+        "Vertical Slice",
+        "Boilerplate",
+        "ASP.NET Core",
+        "Cloud",
+        "Web",
+        "React",
+        "Full Stack"
+    ],
+    "tags": {
+        "language": "C#",
+        "type": "solution"
+    },
+    "identity": "GhaylStack.NET.StarterKit",
+    "name": "GhaylStack .NET Starter Kit",
+    "description": "A production-ready full-stack starter: modular .NET 10 monolith (VSA, CQRS, multitenancy, Identity, Aspire) + two React 19 apps + Docker/Terraform. Based on fullstackhero/dotnet-starter-kit.",
+    "shortName": "ghayl",
+    "sourceName": "GhaylStack",
+    "preferNameDirectory": true,
+    "symbols": {
+        "aspire": {
+            "type": "parameter",
+            "datatype": "bool",
+            "description": "Include the .NET Aspire AppHost project for orchestration.",
+            "defaultValue": "true"
+        },
+        "mobile": { "type": "parameter", "datatype": "bool", "defaultValue": "false", "description": "Include the Expo mobile application." },
+        "frontend": {
+            "type": "parameter",
+            "datatype": "bool",
+            "description": "Include the React admin + dashboard client apps (clients/).",
+            "defaultValue": "true"
+        },
+        "agents": {
+            "type": "parameter",
+            "datatype": "bool",
+            "description": "Include the AI coding guides (AGENTS.md, CLAUDE.md, GEMINI.md and .agents/).",
+            "defaultValue": "true"
+        },
+        "skipRestore": {
+            "type": "parameter",
+            "datatype": "bool",
+            "description": "Skip dotnet restore after project creation.",
+            "defaultValue": "false"
+        },
+        "includeTools": {
+            "type": "parameter",
+            "datatype": "bool",
+            "description": "Internal: keep the ghayl CLI project in the solution (GhaylStack repo only).",
+            "defaultValue": "false"
+        },
+        "brandAsset": {
+            "type": "derived",
+            "valueSource": "name",
+            "valueTransform": "brandAssetForm",
+            "fileRename": "logo-ghaylstack"
+        },
+        "contactEmail": {
+            "type": "parameter",
+            "datatype": "string",
+            "description": "Contact email written into OpenAPI metadata.",
+            "defaultValue": "noreply@example.com",
+            "replaces": "ghayl-api-contact@example.invalid"
+        },
+        "contactUrl": {
+            "type": "parameter",
+            "datatype": "string",
+            "description": "Contact / company URL written into OpenAPI metadata.",
+            "defaultValue": "https://example.com",
+            "replaces": "https://ghayl-api-contact.example.invalid"
+        },
+        "mailFrom": {
+            "type": "parameter",
+            "datatype": "string",
+            "description": "Default 'from' address for outbound mail.",
+            "defaultValue": "noreply@example.com",
+            "replaces": "noreply@ghaylstack.local"
+        },
+        "sendgridFrom": {
+            "type": "generated",
+            "generator": "constant",
+            "parameters": { "value": "noreply@example.com" },
+            "replaces": "noreply@ghaylstack.local"
+        },
+        "nameUnderscore": {
+            "type": "derived",
+            "valueSource": "name",
+            "valueTransform": "underscoreForm",
+            "replaces": "GhaylStack"
+        },
+        "issuerSlug": {
+            "type": "derived",
+            "valueSource": "name",
+            "valueTransform": "kebabForm",
+            "replaces": "ghaylstack.local"
+        },
+        "displayBrand": {
+            "type": "derived",
+            "valueSource": "name",
+            "valueTransform": "displayForm",
+            "replaces": "GhaylStack"
+        },
+        "openApiTitle": {
+            "type": "derived",
+            "valueSource": "name",
+            "valueTransform": "displayForm",
+            "replaces": "GhaylStack"
+        }
+    },
+    "forms": {
+        "brandPrefix": { "identifier": "replace", "pattern": "^", "replacement": "logo-" },
+        "brandAssetForm": { "identifier": "chain", "steps": ["lc", "brandPrefix"] },
+        "lc": { "identifier": "lowerCaseInvariant" },
+        "dashNorm": { "identifier": "replace", "pattern": "[^a-zA-Z0-9]+", "replacement": "-" },
+        "kebabForm": { "identifier": "chain", "steps": ["lc", "dashNorm"] },
+        "underscoreForm": { "identifier": "replace", "pattern": "\\.", "replacement": "_" },
+        "displayForm": { "identifier": "replace", "pattern": "[._-]+", "replacement": " " }
+    },
+    "SpecialCustomOperations": {
+        "**/*.md": {
+            "operations": [
+                {
+                    "type": "conditional",
+                    "configuration": {
+                        "if": ["<!--#if"],
+                        "else": ["<!--#else"],
+                        "elseif": ["<!--#elseif"],
+                        "endif": ["<!--#endif"],
+                        "trim": "true",
+                        "wholeLine": "true"
+                    }
+                }
+            ]
+        }
+    },
+    "sources": [
+        {
+            "source": "./",
+            "copyOnly": ["LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/**", "**/OFL.txt", "**/LICENSE"],
+            "target": "./",
+            "exclude": [
+                ".template.config/**",
+                "**/.idea/**",
+                "**/.vscode/**",
+                "**/.vs/**",
+                ".github/**",
+                ".claude/**",
+                ".devcontainer/**",
+                ".git/**",
+                ".git",
+                "superpowers/**",
+                "templates/**/*",
+                "demo/**",
+                "docs/**",
+                "nupkgs/**",
+                "scripts/**",
+                "src/Tools/**",
+                "clients/**/node_modules/**",
+                "clients/**/dist/**",
+                "clients/**/build/**",
+                "clients/**/test-results/**",
+                "clients/**/playwright-report/**",
+                "clients/**/.turbo/**",
+                "clients/**/coverage/**",
+                "clients/**/.env",
+                "clients/**/.env.*",
+                "**/*.filelist",
+                "**/*.user",
+                "**/images",
+                "**/*.lock.json",
+                "*.nuspec",
+                "**/bin/**",
+                "**/obj/**",
+                ".mcp.json",
+                "README.md",
+                "CONTRIBUTING.md",
+                "SECURITY.md",
+                "RELEASE-NOTES-*.md"
+            ],
+            "rename": {
+                "README-template.md": "README.md"
+            },
+            "modifiers": [
+                {
+                    "condition": "(!aspire)",
+                    "exclude": [
+                        "src/Host/GhaylStack.AppHost/**"
+                    ]
+                },
+                {
+                    "condition": "(!agents)",
+                    "exclude": [
+                        "AGENTS.md",
+                        "CLAUDE.md",
+                        "GEMINI.md",
+                        ".agents/**"
+                    ]
+                },
+                {
+                    "condition": "(!mobile)",
+                    "exclude": ["clients/mobile/**"]
+                },
+                {
+                    "condition": "(!frontend)",
+                    "exclude": [
+                        "clients/admin/**",
+                        "clients/dashboard/**"
+                    ]
+                }
+            ]
+        }
+    ],
+    "primaryOutputs": [
+        {
+            "path": "./src"
+        }
+    ],
+    "postActions": [
+        {
+            "condition": "(!skipRestore)",
+            "description": "Restore NuGet packages",
+            "manualInstructions": [
+                {
+                    "text": "Run 'dotnet restore'"
+                }
+            ],
+            "actionId": "210D431B-A78B-4D2F-B762-4ED3E3EA9025",
+            "continueOnError": false
+        }
+    ]
+}
