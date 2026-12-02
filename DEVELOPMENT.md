@@ -1,5 +1,8 @@
 # Development and project generation
 
+For PostgreSQL, first load the reviewed Linux/amd64 image (or enable `DevelopmentTools__BuildPostgres=true` for a local source build). See [setup and migration](deploy/docker/postgres/README.md).
+
+
 Start with the commands in the README. Install PowerShell 7 for the Playwright installer on Windows or Linux. The application targets .NET 10, EF Core 10.0.15, Aspire 13.6.5 and Finbuckle 10.1.6. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
 
 ## Local CLI
@@ -23,7 +26,7 @@ Run `dotnet test src/GhaylStack.slnx -c Release` with Docker running. Install Ch
 
 The API uses independent tenant and permission checks. DbMigrator owns migrations and seeding. Keep module references behind Contracts. Use synthetic data when reproducing issues and check tenant boundaries before submitting a change.
 
-AppHost uses the HTTPS launch profile for both React API proxies. Reserve ports 5050, 9000 and 9001 for pgAdmin and RustFS. Valkey runs by default. To start the optional RedisInsight UI on port 5540, set the AppHost environment variable `DevelopmentTools__RedisInsight=true` after reviewing its terms. If those ports are occupied, map just the host ports in your local AppHost, leaving the resource target ports unchanged.
+AppHost uses the HTTPS launch profile for both React API proxies. Reserve ports 9000 and 9001 for RustFS. To enable pgAdmin on port 5050 for a local Development run, set `DevelopmentTools__PgAdmin=true`. Valkey runs by default. Both administration tools are off by default and excluded in Production and publish mode. To start the optional RedisInsight UI on port 5540, set the AppHost environment variable `DevelopmentTools__RedisInsight=true` after reviewing its terms. If those ports are occupied, map just the host ports in your local AppHost, leaving the resource target ports unchanged.
 
 ## Mobile development
 

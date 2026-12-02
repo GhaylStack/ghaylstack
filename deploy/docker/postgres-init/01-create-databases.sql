@@ -1,9 +1,6 @@
 -- Postgres init for ghaylstack
 -- This file runs only on first boot (when the data directory under /var/lib/postgresql is empty).
--- The `fsh` database itself is created by POSTGRES_DB= in the compose env;
--- we just add the extensions the framework relies on.
-
-\connect fsh
+-- The official entrypoint already selected POSTGRES_DB for this script.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

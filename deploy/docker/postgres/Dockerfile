@@ -1,6 +1,4 @@
-# Match the database distribution previously used by each entry point and its data volume.
-ARG POSTGRES_IMAGE=postgres:18.7
-FROM golang:1.26.11-alpine AS gosu
+FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS gosu
 # The commit is gosu 1.20. Rebuild only this helper with the patched Go standard library.
 WORKDIR /build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org
@@ -15,16 +13,11 @@ RUN set -eu; mkdir -p /notices; \
     cp /go/pkg/mod/golang.org/x/sys@v0.44.0/LICENSE /notices/x-sys-LICENSE; \
     cp /usr/local/go/LICENSE /notices/go-LICENSE
 
-FROM ${POSTGRES_IMAGE}
-# Apply only fixes to affected installed packages, using this image's native signed repositories.
-RUN set -eu; \
-    if [ -f /etc/alpine-release ]; then \
-        apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 libxml2 ssl_client; \
-    else \
-        apt-get update; \
-        apt-get install -y --only-upgrade --no-install-recommends libzstd1 zstd login.defs passwd libxml2; \
-        rm -rf /var/lib/apt/lists/*; \
-    fi
+FROM postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+# Exact fixes from the signed Alpine 3.24 repository used in the release scan.
+RUN apk add --no-cache --upgrade \
+    busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 libxml2=2.13.9-r5
 COPY --from=gosu /go/bin/gosu /usr/local/bin/gosu
 COPY --from=gosu /notices/ /usr/share/doc/ghaylstack-gosu/
 RUN gosu --version && test "$(gosu postgres id -un)" = postgres

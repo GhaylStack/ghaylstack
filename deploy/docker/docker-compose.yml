@@ -13,21 +13,19 @@ name: ghaylstack
 
 services:
   postgres:
-    build:
-      context: ./postgres
-      args:
-        POSTGRES_IMAGE: postgres:18.7-alpine
-    image: ghaylstack-postgres:18.7-alpine-local
+    image: local/postgres-verified@sha256:98dfcbe1fee2f797d93d7bdd67ed576f7fdaa26aca06aa1f926f9a5c59388e52
+    pull_policy: never
     container_name: ghaylstack-postgres
     restart: unless-stopped
     environment:
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted"
       POSTGRES_DB: ghaylstack-db
       POSTGRES_USER: ghaylstack
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       # The 18+ images keep PGDATA in a versioned subdirectory (/var/lib/postgresql/18/docker) and
       # refuse to start with a mount at the old /var/lib/postgresql/data, even on an empty volume.
-      - pg_data:/var/lib/postgresql
+      - pg18_alpine_data:/var/lib/postgresql
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ghaylstack -d ghaylstack-db"]
@@ -250,6 +248,6 @@ services:
 #endif
 
 volumes:
-  pg_data:
+  pg18_alpine_data:
   redis_data:
   rustfs_data:

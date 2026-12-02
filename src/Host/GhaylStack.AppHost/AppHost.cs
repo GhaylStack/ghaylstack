@@ -1,4 +1,5 @@
 using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.Hosting;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -10,18 +11,32 @@ var appPrefix = builder.Environment.ApplicationName
     .ToLowerInvariant();
 #pragma warning restore CA1308
 
-// Postgres + pgAdmin sidecar (auto-discovers registered databases); persistent so volumes and saved state survive restarts.
+// Register optional administration tools only for a local Development run.
+var localDevelopment = builder.ExecutionContext.IsRunMode && builder.Environment.IsDevelopment();
 var postgresServer = builder.AddPostgres("postgres")
-    .WithImage("ghaylstack-postgres")
-    .WithImageTag("18.7-local")
-    .WithDockerfile("../../../deploy/docker/postgres")
-    .WithDataVolume($"{appPrefix}-postgres-data")
-    .WithLifetime(ContainerLifetime.Persistent)
-    .WithPgAdmin(pa => pa
+    .WithEnvironment("POSTGRES_INITDB_ARGS", "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted")
+    .WithDataVolume($"{appPrefix}-postgres18-alpine-data")
+    .WithLifetime(ContainerLifetime.Persistent);
+
+// The reviewed archive can be loaded offline. A source-only development build is explicit.
+if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:BuildPostgres"], out bool buildPostgres) && buildPostgres)
+{
+    postgresServer.WithDockerfile("../../../deploy/docker/postgres");
+}
+else
+{
+    postgresServer.WithImage("local/postgres-verified")
+        .WithImageSHA256("98dfcbe1fee2f797d93d7bdd67ed576f7fdaa26aca06aa1f926f9a5c59388e52")
+        .WithImagePullPolicy(ImagePullPolicy.Never);
+}
+
+if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:PgAdmin"], out bool enablePgAdmin) && enablePgAdmin)
+{
+    postgresServer.WithPgAdmin(pa => pa
         .WithImageTag("9.19.0")
         .WithDockerfile("../../../deploy/docker/maintenance", stage: "pgadmin")
-        .WithHostPort(5050)
-        .WithLifetime(ContainerLifetime.Persistent));
+        .WithHostPort(5050));
+}
 
 var postgres = postgresServer.AddDatabase("ghaylstack-db");
 
@@ -41,7 +56,7 @@ var redisConnectionString = ReferenceExpression.Create(
     $"{redisEndpoint.Property(EndpointProperty.HostAndPort)}");
 
 // The cache is always available. Start the development administration UI only on explicit opt-in.
-if (bool.TryParse(builder.Configuration["DevelopmentTools:RedisInsight"], out bool enableRedisInsight) && enableRedisInsight)
+if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:RedisInsight"], out bool enableRedisInsight) && enableRedisInsight)
 {
     builder.AddContainer("redis-insight", "redis/redisinsight", "3.10.2")
         .WithDockerfile("../../../deploy/docker/maintenance", stage: "redis-insight")
@@ -177,7 +192,7 @@ if (builder.ExecutionContext.IsRunMode)
 {
     EnsureVolumesExist(
         Environment.GetEnvironmentVariable("ASPIRE_CONTAINER_RUNTIME") ?? "docker",
-        $"{appPrefix}-postgres-data",
+        $"{appPrefix}-postgres18-alpine-data",
         $"{appPrefix}-redis-data",
         $"{appPrefix}-rustfs-data");
 }
