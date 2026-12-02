@@ -12,9 +12,11 @@ var appPrefix = builder.Environment.ApplicationName
 
 // Postgres + pgAdmin sidecar (auto-discovers registered databases); persistent so volumes and saved state survive restarts.
 var postgresServer = builder.AddPostgres("postgres")
+    .WithImageTag("18.7")
     .WithDataVolume($"{appPrefix}-postgres-data")
     .WithLifetime(ContainerLifetime.Persistent)
     .WithPgAdmin(pa => pa
+        .WithImageTag("9.19.0")
         .WithHostPort(5050)
         .WithLifetime(ContainerLifetime.Persistent));
 

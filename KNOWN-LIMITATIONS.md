@@ -6,3 +6,5 @@
 * The mobile build graph includes minimatch through the Expo fingerprint tool. Check the locked versions and current advisories before building third-party projects or using untrusted build inputs. The transitive gensync beta is a Babel build-time dependency.
 
 * Development tools and container base images have separate vulnerability lifecycles. Keep RedisInsight and database administration interfaces on a trusted development network. RedisInsight 3.10.2 still carries an upstream cross-spawn advisory. The PostgreSQL 18 Alpine development image scan also flags the Go standard library bundled in its gosu utility.
+
+* AppHost pins PostgreSQL 18.7 and pgAdmin 9.19.0. The assessed PostgreSQL image still has critical findings in its bundled components. Review the exact image digest and current advisories before deploying.

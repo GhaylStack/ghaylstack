@@ -7,3 +7,4 @@
 * Display the Omani rial with the ISO code OMR.
 
 * Updated the development RedisInsight sidecar to 3.10.2 after scanning the pinned images.
+- Pin the tested PostgreSQL and pgAdmin maintenance images in AppHost to reduce known vulnerabilities.
