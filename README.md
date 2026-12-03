@@ -64,7 +64,11 @@ The stable release covers the server, both web applications and the project temp
 | [Dashboard · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258933) | 379 |
 | [Mobile · automated tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887) | 13 |
 
-The browser suites run in Chromium with mocked API responses. A [separate v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications.
+**[Backend line coverage reached 89.27%](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144583513757)**. Unit and integration tests exercised 20,718 of the 23,209 measured backend lines. The required minimum is 80%. Web and mobile code are outside this measurement.
+
+The five suites reported zero skipped tests in this release run. Playwright reported zero flaky tests.
+
+The browser suites run in Chromium with mocked API responses. A [separate v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229/job/144577064249) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications against the running API. This check is separate from the 641 browser tests.
 
 ### Mobile verification
 
