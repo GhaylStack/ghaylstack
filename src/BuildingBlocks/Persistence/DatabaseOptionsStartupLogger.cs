@@ -37,8 +37,6 @@ public sealed class DatabaseOptionsStartupLogger : IHostedService
         if (_logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogInformation("current db provider: {Provider}", options.Provider);
-            _logger.LogInformation("for docs: https://ghaylstack.net");
-            _logger.LogInformation("sponsor: https://ghaylstack.net");
         }
         return Task.CompletedTask;
     }
