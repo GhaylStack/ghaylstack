@@ -27,7 +27,7 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
 
 ## What ships in 1.0?
 
-The stable release covers the server, both web applications and the project template. The optional mobile client is experimental pending device testing.
+The stable release covers the server, both web applications and the project template. The optional mobile client is experimental and has been exercised on an Android emulator.
 
 | Team need | Included in GhaylStack |
 | --- | --- |
@@ -51,7 +51,13 @@ The stable release covers the server, both web applications and the project temp
 | [Dashboard · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256606) | 379 |
 | [Mobile · automated tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505) | 13 |
 
-The browser suites run in Chromium with mocked API responses. A [separate v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications. Physical mobile device testing remains pending.
+The browser suites run in Chromium with mocked API responses. A [separate v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications.
+
+### Mobile verification
+
+An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified.
+
+The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test. [Android recording](branding/showcase/android.gif) · [Mobile test log](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505)
 
 
 ## One platform, separate workspaces
@@ -87,7 +93,7 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 
 ## Run locally
 
-All five GitHub workflows passed for `fe9117e`. The archive test generated MyCompany and verified sign-in to both web apps. Physical device testing is pending for Android and iOS.
+All five GitHub workflows passed for `fe9117e`. The archive test generated MyCompany and verified sign-in to both web apps.
 
 [Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 

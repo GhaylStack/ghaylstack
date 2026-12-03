@@ -1,6 +1,6 @@
 # Supported configurations and limitations
 
-Version 1.0 covers the server, both web applications and the project template. The optional mobile client is experimental. Device acceptance remains pending.
+Version 1.0 covers the server, both web applications and the project template. The optional mobile client is experimental. An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified. The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test.
 
 * PDF generation for invoices and reports requires Windows or a Linux installation that permits sandboxed Chromium. Pin the browser to Microsoft.Playwright in the source. AWS Fargate PDF generation is currently unsupported. Cloud deployment definitions remain available.
 * The two web apps and mobile app use the currencies configured by the installation. The Omani rial is displayed using its ISO code OMR.

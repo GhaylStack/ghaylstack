@@ -1,6 +1,12 @@
 # GhaylStack Mobile
 
-Generate with `ghayl new AcmeDesk --mobile`. Add `--no-frontend` for a backend and mobile client without the web apps. Omit `--mobile` for a project with the original defaults.
+## Mobile verification
+
+An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified. The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test.
+
+## Run locally
+
+Generate with `g new AcmeDesk --mobile`. Add `--no-frontend` for a backend and mobile client without the web apps. Omit `--mobile` for a project with the original defaults.
 
 From `clients/mobile` run `npm ci`, set `EXPO_PUBLIC_API_URL` to your API's HTTPS origin, and run `npm start`. For Android development with a loopback-only API use `adb reverse tcp:15099 tcp:15099` and set the origin to `http://127.0.0.1:15099`. Reverse any local S3 presign port as well. Store no secrets in Expo public variables. Select an organization by entering its tenant identifier on the sign-in screen. Identity validates membership and TOTP.
 
