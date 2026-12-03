@@ -49,7 +49,7 @@ public sealed class SessionCleanupHostedService : BackgroundService
             }
             catch (Exception ex)
             {
-                // Cleanup loop must not crash the host — failures are retried on the next interval
+                // Cleanup loop must not crash the host â€” failures are retried on the next interval
                 _logger.LogError(ex, "Error during session cleanup");
             }
         }
@@ -62,11 +62,11 @@ public sealed class SessionCleanupHostedService : BackgroundService
         // A hosted service has no request, so no tenant is resolved and the default-on tenant filter on
         // UserSessions has nothing to compare against. Each tenant is cleaned inside its own context,
         // which also points IdentityDbContext at a tenant's dedicated database when it has one.
-        List<AppTenantInfo> tenants;
+        IReadOnlyList<AppTenantInfo> tenants;
         using (var scope = _scopeFactory.CreateScope())
         {
             var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
+            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
         }
 
         // cutoffDate = now - retentionDays, so ExpiresAt < cutoffDate already implies ExpiresAt < now.

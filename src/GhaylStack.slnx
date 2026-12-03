@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/ThirdParty/Finbuckle/">
+    <Project Path="ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.EntityFrameworkCore/Finbuckle.MultiTenant.EntityFrameworkCore.csproj" />
+    <Project Path="ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.Identity.EntityFrameworkCore/Finbuckle.MultiTenant.Identity.EntityFrameworkCore.csproj" />
+  </Folder>
   <Folder Name="/BuildingBlocks/">
 <Project Path="BuildingBlocks/Caching/Caching.csproj" />
     <Project Path="BuildingBlocks/Core/Core.csproj" />

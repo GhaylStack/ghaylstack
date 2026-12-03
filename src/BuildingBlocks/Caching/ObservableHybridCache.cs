@@ -12,7 +12,7 @@ namespace GhaylStack.Framework.Caching;
 /// </summary>
 /// <remarks>
 /// Hit/miss attribution is done by wrapping the factory delegate with a flag and recording
-/// based on whether the flag flipped. L1 and L2 hits are both counted as "hit" — HybridCache
+/// based on whether the flag flipped. L1 and L2 hits are both counted as "hit" â€” HybridCache
 /// does not surface which layer served the read. Factory duration is recorded only on a miss.
 /// </remarks>
 internal sealed class ObservableHybridCache : HybridCache
@@ -35,14 +35,22 @@ internal sealed class ObservableHybridCache : HybridCache
     {
         ArgumentNullException.ThrowIfNull(factory);
 
+        // Without subscribers the decorator has nothing to measure. Preserve the original
+        // state and delegate so the inner cache can use its allocation-free hit path.
+        if (!CachingTelemetry.ActivitySource.HasListeners() && !CachingTelemetry.Hits.Enabled
+            && !CachingTelemetry.Misses.Enabled && !CachingTelemetry.FactoryDurationMs.Enabled)
+        {
+            return await _inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken).ConfigureAwait(false);
+        }
+
         using var activity = CachingTelemetry.ActivitySource.StartActivity(
             "cache.get_or_create",
             ActivityKind.Internal);
         activity?.SetTag("cache.system", "fsh.hybrid");
-        activity?.SetTag("cache.key", key);
+        activity?.SetTag("cache.key.length", key.Length);
 
         // Wrap the factory so we can record hit/miss and factory duration without allocating a
-        // closure over caller state — the caller's state flows through the TState parameter.
+        // closure over caller state â€” the caller's state flows through the TState parameter.
         var wrappedState = new FactoryWrapperState<TState, T>(state, factory, Invoked: false);
         var wrapperBox = new StrongBox<FactoryWrapperState<TState, T>>(wrappedState);
 
@@ -54,7 +62,7 @@ internal sealed class ObservableHybridCache : HybridCache
                 wrapperBox,
                 static async (box, ct) =>
                 {
-                    var sw = ValueStopwatch.StartNew();
+                    long started = Stopwatch.GetTimestamp();
                     box.Value.Invoked = true;
                     try
                     {
@@ -62,7 +70,7 @@ internal sealed class ObservableHybridCache : HybridCache
                     }
                     finally
                     {
-                        CachingTelemetry.FactoryDurationMs.Record(sw.ElapsedMilliseconds);
+                        CachingTelemetry.FactoryDurationMs.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                     }
                 },
                 options,
@@ -89,7 +97,7 @@ internal sealed class ObservableHybridCache : HybridCache
         return result;
     }
 
-    public override ValueTask SetAsync<T>(
+    public override async ValueTask SetAsync<T>(
         string key,
         T value,
         HybridCacheEntryOptions? options = null,
@@ -100,21 +108,37 @@ internal sealed class ObservableHybridCache : HybridCache
             "cache.set",
             ActivityKind.Internal);
         activity?.SetTag("cache.system", "fsh.hybrid");
-        activity?.SetTag("cache.key", key);
+        activity?.SetTag("cache.key.length", key.Length);
 
-        return _inner.SetAsync(key, value, options, tags, cancellationToken);
+        try
+        {
+            await _inner.SetAsync(key, value, options, tags, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
     }
 
-    public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default)
+    public override async ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         using var activity = CachingTelemetry.ActivitySource.StartActivity(
             "cache.remove",
             ActivityKind.Internal);
         activity?.SetTag("cache.system", "fsh.hybrid");
-        activity?.SetTag("cache.key", key);
+        activity?.SetTag("cache.key.length", key.Length);
         CachingTelemetry.Invalidations.Add(1);
 
-        return _inner.RemoveAsync(key, cancellationToken);
+        try
+        {
+            await _inner.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
     }
 
     public override ValueTask RemoveAsync(IEnumerable<string> keys, CancellationToken cancellationToken = default)
@@ -123,16 +147,24 @@ internal sealed class ObservableHybridCache : HybridCache
         return _inner.RemoveAsync(keys, cancellationToken);
     }
 
-    public override ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default)
+    public override async ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default)
     {
         using var activity = CachingTelemetry.ActivitySource.StartActivity(
             "cache.remove_by_tag",
             ActivityKind.Internal);
         activity?.SetTag("cache.system", "fsh.hybrid");
-        activity?.SetTag("cache.tag", tag);
+        activity?.SetTag("cache.tag.length", tag.Length);
         CachingTelemetry.Invalidations.Add(1);
 
-        return _inner.RemoveByTagAsync(tag, cancellationToken);
+        try
+        {
+            await _inner.RemoveByTagAsync(tag, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
     }
 
     public override ValueTask RemoveByTagAsync(IEnumerable<string> tags, CancellationToken cancellationToken = default)
@@ -162,18 +194,5 @@ internal sealed class ObservableHybridCache : HybridCache
     {
         public T Value;
         public StrongBox(T value) => Value = value;
-    }
-
-    /// <summary>Struct-based stopwatch to avoid the per-call <see cref="Stopwatch"/> allocation.</summary>
-    private readonly struct ValueStopwatch
-    {
-        private static readonly double TimestampToMs = 1000.0 / Stopwatch.Frequency;
-        private readonly long _start;
-
-        private ValueStopwatch(long start) => _start = start;
-
-        public static ValueStopwatch StartNew() => new(Stopwatch.GetTimestamp());
-
-        public double ElapsedMilliseconds => (Stopwatch.GetTimestamp() - _start) * TimestampToMs;
     }
 }

@@ -22,7 +22,7 @@ public sealed class OrganizationWriter(
         await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         // All edits that can change ancestry, effective scope or dependencies share this lock.
         // Read Committed gives the waiting writer a fresh view after the previous writer commits.
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({tenant}, 4104))", ct).ConfigureAwait(false);
         Guid id = await change().ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

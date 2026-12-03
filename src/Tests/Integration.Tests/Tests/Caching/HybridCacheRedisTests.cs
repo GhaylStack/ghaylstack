@@ -21,7 +21,7 @@ namespace Integration.Tests.Tests.Caching;
 /// </summary>
 public sealed class HybridCacheRedisTests : IAsyncLifetime
 {
-    private readonly RedisContainer _redis = new RedisBuilder("valkey/valkey:9.1.3-alpine")
+    private readonly RedisContainer _redis = new RedisBuilder("valkey/valkey:9.2.1-alpine")
         .Build();
 
     public async ValueTask InitializeAsync() => await _redis.StartAsync();

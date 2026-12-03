@@ -12,7 +12,7 @@ namespace GhaylStack.Modules.Auditing.Persistence;
 /// Daily Hangfire job that prunes the audit table per
 /// <see cref="AuditRetentionOptions"/>, in every tenant. Uses <c>ExecuteDeleteAsync</c> with
 /// a bounded batch size so a single run doesn't take a long-held lock on
-/// the table — each event-type sweep loops until fewer than batch-size
+/// the table â€” each event-type sweep loops until fewer than batch-size
 /// rows are deleted.
 /// </summary>
 public sealed class AuditRetentionJob
@@ -46,11 +46,11 @@ public sealed class AuditRetentionJob
         // tenant filter on AuditRecords has nothing to compare against (it throws). Each tenant is
         // purged inside its own context, which also points AuditDbContext at a tenant's dedicated
         // database when it has one.
-        List<AppTenantInfo> tenants;
+        IReadOnlyList<AppTenantInfo> tenants;
         using (var scope = _scopeFactory.CreateScope())
         {
             var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
+            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;

@@ -89,7 +89,7 @@ variable "manage_master_user_password" {
 variable "engine_version" {
   type        = string
   description = "PostgreSQL engine version."
-  default     = "17"
+  default     = "18.7"
 }
 
 variable "instance_class" {

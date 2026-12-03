@@ -2,7 +2,7 @@
 
 [English](README.md) · [دليل التطوير والاختبارات](DEVELOPMENT.md) · [تطبيق الهاتف](clients/mobile/README.md) · [حدود الدعم](KNOWN-LIMITATIONS.md)
 
-**غَيْل** منصة عُمانية لبناء أنظمة مؤسسية متعددة اللغات باستخدام ‎.NET 10‎ وReact وPostgreSQL. ابدأ بهيكل المؤسسة وصلاحياتها ومسارات الموافقة، ثم أضف قواعد العمل التي تميّز نظامك.
+**غَيْل** منصة عُمانية لبناء أنظمة مؤسسية متعددة اللغات باستخدام ‎.NET 11‎ وReact وPostgreSQL. ابدأ بهيكل المؤسسة وصلاحياتها ومسارات الموافقة، ثم أضف قواعد العمل التي تميّز نظامك.
 
 ![الهوية المؤسسية والمظهر باللغتين العربية والإنجليزية](branding/showcase/tour.svg)
 
@@ -42,16 +42,16 @@
 
 ## التشغيل المحلي
 
-1. ثبّت Git وحزمة تطوير ‎.NET 10‎ المطابقة لملف [global.json](global.json) وPowerShell 7 وDocker بحاويات Linux وإصدارًا مدعومًا طويل الأجل من Node.js بدءًا من 22.13 مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
-2. شغّل Docker واتبع [دليل PostgreSQL](deploy/docker/postgres/README.md) للتحقق من أرشيف صورة Linux/amd64 وتحميلها. للبناء المحلي يمكنك ضبط متغير البيئة `DevelopmentTools__BuildPostgres=true` في AppHost. إذا كانت لديك بيانات سابقة، راجع خطوات الترحيل أولًا.
+1. ثبّت حزمة تطوير ‎.NET 11‎ المطابقة لملف [global.json](global.json) وDocker بحاويات Linux وإصدارًا مدعومًا طويل الأجل من Node.js بدءًا من 22.13 مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
+2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
 3. نفّذ الأوامر التالية من جذر المستودع.
 
 ```sh
 npm ci --prefix clients/admin
 npm ci --prefix clients/dashboard
 dotnet build src/GhaylStack.slnx -c Release
-pwsh src/Host/GhaylStack.Api/bin/Release/net10.0/playwright.ps1 install chromium
-dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile https
+npm exec --prefix clients/admin -- playwright install chromium
+dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 ```
 
 انتظر اكتمال ترحيل قاعدة البيانات وإضافة بيانات العرض. افتح الروابط التي يعرضها Aspire. المنفذ الافتراضي لإدارة المنصة هو 5173، وللوحة المؤسسة 5174. استخدم الحسابات التجريبية داخل بيئة تطوير معزولة فقط.
@@ -71,3 +71,7 @@ dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile htt
 - راجع [توليد مشروع جديد والاختبارات](DEVELOPMENT.md). أضف الخيار `--mobile` لتضمين الهاتف. يتطلب التحقق من iOS بيئة Apple مستقلة.
 - لتوليد PDF على Linux، استبدل `install chromium` في أمر التثبيت أعلاه بـ `install --with-deps chromium`، وشغّل المتصفح بحساب غير جذري يدعم العزل. يتضمن Compose ملف seccomp. توليد PDF على AWS Fargate غير مدعوم حاليًا.
 - راجع [ترخيص MIT](LICENSE) و[حقوق المكونات الخارجية](THIRD-PARTY-NOTICES.md) و[دليل المساهمة](CONTRIBUTING.md) و[الإبلاغ الخاص عن المشكلات الأمنية](SECURITY.md).
+
+لإنشاء مشروع مستقل ومعالجة مشكلات التشغيل، راجع [دليل المطوّر](DEVELOPMENT.md).
+
+استخدم حساب إدارة المنصة في واجهة الإدارة، واختر Acme أو Globex في لوحة المؤسسة.

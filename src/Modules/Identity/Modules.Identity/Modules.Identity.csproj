@@ -11,7 +11,9 @@
 	<ItemGroup>
 	  <PackageReference Include="Mediator.Abstractions" />
 	  <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
-	  <PackageReference Include="Finbuckle.MultiTenant.Identity.EntityFrameworkCore" />
+	  <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+	  <Compile Include="../../../ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.Identity.EntityFrameworkCore/MultiTenantIdentityDbContext.cs"
+	           Link="ThirdParty/Finbuckle/MultiTenantIdentityDbContext.cs" />
 	  <PackageReference Include="UAParser" />
 	</ItemGroup>
 

@@ -1,0 +1,16 @@
+"""Refresh the package allowlist from the Git index or check it in CI."""
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parents[1]
+names = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
+skip = (".github/", ".devcontainer/", "templates/", "branding/", "src/Tools/", ".agents/", ".vscode/")
+docs = {"README.md", "README.ar.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "CHANGELOG.md", "DEVELOPMENT.md", "KNOWN-LIMITATIONS.md"}
+content = "".join(p + "\n" for p in sorted(names) if p and not p.startswith(skip) and p not in docs)
+manifest = root / "templates/content-files.txt"
+if "--check" in sys.argv:
+    if manifest.read_text(encoding="utf8") != content:
+        sys.exit("Refresh templates/content-files.txt with python templates/manifest.py")
+else:
+    manifest.write_text(content, encoding="utf8", newline="\n")

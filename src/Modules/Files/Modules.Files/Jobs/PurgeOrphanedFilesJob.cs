@@ -15,7 +15,7 @@ namespace GhaylStack.Modules.Files.Jobs;
 
 /// <summary>
 /// Hourly purge of FileAsset rows stuck in PendingUpload past their UploadDeadline, in every tenant.
-/// Best-effort removal of any bytes that did make it to storage. No quota effect — those bytes were
+/// Best-effort removal of any bytes that did make it to storage. No quota effect â€” those bytes were
 /// never debited.
 /// </summary>
 public sealed class PurgeOrphanedFilesJob(
@@ -28,11 +28,11 @@ public sealed class PurgeOrphanedFilesJob(
     {
         // The recurring job is registered without a tenant, so none is resolved. Each tenant is purged
         // inside its own context, which also points FilesDbContext at a tenant's dedicated database.
-        List<AppTenantInfo> tenants;
+        IReadOnlyList<AppTenantInfo> tenants;
         using (var scope = scopeFactory.CreateScope())
         {
             var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
+            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -87,7 +87,7 @@ public sealed class PurgeOrphanedFilesJob(
             }
 
             // Hard delete (the row never reached Available, so soft-delete doesn't apply). FileAsset is
-            // ISoftDeletable, so Remove() would become UPDATE IsDeleted=true — the bulk ExecuteDelete
+            // ISoftDeletable, so Remove() would become UPDATE IsDeleted=true â€” the bulk ExecuteDelete
             // bypasses the interceptor instead.
             var ids = orphans.Select(f => f.Id).ToList();
             await db.FileAssets

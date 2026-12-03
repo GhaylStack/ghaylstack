@@ -2,7 +2,7 @@
 
 The API renders PDF on demand in a separate sandboxed Chromium browser for each document. Install the browser on the API machine under the account that runs the application. The browser revision is tied to the Microsoft.Playwright package in Directory.Packages.props. Reinstall the matching browser whenever that version changes.
 
-Build the generated API in Release mode. In its bin/Release/net10.0 directory run:
+Build the generated API in Release mode. In its bin/Release/net11.0 directory run:
 
 ```powershell
 pwsh ./playwright.ps1 install chromium

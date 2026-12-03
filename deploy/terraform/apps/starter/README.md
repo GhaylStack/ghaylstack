@@ -73,3 +73,7 @@ the runtime config so the API/dashboard URLs stay authoritative):
 aws s3 sync clients/dashboard/dist "s3://$(terraform output -json dashboard_site | jq -r .bucket_name)" --delete --exclude config.json
 aws cloudfront create-invalidation --distribution-id "$(terraform output -json dashboard_site | jq -r .cloudfront_distribution_id)" --paths '/*'
 ```
+
+## Database and cache engine defaults
+
+New installations request PostgreSQL 18.7 on RDS and Valkey 9.1 on ElastiCache. Confirm their availability for the target region and instance class. For an existing deployment set db_engine_version and redis_engine_version explicitly to the installed releases before planning. Changing engine major versions needs a tested backup and a separate maintenance window. RDS major upgrades remain disabled by default. Creating these optional AWS resources incurs cloud charges.

@@ -16,7 +16,7 @@ internal static class NotificationDelivery
 
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         string key = item.Id.ToString();
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 910))", ct).ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 910))", ct).ConfigureAwait(false);
         if (await db.Notifications.AnyAsync(n => n.Id == item.Id, ct).ConfigureAwait(false)) return;
         db.Notifications.Add(item);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

@@ -1,4 +1,4 @@
-﻿name: Backend CI
+name: Backend CI
 
 # Backend pipeline. Only does real work when backend code changed (src/**,
 # central build props, global.json, coverage settings, or this file). A
@@ -25,7 +25,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -34,6 +33,9 @@ env:
 
 jobs:
   changes:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Detect changes
     runs-on: ubuntu-latest
     outputs:
@@ -41,8 +43,8 @@ jobs:
       # full pipeline. On PRs, run only when backend-relevant paths changed.
       backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -59,15 +61,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
@@ -80,7 +82,10 @@ jobs:
         run: dotnet build src/GhaylStack.slnx -c Release --no-restore -warnaserror
 
       - name: Install sandboxed Chromium for PDF tests
-        run: pwsh src/Host/GhaylStack.Api/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+        run: pwsh src/Host/GhaylStack.Api/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+
+      - name: Enable the Chromium sandbox on hosted Ubuntu
+        run: bash .github/scripts/pdf-browser.sh
 
       # Gate on DIRECT vulnerable packages (the ones we control). Transitive
       # advisories are surfaced but not blocking — they often can't be fixed
@@ -99,7 +104,7 @@ jobs:
 
       - name: Run unit tests with coverage
         run: |
-          for proj in Architecture Auditing Caching Generic Identity Multitenancy Billing Catalog Chat Files Framework Notifications Tickets Webhooks; do
+          for proj in Architecture Auditing Caching Generic Identity Multitenancy Billing Catalog Chat Files Framework Notifications Organizations Tickets Webhooks Workflows; do
             echo "::group::${proj}.Tests"
             dotnet test "src/Tests/${proj}.Tests" -c Release --no-build \
               --collect:"XPlat Code Coverage" --settings coverage.runsettings \
@@ -109,14 +114,14 @@ jobs:
           done
 
       - name: Upload unit coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-unit
           path: ./TestResults/**/coverage.cobertura.xml
           retention-days: 1
 
       - name: Upload unit test results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-results-unit
@@ -131,15 +136,15 @@ jobs:
     # Testcontainers requires Docker — ubuntu-latest has it pre-installed.
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
@@ -154,7 +159,10 @@ jobs:
       - name: Prepare Chromium for integration PDF tests
         run: |
           dotnet build src/Tests/Integration.Tests -c Release --no-restore
-          pwsh src/Tests/Integration.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+          pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+
+      - name: Enable the Chromium sandbox on hosted Ubuntu
+        run: bash .github/scripts/pdf-browser.sh
 
       - name: Run integration tests with coverage
         run: |
@@ -166,14 +174,14 @@ jobs:
             --results-directory ./TestResults --logger "trx;LogFileName=Integration.Middleware.Tests.trx"
 
       - name: Upload integration coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-integration
           path: ./TestResults/**/coverage.cobertura.xml
           retention-days: 1
 
       - name: Upload integration test results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-results-integration
@@ -190,7 +198,7 @@ jobs:
     # against an ephemeral Postgres, asserts exit 0.
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18.7-alpine
         env:
           POSTGRES_PASSWORD: migrator_smoke_pwd
           POSTGRES_DB: ghaylstack_migrator_smoke
@@ -204,15 +212,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
@@ -248,21 +256,21 @@ jobs:
       MIN_LINE: '80'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Download unit coverage
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-unit
           path: ./coverage-in/unit
 
       - name: Download integration coverage
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-integration
           path: ./coverage-in/integration
@@ -276,7 +284,7 @@ jobs:
         run: reportgenerator -reports:"./coverage-in/**/coverage.cobertura.xml" -targetdir:./coverage-report -reporttypes:"TextSummary;Html;Cobertura"
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-report
@@ -285,33 +293,47 @@ jobs:
 
       - name: Enforce coverage floor
         run: |
-          LINE=$(grep -oP 'Line coverage:\s*\K[0-9.]+' coverage-report/Summary.txt | head -1)
-          echo "Line coverage: ${LINE}% (floor: ${MIN_LINE}%)"
-          awk "BEGIN { exit !(${LINE} >= ${MIN_LINE}) }" || { echo "::error::Line coverage ${LINE}% is below the ${MIN_LINE}% floor"; exit 1; }
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("coverage-report/Cobertura.xml").getroot()
+          total = int(root.attrib["lines-valid"])
+          covered = int(root.attrib["lines-covered"])
+          floor = int(os.environ["MIN_LINE"])
+          if not 0 < total or not 0 <= covered <= total:
+              raise SystemExit("Missing or inconsistent coverage. Check assembly filters.")
+          print(f"Line coverage {covered}/{total} = {100 * covered / total:.4f}% (floor {floor}%)")
+          if 100 * covered < floor * total:
+              raise SystemExit("Line coverage below the required floor")
+          PY
 
   publish-dev-containers:
     name: Publish Dev Containers
     needs: [changes, test, integration-test]
-    if: needs.changes.outputs.backend == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    if: vars.ENABLE_DEV_CONTAINER_PUBLISH == 'true' && needs.changes.outputs.backend == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
           restore-keys: ${{ runner.os }}-nuget-
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -339,8 +361,9 @@ jobs:
     name: Publish Release (NuGet + Containers)
     needs: [changes, test, integration-test]
     if: |
-      (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') ||
-      startsWith(github.ref, 'refs/tags/v')
+      vars.ENABLE_RELEASE_PUBLISH == 'true' &&
+      ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') ||
+      startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # NuGet Trusted Publishing: the nuget.org policy is tied to this repository, this
     # workflow file (backend.yml) and the `nuget` environment, so all three must stay as
@@ -352,15 +375,15 @@ jobs:
       id-token: write   # GitHub OIDC token that NuGet/login exchanges for a short-lived key
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
@@ -403,7 +426,7 @@ jobs:
       # runs right before the push.
       - name: NuGet login (Trusted Publishing)
         id: nuget-login
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: iammukeshm
 
@@ -411,7 +434,7 @@ jobs:
         run: dotnet nuget push "./nupkgs/*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

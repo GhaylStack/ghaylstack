@@ -92,7 +92,7 @@ internal static class NuGetClient
 
         // A folder install lists a path rather than the package id — detect via the template entry.
         if (output.Contains("GhaylStack", StringComparison.OrdinalIgnoreCase)
-            && output.Contains($"({FshConstants.TemplateShortName})", StringComparison.OrdinalIgnoreCase))
+            && output.Contains($"({FshConstants.TemplateShortName}", StringComparison.OrdinalIgnoreCase))
             return "local";
 
         return null;

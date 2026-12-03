@@ -5,7 +5,7 @@ internal static class FshConstants
     // NuGet package identifiers
     internal const string CliPackageId = "GhaylStack.CLI";
     internal const string TemplatePackageId = "GhaylStack.NET.StarterKit";
-    internal const string TemplateShortName = "ghayl";
+    internal const string TemplateShortName = "ghaylstack";
 
     // URLs
     internal const string NuGetFlatContainerUrl = "https://api.nuget.org/v3-flatcontainer";

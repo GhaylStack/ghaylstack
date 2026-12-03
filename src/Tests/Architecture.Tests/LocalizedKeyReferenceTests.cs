@@ -291,8 +291,8 @@ public sealed partial class LocalizedKeyReferenceTests
     private static int SkipLiteral(string source, int quote)
     {
         var prefix = source[Math.Max(0, quote - 2)..quote];
-        var verbatim = prefix.EndsWith('@') || prefix == "@$";
-        var interpolated = prefix.EndsWith('$') || prefix == "$@";
+        var verbatim = prefix.EndsWith('@', StringComparison.Ordinal) || prefix == "@$";
+        var interpolated = prefix.EndsWith('$', StringComparison.Ordinal) || prefix == "$@";
         var i = quote + 1;
         while (i < source.Length)
         {

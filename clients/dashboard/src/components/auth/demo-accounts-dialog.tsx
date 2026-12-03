@@ -199,10 +199,13 @@ function UserPane({
         </span>
         <div className="relative top-[-2px] h-px flex-1 bg-border/70" />
         <span className="font-mono text-[9.5px] uppercase tracking-[0.15em] text-muted-foreground/50">
-          {t("demo.tapToSignIn")}
+          {tenant.tenant !== "root" && t("demo.tapToSignIn")}
         </span>
       </div>
       <div className="space-y-0.5">
+        {tenant.tenant === "root" && (
+          <p className="px-2 pb-2 text-sm text-muted-foreground">{t("demo.operatorOnly")}</p>
+        )}
         {tenant.accounts.map((account, i) => (
           <UserRow key={account.email} account={account} delay={i * 40} onPick={onPick} />
         ))}
@@ -231,6 +234,7 @@ function UserRow({
   return (
     <button
       type="button"
+      disabled={account.tenant === "root"}
       onClick={() => onPick(account)}
       style={{ animationDelay: `${delay}ms` }}
       className="fsh-enter group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-lg px-2 py-2.5 text-start outline-none transition-all duration-200 hover:translate-x-0.5 rtl:hover:-translate-x-0.5 focus-visible:bg-primary/[0.04] active:scale-[0.99]"

@@ -72,6 +72,12 @@ public static class Extensions
     {
         var exportOtlp = options.Exporter.Otlp.Enabled || useEnvEndpoint;
 
+        if (options.Tracing.Enabled)
+        {
+            builder.Services.AddHostedService(services => new DataCommandTracing(
+                services.GetService<StackExchange.Redis.IConnectionMultiplexer>(), options.Data));
+        }
+
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(rb => rb.AddService(serviceName))
             .WithMetrics(metrics =>
@@ -147,14 +153,7 @@ public static class Extensions
                     })
                     .AddHttpClientInstrumentation()
                     .AddNpgsql()
-                    .AddEntityFrameworkCoreInstrumentation()
-                    .AddRedisInstrumentation(redis =>
-                    {
-                        if (options.Data.FilterRedisCommands)
-                        {
-                            redis.SetVerboseDatabaseStatements = false;
-                        }
-                    })
+                    .AddSource(DataCommandTracing.EfSource, DataCommandTracing.RedisSource)
                     .AddSource(builder.Environment.ApplicationName)
                     .AddSource("FSH.Hangfire")
                     .AddSource(CachingTelemetry.ActivitySourceName);

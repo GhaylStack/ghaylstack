@@ -29,3 +29,6 @@ deploy/
 docs/
 clients/dashboard/public/config.json
 clients/admin/public/config.json
+
+release-artifacts/
+upgrade-report/

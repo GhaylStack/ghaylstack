@@ -4,14 +4,16 @@ GhaylStack is a modular .NET platform with an operator console, a tenant dashboa
 
 ## Local development
 
-Install Git, a .NET 10 SDK that satisfies global.json, Docker with Linux containers, and Node.js with npm. Use a current Node LTS compatible with the engines declared in each client. Run these commands from the repository root.
+Docker builds the [included PostgreSQL recipe](deploy/docker/postgres/README.md). The following commands assume the default options. Omit client commands when frontend is disabled. Without Aspire, provide your own services and run DbMigrator before the API.
+
+Install Git, a .NET 11 SDK that satisfies global.json, Docker with Linux containers, and Node.js with npm. Use a current Node LTS compatible with the engines declared in each client. Run these commands from the repository root.
 
 ```sh
 npm ci --prefix clients/admin
 npm ci --prefix clients/dashboard
 dotnet build src/GhaylStack.slnx -c Release
-pwsh src/Host/GhaylStack.Api/bin/Release/net10.0/playwright.ps1 install chromium
-dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile https
+npm exec --prefix clients/admin -- playwright install chromium
+dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 ```
 
 Trust your local ASP.NET development certificate where required. Docker supplies PostgreSQL, Valkey and RustFS. The AppHost runs the migrator and development seeder before starting the API. Use the development account picker to enter the operator console or a demonstration tenant. Admin uses port 5173 and Dashboard uses 5174. Use separate browser profiles to compare tenant branding. Demo accounts belong in isolated development environments.
@@ -19,3 +21,5 @@ Trust your local ASP.NET development certificate where required. Docker supplies
 For Linux PDF support install the pinned browser and its OS dependencies using `pwsh .../playwright.ps1 install --with-deps chromium`. Run as an unprivileged user with Chromium sandbox support. Docker Compose uses the supplied seccomp profile. PDF on AWS Fargate is currently unsupported.
 
 [Arabic guide](README.ar.md) · [Known limitations](KNOWN-LIMITATIONS.md) · [Licenses and attribution](THIRD-PARTY-NOTICES.md)
+
+Use the root demo account in Admin. Select Acme or Globex in the organization dashboard.

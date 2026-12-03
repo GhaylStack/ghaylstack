@@ -49,8 +49,26 @@ export function validPhone(value?: string | null): boolean {
   try { normalizePhone(value); return true; } catch { return false; }
 }
 
+// Bound memory when a deployment uses many locale/currency combinations.
+// Cache formatters only, never the amounts, dates or rendered tenant data.
+function reuseFormatter<T>(cache: Map<string, T>, key: string, create: () => T): T {
+  const existing = cache.get(key);
+  if (existing !== undefined) return existing;
+  const formatter = create();
+  if (cache.size >= 64) cache.clear();
+  cache.set(key, formatter);
+  return formatter;
+}
+
+const numbers = new Map<string, Intl.NumberFormat>();
+const dates = new Map<string, Intl.DateTimeFormat>();
+
+function numberFormatter(locale: string, options: Intl.NumberFormatOptions) {
+  return reuseFormatter(numbers, JSON.stringify([locale, options]), () => new Intl.NumberFormat(locale, options));
+}
+
 export function regionalNumber(value: number, locale?: string, options: Intl.NumberFormatOptions = {}): string {
-  return new Intl.NumberFormat(locale ?? "en-US", { ...options, numberingSystem: "latn" }).format(value);
+  return numberFormatter(locale ?? "en-US", { ...options, numberingSystem: "latn" }).format(value);
 }
 export function omrNumber(amount: number, locale?: string): string {
   return regionalNumber(amount, locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
@@ -64,7 +82,7 @@ export function regionalMoney(amount: number, currency: string, locale?: string)
 export function currencyStep(currency: string): string {
   if (currency.toUpperCase() === "OMR") return "0.001";
   try {
-    const digits = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    const digits = numberFormatter("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
     return (10 ** -digits).toString();
   } catch { return "0.01"; }
 }
@@ -80,10 +98,12 @@ export function regionalDateFormatter(locale: string | undefined, options: Intl.
   const { hour12: _hour12, ...rest } = options;
   void _hour12;
   const hasTime = options.hour !== undefined || options.timeStyle !== undefined || options.minute !== undefined || options.second !== undefined;
-  return new Intl.DateTimeFormat(locale ?? "en-US", {
+  const format: Intl.DateTimeFormatOptions = {
     ...rest, numberingSystem: "latn", calendar: "gregory", timeZone: settings.timeZone,
     ...(hasTime ? { hourCycle: "h23" as const } : {}),
-  });
+  };
+  const language = locale ?? "en-US";
+  return reuseFormatter(dates, JSON.stringify([language, format]), () => new Intl.DateTimeFormat(language, format));
 }
 /** Arabic uses DD/MM/YYYY; existing English/Portuguese date vocabulary remains intact. */
 export function regionalDate(date: Date, locale?: string): string {

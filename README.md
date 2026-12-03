@@ -1,4 +1,4 @@
-<p align="center"><img width="100%" src="branding/showcase/cover.svg" alt="GhaylStack · Multi-tenant applications with .NET 10 · Built in Oman"></p>
+<p align="center"><img width="100%" src="branding/showcase/cover.svg" alt="GhaylStack · Multi-tenant applications with .NET 11 · Built in Oman"></p>
 
 <p align="center"><strong>Build enterprise apps with a workspace for every organization.</strong><br>
 Manage access by department, route approvals and track service deadlines across web and mobile.</p>
@@ -42,16 +42,16 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 
 **Developer preview.** Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 
-1. Install Git, a [.NET 10 SDK compatible with global.json](global.json), PowerShell 7, Docker with Linux containers, and a supported Node.js LTS with npm matching both client manifests (Node 22.13 or newer). Trust the local HTTPS development certificate where required.
-2. **Prepare PostgreSQL first.** Follow the [database guide](deploy/docker/postgres/README.md) to verify and load the Linux/amd64 archive, or set `DevelopmentTools__BuildPostgres=true` in the AppHost environment for a local build. Existing installations need the migration instructions in that guide.
+1. Install a [.NET 11 SDK compatible with global.json](global.json), Docker with Linux containers, and a supported Node.js LTS with npm matching both client manifests (Node 22.13 or newer). Trust the local HTTPS development certificate where required.
+2. Aspire builds PostgreSQL 18.7 from the included recipe. Read the [database guide](deploy/docker/postgres/README.md) before moving existing data.
 3. Start Docker and run the following from the repository root.
 
 ```sh
 npm ci --prefix clients/admin
 npm ci --prefix clients/dashboard
 dotnet build src/GhaylStack.slnx -c Release
-pwsh src/Host/GhaylStack.Api/bin/Release/net10.0/playwright.ps1 install chromium
-dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile https
+npm exec --prefix clients/admin -- playwright install chromium
+dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 ```
 
 Wait for migration and development seeding to finish. Open the endpoints shown by Aspire. Admin defaults to port **5173** and Dashboard to **5174**. Use the demo account picker only in an isolated development environment.
@@ -62,7 +62,7 @@ Wait for migration and development seeding to finish. Open the endpoints shown b
 
 | Layer | Languages and tools | Explore |
 | --- | --- | --- |
-| API and business rules | **C#** · .NET 10 · ASP.NET Core | [Domain modules](src/Modules) |
+| API and business rules | **C#** · .NET 11 · ASP.NET Core | [Domain modules](src/Modules) |
 | Web applications | **TypeScript** · React · CSS | [Admin](clients/admin) · [Dashboard](clients/dashboard) |
 | Mobile application | **TypeScript** · React Native · Expo | [Mobile client](clients/mobile) |
 | Local development | **C#** · Aspire | [AppHost](src/Host/GhaylStack.AppHost) |
@@ -86,3 +86,7 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 ---
 
 <p align="center">Built in Oman · <a href="LICENSE">MIT license</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party terms</a> · <a href="https://github.com/GhaylStack">GhaylStack on GitHub</a></p>
+
+For project generation and troubleshooting, see the [developer guide](DEVELOPMENT.md).
+
+Use the root demo account in Admin. Select Acme or Globex in the organization dashboard.

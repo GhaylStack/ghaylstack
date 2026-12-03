@@ -39,7 +39,7 @@ internal static class ReportContent
     internal static string Html(ReportDocument doc, CancellationToken ct)
     {
         var culture = CultureInfo.GetCultureInfo(doc.Culture);
-        string E(string value) => Escape(value);
+        static string E(string value) => Escape(value);
         var html = new StringBuilder();
         html.Append("<!doctype html><html lang='").Append(E(culture.Name)).Append("' dir='").Append(culture.TextInfo.IsRightToLeft ? "rtl" : "ltr")
             .Append("'><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><title>")

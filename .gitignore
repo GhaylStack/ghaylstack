@@ -524,3 +524,21 @@ clients/**/.env.local
 # Source distribution notices for dependencies that declare a license file.
 !/licenses/packages/
 !/licenses/packages/**
+
+/release-artifacts/*.tar
+
+# Local distribution outputs and developer overrides
+**/playwright-report/
+**/test-results/
+**/TestResults/
+**/*.tsbuildinfo
+**/.env.local
+**/.env.*.local
+**/*.apk
+**/*.aab
+**/*.ipa
+**/*.nupkg
+**/*.snupkg
+/nupkgs/
+/upgrade-report/
+/release-artifacts/
