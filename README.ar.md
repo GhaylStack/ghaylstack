@@ -41,7 +41,19 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
 
 [الوحدات](src/Modules) · [أداة سطر الأوامر](DEVELOPMENT.md) · [فحوصات GitHub](https://github.com/GhaylStack/ghaylstack/actions)
 
-سجّل تقرير قبول النسخة الأساسية **٣٬١١٨ اختبارًا آليًا ناجحًا**، منها ٢٬٤٦٤ للخادم و٢٦٢ للإدارة و٣٧٩ للوحة المؤسسة و١٣ للهاتف. هذه نتائج النسخة الأساسية قبل تعديلات التغليف.
+## نتائج الاختبارات على GitHub
+
+نجح **٣٬١١٨ اختبارًا** في تشغيل النسخة الأساسية `fe9117e`، منها **٦٤١ اختبارًا للويب باستخدام Playwright**. يفتح كل رابط سجل التنفيذ.
+
+| المجموعة | عدد الاختبارات الناجحة |
+| --- | ---: |
+| [الخادم · اختبارات الوحدة](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249518) | 1,594 |
+| [الخادم · اختبارات التكامل](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249358) | 870 |
+| [لوحة الإدارة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256661) | 262 |
+| [لوحة المؤسسة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256606) | 379 |
+| [الهاتف · اختبارات آلية](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505) | 13 |
+
+تعمل اختبارات الويب في Chromium وتحاكي ردود واجهة البرمجة. وفي [اختبار مستقل للإصدار 1.0.0](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622)، نزّلنا المصدر وأنشأنا مشروعًا وشغّلنا قاعدة بيانات جديدة وتحققنا من تسجيل الدخول إلى اللوحتين. ما زال اختبار الهاتف على أجهزة فعلية معلّقًا.
 
 
 ## ما الذي يمكنك تخصيصه في غَيْل؟

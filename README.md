@@ -39,7 +39,19 @@ The stable release covers the server, both web applications and the project temp
 
 [Modules](src/Modules) · [Local CLI](DEVELOPMENT.md) · [GitHub checks](https://github.com/GhaylStack/ghaylstack/actions)
 
-The baseline acceptance report recorded **3,118 passing automated tests** across the backend (2,464), Admin (262), Dashboard (379) and mobile (13). These counts predate the packaging changes.
+## Test results on GitHub
+
+**3,118 tests passed** on baseline `fe9117e`, including **641 Playwright web E2E tests**. Each link opens the corresponding job log.
+
+| Suite | Passed |
+| --- | ---: |
+| [Backend · unit tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249518) | 1,594 |
+| [Backend · integration tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249358) | 870 |
+| [Admin · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256661) | 262 |
+| [Dashboard · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256606) | 379 |
+| [Mobile · automated tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505) | 13 |
+
+The browser suites run in Chromium with mocked API responses. A [separate v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications. Physical mobile device testing remains pending.
 
 
 ## One platform, separate workspaces
