@@ -1,10 +1,10 @@
-<p align="center"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · أساس لبناء تطبيقات مؤسسية"></p>
+<p align="center"><a href="https://ghaylstack.github.io/?lang=ar"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · .NET 11 · PostgreSQL 18.7"></a></p>
 
-<p align="center">غَيْل منصة عُمانية مفتوحة المصدر لبناء الأنظمة المؤسسية. نظّم أقسام مؤسستك، وحدّد صلاحيات الموظفين، وتابع الموافقات والتذاكر والتقارير من واجهة تدعم العربية والإنجليزية والبرتغالية.</p>
+<p align="center">غَيْل منصة عُمانية مفتوحة المصدر. امنح كل مؤسسة مساحة بهويتها، ووجّه الطلبات حسب القسم، وفوّض الموافقات، وتابع مهل الخدمة بالعربية والإنجليزية والبرتغالية.</p>
 
-<p align="center"><a href="#التشغيل-المحلي"><img height="40" alt="التشغيل المحلي" src="branding/showcase/nav-start-ar.svg"></a> &nbsp; <a href="DEVELOPMENT.md"><img height="40" alt="دليل المطوّر" src="branding/showcase/nav-guide-ar.svg"></a> &nbsp; <a href="branding/showcase/modules.ar.md"><img height="40" alt="الوحدات" src="branding/showcase/nav-stack-ar.svg"></a></p>
+<p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#docs">التوثيق</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">تنزيل المصدر</a> · معاينة المطوّرين · .NET 11 · PostgreSQL 18.7</p>
+<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">تنزيل النسخة المختبرة</a> · معاينة المطوّرين</p>
 
 ![واجهة غَيْل بالعربية](branding/showcase/dash-ar.webp)
 

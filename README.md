@@ -1,10 +1,10 @@
-<p align="center"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · A foundation for enterprise apps"></p>
+<p align="center"><a href="https://ghaylstack.github.io/?lang=en"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · .NET 11 · PostgreSQL 18.7"></a></p>
 
-<p align="center">Build the service your organization needs. GhaylStack provides tenant workspaces, department permissions, approvals, delegation, tickets and service reports.</p>
+<p align="center">GhaylStack is an open-source platform built in Oman. Give each organization its own workspace, route requests by department, delegate approvals and track service deadlines in Arabic, English and Portuguese.</p>
 
-<p align="center"><a href="#run-locally"><img height="40" alt="Quick start" src="branding/showcase/nav-start-en.svg"></a> &nbsp; <a href="DEVELOPMENT.md"><img height="40" alt="Developer guide" src="branding/showcase/nav-guide-en.svg"></a> &nbsp; <a href="branding/showcase/modules.md"><img height="40" alt="Modules" src="branding/showcase/nav-stack-en.svg"></a></p>
+<p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
-<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#docs">Documentation</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">Download ZIP</a> · Developer preview · .NET 11 · PostgreSQL 18.7</p>
+<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">Download tested ZIP</a> · Developer preview</p>
 
 ## Product
 
