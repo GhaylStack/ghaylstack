@@ -10,6 +10,21 @@
 
 [![Arabic workspace with right-to-left navigation](branding/showcase/dash-ar.webp)](README.ar.md)
 
+## Create a project
+
+Install the [NuGet template](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.0) with the .NET 11 SDK. Follow the README in the generated folder to run your application.
+
+```sh
+dotnet new install GhaylStack.NET.StarterKit@1.0.0
+dotnet new ghaylstack -n MyCompany -o MyCompany
+```
+
+Alternatively, download the [template package](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.0/GhaylStack.NET.StarterKit.1.0.0.nupkg) and run this command from your downloads folder.
+
+```sh
+dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
+```
+
 ## What ships in 1.0?
 
 The stable release covers the server, both web applications and the project template. The optional mobile client is experimental pending device testing.
@@ -62,7 +77,7 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 
 All five GitHub workflows passed for `fe9117e`. The archive test generated MyCompany and verified sign-in to both web apps. Physical device testing is pending for Android and iOS.
 
-[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [Baseline archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 

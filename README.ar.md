@@ -12,6 +12,21 @@
 
 [الهوية الداكنة](branding/showcase/brand-dark.webp) · [الهوية الفاتحة](branding/showcase/brand-light.webp) · [الإنجليزية](branding/showcase/dash-en.webp) · [العربية](branding/showcase/dash-ar.webp)
 
+## أنشئ مشروعك
+
+ثبّت [قالب غَيْل من NuGet](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.0) باستخدام ‎.NET 11 SDK، ثم افتح ملف `README.md` داخل مجلد المشروع لتشغيله.
+
+```sh
+dotnet new install GhaylStack.NET.StarterKit@1.0.0
+dotnet new ghaylstack -n MyCompany -o MyCompany
+```
+
+يمكنك أيضًا تنزيل [ملف القالب](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.0/GhaylStack.NET.StarterKit.1.0.0.nupkg) وتثبيته من مجلد التنزيلات بالأمر
+
+```sh
+dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
+```
+
 ## ما الذي يتضمنه الإصدار 1.0؟
 
 يشمل الإصدار المستقر الخادم ولوحتَي الويب وقالب إنشاء المشاريع. تطبيق الهاتف اختياري وتجريبي إلى حين اختباره على أجهزة فعلية.
@@ -69,7 +84,7 @@
 
 اجتازت النسخة `fe9117e` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة. ما زال اختبار التطبيق على أجهزة Android وiPhone فعلية قيد الانتظار.
 
-[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [اختبار تنزيل النسخة الأساسية](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
+[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [اختبار تنزيل الإصدار 1.0.0](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
