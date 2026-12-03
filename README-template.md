@@ -1,6 +1,6 @@
 # GhaylStack
 
-GhaylStack is a modular .NET platform with an operator console, a tenant dashboard and an optional Android and iOS client. Modules cover identity, tenants, organizational scope, approvals and delegations, tickets and service levels, billing, catalog, files, chat, notifications, auditing and reports. The web clients support Arabic and English, right-to-left layouts and tenant branding.
+GhaylStack is a modular .NET platform with an operator console, a tenant dashboard and an optional experimental Android and iOS client. Modules cover identity, tenants, organizational scope, approvals and delegations, tickets and service levels, billing, catalog, files, chat, notifications, auditing and reports. The web clients support Arabic and English, right-to-left layouts and tenant branding.
 
 ## Local development
 
@@ -20,6 +20,6 @@ Trust your local ASP.NET development certificate where required. Docker supplies
 
 For Linux PDF support install the pinned browser and its OS dependencies using `pwsh .../playwright.ps1 install --with-deps chromium`. Run as an unprivileged user with Chromium sandbox support. Docker Compose uses the supplied seccomp profile. PDF on AWS Fargate is currently unsupported.
 
-[Arabic guide](README.ar.md) · [Known limitations](KNOWN-LIMITATIONS.md) · [Licenses and attribution](THIRD-PARTY-NOTICES.md)
+[English and Arabic guides and platform limitations](START-HERE.md) · [Licenses and attribution](THIRD-PARTY-NOTICES.md)
 
 Use the root demo account in Admin. Select Acme or Globex in the organization dashboard.
