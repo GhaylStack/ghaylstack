@@ -1,9 +1,19 @@
-<p align="center"><img src="branding/logos/ghaylstack-mark.svg" width="88" alt="GhaylStack"></p>
-<h1 align="center">GhaylStack · غَيْل</h1>
+![GhaylStack · غَيْل — Enterprise applications with .NET](branding/showcase/header.svg)
 
 [English](README.md) · [دليل التطوير والاختبارات](DEVELOPMENT.md) · [تطبيق الهاتف](clients/mobile/README.md) · [حدود الدعم](KNOWN-LIMITATIONS.md)
 
-غَيْل منصة عُمانية مبنية على ‎.NET 10‎ تساعد المطوّرين على بناء أنظمة تخدم مؤسسات متعددة. تتولى المنصة إدارة الهوية والصلاحيات ومسارات الموافقة، ويمكن للفريق إضافة قواعد العمل الخاصة بمؤسسته. الإصدار العام الأول قيد الإعداد.
+**غَيْل** منصة عُمانية لبناء أنظمة مؤسسية متعددة اللغات باستخدام ‎.NET 10‎ وReact وPostgreSQL. ابدأ بهيكل المؤسسة وصلاحياتها ومسارات الموافقة، ثم أضف قواعد العمل التي تميّز نظامك.
+
+![الهوية المؤسسية والمظهر باللغتين العربية والإنجليزية](branding/showcase/tour.svg)
+
+[الهوية الداكنة](branding/showcase/brand-dark.webp) · [الهوية الفاتحة](branding/showcase/brand-light.webp) · [الإنجليزية](branding/showcase/dash-en.webp) · [العربية](branding/showcase/dash-ar.webp)
+
+## من إدارة المنصة إلى الهاتف
+
+<table>
+<tr><td width="73%" valign="top"><strong>إدارة المنصة</strong><br>نظرة عامة على المؤسسات والمستخدمين والصلاحيات.</td><td width="27%" valign="top"><strong>Android</strong><br>التذاكر والملفات والإشعارات.</td></tr>
+<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android-poster.webp" alt="Android demo workspace"></a></td></tr>
+</table>
 
 ## جولة في غَيْل
 

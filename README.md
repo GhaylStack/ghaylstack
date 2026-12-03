@@ -1,15 +1,23 @@
-<p align="center"><img src="branding/logos/ghaylstack-mark.svg" width="88" alt="GhaylStack"></p>
-<h1 align="center">GhaylStack · غَيْل</h1>
-
-<p align="center"><strong>Build multilingual enterprise applications with .NET 10</strong><br>Made in Oman · English · العربية · Português</p>
+![GhaylStack · غَيْل — Enterprise applications with .NET](branding/showcase/header.svg)
 
 <p align="center"><a href="README.ar.md">الدليل العربي</a> · <a href="#run-locally">Quick start</a> · <a href="DEVELOPMENT.md">CLI and tests</a> · <a href="clients/mobile/README.md">Mobile</a> · <a href="KNOWN-LIMITATIONS.md">Limitations</a></p>
 
-GhaylStack is a modular starter kit for teams building software across organizations and departments. Start with identity, tenant settings, approvals and service tracking. Add the rules specific to your application.
+**GhaylStack** gives .NET teams a starting point for applications that serve multiple organizations. Model departments, route approvals and track service requests in English, Arabic and Portuguese.
+
+![Tenant branding and English and Arabic appearance settings](branding/showcase/tour.svg)
+
+[Dark branding](branding/showcase/brand-dark.webp) · [Light branding](branding/showcase/brand-light.webp) · [English](branding/showcase/dash-en.webp) · [العربية · RTL](branding/showcase/dash-ar.webp)
+
+## Product
+
+<table>
+<tr><td width="73%" valign="top"><strong>Operator console</strong><br>Review tenants, users and roles in the Arabic admin interface.</td><td width="27%" valign="top"><strong>Android</strong><br>Tickets, files and inbox.</td></tr>
+<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android-poster.webp" alt="Android demo workspace"></a></td></tr>
+</table>
 
 **Preview.** The first public release is in preparation. This guide runs a source checkout. See the [MIT license](LICENSE) and [third-party terms](THIRD-PARTY-NOTICES.md) before redistribution.
 
-## Explore the product
+## Workspaces and services
 
 | Workspace | What you can do |
 | --- | --- |
