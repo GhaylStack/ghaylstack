@@ -87,6 +87,9 @@ jobs:
       - name: Enable the Chromium sandbox on hosted Ubuntu
         run: bash .github/scripts/pdf-browser.sh
 
+      - name: Verify remote PDF printing over HTTPS
+        run: bash .github/scripts/pdf-worker.sh
+
       # Gate on DIRECT vulnerable packages (the ones we control). Transitive
       # advisories are surfaced but not blocking — they often can't be fixed
       # without an upstream bump.

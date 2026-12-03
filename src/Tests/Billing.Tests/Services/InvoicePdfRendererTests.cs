@@ -21,7 +21,13 @@ public sealed class InvoicePdfRendererTests : IDisposable
 
     private InvoicePdfRenderer CreateRenderer()
     {
-        var limits = Options.Create(new ReportingOptions());
+        var settings = new ReportingOptions();
+        if (Environment.GetEnvironmentVariable("GHAYL_TEST_PDF_URL") is string endpoint)
+        {
+            settings.PdfWorkerUrl = new Uri(endpoint);
+            settings.PdfWorkerToken = Environment.GetEnvironmentVariable("GHAYL_TEST_PDF_TOKEN");
+        }
+        var limits = Options.Create(settings);
         return new InvoicePdfRenderer(new PdfReportRenderer(limits, NullLogger<PdfReportRenderer>.Instance, _capacity, _chromium));
     }
 

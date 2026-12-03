@@ -150,5 +150,5 @@ dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 ## قبل التوزيع
 
 - راجع [دليل إنشاء مشروع جديد وتشغيل الاختبارات](DEVELOPMENT.md). أضف الخيار `--mobile` لإضافة تطبيق الهاتف. تحتاج إلى جهاز Mac وXcode لبناء نسخة iOS محليًا.
-- لإنشاء ملفات PDF على Linux، استبدل `install chromium` في أمر التثبيت أعلاه بـ `install --with-deps chromium`، وشغّل المتصفح بحساب عادي يدعم العزل. يتضمن Compose ملف seccomp. إنشاء ملفات PDF على AWS Fargate غير مدعوم حاليًا.
+- لإنشاء ملفات PDF على Linux، استبدل `install chromium` في أمر التثبيت أعلاه بـ `install --with-deps chromium`، وشغّل المتصفح بحساب عادي يدعم العزل. يتضمن Compose ملف seccomp. يمكن تجربة [خدمة الطباعة الخاصة](PDF-DEPLOYMENT.md) خارج Fargate. لم نتحقق من التشغيل على AWS بعد.
 - راجع [ترخيص MIT](LICENSE) و[حقوق المكونات الخارجية](THIRD-PARTY-NOTICES.md) و[دليل المساهمة](CONTRIBUTING.md) و[الإبلاغ الخاص عن المشكلات الأمنية](SECURITY.md).

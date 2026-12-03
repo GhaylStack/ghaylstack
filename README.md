@@ -154,7 +154,7 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 
 - [Generate a project or run the test suites](DEVELOPMENT.md). Include mobile with `--mobile`.
 - [Configure an emulator and optional push delivery](clients/mobile/README.md). Validate iOS separately on Apple tooling.
-- **PDF on Linux** requires sandboxed Chromium under an unprivileged account. Use the installer above with `install --with-deps chromium` in place of `install chromium`. Compose supplies a seccomp profile. PDF generation on AWS Fargate is currently unsupported.
+- **PDF on Linux** requires sandboxed Chromium under an unprivileged account. Use the installer above with `install --with-deps chromium` in place of `install chromium`. Compose supplies a seccomp profile. For restricted hosts, try the [private PDF worker](PDF-DEPLOYMENT.md). Local rendering on Fargate remains unsupported. The external worker has not been validated on AWS.
 - [Contribute a change](CONTRIBUTING.md) or [report a security concern privately](SECURITY.md).
 
 

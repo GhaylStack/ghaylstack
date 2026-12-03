@@ -72,6 +72,7 @@
   <Folder Name="/Host/">
     <Project Path="Host/GhaylStack.Api/GhaylStack.Api.csproj" Id="187ce245-0a57-469c-96c2-a88902f2d40d" />
     <Project Path="Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj" />
+    <Project Path="Host/GhaylStack.PdfWorker/GhaylStack.PdfWorker.csproj" />
   </Folder>
   <!--#if (aspire) -->
   <Folder Name="/Host/AppHost/">

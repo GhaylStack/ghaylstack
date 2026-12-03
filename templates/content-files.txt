@@ -8,6 +8,7 @@
 .template.config/template.json
 LICENSE
 NOTICE
+PDF-DEPLOYMENT.md
 README-template.md
 START-HERE.md
 THIRD-PARTY-NOTICES.md
@@ -1156,6 +1157,8 @@ src/Host/GhaylStack.Migrations.PostgreSQL/Webhooks/WebhookDbContextModelSnapshot
 src/Host/GhaylStack.Migrations.PostgreSQL/Workflows/20261202110440_InitialWorkflows.Designer.cs
 src/Host/GhaylStack.Migrations.PostgreSQL/Workflows/20261202110440_InitialWorkflows.cs
 src/Host/GhaylStack.Migrations.PostgreSQL/Workflows/WorkflowsDbContextModelSnapshot.cs
+src/Host/GhaylStack.PdfWorker/GhaylStack.PdfWorker.csproj
+src/Host/GhaylStack.PdfWorker/Program.cs
 src/Modules/Auditing/Modules.Auditing.Contracts/ActivityEventPayload.cs
 src/Modules/Auditing/Modules.Auditing.Contracts/AuditEnums.cs
 src/Modules/Auditing/Modules.Auditing.Contracts/AuditEnvelope.cs
@@ -2247,6 +2250,7 @@ src/Modules/Reporting/Modules.Reporting/Localization/ReportingResources.pt-BR.re
 src/Modules/Reporting/Modules.Reporting/Localization/ReportingResources.resx
 src/Modules/Reporting/Modules.Reporting/Modules.Reporting.csproj
 src/Modules/Reporting/Modules.Reporting/Rendering/PrintRenderers.cs
+src/Modules/Reporting/Modules.Reporting/Rendering/RemotePdf.cs
 src/Modules/Reporting/Modules.Reporting/Rendering/ReportContent.cs
 src/Modules/Reporting/Modules.Reporting/Rendering/SharedChromium.cs
 src/Modules/Reporting/Modules.Reporting/Rendering/TabularRenderers.cs

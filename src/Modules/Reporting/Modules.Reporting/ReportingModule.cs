@@ -26,7 +26,7 @@ public sealed class ReportingModule : IModule
         builder.Services.AddOptions<ReportingOptions>().BindConfiguration("Reporting").Validate(o =>
             o.MaxExportRows is >= 1 and <= 20000 && o.MaxPreviewSize is >= 1 and <= 200 &&
             o.MaxScopeMemberships is >= 1 and <= 100000 && o.MaxFileBytes is >= 1024 and <= 67108864 &&
-            o.MemoryMiB is >= 64 and <= 2048 && o.MaxConcurrent is >= 1 and <= 8 && o.TimeoutSeconds is >= 1 and <= 300).ValidateOnStart();
+            o.MemoryMiB is >= 64 and <= 2048 && o.MaxConcurrent is >= 1 and <= 8 && o.TimeoutSeconds is >= 1 and <= 300).Validate(o => o.ValidWorker(), "Configure an HTTPS PDF worker URL and an alphanumeric token of at least 32 characters together.").ValidateOnStart();
         builder.Services.AddSingleton<ReportCapacity>();
         builder.Services.AddScoped<ReportService>();
         builder.Services.AddScoped<IReportRenderer, CsvReportRenderer>();
