@@ -4,30 +4,43 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
-<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip">Download v1.0.0</a> · Experimental mobile client</p>
+<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip">Download v1.0.1</a> · Experimental mobile client</p>
 
 <p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a></p>
 
 [![Arabic workspace with right-to-left navigation](branding/showcase/dash-ar.webp)](README.ar.md)
 
-## Create a project
+## Create a project with g
 
-Install the [NuGet template](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.0) with the .NET 11 SDK. Follow the README in the generated folder to run your application.
+[GhaylStack CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.0) · Install once. The tool fetches the template on first use.
 
 ```sh
-dotnet new install GhaylStack.NET.StarterKit@1.0.0
+dotnet tool install --global GhaylStack.CLI
+g new MyCompany
+```
+
+[Download both packages and install from files](https://ghaylstack.github.io/downloads/)
+
+Run `g doctor` to check prerequisites or `g new` for interactive choices. If your shell already uses `g`, use the template commands below.
+
+### Use the template directly
+
+Install the [NuGet template](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.1) with the .NET 11 SDK. Follow the README in the generated folder to run your application.
+
+```sh
+dotnet new install GhaylStack.NET.StarterKit@1.0.1
 dotnet new ghaylstack -n MyCompany -o MyCompany
 ```
 
-Alternatively, download the [template package](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.0/GhaylStack.NET.StarterKit.1.0.0.nupkg) and run this command from your downloads folder.
+Alternatively, download the [template package](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.1/GhaylStack.NET.StarterKit.1.0.1.nupkg) and run this command from your downloads folder.
 
 ```sh
-dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
+dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
 ```
 
-## What ships in 1.0?
+## What ships in 1.0.1?
 
-The stable release covers the server, both web applications and the project template. The optional mobile client is experimental and has been exercised on an Android emulator.
+The stable release covers the server, both web applications and the project template. The optional mobile client is experimental and was tested on an Android emulator in an earlier build.
 
 | Team need | Included in GhaylStack |
 | --- | --- |
@@ -41,23 +54,23 @@ The stable release covers the server, both web applications and the project temp
 
 ## Test results on GitHub
 
-**3,118 tests passed** on baseline `fe9117e`, including **641 Playwright web E2E tests**. Each link opens the corresponding job log.
+**3,118 tests passed** for v1.0.1 ([tested commit](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769)), including **641 Playwright web E2E tests**. Each link opens the corresponding job log.
 
 | Suite | Passed |
 | --- | ---: |
-| [Backend · unit tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249518) | 1,594 |
-| [Backend · integration tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249358) | 870 |
-| [Admin · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256661) | 262 |
-| [Dashboard · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256606) | 379 |
-| [Mobile · automated tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505) | 13 |
+| [Backend · unit tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988701) | 1,594 |
+| [Backend · integration tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988672) | 870 |
+| [Admin · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258864) | 262 |
+| [Dashboard · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258933) | 379 |
+| [Mobile · automated tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887) | 13 |
 
-The browser suites run in Chromium with mocked API responses. A [separate v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications.
+The browser suites run in Chromium with mocked API responses. A [separate v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications.
 
 ### Mobile verification
 
 An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified.
 
-The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test. [Android recording](branding/showcase/android.gif) · [Mobile test log](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505)
+The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test. [Android recording](branding/showcase/android.gif) · [Mobile test log](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887)
 
 
 ## One platform, separate workspaces
@@ -93,9 +106,9 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 
 ## Run locally
 
-All five GitHub workflows passed for `fe9117e`. The archive test generated MyCompany and verified sign-in to both web apps.
+All five GitHub workflows passed for `e271024`. The archive test generated MyCompany and verified sign-in to both web apps.
 
-[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [v1.0.0 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip) · [v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 

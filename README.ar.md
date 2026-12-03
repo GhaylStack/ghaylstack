@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip">تنزيل الإصدار 1.0.0</a> · الهاتف تجريبي</p>
+<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip">تنزيل الإصدار 1.0.1</a> · الهاتف تجريبي</p>
 
 <p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a></p>
 
@@ -12,24 +12,37 @@
 
 [الهوية الداكنة](branding/showcase/brand-dark.webp) · [الهوية الفاتحة](branding/showcase/brand-light.webp) · [الإنجليزية](branding/showcase/dash-en.webp) · [العربية](branding/showcase/dash-ar.webp)
 
-## أنشئ مشروعك
+## أنشئ مشروعك بأمر g
 
-ثبّت [قالب غَيْل من NuGet](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.0) باستخدام ‎.NET 11 SDK، ثم افتح ملف `README.md` داخل مجلد المشروع لتشغيله.
+[أداة غَيْل](https://www.nuget.org/packages/GhaylStack.CLI/1.0.0) · ثبّتها مرة واحدة. تجلب الأداة القالب تلقائيًا عند إنشاء أول مشروع.
 
 ```sh
-dotnet new install GhaylStack.NET.StarterKit@1.0.0
+dotnet tool install --global GhaylStack.CLI
+g new MyCompany
+```
+
+[تنزيل الأداة والقالب وتثبيتهما من الملفات](https://ghaylstack.github.io/downloads/)
+
+استخدم `g doctor` لفحص أدوات التطوير، و`g new` لاختيار المكوّنات تفاعليًا. إذا كان الاسم `g` مستخدمًا في الطرفية، استعمل أوامر القالب أدناه.
+
+### التثبيت بالقالب مباشرة
+
+ثبّت [قالب غَيْل من NuGet](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.1) باستخدام ‎.NET 11 SDK، ثم افتح ملف `README.md` داخل مجلد المشروع لتشغيله.
+
+```sh
+dotnet new install GhaylStack.NET.StarterKit@1.0.1
 dotnet new ghaylstack -n MyCompany -o MyCompany
 ```
 
-يمكنك أيضًا تنزيل [ملف القالب](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.0/GhaylStack.NET.StarterKit.1.0.0.nupkg) وتثبيته من مجلد التنزيلات بالأمر
+يمكنك أيضًا تنزيل [ملف القالب](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.1/GhaylStack.NET.StarterKit.1.0.1.nupkg) وتثبيته من مجلد التنزيلات بالأمر
 
 ```sh
-dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
+dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
 ```
 
-## ما الذي يتضمنه الإصدار 1.0؟
+## ما الذي يتضمنه الإصدار 1.0.1؟
 
-يشمل الإصدار المستقر الخادم ولوحتَي الويب وقالب إنشاء المشاريع. تطبيق الهاتف اختياري وتجريبي، وقد اختُبر على محاكي Android.
+يشمل الإصدار المستقر الخادم ولوحتَي الويب وقالب إنشاء المشاريع. تطبيق الهاتف اختياري وتجريبي، وقد اختُبرت نسخة سابقة منه على محاكي Android.
 
 | احتياج الفريق | ما يوفّره غَيْل |
 | --- | --- |
@@ -43,23 +56,23 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
 
 ## نتائج الاختبارات على GitHub
 
-نجح **٣٬١١٨ اختبارًا** في تشغيل النسخة الأساسية `fe9117e`، منها **٦٤١ اختبارًا للويب باستخدام Playwright**. يفتح كل رابط سجل التنفيذ.
+نجح **٣٬١١٨ اختبارًا** للإصدار 1.0.1 ([النسخة المختبرة](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769))، منها **٦٤١ اختبارًا للويب باستخدام Playwright**. يفتح كل رابط سجل التنفيذ.
 
 | المجموعة | عدد الاختبارات الناجحة |
 | --- | ---: |
-| [الخادم · اختبارات الوحدة](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249518) | 1,594 |
-| [الخادم · اختبارات التكامل](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236663/job/144474249358) | 870 |
-| [لوحة الإدارة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256661) | 262 |
-| [لوحة المؤسسة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256606) | 379 |
-| [الهاتف · اختبارات آلية](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505) | 13 |
+| [الخادم · اختبارات الوحدة](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988701) | 1,594 |
+| [الخادم · اختبارات التكامل](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988672) | 870 |
+| [لوحة الإدارة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258864) | 262 |
+| [لوحة المؤسسة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258933) | 379 |
+| [الهاتف · اختبارات آلية](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887) | 13 |
 
-تعمل اختبارات الويب في Chromium وتحاكي ردود واجهة البرمجة. وفي [اختبار مستقل للإصدار 1.0.0](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622)، نزّلنا المصدر وأنشأنا مشروعًا وشغّلنا قاعدة بيانات جديدة وتحققنا من تسجيل الدخول إلى اللوحتين.
+تعمل اختبارات الويب في Chromium وتحاكي ردود واجهة البرمجة. وفي [اختبار مستقل للإصدار 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229)، نزّلنا المصدر وأنشأنا مشروعًا وشغّلنا قاعدة بيانات جديدة وتحققنا من تسجيل الدخول إلى اللوحتين.
 
 ### ما الذي اختبرناه على الهاتف؟
 
 اختُبرت نسخة سابقة من تطبيق Android على محاكي x86_64. وفي فحوصات الإصدار، نجحت اختبارات الهاتف الـ١٣، وعمل خادم Expo، ونجح تصدير حزم Android وiOS. بقي التحقق على أجهزة فعلية ومحاكي iOS.
 
-شملت تجربة محاكي Android تسجيل الدخول والتحقق بخطوتين، والتبديل بين المؤسسات، والتذاكر والمرفقات، والإشعارات، والمحادثات، واستعادة الاتصال وتسجيل الخروج. أُجريت هذه التجربة قبل بناء الإصدار. ويحتاج وصول الإشعارات عند إغلاق التطبيق إلى اختبار مستقل. [تسجيل تجربة Android](branding/showcase/android.gif) · [سجل اختبارات الهاتف](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236558/job/144474256505)
+شملت تجربة محاكي Android تسجيل الدخول والتحقق بخطوتين، والتبديل بين المؤسسات، والتذاكر والمرفقات، والإشعارات، والمحادثات، واستعادة الاتصال وتسجيل الخروج. أُجريت هذه التجربة قبل بناء الإصدار. ويحتاج وصول الإشعارات عند إغلاق التطبيق إلى اختبار مستقل. [تسجيل تجربة Android](branding/showcase/android.gif) · [سجل اختبارات الهاتف](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887)
 
 
 ## ما الذي يمكنك تخصيصه في غَيْل؟
@@ -100,9 +113,9 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.0.nupkg
 
 ## التشغيل المحلي
 
-اجتازت النسخة `fe9117e` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة.
+اجتازت النسخة `e271024` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة.
 
-[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [اختبار تنزيل الإصدار 1.0.0](https://github.com/GhaylStack/ghaylstack/actions/runs/47185485622) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
+[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip) · [اختبار تنزيل الإصدار 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
