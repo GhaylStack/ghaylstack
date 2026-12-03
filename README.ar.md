@@ -1,10 +1,12 @@
-![GhaylStack · غَيْل — Enterprise applications with .NET](branding/showcase/header.svg)
+<p align="center"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · أساس لبناء تطبيقات مؤسسية"></p>
 
-[English](README.md) · [دليل التطوير والاختبارات](DEVELOPMENT.md) · [تطبيق الهاتف](clients/mobile/README.md) · [حدود الدعم](KNOWN-LIMITATIONS.md)
+<p align="center">ابدأ ببناء الخدمة التي تحتاجها مؤسستك. يوفّر غَيْل الهيكل التنظيمي والصلاحيات والموافقات والتفويضات والتذاكر وتقارير الخدمة. يدعم الويب العربية والإنجليزية والبرتغالية.</p>
 
-**غَيْل** منصة عُمانية لبناء أنظمة مؤسسية متعددة اللغات باستخدام ‎.NET 11‎ وReact وPostgreSQL. ابدأ بهيكل المؤسسة وصلاحياتها ومسارات الموافقة، ثم أضف قواعد العمل التي تميّز نظامك.
+<p align="center"><a href="#التشغيل-المحلي"><img height="40" alt="التشغيل المحلي" src="branding/showcase/nav-start-ar.svg"></a> &nbsp; <a href="DEVELOPMENT.md"><img height="40" alt="دليل المطوّر" src="branding/showcase/nav-guide-ar.svg"></a> &nbsp; <a href="branding/showcase/modules.ar.md"><img height="40" alt="الوحدات" src="branding/showcase/nav-stack-ar.svg"></a></p>
 
-![الهوية المؤسسية والمظهر باللغتين العربية والإنجليزية](branding/showcase/tour.svg)
+<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#docs">التوثيق</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">تنزيل المصدر</a> · معاينة المطوّرين · .NET 11 · PostgreSQL 18.7</p>
+
+![واجهة غَيْل بالعربية](branding/showcase/dash-ar.webp)
 
 [الهوية الداكنة](branding/showcase/brand-dark.webp) · [الهوية الفاتحة](branding/showcase/brand-light.webp) · [الإنجليزية](branding/showcase/dash-en.webp) · [العربية](branding/showcase/dash-ar.webp)
 
@@ -40,7 +42,15 @@
 
 تدعم واجهتا الويب العربية من اليمين إلى اليسار، والإنجليزية والبرتغالية. ويمكن تخصيص الهوية البصرية لكل مؤسسة.
 
+## من الموافقة إلى التقرير
+
+<table><tr><td width="50%" valign="top"><strong>مسار الموافقة</strong><br><a href="branding/showcase/workflows_definitions.webp"><img width="100%" src="branding/showcase/workflows_definitions.webp" alt="مسار الموافقة"></a><br>حدّد مراحل الطلب ومن يملك اعتماده.</td><td width="50%" valign="top"><strong>تقارير الخدمة</strong><br><a href="branding/showcase/reports.webp"><img width="100%" src="branding/showcase/reports.webp" alt="تقارير الخدمة"></a><br>راجع النتائج وصدّر السجلات لفريقك.</td></tr></table>
+
 ## التشغيل المحلي
+
+اجتازت النسخة `fe9117e` فحوصات GitHub الخمسة. شمل اختبار التنزيل إنشاء MyCompany وتسجيل الدخول إلى الواجهتين. ما زال اختبار الهاتف على أجهزة Android وiOS فعلية معلّقًا.
+
+[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip) · [اختبار التنزيل](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت حزمة تطوير ‎.NET 11‎ المطابقة لملف [global.json](global.json) وDocker بحاويات Linux وإصدارًا مدعومًا طويل الأجل من Node.js بدءًا من 22.13 مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
@@ -56,7 +66,7 @@ dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 
 انتظر اكتمال ترحيل قاعدة البيانات وإضافة بيانات العرض. افتح الروابط التي يعرضها Aspire. المنفذ الافتراضي لإدارة المنصة هو 5173، وللوحة المؤسسة 5174. استخدم الحسابات التجريبية داخل بيئة تطوير معزولة فقط.
 
-**جرّب بنفسك** فتح لوحة مؤسسة تجريبية والتحويل إلى العربية، ثم افتح مؤسسة أخرى في ملف متصفح منفصل وقارن الشعار والألوان. ارجع إلى واجهة إدارة المنصة للاطلاع على أدوات المشغّل.
+**أول تشغيل ناجح.** افتح رابط Dashboard من Aspire بعد اكتمال تهيئة البيانات. اختر Acme، ثم افتح Globex في ملف متصفح مستقل. تحقّق من اسم المؤسسة في كل نافذة وجرّب التبديل بين العربية والإنجليزية. عند الانتهاء اضغط `Ctrl+C` في نافذة AppHost وانتظر عودة سطر الأوامر. تأكّد من توقف خدمات الجلسة واحتفظ بوحدات التخزين إذا أردت استعادة بياناتك.
 
 ## بنية التشغيل
 

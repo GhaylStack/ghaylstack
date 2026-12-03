@@ -1,15 +1,10 @@
-<p align="center"><img width="100%" src="branding/showcase/cover.svg" alt="GhaylStack · Multi-tenant applications with .NET 11 · Built in Oman"></p>
+<p align="center"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · A foundation for enterprise apps"></p>
 
-<p align="center"><strong>Build enterprise apps with a workspace for every organization.</strong><br>
-Manage access by department, route approvals and track service deadlines across web and mobile.</p>
+<p align="center">Build the service your organization needs. GhaylStack provides tenant workspaces, department permissions, approvals, delegation, tickets and service reports.</p>
 
-<p align="center">
-  <a href="#run-locally"><img height="40" src="branding/showcase/start.svg" alt="Quick start"></a>
-  <a href="DEVELOPMENT.md"><img height="40" src="branding/showcase/guide.svg" alt="Developer guide"></a>
-  <a href="#technology"><img height="40" src="branding/showcase/stack.svg" alt="Tech stack"></a>
-</p>
+<p align="center"><a href="#run-locally"><img height="40" alt="Quick start" src="branding/showcase/nav-start-en.svg"></a> &nbsp; <a href="DEVELOPMENT.md"><img height="40" alt="Developer guide" src="branding/showcase/nav-guide-en.svg"></a> &nbsp; <a href="branding/showcase/modules.md"><img height="40" alt="Modules" src="branding/showcase/nav-stack-en.svg"></a></p>
 
-<p align="center"><a href="#product">Product tour</a> &nbsp; · &nbsp; <a href="#local-architecture">Architecture</a> &nbsp; · &nbsp; <a href="branding/showcase/modules.md">Modules</a> &nbsp; · &nbsp; <a href="KNOWN-LIMITATIONS.md">Preview limitations</a></p>
+<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#docs">Documentation</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">Download ZIP</a> · Developer preview · .NET 11 · PostgreSQL 18.7</p>
 
 ## Product
 
@@ -38,7 +33,15 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 - **[Service levels](branding/showcase/modules.md#service)** set ticket deadlines and escalation rules.
 - **[Reports](branding/showcase/modules.md#reports)** help teams review missed targets and export records.
 
+## From approval to reporting
+
+<table><tr><td width="50%" valign="top"><strong>Approval workflow</strong><br><a href="branding/showcase/workflows_definitions.webp"><img width="100%" src="branding/showcase/workflows_definitions.webp" alt="Approval workflow"></a><br>Define the steps and who can approve a request.</td><td width="50%" valign="top"><strong>Service reports</strong><br><a href="branding/showcase/reports.webp"><img width="100%" src="branding/showcase/reports.webp" alt="Service reports"></a><br>Review outcomes and export records for your team.</td></tr></table>
+
 ## Run locally
+
+All five GitHub workflows passed for `fe9117e`. The archive test generated MyCompany and verified sign-in to both web apps. Physical device testing is pending for Android and iOS.
+
+[Download source](https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip) · [Archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 **Developer preview.** Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 
@@ -56,7 +59,7 @@ dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 
 Wait for migration and development seeding to finish. Open the endpoints shown by Aspire. Admin defaults to port **5173** and Dashboard to **5174**. Use the demo account picker only in an isolated development environment.
 
-**First walkthrough.** Open a demo tenant in Dashboard, switch to Arabic and inspect the navigation direction. Open another demo tenant in a separate browser profile and compare branding. Return to Admin to see the operator view.
+**First successful run.** Open Dashboard from Aspire after seeding finishes. Choose Acme, then open Globex in a separate browser profile. Check the organization name in each window and switch between Arabic and English. Press `Ctrl+C` in the AppHost terminal to finish. Wait for the prompt, confirm the session services stopped and keep the volumes if you want to reuse the data.
 
 ## Technology
 
