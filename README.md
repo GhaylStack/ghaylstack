@@ -1,24 +1,41 @@
+![GhaylStack · غَيْل](docs/site/assets/cover.png)
+
+[العربية](README.ar.md) · [Run locally](docs/quickstart.md) · [Preview scope](KNOWN-LIMITATIONS.md) · [Discussions](https://github.com/GhaylStack/ghaylstack/discussions)
+
 # GhaylStack
 
-GhaylStack is a modular .NET platform with an operator console, a tenant dashboard and an optional Android and iOS client. Modules cover identity, tenants, organizational scope, approvals and delegations, tickets and service levels, billing, catalog, files, chat, notifications, auditing and reports. The web clients support Arabic, English and Portuguese, right-to-left layouts and tenant branding.
+GhaylStack is a free, open-source .NET platform from Oman for enterprise applications. An operator console administers tenants and services. Each tenant has a separate dashboard for its people, requests and day-to-day work.
 
+![.NET 10 · React 19 · PostgreSQL 18.7 · Docker Linux/amd64](docs/site/assets/stack.png)
 
-For PostgreSQL, first load the reviewed Linux/amd64 image (or enable `DevelopmentTools__BuildPostgres=true` for a local source build). See [setup and migration](deploy/docker/postgres/README.md).
+## Explore the preview
 
-## Local development
+| Area | What you can do |
+| --- | --- |
+| Organizations and identity | Model organizational units and assign roles within their scope. Give each tenant its own dashboard branding. |
+| Approvals and delegation | Route requests to the responsible role and delegate approval for a defined period. |
+| Tickets and service levels | Track deadlines, see overdue work and follow its escalation. |
+| Reporting and exports | Open operational reports and export results. PDF rendering requires a supported Chromium environment. |
 
-Install Git, a .NET 10 SDK that satisfies global.json, Docker with Linux containers, and Node.js with npm. Use a current Node LTS compatible with the engines declared in each client. Run these commands from the repository root.
+## See the two workspaces
 
-```sh
-npm ci --prefix clients/admin
-npm ci --prefix clients/dashboard
-dotnet build src/GhaylStack.slnx -c Release
-pwsh src/Host/GhaylStack.Api/bin/Release/net10.0/playwright.ps1 install chromium
-dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile https
-```
+**Tenant dashboard** · A real ACME demo session showing the subscription, service status and recent audit events.
 
-Trust your local ASP.NET development certificate where required. Docker supplies PostgreSQL, Valkey and RustFS. The AppHost runs the migrator and development seeder before starting the API. Use the development account picker to enter the operator console or a demonstration tenant. Admin uses port 5173 and Dashboard uses 5174. Use separate browser profiles to compare tenant branding. Demo accounts belong in isolated development environments.
+![ACME tenant dashboard with subscription details and recent audit events](docs/site/assets/dashboard-en.webp)
 
-For Linux PDF support install the pinned browser and its OS dependencies using `pwsh .../playwright.ps1 install --with-deps chromium`. Run as an unprivileged user with Chromium sandbox support. Docker Compose uses the supplied seccomp profile. PDF on AWS Fargate is currently unsupported.
+**Operator console** · The Arabic right-to-left overview brings tenant administration, users and billing into one workspace.
 
-[Arabic guide](README.ar.md) · [Developer setup, CLI and verification](DEVELOPMENT.md) · [Mobile setup](clients/mobile/README.md) · [Known limitations](KNOWN-LIMITATIONS.md) · [License](LICENSE) · [Dependency notices](THIRD-PARTY-NOTICES.md)
+![Arabic operator console with tenant and user overview](docs/site/assets/admin-ar.webp)
+
+The screenshots come from a development demonstration on 1 December 2026. Layout and branding can vary by tenant and revision.
+
+## Run it locally
+
+Start with the [five-step quickstart](docs/quickstart.md). It covers the PostgreSQL companion image, the two web clients, the first sign-in and shutdown. The reviewed database image targets **Docker Linux/amd64**. With only the source checkout, use the documented Development build option. Existing installations need the [database migration instructions](deploy/docker/postgres/README.md).
+
+| Next | Resource |
+| --- | --- |
+| Build and generate a project | [Developer guide and local CLI](DEVELOPMENT.md) |
+| Evaluate mobile | [Mobile setup](clients/mobile/README.md) · [Device and push limitations](KNOWN-LIMITATIONS.md) |
+| Get help or contribute | [Discussions](https://github.com/GhaylStack/ghaylstack/discussions) · [Contribution guide](CONTRIBUTING.md) · [Security reporting](SECURITY.md) |
+| Understand redistribution | [Project license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Component licenses](licenses/) |

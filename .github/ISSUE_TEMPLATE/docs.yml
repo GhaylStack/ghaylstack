@@ -1,0 +1,16 @@
+name: "Documentation · تحسين التوثيق"
+description: "Identify the first unclear step in either language."
+labels: ["documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: "Page and version · الصفحة والإصدار"
+    validations:
+      required: true
+  - type: textarea
+    id: edit
+    attributes:
+      label: "Which step was unclear, and how would you rewrite it? · ما الخطوة غير الواضحة؟"
+    validations:
+      required: true

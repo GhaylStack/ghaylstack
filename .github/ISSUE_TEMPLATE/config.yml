@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Q&A · أسئلة التشغيل
+    url: https://github.com/GhaylStack/ghaylstack/discussions/categories/q-a
+    about: Ask a setup or usage question.
+  - name: Security · الإبلاغ الأمني
+    url: https://github.com/GhaylStack/ghaylstack/blob/main/SECURITY.md
+    about: Read the project's private reporting instructions.

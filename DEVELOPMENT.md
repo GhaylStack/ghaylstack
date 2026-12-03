@@ -3,7 +3,7 @@
 For PostgreSQL, first load the reviewed Linux/amd64 image (or enable `DevelopmentTools__BuildPostgres=true` for a local source build). See [setup and migration](deploy/docker/postgres/README.md).
 
 
-Start with the commands in the README. Install PowerShell 7 for the Playwright installer on Windows or Linux. The application targets .NET 10, EF Core 10.0.15, Aspire 13.6.5 and Finbuckle 10.1.6. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
+Start with the [local quickstart](docs/quickstart.md) or its [Arabic edition](docs/quickstart.ar.md). Install PowerShell 7 for the Playwright installer on Windows or Linux. The application targets .NET 10, EF Core 10.0.15, Aspire 13.6.5 and Finbuckle 10.1.6. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
 
 ## Local CLI
 

@@ -32,7 +32,7 @@ Use a new empty destination volume. An old Debian data directory or an old Alpin
    ```
 
 3. Initialize the new cluster with UTF-8, ICU provider and `en-US-u-ka-shifted` as shown in the orchestration configuration. pg_restore rebuilds indexes using the destination provider. Verify `pg_trgm`, `pgcrypto` and `uuid-ossp` as applicable. Compare row counts, data hashes, sequence positions, constraints, grants, invalid indexes and the pending migrations for every tenant. Protect the dump as database data.
-4. Compare representative Arabic, English and Portuguese ordering, punctuation, case conversion and uniqueness against the source. The reviewed multilingual corpus matched the Debian order of the tested source. libc and ICU can differ for other data or versions. Keep the installation on the source when its comparisons fail. Run the application smoke tests with synthetic accounts and confirm tenant isolation before redirecting traffic.
+4. Compare representative ordering, punctuation, case conversion and uniqueness for the languages used in your installation against the source. The reviewed multilingual corpus matched the Debian order of the tested source. libc and ICU can differ for other data or versions. Keep the installation on the source when its comparisons fail. Run the application smoke tests with synthetic accounts and confirm tenant isolation before redirecting traffic.
 5. Keep writes stopped until verification and the cutover decision are complete. After the target accepts writes, rollback requires reconciliation to prevent lost changes.
 
 ## Rebuild and security updates

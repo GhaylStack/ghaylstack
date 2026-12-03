@@ -1,7 +1,10 @@
 ---
-name: Feature proposal
-about: Describe a use case and its acceptance criteria
+name: Feature proposal · مقترح ميزة
+about: Describe a specific use case and the behavior that would meet it.
+labels: enhancement
 ---
-## User need
+## User need · حاجة المستخدم
 
-## Proposed behavior and acceptance criteria
+## Proposed behavior · السلوك المقترح
+
+## Acceptance criteria · ما الذي يؤكد نجاح التغيير؟
