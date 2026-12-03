@@ -1,33 +1,48 @@
-![GhaylStack · غَيْل](docs/site/assets/cover.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/site/assets/v2/cover-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/site/assets/v2/cover-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/site/assets/v2/cover-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/site/assets/v2/cover-light.gif">
+  <img alt="GhaylStack · Open-source enterprise platform from Oman" src="docs/site/assets/v2/cover-light.gif" width="100%">
+</picture>
 
-[العربية](README.ar.md) · [Run locally](docs/quickstart.md) · [Preview scope](KNOWN-LIMITATIONS.md) · [Discussions](https://github.com/GhaylStack/ghaylstack/discussions)
+[العربية](README.ar.md) · [Quickstart](docs/quickstart.md) · [Preview scope](KNOWN-LIMITATIONS.md) · [Discussions](https://github.com/GhaylStack/ghaylstack/discussions)
 
 # GhaylStack
 
-GhaylStack is a free, open-source .NET platform from Oman for enterprise applications. An operator console administers tenants and services. Each tenant has a separate dashboard for its people, requests and day-to-day work.
+GhaylStack is a free, open-source .NET platform from Oman for enterprise applications. Operators administer tenants and services. Each organization gets a branded workspace for approvals, tickets and service deadlines.
 
 ![.NET 10 · React 19 · PostgreSQL 18.7 · Docker Linux/amd64](docs/site/assets/stack.png)
 
-## Explore the preview
+[![MIT license](docs/site/assets/v2/license-mit.svg)](LICENSE) [![0 GitHub stars on 3 December 2026](docs/site/assets/v2/stars-2026-12-03.svg)](https://github.com/GhaylStack/ghaylstack/stargazers)
 
-| Area | What you can do |
-| --- | --- |
-| Organizations and identity | Model organizational units and assign roles within their scope. Give each tenant its own dashboard branding. |
-| Approvals and delegation | Route requests to the responsible role and delegate approval for a defined period. |
-| Tickets and service levels | Track deadlines, see overdue work and follow its escalation. |
-| Reporting and exports | Open operational reports and export results. PDF rendering requires a supported Chromium environment. |
+## Interface tour
 
-## See the two workspaces
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/site/assets/v2/dash-en.webp">
+  <img alt="Captured desktop views of tenant appearance and branding in Arabic and English" src="docs/site/assets/v2/walkthrough.gif" width="100%">
+</picture>
 
-**Tenant dashboard** · A real ACME demo session showing the subscription, service status and recent audit events.
+The tour uses desktop captures from the December 2026 visual review. See the ACME appearance settings in English dark mode and Arabic light mode, followed by the organization branding settings in both themes.
 
-![ACME tenant dashboard with subscription details and recent audit events](docs/site/assets/dashboard-en.webp)
+[Play the desktop tour](docs/site/assets/v2/walkthrough.mp4) · [Watch ticket navigation on Android](docs/site/assets/v2/android.mp4)
 
-**Operator console** · The Arabic right-to-left overview brings tenant administration, users and billing into one workspace.
+<details>
+<summary>Inspect the Arabic operator console</summary>
 
-![Arabic operator console with tenant and user overview](docs/site/assets/admin-ar.webp)
+![Operator overview in Arabic, with tenant, user and billing controls.](docs/site/assets/v2/operator-ar.webp)
 
-The screenshots come from a development demonstration on 1 December 2026. Layout and branding can vary by tenant and revision.
+</details>
+
+## Platform capabilities
+
+![Four platform capabilities, covering organizational scope and identity, approvals and delegation, ticket deadlines and escalation, and reporting and exports.](docs/site/assets/v2/features-en.svg)
+
+## Platform architecture
+
+![The operator console, tenant dashboard and mobile client connect to the ASP.NET Core API. Local services include PostgreSQL, Valkey and RustFS, coordinated by Aspire AppHost.](docs/site/assets/v2/architecture-en.svg)
+
+AppHost coordinates local services. DbMigrator applies migrations and seeds development data. PDF export on Linux requires a Chromium environment with sandbox support. [Supported configurations](KNOWN-LIMITATIONS.md)
 
 ## Run it locally
 

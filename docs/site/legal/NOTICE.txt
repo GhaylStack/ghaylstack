@@ -1,0 +1,33 @@
+GhaylStack — notices for the project presentation
+غَيْل — إشعارات الحقوق الخاصة بالعرض التعريفي
+
+The materials on this site include the GhaylStack identity and images of the web and Android interfaces. The files listed below accompany the English and Arabic presentation. Component names appear here for attribution. The English license texts include the original copyright notices and permission terms.
+
+يضم الموقع هوية غَيْل ولقطات لواجهتي الويب وأندرويد. ترافق النصوص القانونية الأصلية العرض العربي والإنجليزي. ترد أسماء المكوّنات هنا لحفظ حقوق أصحابها. أسماء الملفات أدناه نسبية إلى مجلد هذا الإشعار.
+
+1. GhaylStack and inherited starter material / غَيْل والمصدر الموروث
+
+LICENSE.txt reproduces the project’s MIT license for original GhaylStack contributions.
+Inherited-MIT.txt reproduces the full MIT notice for the inherited FullStackHero .NET Starter Kit source. Retain both notices with the material to which they apply.
+
+Copyright (c) 2021-2026 fullstackhero
+Copyright (c) 2026 GhaylStack contributors for their original contributions
+
+The geometric G and its supplied application variants identify GhaylStack. The code license grants no separate trademark rights.
+
+2. Typeface and navigation icons / الخط وأيقونات التنقل
+
+Tajawal is credited to the Tajawal Project Authors under the SIL Open Font License. The full notice is included in Tajawal-OFL.txt.
+The bundled Lucide and Feather navigation icon attributions for the web and mobile interfaces are included in Lucide-Feather-LICENSE.txt. The three copies supplied by the project for the web clients and mobile navigation have identical contents.
+
+3. Application distributions / توزيع التطبيق
+
+The interactive presentation serves images, video and documentation. When distributing the application or its dependencies, retain the notices from the source distribution and from the original packages, fonts, browser binaries and container layers that you redistribute. The project's third-party notices identify separate terms for components including Playwright and Chromium, PostgreSQL, Valkey, RustFS, RedisInsight, gosu, Hangfire, SQLite and applicable Microsoft packages. The package license files and inventories accompany the relevant application source and package distributions.
+
+يعرض الموقع صورًا وفيديوهات ووثائق. عند إعادة توزيع التطبيق أو تبعياته، ترافق المكوّنات نصوص الحقوق والتراخيص التي تخص كل حزمة أو متصفح أو صورة حاوية أُدرجت في التوزيع.
+
+Publisher references / مراجع الناشرين
+Playwright — https://github.com/microsoft/playwright/blob/main/LICENSE
+Chromium credits — https://www.chromium.org/developers/how-tos/credits/
+RedisInsight 3.10.2 — https://github.com/redis/RedisInsight/blob/3.10.2/LICENSE
+gosu — https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565
