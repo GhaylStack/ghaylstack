@@ -17,22 +17,22 @@ namespace GhaylStack.Modules.Files.Jobs;
 
 /// <summary>
 /// Upgrade step for #1410. Bucket policies now grant anonymous read on <c>public/*</c> only, and files
-/// uploaded before visibility lived in the storage key sit under <c>tenants/…</c>. This moves every such
-/// <see cref="Visibility.Public"/>, Available file to its <c>public/…</c> key through
-/// <see cref="FileStorageRelocator"/> (row-locked copy → commit row + event → delete old object), so public
+/// uploaded before visibility lived in the storage key sit under <c>tenants/â€¦</c>. This moves every such
+/// <see cref="Visibility.Public"/>, Available file to its <c>public/â€¦</c> key through
+/// <see cref="FileStorageRelocator"/> (row-locked copy â†’ commit row + event â†’ delete old object), so public
 /// URLs keep working after the upgrade. Legacy private files stay where they are: no policy grants
 /// anonymous read on them any more, which is the point.
 /// <para>
 /// <b>Cost when there is nothing to do.</b> The scan reads <c>IX_FileAsset_LegacyKey</c>, a partial index over
 /// exactly the rows this job moves: Available public files whose key has no visibility root (legacy private,
 /// pending and quarantined rows are not in it). New keys always have a root and moved rows leave it, so once
-/// a tenant is migrated the index is empty and each start costs one index probe per tenant database — no completion marker to keep in
+/// a tenant is migrated the index is empty and each start costs one index probe per tenant database â€” no completion marker to keep in
 /// sync, and new tenants are "done" from the start. Files finalized with a legacy key after the upgrade
 /// (presigned before it) are relocated by <c>FinalizeUpload</c> itself, and would otherwise still show up here.
 /// </para>
 /// <para>
 /// <b>Progress past failures.</b> Rows are read in id order with keyset pagination, one DI scope per page
-/// (so change trackers don't grow), and a row that fails — e.g. its object is missing — is logged and
+/// (so change trackers don't grow), and a row that fails â€” e.g. its object is missing â€” is logged and
 /// skipped rather than re-read. If anything failed the run throws at the end, so Hangfire retries it with
 /// backoff; per-file row locks make an overlapping or repeated run safe.
 /// </para>
@@ -48,11 +48,11 @@ public sealed partial class MigrateLegacyPublicFileKeysJob(
     [DisableConcurrentExecution(timeoutInSeconds: 600)]
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        List<AppTenantInfo> tenants;
+        IReadOnlyList<AppTenantInfo> tenants;
         using (var scope = scopeFactory.CreateScope())
         {
             var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
+            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
         }
 
         var moved = 0;

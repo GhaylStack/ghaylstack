@@ -189,7 +189,7 @@ public class EndpointConventionTests
             {
                 var privateMethods = endpointType
                     .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
-                    .Where(m => !m.Name.StartsWith('<')) // Exclude compiler-generated
+                    .Where(m => !m.Name.StartsWith('<', StringComparison.Ordinal)) // Exclude compiler-generated
                     .Where(m => m.DeclaringType == endpointType) // Only declared in this type
                     .ToArray();
 

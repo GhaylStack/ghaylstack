@@ -311,7 +311,7 @@ variable "db_storage_type" {
 variable "db_engine_version" {
   type        = string
   description = "PostgreSQL engine version."
-  default     = "17"
+  default     = "18.7"
 }
 
 variable "db_multi_az" {
@@ -390,8 +390,8 @@ variable "redis_engine" {
 
 variable "redis_engine_version" {
   type        = string
-  description = "ElastiCache engine version. Valkey: 8.0 / 7.2. Redis (legacy): max 7.1."
-  default     = "8.0"
+  description = "ElastiCache engine version. Valkey defaults to 9.1. Redis (legacy): max 7.1."
+  default     = "9.1"
 }
 
 variable "redis_automatic_failover_enabled" {

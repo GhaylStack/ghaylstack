@@ -22,13 +22,16 @@ permissions:
 
 jobs:
   changes:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Detect changes
     runs-on: ubuntu-latest
     outputs:
       frontend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -50,12 +53,12 @@ jobs:
         working-directory: clients/${{ matrix.app }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.14.0'
           cache: npm
           cache-dependency-path: clients/${{ matrix.app }}/package-lock.json
 
@@ -83,12 +86,12 @@ jobs:
         working-directory: clients/${{ matrix.app }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.14.0'
           cache: npm
           cache-dependency-path: clients/${{ matrix.app }}/package-lock.json
 
@@ -104,7 +107,7 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report-${{ matrix.app }}
@@ -125,7 +128,7 @@ jobs:
         app: [admin, dashboard]
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build image
         run: docker build -t fsh-${{ matrix.app }}:ci clients/${{ matrix.app }}
@@ -190,10 +193,32 @@ jobs:
         if: failure()
         run: docker logs smoke
 
+  mobile:
+    name: Expo checks
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: clients/mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npx expo export --platform android --output-dir "$RUNNER_TEMP/android"
+      - run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/ios"
+
   # Single required status check — see backend.yml for the rationale.
   frontend-ci:
     name: Frontend CI
-    needs: [changes, lint-build, e2e, container]
+    needs: [mobile, changes, lint-build, e2e, container]
     if: always()
     runs-on: ubuntu-latest
     steps:

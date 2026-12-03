@@ -1,20 +1,20 @@
 # Deploy ghaylstack with Docker Compose
 
-Load the verified PostgreSQL archive before the first start. Existing installations must complete the logical migration before starting application writers. See [PostgreSQL image and migration](postgres/README.md).
+Compose builds PostgreSQL from the [included recipe](postgres/README.md). Review migration guidance before changing volumes.
 
 
 This brings up the full stack on a single host:
 
 | Service | Image | Host port | What it is |
 |---|---|---|---|
-| `api` | `ghaylstack/api:local` (built locally) | `FSH_API_PORT` (default 8080) | ASP.NET Core API |
-| `admin` | `ghaylstack/admin:local` | `FSH_ADMIN_PORT` (default 8081) | Operator console (nginx + React) |
-| `dashboard` | `ghaylstack/dashboard:local` | `FSH_DASHBOARD_PORT` (default 8082) | Tenant dashboard (nginx + React) |
-| `migrator` | `ghaylstack/dbmigrator:local` | — | One-shot: applies EF migrations + seeds the root tenant + creates the default admin user |
-| `postgres` | `local/postgres-verified (pinned digest)` | (internal) | Identity, tenant catalog, module schemas |
-| `redis` | `ghaylstack-valkey-alpine:9.1.3-local` | (internal) | HybridCache L2, Data Protection keys, idempotency store |
-| `rustfs` | `ghaylstack-rustfs:1.0.4-local` | `FSH_S3_PORT` (default 9000), S3 API only | S3-compatible blob store for the Files module ([RustFS](https://rustfs.com)); published because browsers upload to it through presigned URLs |
-| `mailpit` | `ghaylstack-mailpit:v1.33.0-local` | `127.0.0.1:FSH_MAILPIT_PORT` (default 8025), SMTP 1025 internal | Local mail catcher ([Mailpit](https://mailpit.axllent.org)), only with the `mail-catcher` profile, which `.env.example` enables |
+| `api` | `ghaylstack-local/api:local` (built locally) | `FSH_API_PORT` (default 8080) | ASP.NET Core API |
+| `admin` | `ghaylstack-local/admin:local` | `FSH_ADMIN_PORT` (default 8081) | Operator console (nginx + React) |
+| `dashboard` | `ghaylstack-local/dashboard:local` | `FSH_DASHBOARD_PORT` (default 8082) | Tenant dashboard (nginx + React) |
+| `migrator` | `ghaylstack-local/dbmigrator:local` | — | One-shot: applies EF migrations + seeds the root tenant + creates the default admin user |
+| `postgres` | `${COMPOSE_PROJECT_NAME}-postgres:18.7-local` | (internal) | Identity, tenant catalog, module schemas |
+| `redis` | `${COMPOSE_PROJECT_NAME}-valkey-alpine:9.2.1-local` | (internal) | HybridCache L2, Data Protection keys, idempotency store |
+| `rustfs` | `${COMPOSE_PROJECT_NAME}-rustfs:1.0.7-local` | `FSH_S3_PORT` (default 9000), S3 API only | S3-compatible blob store for the Files module ([RustFS](https://rustfs.com)); published because browsers upload to it through presigned URLs |
+| `mailpit` | `${COMPOSE_PROJECT_NAME}-mailpit:v1.34.1-local` | `127.0.0.1:FSH_MAILPIT_PORT` (default 8025), SMTP 1025 internal | Local mail catcher ([Mailpit](https://mailpit.axllent.org)), only with the `mail-catcher` profile, which `.env.example` enables |
 
 The compose file does **not** include a reverse proxy or TLS terminator. You bring your own edge — Cloudflare Tunnel, AWS ALB, Tailscale Funnel, your existing nginx, anything that can route a TLS subdomain to a host:port on this machine.
 
@@ -160,3 +160,5 @@ Turning the prefix on for a deployment that already has data:
 | `migrator` retries Postgres for 2 minutes then fails | Postgres didn't come up — check `docker compose logs postgres`. Most often a `POSTGRES_PASSWORD` change against an existing `pg_data` volume; delete the volume with `docker compose down -v` (destructive) and start over. |
 
 The maintenance Dockerfile keeps the pinned cache, object storage, database administration, mail and bootstrap tools on their upstream images. Each named build stage applies targeted updates from that image’s OS repositories and preserves its original service user. The web builds also apply the audited Alpine fixes.
+
+The default Compose project is ghaylstack-local. Docker scopes the writable volumes, local build tags and container names to that project. To run another stack at the same time, select distinct published host ports in .env.

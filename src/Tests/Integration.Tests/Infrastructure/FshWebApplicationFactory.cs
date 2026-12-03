@@ -41,7 +41,9 @@ public sealed class FshWebApplicationFactory : WebApplicationFactory<Program>, I
     internal static AuditingConfigurator? PrimaryAuditingConfigurator { get; private set; }
 
     private static readonly SemaphoreSlim _migrationLock = new(1, 1);
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18-alpine")
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(
+        Environment.GetEnvironmentVariable("GN_TEST_POSTGRES_IMAGE") ?? "postgres:18.7-alpine")
+        .WithEnvironment("POSTGRES_INITDB_ARGS", "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted")
         .WithDatabase("fsh_integration_tests")
         .WithUsername("postgres")
         .WithPassword("integration_test_pwd")
@@ -51,7 +53,7 @@ public sealed class FshWebApplicationFactory : WebApplicationFactory<Program>, I
 
     // RustFS (S3-compatible) replaces MinIO, whose images were withdrawn from Docker Hub and quay.io.
     private const int S3Port = 9000;
-    private readonly IContainer _s3 = new ContainerBuilder("rustfs/rustfs:1.0.4")
+    private readonly IContainer _s3 = new ContainerBuilder("rustfs/rustfs:1.0.7")
         .WithPortBinding(S3Port, true)
         .WithEnvironment("RUSTFS_ACCESS_KEY", S3AccessKey)
         .WithEnvironment("RUSTFS_SECRET_KEY", S3SecretKey)

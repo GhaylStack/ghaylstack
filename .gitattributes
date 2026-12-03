@@ -22,3 +22,8 @@ licenses/packages/NETStandard.Library/1.6.1/*.txt -text
 # EF Core generates migration metadata. Keep migration logic in language statistics.
 src/Host/GhaylStack.Migrations.PostgreSQL/**/*.Designer.cs linguist-generated=true
 src/Host/GhaylStack.Migrations.PostgreSQL/**/*ModelSnapshot.cs linguist-generated=true
+
+# Preserve upstream byte hashes and Linux entry points.
+src/ThirdParty/Finbuckle/** -text
+*.sh text eol=lf
+*.ps1 text eol=crlf

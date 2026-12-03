@@ -21,7 +21,7 @@ namespace Integration.Tests.Tests.Multitenancy;
 /// These tests pin the contract enforced by the RootOperatorHeaderOverride
 /// delegate strategy in <c>MultitenancyModule</c>.
 /// </summary>
-[Collection(FshCollectionDefinition.Name)]
+[Collection(TenantHeaderCollectionDefinition.Name)]
 public sealed class TenantHeaderOverrideTests : IAsyncLifetime
 {
     private static readonly JsonSerializerOptions Json = new()

@@ -1,10 +1,10 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Template pack project. Packs the repository (with its root .template.config)
     into the `GhaylStack.NET.StarterKit` NuGet so consumers can:
         dotnet new install GhaylStack.NET.StarterKit
-        dotnet new ghayl -n MyApp
+        dotnet new ghaylstack -n MyApp
     The package is only a delivery vehicle — the scaffolded OUTPUT is fully owned,
     detached source with no dependency on this package.
 
@@ -21,7 +21,7 @@
     <PackageVersion>10.0.0</PackageVersion>
     <Authors>GhaylStack (based on fullstackhero)</Authors>
     <Company>GhaylStack</Company>
-    <Description>A production-ready full-stack starter: a modular .NET 10 monolith (Vertical Slice, CQRS, multitenancy, Identity, Aspire) plus two React 19 apps, Docker Compose, and Terraform. Scaffolds full, owned source — no per-module NuGet dependencies.</Description>
+    <Description>A production-ready full-stack starter: a modular .NET 11 monolith (Vertical Slice, CQRS, multitenancy, Identity, Aspire) plus two React 19 apps, Docker Compose, and Terraform. Scaffolds full, owned source — no per-module NuGet dependencies.</Description>
     <PackageTags>dotnet-new;templates;template;webapi;modular-monolith;vertical-slice;multitenancy;aspire;react;fullstack;starter-kit</PackageTags>
     <PackageProjectUrl>https://ghaylstack.net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ghaylstack/ghaylstack</RepositoryUrl>
@@ -31,7 +31,7 @@
     <!-- Render the project README on the nuget.org gallery page (same README the CLI ships). -->
     <PackageReadmeFile>README.md</PackageReadmeFile>
 
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <IncludeContentInPack>true</IncludeContentInPack>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <!-- NU5128: template pack has content but no dependencies/lib (by design).
@@ -52,28 +52,15 @@
     <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
-  <!--
-    Template content = ONLY git-tracked files. This is self-maintaining: no local or
-    gitignored state can ever leak into the package (bin/obj, node_modules, .terraform,
-    *.tfstate, audit-dlq dumps, release-nupkgs, .claude worktrees, *.user). The previous
-    `..\**\*` filesystem glob with a denylist shipped 583 MB incl. Terraform state.
-    Filtering is pushed into git via :(exclude) pathspecs — on top of git-tracking we
-    drop this pack project (templates/), the docs leftover, and repo-internal AI/CI
-    tooling (.github, .agents, .vscode, .devcontainer, superpowers) a consumer's
-    scaffold doesn't need. The root .template.config IS tracked, so it ships.
-  -->
-  <Target Name="CollectGitTrackedTemplateContent" BeforeTargets="_GetPackageFiles">
-    <Exec Command="git -c core.quotePath=false ls-files -- . &quot;:(exclude).github&quot; &quot;:(exclude).agents&quot; &quot;:(exclude).vscode&quot; &quot;:(exclude).devcontainer&quot; &quot;:(exclude)docs&quot; &quot;:(exclude)templates&quot; &quot;:(exclude)superpowers&quot; &quot;:(exclude)branding/reference&quot; &quot;:(exclude)branding/OPENCODE.md&quot; &quot;:(exclude)branding/ASSET-MANIFEST.json&quot;"
-          WorkingDirectory="$(MSBuildThisFileDirectory).."
-          ConsoleToMSBuild="true"
-          StandardOutputImportance="low">
-      <Output TaskParameter="ConsoleOutput" ItemName="_GitTrackedTemplateFile" />
-    </Exec>
+  <!-- An explicit source manifest works in both Git checkouts and extracted ZIPs.
+       Never glob the working tree, which may contain personal files or build output. -->
+  <Target Name="CollectDistributionContent" BeforeTargets="_GetPackageFiles">
+    <ReadLinesFromFile File="$(MSBuildThisFileDirectory)content-files.txt">
+      <Output TaskParameter="Lines" ItemName="_DistributionFile" />
+    </ReadLinesFromFile>
     <ItemGroup>
-      <Content Include="$(MSBuildThisFileDirectory)..\%(_GitTrackedTemplateFile.Identity)"
-               Pack="true"
-               PackagePath="content/%(_GitTrackedTemplateFile.RelativeDir)" />
+      <Content Include="$(MSBuildThisFileDirectory)../%(_DistributionFile.Identity)"
+               Pack="true" PackagePath="content/%(_DistributionFile.RelativeDir)" />
     </ItemGroup>
   </Target>
-
 </Project>

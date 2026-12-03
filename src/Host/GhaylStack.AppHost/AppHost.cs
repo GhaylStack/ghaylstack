@@ -5,7 +5,7 @@ var builder = DistributedApplication.CreateBuilder(args);
 
 // Per-app prefix from the AppHost assembly name (e.g. GhaylStack.AppHost -> ghaylstack); namespaces Docker volumes + resource names so multiple GhaylStack apps don't clash.
 #pragma warning disable CA1308 // resource + volume names are conventionally lowercase
-var appPrefix = builder.Environment.ApplicationName
+var appPrefix = (builder.Configuration["LocalResources:Prefix"] ?? builder.Environment.ApplicationName)
     .Replace(".AppHost", string.Empty, StringComparison.OrdinalIgnoreCase)
     .Replace('.', '-')
     .ToLowerInvariant();
@@ -13,22 +13,15 @@ var appPrefix = builder.Environment.ApplicationName
 
 // Register optional administration tools only for a local Development run.
 var localDevelopment = builder.ExecutionContext.IsRunMode && builder.Environment.IsDevelopment();
+var lifetime = builder.Configuration["LocalResources:Lifetime"] == "Session"
+    ? ContainerLifetime.Session : ContainerLifetime.Persistent;
 var postgresServer = builder.AddPostgres("postgres")
     .WithEnvironment("POSTGRES_INITDB_ARGS", "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted")
     .WithDataVolume($"{appPrefix}-postgres18-alpine-data")
-    .WithLifetime(ContainerLifetime.Persistent);
+    .WithLifetime(lifetime);
 
-// The reviewed archive can be loaded offline. A source-only development build is explicit.
-if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:BuildPostgres"], out bool buildPostgres) && buildPostgres)
-{
-    postgresServer.WithDockerfile("../../../deploy/docker/postgres");
-}
-else
-{
-    postgresServer.WithImage("local/postgres-verified")
-        .WithImageSHA256("98dfcbe1fee2f797d93d7bdd67ed576f7fdaa26aca06aa1f926f9a5c59388e52")
-        .WithImagePullPolicy(ImagePullPolicy.Never);
-}
+// Build the pinned image from the distributed sources on a clean Docker host.
+postgresServer.WithDockerfile("../../../deploy/docker/postgres");
 
 if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:PgAdmin"], out bool enablePgAdmin) && enablePgAdmin)
 {
@@ -45,11 +38,11 @@ var apiPgConnection = ReferenceExpression.Create(
     $"{postgres.Resource.ConnectionStringExpression};Minimum Pool Size=5");
 
 // Valkey (BSD-3 Redis fork) as a plain container: Aspire 13.4.0 AddRedis() forces TLS-by-default in run mode and never materializes the container, so we drop to plain RESP over TCP. Name stays "redis" so config keys don't churn.
-var redis = builder.AddContainer("redis", "valkey/valkey", "9.1.3")
-    .WithDockerfile("../../../deploy/docker/maintenance", stage: "valkey-debian")
+var redis = builder.AddContainer("redis", "valkey/valkey", "9.2.1-alpine")
+    .WithDockerfile("../../../deploy/docker/maintenance", stage: "valkey-alpine")
     .WithEndpoint(targetPort: 6379, scheme: "tcp", name: "tcp")
     .WithVolume($"{appPrefix}-redis-data", "/data")
-    .WithLifetime(ContainerLifetime.Persistent);
+    .WithLifetime(lifetime);
 
 var redisEndpoint = redis.GetEndpoint("tcp");
 var redisConnectionString = ReferenceExpression.Create(
@@ -76,16 +69,16 @@ const string DashboardOrigin = "http://localhost:5174";
 var s3User = builder.AddParameter("rustfs-user", "rustfsadmin");
 var s3Password = builder.AddParameter("rustfs-password", "rustfsadmin", secret: true);
 
-var rustfs = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.4")
+var rustfs = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.7")
     .WithDockerfile("../../../deploy/docker/maintenance", stage: "rustfs")
-    .WithHttpEndpoint(port: 9000, targetPort: 9000, name: "api")
-    .WithHttpEndpoint(port: 9001, targetPort: 9001, name: "console")
+    .WithHttpEndpoint(targetPort: 9000, name: "api")
+    .WithHttpEndpoint(targetPort: 9001, name: "console")
     .WithEnvironment("RUSTFS_ACCESS_KEY", s3User)
     .WithEnvironment("RUSTFS_SECRET_KEY", s3Password)
     .WithEnvironment("RUSTFS_CONSOLE_ENABLE", "true")
     .WithEnvironment("RUSTFS_CORS_ALLOWED_ORIGINS", $"{AdminOrigin},{DashboardOrigin}")
     .WithVolume($"{appPrefix}-rustfs-data", "/data")
-    .WithLifetime(ContainerLifetime.Persistent);
+    .WithLifetime(lifetime);
 
 // Init container: bucket bootstrap (create + anonymous GetObject on public/* only — visibility lives in the key, so private/* and
 // pre-#1410 tenants/* keys stay presigned-only; the API moves legacy public files under public/ on start). Script normalized to LF so /bin/sh in aws-cli doesn't choke on Windows CRLF.
@@ -98,7 +91,7 @@ aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket {{S3Bucket}} 2>
 aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --bucket {{S3Bucket}} --policy '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::{{S3Bucket}}/public/*"]}]}';
 """).ReplaceLineEndings("\n");
 
-var s3Init = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.39.3")
+var s3Init = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.43.2")
     .WithDockerfile("../../../deploy/docker/maintenance", stage: "aws-cli")
     .WithEntrypoint("/bin/sh")
     .WithArgs("-c", s3InitScript)
@@ -110,7 +103,7 @@ var s3Init = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.39.3")
 var s3ApiEndpoint = rustfs.GetEndpoint("api");
 
 // DB migrator: applies pending migrations + seeds the root admin (admin@root.com), then exits; the API waits for its completion so it never starts against an unmigrated DB. Seed password is a dev-only default.
-var migrator = builder.AddProject<Projects.GhaylStack_DbMigrator>($"{appPrefix}-db-migrator")
+var migrator = builder.AddDotnetProject($"{appPrefix}-db-migrator", "../GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj")
     .WithReference(postgres)
     .WaitFor(postgres)
     .WithEnvironment("DatabaseOptions__Provider", "POSTGRESQL")
@@ -120,7 +113,7 @@ var migrator = builder.AddProject<Projects.GhaylStack_DbMigrator>($"{appPrefix}-
     .WithArgs("apply", "--seed");
 
 // Demo seeder (dev-only): provisions the acme/globex tenants + demo-login users via seed-demo. DOTNET_ENVIRONMENT=Development is required (console host ignores ASPNETCORE_ENVIRONMENT) or seed-demo refuses to run.
-var demoSeeder = builder.AddProject<Projects.GhaylStack_DbMigrator>($"{appPrefix}-demo-seeder")
+var demoSeeder = builder.AddDotnetProject($"{appPrefix}-demo-seeder", "../GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj")
     .WithReference(postgres)
     .WaitFor(postgres)
     .WaitForCompletion(migrator)
@@ -132,7 +125,7 @@ var demoSeeder = builder.AddProject<Projects.GhaylStack_DbMigrator>($"{appPrefix
     .WithArgs("seed-demo");
 
 // API Service
-var api = builder.AddProject<Projects.GhaylStack_Api>($"{appPrefix}-api")
+var api = builder.AddDotnetProject($"{appPrefix}-api", "../GhaylStack.Api/GhaylStack.Api.csproj")
     .WithReference(postgres)
     .WaitFor(postgres)
     .WaitFor(redis)
@@ -148,14 +141,6 @@ var api = builder.AddProject<Projects.GhaylStack_Api>($"{appPrefix}-api")
     // Hangfire dashboard (/jobs) creds — [Required], Password [MinLength(12)], ValidateOnStart; API won't boot without them. Dev-only, mirrors appsettings.Development.json.
     .WithEnvironment("HangfireOptions__UserName", "admin")
     .WithEnvironment("HangfireOptions__Password", "Password123!")
-    // SMTP via Ethereal (https://ethereal.email) — fake catch-all inbox for local dev (nothing delivered); mirrors appsettings.Development.json. Safe to commit: throwaway test creds.
-    .WithEnvironment("MailOptions__UseSendGrid", "false")
-    .WithEnvironment("MailOptions__From", "nicole.lueilwitz0@ethereal.email")
-    .WithEnvironment("MailOptions__DisplayName", "GhaylStack")
-    .WithEnvironment("MailOptions__Smtp__Host", "smtp.ethereal.email")
-    .WithEnvironment("MailOptions__Smtp__Port", "587")
-    .WithEnvironment("MailOptions__Smtp__UserName", "nicole.lueilwitz0@ethereal.email")
-    .WithEnvironment("MailOptions__Smtp__Password", "x4VJz2r9x2NDss9KpC")
     .WithEnvironment("Storage__Provider", "s3")
     .WithEnvironment("Storage__S3__Bucket", S3Bucket)
     .WithEnvironment("Storage__S3__Region", "us-east-1")
@@ -164,6 +149,19 @@ var api = builder.AddProject<Projects.GhaylStack_Api>($"{appPrefix}-api")
     .WithEnvironment("Storage__S3__SecretKey", s3Password)
     .WithEnvironment("Storage__S3__ForcePathStyle", "true")
     .WithEnvironment("Storage__S3__PublicBaseUrl", ReferenceExpression.Create($"{s3ApiEndpoint}/{S3Bucket}"));
+
+if (localDevelopment)
+{
+    var mail = builder.AddContainer("mailpit", "axllent/mailpit", "v1.34.1")
+        .WithEndpoint(targetPort: 1025, scheme: "tcp", name: "smtp")
+        .WithHttpEndpoint(targetPort: 8025, name: "inbox");
+    var smtp = mail.GetEndpoint("smtp");
+    api.WaitFor(mail)
+        .WithEnvironment("MailOptions__UseSendGrid", "false")
+        .WithEnvironment("MailOptions__From", "noreply@ghaylstack.local")
+        .WithEnvironment("MailOptions__Smtp__Host", smtp.Property(EndpointProperty.Host))
+        .WithEnvironment("MailOptions__Smtp__Port", smtp.Property(EndpointProperty.Port));
+}
 
 //#if (frontend)
 // Admin console (React + Vite). Target the API's HTTPS endpoint directly — UseHttpsRedirection's 307 to https is cross-origin and strips the Authorization header.

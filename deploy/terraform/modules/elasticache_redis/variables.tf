@@ -61,8 +61,8 @@ variable "engine" {
 
 variable "engine_version" {
   type        = string
-  description = "Engine version. Valkey: 8.0 / 7.2. Redis (legacy): tops out at 7.1 on ElastiCache."
-  default     = "8.0"
+  description = "Engine version. Valkey defaults to 9.1. Redis (legacy): tops out at 7.1 on ElastiCache."
+  default     = "9.1"
 }
 
 variable "node_type" {

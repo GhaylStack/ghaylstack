@@ -31,11 +31,11 @@ public sealed class PurgeDeletedFilesJob(
     {
         // The recurring job is registered without a tenant, so none is resolved. Each tenant is purged
         // inside its own context, which also points FilesDbContext at a tenant's dedicated database.
-        List<AppTenantInfo> tenants;
+        IReadOnlyList<AppTenantInfo> tenants;
         using (var scope = scopeFactory.CreateScope())
         {
             var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
+            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
         }
 
         var cutoff = DateTimeOffset.UtcNow.AddDays(-options.Value.SoftDeleteRetentionDays);

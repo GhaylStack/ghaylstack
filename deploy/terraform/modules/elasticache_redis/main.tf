@@ -68,7 +68,7 @@ resource "aws_elasticache_parameter_group" "this" {
   count = var.create_parameter_group ? 1 : 0
 
   name = "${var.name}-params"
-  # Parameter-group family is engine-specific: valkey8 / valkey7 / redis7.
+  # Parameter-group family is engine-specific: valkey9 / valkey8 / valkey7 / redis7.
   family = "${var.engine}${split(".", var.engine_version)[0]}"
 
   dynamic "parameter" {

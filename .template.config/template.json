@@ -18,11 +18,15 @@
     },
     "identity": "GhaylStack.NET.StarterKit",
     "name": "GhaylStack .NET Starter Kit",
-    "description": "A production-ready full-stack starter: modular .NET 10 monolith (VSA, CQRS, multitenancy, Identity, Aspire) + two React 19 apps + Docker/Terraform. Based on fullstackhero/dotnet-starter-kit.",
-    "shortName": "ghayl",
+    "description": "A full-stack starter: modular .NET 11 monolith (VSA, CQRS, multitenancy, Identity, Aspire) + two React 19 apps + Docker/Terraform. Based on fullstackhero/dotnet-starter-kit.",
+    "shortName": ["ghaylstack", "ghayl"],
     "sourceName": "GhaylStack",
     "preferNameDirectory": true,
+    "guids": ["681c2df0-11af-4767-a636-0d0d2feff40a"],
     "symbols": {
+        "resourceStem": { "type": "derived", "valueSource": "name", "valueTransform": "resourceStemForm", "replaces": "ghaylstack-" },
+        "assemblyHelper": { "type": "derived", "valueSource": "name", "valueTransform": "assemblyHelperForm", "replaces": "GhaylStackAssemblies" },
+        "assemblyTest": { "type": "derived", "valueSource": "name", "valueTransform": "assemblyTestForm", "replaces": "GhaylStack_Assemblies" },
         "aspire": {
             "type": "parameter",
             "datatype": "bool",
@@ -34,12 +38,6 @@
             "type": "parameter",
             "datatype": "bool",
             "description": "Include the React admin + dashboard client apps (clients/).",
-            "defaultValue": "true"
-        },
-        "agents": {
-            "type": "parameter",
-            "datatype": "bool",
-            "description": "Include the AI coding guides (AGENTS.md, CLAUDE.md, GEMINI.md and .agents/).",
             "defaultValue": "true"
         },
         "skipRestore": {
@@ -81,18 +79,6 @@
             "defaultValue": "noreply@example.com",
             "replaces": "noreply@ghaylstack.local"
         },
-        "sendgridFrom": {
-            "type": "generated",
-            "generator": "constant",
-            "parameters": { "value": "noreply@example.com" },
-            "replaces": "noreply@ghaylstack.local"
-        },
-        "nameUnderscore": {
-            "type": "derived",
-            "valueSource": "name",
-            "valueTransform": "underscoreForm",
-            "replaces": "GhaylStack"
-        },
         "issuerSlug": {
             "type": "derived",
             "valueSource": "name",
@@ -102,14 +88,14 @@
         "displayBrand": {
             "type": "derived",
             "valueSource": "name",
-            "valueTransform": "displayForm",
-            "replaces": "GhaylStack"
+            "valueTransform": "displayNameField",
+            "replaces": "\"DisplayName\": \"GhaylStack"
         },
         "openApiTitle": {
             "type": "derived",
             "valueSource": "name",
-            "valueTransform": "displayForm",
-            "replaces": "GhaylStack"
+            "valueTransform": "apiTitleForm",
+            "replaces": "GhaylStack API"
         }
     },
     "forms": {
@@ -119,6 +105,16 @@
         "dashNorm": { "identifier": "replace", "pattern": "[^a-zA-Z0-9]+", "replacement": "-" },
         "kebabForm": { "identifier": "chain", "steps": ["lc", "dashNorm"] },
         "underscoreForm": { "identifier": "replace", "pattern": "\\.", "replacement": "_" },
+        "resourceDash": { "identifier": "replace", "pattern": "$", "replacement": "-" },
+        "resourceStemForm": { "identifier": "chain", "steps": ["kebabForm", "resourceDash"] },
+        "helperSuffix": { "identifier": "replace", "pattern": "$", "replacement": "Assemblies" },
+        "testSuffix": { "identifier": "replace", "pattern": "$", "replacement": "_Assemblies" },
+        "assemblyHelperForm": { "identifier": "chain", "steps": ["underscoreForm", "helperSuffix"] },
+        "assemblyTestForm": { "identifier": "chain", "steps": ["underscoreForm", "testSuffix"] },
+        "displayNamePrefix": { "identifier": "replace", "pattern": "^", "replacement": "\"DisplayName\": \"" },
+        "displayNameField": { "identifier": "chain", "steps": ["displayForm", "displayNamePrefix"] },
+        "apiSuffix": { "identifier": "replace", "pattern": "$", "replacement": " API" },
+        "apiTitleForm": { "identifier": "chain", "steps": ["displayForm", "apiSuffix"] },
         "displayForm": { "identifier": "replace", "pattern": "[._-]+", "replacement": " " }
     },
     "SpecialCustomOperations": {
@@ -141,7 +137,7 @@
     "sources": [
         {
             "source": "./",
-            "copyOnly": ["LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/**", "**/OFL.txt", "**/LICENSE"],
+            "copyOnly": ["src/ThirdParty/**", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "licenses/**", "**/OFL.txt", "**/LICENSE"],
             "target": "./",
             "exclude": [
                 ".template.config/**",
@@ -158,6 +154,8 @@
                 "demo/**",
                 "docs/**",
                 "nupkgs/**",
+                "release-artifacts/**",
+                "upgrade-report/**",
                 "scripts/**",
                 "src/Tools/**",
                 "clients/**/node_modules/**",
@@ -190,15 +188,6 @@
                     "condition": "(!aspire)",
                     "exclude": [
                         "src/Host/GhaylStack.AppHost/**"
-                    ]
-                },
-                {
-                    "condition": "(!agents)",
-                    "exclude": [
-                        "AGENTS.md",
-                        "CLAUDE.md",
-                        "GEMINI.md",
-                        ".agents/**"
                     ]
                 },
                 {

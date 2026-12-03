@@ -94,6 +94,26 @@ public sealed class SearchMessagesTests
 
     // ─── helpers ─────────────────────────────────────────────────────
 
+    [Fact]
+    public async Task Search_Should_Preserve_Symbols_Phrases_And_Page_Order()
+    {
+        using var client = await _auth.CreateRootAdminClientAsync();
+        var channel = await CreateChannelAsync(client, Unique("Unicode"));
+        var first = await SendMessageAsync(client, channel, "مرحبا 👋 — code review");
+        var second = await SendMessageAsync(client, channel, "مرحبا 👋 — code review");
+        var expected = new[] { first, second }.OrderDescending().ToArray();
+
+        foreach (var term in new[] { "👋", "—", "مرحبا", "\"code review\"" })
+        {
+            var matches = await SearchAsync(client, term, channel);
+            matches.Select(m => m.Id).ToArray().ShouldBe(expected);
+            var path = $"{ChatBasePath}/search?q={Uri.EscapeDataString(term)}&channelId={channel}&page=2&pageSize=1";
+            using var response = await client.GetAsync(path);
+            var page = await response.DeserializeAsync<IReadOnlyList<MessageDto>>();
+            page.Single().Id.ShouldBe(expected[1]);
+        }
+    }
+
     private static string Unique(string prefix) => $"{prefix}{Guid.NewGuid().ToString("N")[..8]}";
 
     private static async Task<Guid> CreateChannelAsync(HttpClient client, string name)

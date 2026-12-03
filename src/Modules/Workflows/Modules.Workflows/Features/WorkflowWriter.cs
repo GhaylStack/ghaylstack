@@ -26,7 +26,7 @@ public sealed class WorkflowWriter(WorkflowsDbContext db, WorkflowAccess access,
         string tenant = access.Tenant;
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         // The Organizations writer takes this same lock before moving a unit or changing a scope grant.
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({tenant}, 4104))", ct).ConfigureAwait(false);
         Guid result = await change().ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

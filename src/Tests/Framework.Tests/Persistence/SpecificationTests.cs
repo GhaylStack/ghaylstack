@@ -66,7 +66,7 @@ public sealed class SpecificationTests
         // Arrange
         var spec = new TestSpec();
         spec.AddWhere(p => p.Age >= 30);
-        spec.AddWhere(p => p.Name.StartsWith('A'));
+        spec.AddWhere(p => p.Name.StartsWith('A', StringComparison.Ordinal));
 
         // Act — compile the combined criteria and run against in-memory data.
         var predicate = spec.Criteria.ShouldNotBeNull().Compile();

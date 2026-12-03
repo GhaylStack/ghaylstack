@@ -25,7 +25,7 @@ public sealed class TicketServiceLevels(TicketsDbContext db, ICurrentUser caller
         try
         {
             // Organizations uses the same lock for membership, scope and hierarchy mutations.
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant}, 4104))", ct).ConfigureAwait(false);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant}, 4104))", ct).ConfigureAwait(false);
             return tx;
         }
         catch

@@ -61,6 +61,30 @@ public sealed class ObservableHybridCacheTests : IDisposable
 
     public void Dispose() => _listener.Dispose();
 
+    [Fact]
+    public async Task Cache_spans_Should_Report_Outcomes_Without_Raw_Keys_Or_Tags()
+    {
+        var spans = new System.Collections.Concurrent.ConcurrentBag<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == CachingTelemetry.ActivitySourceName,
+            Sample = static (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = spans.Add
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        var cache = CreateCache();
+        const string key = "private-tenant:user@example.test";
+        await cache.GetOrCreateAsync(key, 0, static (_, _) => ValueTask.FromResult("value")).ConfigureAwait(true);
+        await cache.RemoveAsync(key).ConfigureAwait(true);
+        await cache.RemoveByTagAsync("private-tenant").ConfigureAwait(true);
+        spans.ShouldContain(s => Equals(s.GetTagItem("cache.hit"), false));
+        spans.ShouldContain(s => Equals(s.GetTagItem("cache.key.length"), key.Length));
+        spans.ShouldContain(s => Equals(s.GetTagItem("cache.tag.length"), "private-tenant".Length));
+        spans.SelectMany(s => s.TagObjects).ShouldNotContain(t =>
+            t.Value != null && t.Value.ToString()!.Contains("private-tenant", StringComparison.Ordinal));
+    }
+
     private static HybridCache CreateCache()
     {
         var services = new ServiceCollection();

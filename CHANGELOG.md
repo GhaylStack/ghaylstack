@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+The local stack builds PostgreSQL 18.7 from source-controlled instructions. Aspire allocates storage endpoints and captures development mail locally. The template accepts ghaylstack and retains ghayl. Review volume names before moving existing data.
+
+* Update the starter to the stable .NET 11 SDK and runtime, EF Core 11 and Aspire 17. Keep Finbuckle on the Apache-licensed 10.2 line.
+* Use an independent data volume and development-secret identifier for local development. Generated projects receive their own resource prefix and secret identifier.
+* Retain the reviewed PostgreSQL 18.7 image after reproducing lost chat search matches on 19.0.
+* Replace prerelease EF and Redis instrumentation with command tracing based on public EF diagnostics and the Redis profiler.
+
+
 * Resolve webhook details across validated pages, including subscriptions beyond the first page.
 * Generate invoice PDFs with the sandboxed Chromium engine used by reporting.
 * Display the Omani rial with the ISO code OMR.

@@ -1,0 +1,67 @@
+name: Verify GitHub source archive
+on:
+  push:
+    branches: [codex/prepare-first-distribution]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Download and verify the exact source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/zipball/$GITHUB_SHA" > "$RUNNER_TEMP/source.zip"
+          python3 .github/scripts/verify_archive.py "$RUNNER_TEMP/source.zip"
+      - name: Build outside the checkout and generate an independent application
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/unpacked"
+          mv "$RUNNER_TEMP"/unpacked/* "$RUNNER_TEMP/ghaylstack"
+          cd "$RUNNER_TEMP/ghaylstack"
+          test ! -e .git
+          npm ci --prefix clients/admin
+          npm ci --prefix clients/dashboard
+          dotnet build src/GhaylStack.slnx -c Release
+          npm exec --prefix clients/admin -- playwright install chromium
+          dotnet pack templates/GhaylStack.NET.StarterKit.csproj -o ./nupkgs
+          dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.*.nupkg
+          dotnet new ghaylstack -n MyCompany -o "$RUNNER_TEMP/MyCompany"
+          dotnet build "$RUNNER_TEMP/MyCompany/src/MyCompany.slnx" -c Release
+      - name: Start a fresh database and sign in to both applications
+        env:
+          ASPIRE_DASHBOARD_BROWSER_DISABLED: 'true'
+          LocalResources__Lifetime: Session
+        run: |
+          cd "$RUNNER_TEMP/ghaylstack"
+          dotnet dev-certs https
+          dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https > "$RUNNER_TEMP/host.log" 2>&1 &
+          host=$!
+          trap 'kill "$host" 2>/dev/null || true' EXIT
+          for attempt in {1..180}; do
+            kill -0 "$host"
+            if curl -kfs --max-time 5 https://localhost:7030/health/ready >/dev/null &&
+               curl -fs --max-time 5 http://localhost:5173 >/dev/null &&
+               curl -fs --max-time 5 http://localhost:5174 >/dev/null; then
+              node .github/scripts/demo-login.cjs
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Development stack did not become ready"
+          exit 1

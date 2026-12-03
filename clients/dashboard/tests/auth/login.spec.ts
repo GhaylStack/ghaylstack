@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
 
 // The dashboard login page (rebuilt to the dentalOS card layout): GhaylStack logo
-// lockup + ".NET 10 Starter Kit" caption, tenant/email/password card, and a
+// lockup + ".NET 11 Starter Kit" caption, tenant/email/password card, and a
 // demoMode-gated "Step into any role" picker that signs in instantly.
 
 const TOKEN_RESPONSE = {
@@ -28,10 +28,10 @@ test.describe("login — page chrome", () => {
     await setConfig(page, true);
   });
 
-  test("renders the GhaylStack logo lockup with the .NET 10 caption", async ({ page }) => {
+  test("renders the GhaylStack logo lockup with the .NET 11 caption", async ({ page }) => {
     await page.goto("/login");
     await expect(page.getByRole("img", { name: /ghaylstack/i })).toBeVisible();
-    await expect(page.getByText(/\.NET 10 Starter Kit/i)).toBeVisible();
+    await expect(page.getByText(/\.NET 11 Starter Kit/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
     await expect(page.getByText(/sign in to your account/i)).toBeVisible();
   });
@@ -136,6 +136,8 @@ test.describe("login — demo account picker", () => {
 
     // Root is active first → its single admin shows.
     await expect(dialog.getByText("admin@root.com")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /admin@root\.com/i })).toBeDisabled();
+    await expect(dialog.getByText(/use the admin console/i)).toBeVisible();
     await rail.getByRole("button", { name: /acme corp/i }).click();
     await expect(dialog.getByText("admin@acme.com")).toBeVisible();
   });

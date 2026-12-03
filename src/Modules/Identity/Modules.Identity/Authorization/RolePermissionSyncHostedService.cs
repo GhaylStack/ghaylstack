@@ -12,7 +12,7 @@ namespace GhaylStack.Modules.Identity.Authorization;
 /// Runs once on host startup: iterates every tenant and reconciles the built-in roles' permission
 /// claims with the ones registered via <see cref="GhaylStack.Framework.Shared.Constants.PermissionConstants"/>,
 /// adding the missing ones and removing the ones no longer granted (unless
-/// <see cref="PermissionSyncOptions.RemoveRevoked"/> is off). Idempotent and lightweight —
+/// <see cref="PermissionSyncOptions.RemoveRevoked"/> is off). Idempotent and lightweight â€”
 /// only writes when something changed, so it's safe to run unconditionally.
 /// </summary>
 /// <remarks>
@@ -39,7 +39,7 @@ internal sealed class RolePermissionSyncHostedService(
             if (tenants is null)
             {
                 logger.LogWarning(
-                    "Role permission sync skipped — tenant catalog was not ready within {Timeout}",
+                    "Role permission sync skipped â€” tenant catalog was not ready within {Timeout}",
                     MaxWait);
                 return;
             }
@@ -60,7 +60,7 @@ internal sealed class RolePermissionSyncHostedService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Permission sync is best-effort — never crash the host over it.
+            // Permission sync is best-effort â€” never crash the host over it.
             logger.LogError(ex, "Role permission sync failed; new permissions may not be available until next sync");
         }
     }
@@ -80,7 +80,7 @@ internal sealed class RolePermissionSyncHostedService(
             {
                 using var scope = serviceProvider.CreateScope();
                 var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-                var tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
+                var tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
                 if (tenants.Count > 0)
                 {
                     return tenants;
@@ -88,7 +88,7 @@ internal sealed class RolePermissionSyncHostedService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Catalog DB likely not migrated yet — keep waiting.
+                // Catalog DB likely not migrated yet â€” keep waiting.
                 if (logger.IsEnabled(LogLevel.Debug))
                 {
                     logger.LogDebug(ex, "Tenant store not ready yet; retrying in {Interval}", PollInterval);

@@ -40,10 +40,16 @@ public sealed class InvoiceLineItemTests
 
     #endregion
 
+    // Currency amounts must reach the test as decimal literals, including the exact half-cent case.
+    public static TheoryData<string, decimal, decimal> CurrencyPrecisionExamples => new()
+    {
+        { "OMR", 0.001m, 0.001m },
+        { "OMR", 1.2345m, 1.235m },
+        { "USD", 1.2345m, 1.23m },
+    };
+
     [Theory]
-    [InlineData("OMR", 0.001, 0.001)]
-    [InlineData("OMR", 1.2345, 1.235)]
-    [InlineData("USD", 1.2345, 1.23)]
+    [MemberData(nameof(CurrencyPrecisionExamples))]
     public void Line_amount_uses_currency_precision(string currency, decimal price, decimal expected)
     {
         var invoice = Invoice.CreateDraft("tenant-1", "INV-202601-precision", 2026, 1, currency);
