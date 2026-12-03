@@ -1,60 +1,46 @@
-<p align="center"><img width="100%" src="branding/showcase/platform.svg" alt="GhaylStack on the web and Android"></p>
+<p align="center"><img width="100%" src="branding/showcase/cover.svg" alt="GhaylStack · Multi-tenant applications with .NET 10 · Built in Oman"></p>
 
-<h1 align="center">Build multi-tenant apps with .NET 10</h1>
+<p align="center"><strong>Build enterprise apps with a workspace for every organization.</strong><br>
+Manage access by department, route approvals and track service deadlines across web and mobile.</p>
 
-<p align="center">Give each organization its own workspace, route approvals across departments, and track service deadlines in one application.</p>
+<p align="center">
+  <a href="#run-locally"><img height="40" src="branding/showcase/start.svg" alt="Quick start"></a>
+  <a href="DEVELOPMENT.md"><img height="40" src="branding/showcase/guide.svg" alt="Developer guide"></a>
+  <a href="#technology"><img height="40" src="branding/showcase/stack.svg" alt="Tech stack"></a>
+</p>
 
-<p align="center"><a href="#run-locally"><strong>Quick start</strong></a> · <a href="#product">Product tour</a> · <a href="branding/showcase/modules.md">Module guide</a> · <a href="#technology">Tech stack</a> · <a href="#local-architecture">Architecture</a> · <a href="DEVELOPMENT.md">Developer guide</a></p>
-
-**Developer preview** · Review the [known limitations](KNOWN-LIMITATIONS.md), [MIT license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.md) before redistribution.
+<p align="center"><a href="#product">Product tour</a> &nbsp; · &nbsp; <a href="#local-architecture">Architecture</a> &nbsp; · &nbsp; <a href="branding/showcase/modules.md">Modules</a> &nbsp; · &nbsp; <a href="KNOWN-LIMITATIONS.md">Preview limitations</a></p>
 
 ## Product
 
-### Route a request across departments
+Use **Admin** to manage tenants and platform access. Give each team a **Dashboard** with its own logo, colors and permissions. Both web apps support English, Portuguese and Arabic with right-to-left layouts.
 
-Imagine a new employee in Muscat needs a workspace. Their manager is away, so a delegate approves the request. The service desk opens a ticket with an 11 AM deadline. When the team misses the deadline, the ticket escalates.
+<table>
+<tr><td width="73%" valign="top"><strong>Dashboard</strong> · Tenant branding</td><td width="27%" valign="top"><strong>Android</strong> · Tickets</td></tr>
+<tr>
+<td valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="branding/showcase/brand-dark.webp"><img width="100%" src="branding/showcase/brand-light.webp" alt="Configure the tenant logo and light and dark colors"></picture></td>
+<td valign="top"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording from Home to Tickets and back"></picture></td>
+</tr>
+</table>
 
-![Example request from submission at 08:45 to resolution at 11:30](branding/showcase/request.svg)
+<p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/dash-en.webp">Personal settings</a> · <a href="clients/mobile/README.md">Mobile setup</a></p>
 
-Your team defines the handoff from approval to ticket creation. The times above illustrate one service policy.
+### From request to resolution
 
-| What your team decides | What GhaylStack provides |
-| --- | --- |
-| Which departments can a supervisor manage? | [Roles scoped to organizational units](branding/showcase/modules.md#scope) |
-| Who can approve during an absence? | [Approval routing and time-limited delegation](branding/showcase/modules.md#approve) |
-| When should someone follow up? | [Ticket deadlines and escalation](branding/showcase/modules.md#service) |
-| Where did the team miss its targets? | [Service reports and exports](branding/showcase/modules.md#reports) |
+A new employee in Muscat needs a workspace. An acting manager approves the request while the department head is away. The service desk opens a ticket, misses its target and resolves it after escalation.
 
-### Give each tenant its own workspace
+![Example timeline from submission at 08:45 to resolution at 11:30](branding/showcase/request.svg)
 
-Operators manage tenants and platform access in **Admin**. Teams work in **Dashboard**, where each tenant can set its logo and colors. Both web apps support English, Portuguese and Arabic, including right-to-left layouts.
+Your application defines how an approval becomes a ticket. The deadlines in this example are configurable.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/brand-dark.webp">
-  <img width="100%" src="branding/showcase/brand-light.webp" alt="Tenant branding settings with separate light and dark palettes">
-</picture>
-
-[Light theme](branding/showcase/brand-light.webp) · [Dark theme](branding/showcase/brand-dark.webp) · [Personal appearance settings](branding/showcase/dash-en.webp)
-
-### Check tickets on Android
-
-The optional mobile app brings tickets, files, conversations and notifications into the tenant workspace. This recording shows how to open the ticket list and return home.
-
-<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="252" src="branding/showcase/android.gif" alt="Android recording showing navigation from Home to Tickets and back"></picture></p>
-
-## Technology
-
-| Layer | Languages and tools | Explore |
-| --- | --- | --- |
-| API and business rules | **C#** · .NET 10 · ASP.NET Core | [Domain modules](src/Modules) |
-| Web applications | **TypeScript** · React · CSS | [Admin](clients/admin) · [Dashboard](clients/dashboard) |
-| Mobile application | **TypeScript** · React Native · Expo | [Mobile client](clients/mobile) |
-| Local development | **C#** · Aspire | [AppHost](src/Host/GhaylStack.AppHost) |
-| Infrastructure | **HCL** · Terraform · PowerShell | [Deployment](deploy/terraform) |
-
-PostgreSQL stores application data, Valkey provides caching, and RustFS stores files.
+- **[Organizational access](branding/showcase/modules.md#scope)** limits each supervisor’s permissions to the departments they manage.
+- **[Approvals and delegation](branding/showcase/modules.md#approve)** let a colleague act for an approver during a defined period.
+- **[Service levels](branding/showcase/modules.md#service)** set ticket deadlines and escalation rules.
+- **[Reports](branding/showcase/modules.md#reports)** help teams review missed targets and export records.
 
 ## Run locally
+
+**Developer preview.** Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 
 1. Install Git, a [.NET 10 SDK compatible with global.json](global.json), PowerShell 7, Docker with Linux containers, and a supported Node.js LTS with npm matching both client manifests (Node 22.13 or newer). Trust the local HTTPS development certificate where required.
 2. **Prepare PostgreSQL first.** Follow the [database guide](deploy/docker/postgres/README.md) to verify and load the Linux/amd64 archive, or set `DevelopmentTools__BuildPostgres=true` in the AppHost environment for a local build. Existing installations need the migration instructions in that guide.
@@ -72,9 +58,19 @@ Wait for migration and development seeding to finish. Open the endpoints shown b
 
 **First walkthrough.** Open a demo tenant in Dashboard, switch to Arabic and inspect the navigation direction. Open another demo tenant in a separate browser profile and compare branding. Return to Admin to see the operator view.
 
+## Technology
+
+| Layer | Languages and tools | Explore |
+| --- | --- | --- |
+| API and business rules | **C#** · .NET 10 · ASP.NET Core | [Domain modules](src/Modules) |
+| Web applications | **TypeScript** · React · CSS | [Admin](clients/admin) · [Dashboard](clients/dashboard) |
+| Mobile application | **TypeScript** · React Native · Expo | [Mobile client](clients/mobile) |
+| Local development | **C#** · Aspire | [AppHost](src/Host/GhaylStack.AppHost) |
+| Infrastructure | **HCL** · Terraform · PowerShell | [Deployment](deploy/terraform) |
+
 ## Local architecture
 
-![Web and mobile clients, API, database, cache and file storage](branding/showcase/architecture.svg)
+![Web and mobile clients, API, database, cache and file storage](branding/showcase/system.svg)
 
 Aspire coordinates local startup. DbMigrator owns schema changes and seeding. The API checks tenant membership and permissions separately. Keep module dependencies behind contracts.
 
@@ -85,3 +81,8 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 - **PDF on Linux** requires sandboxed Chromium under an unprivileged account. Use the installer above with `install --with-deps chromium` in place of `install chromium`. Compose supplies a seccomp profile. PDF generation on AWS Fargate is currently unsupported.
 - [Contribute a change](CONTRIBUTING.md) or [report a security concern privately](SECURITY.md).
 
+
+
+---
+
+<p align="center">Built in Oman · <a href="LICENSE">MIT license</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party terms</a> · <a href="https://github.com/GhaylStack">GhaylStack on GitHub</a></p>
