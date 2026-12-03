@@ -4,13 +4,31 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">تنزيل النسخة المختبرة</a> · معاينة المطوّرين</p>
+<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip">تنزيل الإصدار 1.0.0</a> · الهاتف تجريبي</p>
 
 <p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a></p>
 
 ![واجهة غَيْل بالعربية](branding/showcase/dash-ar.webp)
 
 [الهوية الداكنة](branding/showcase/brand-dark.webp) · [الهوية الفاتحة](branding/showcase/brand-light.webp) · [الإنجليزية](branding/showcase/dash-en.webp) · [العربية](branding/showcase/dash-ar.webp)
+
+## ما الذي يتضمنه الإصدار 1.0؟
+
+يشمل الإصدار المستقر الخادم ولوحتَي الويب وقالب إنشاء المشاريع. تطبيق الهاتف اختياري وتجريبي إلى حين اختباره على أجهزة فعلية.
+
+| احتياج الفريق | ما يوفّره غَيْل |
+| --- | --- |
+| إدارة المؤسسات | عزل البيانات، وهيكل الأقسام، والصلاحيات، والشعار والألوان لكل مؤسسة |
+| متابعة الخدمة | الموافقات والتفويضات والتذاكر ومهل الخدمة والتصعيد والتقارير |
+| التعاون | المحادثات والملفات والإشعارات |
+| العمليات والتكامل | الفوترة والكتالوج وسجل التدقيق وإشعارات الويب (Webhooks) |
+| التطوير والتشغيل | قالب مشاريع وأداة سطر أوامر محلية وذاكرة تخزين مؤقت ومهام خلفية |
+
+[الوحدات](src/Modules) · [أداة سطر الأوامر](DEVELOPMENT.md) · [فحوصات GitHub](https://github.com/GhaylStack/ghaylstack/actions)
+
+سجّل تقرير قبول النسخة الأساسية **٣٬١١٨ اختبارًا آليًا ناجحًا**، منها ٢٬٤٦٤ للخادم و٢٦٢ للإدارة و٣٧٩ للوحة المؤسسة و١٣ للهاتف. هذه نتائج النسخة الأساسية قبل تعديلات التغليف.
+
+يستخدم غَيْل ‎.NET 11 بدعم قياسي (STS). ينتهي دعم الإصدارين 11 و10 معًا في 14 نوفمبر 2028. راجع [سياسة Microsoft](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core).
 
 ## ما الذي يمكنك تخصيصه في غَيْل؟
 
@@ -52,7 +70,7 @@
 
 اجتازت النسخة `fe9117e` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة. ما زال اختبار التطبيق على أجهزة Android وiPhone فعلية قيد الانتظار.
 
-[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip) · [اختبار التنزيل](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
+[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [اختبار تنزيل النسخة الأساسية](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.

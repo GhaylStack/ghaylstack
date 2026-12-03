@@ -1,5 +1,7 @@
 # Supported configurations and limitations
 
+Version 1.0 covers the server, both web applications and the project template. The optional mobile client is experimental. Device acceptance remains pending. The .NET 11 STS support window ends on 14 November 2028. Apply servicing patches and plan an upgrade before that date.
+
 * PDF generation for invoices and reports requires Windows or a Linux installation that permits sandboxed Chromium. Pin the browser to Microsoft.Playwright in the source. AWS Fargate PDF generation is currently unsupported. Cloud deployment definitions remain available.
 * The two web apps and mobile app use the currencies configured by the installation. The Omani rial is displayed using its ISO code OMR.
 * Store distribution needs platform-specific signing and provisioning. iOS visual and device acceptance requires Apple hardware or an iOS simulator. A successful Android build does not establish iOS readiness. Closed-app remote push delivery requires separately provisioned platform services and end-to-end validation.

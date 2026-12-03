@@ -4,9 +4,29 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
-<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">Download tested ZIP</a> · Developer preview</p>
+<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip">Download v1.0.0</a> · Experimental mobile client</p>
 
 <p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a></p>
+
+[![Arabic workspace with right-to-left navigation](branding/showcase/dash-ar.webp)](README.ar.md)
+
+## What ships in 1.0?
+
+The stable release covers the server, both web applications and the project template. The optional mobile client is experimental pending device testing.
+
+| Team need | Included in GhaylStack |
+| --- | --- |
+| Organizations | Tenant isolation, department permissions, logos and themes |
+| Service delivery | Approvals, delegation, tickets, SLA escalation and reporting |
+| Collaboration | Chat, files and notifications |
+| Operations and integrations | Billing, catalog, audit history and webhooks |
+| Development and runtime | Project template, local CLI, caching and background jobs |
+
+[Modules](src/Modules) · [Local CLI](DEVELOPMENT.md) · [GitHub checks](https://github.com/GhaylStack/ghaylstack/actions)
+
+The baseline acceptance report recorded **3,118 passing automated tests** across the backend (2,464), Admin (262), Dashboard (379) and mobile (13). These counts predate the packaging changes.
+
+GhaylStack targets .NET 11 (STS). Both .NET 11 and .NET 10 reach end of support on November 14, 2028. See [Microsoft’s support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core).
 
 ## One platform, separate workspaces
 
@@ -43,9 +63,9 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 
 All five GitHub workflows passed for `fe9117e`. The archive test generated MyCompany and verified sign-in to both web apps. Physical device testing is pending for Android and iOS.
 
-[Download source](https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip) · [Archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.0.zip) · [Baseline archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47169135881) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47168236414) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
-**Developer preview.** Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
+Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 
 1. Install a [.NET 11 SDK compatible with global.json](global.json), Docker with Linux containers, and a supported Node.js LTS with npm matching both client manifests (Node 22.13 or newer). Trust the local HTTPS development certificate where required.
 2. Aspire builds PostgreSQL 18.7 from the included recipe. Read the [database guide](deploy/docker/postgres/README.md) before moving existing data.

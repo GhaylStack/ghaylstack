@@ -1,6 +1,6 @@
 # GhaylStack
 
-Build enterprise applications in English and Arabic with .NET 11, React and PostgreSQL 18.7. Start with organization permissions, delegated approvals, tickets and service reports. Aspire 17 runs the local services. The Expo mobile client is optional.
+Build enterprise applications in English and Arabic with .NET 11, React and PostgreSQL 18.7. Start with organization permissions, delegated approvals, tickets and service reports. Aspire 17 runs the local services. Version 1.0 covers the server, web applications and template. The optional Expo mobile client is experimental. Physical device acceptance is pending.
 
 ## Create an application
 

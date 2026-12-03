@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+First release of the server, Admin, Dashboard and the .NET project template. The optional Android and iOS client remains experimental. See [supported configurations](KNOWN-LIMITATIONS.md).
 
 The local stack builds PostgreSQL 18.7 from source-controlled instructions. Aspire allocates storage endpoints and captures development mail locally. The template accepts ghaylstack and retains ghayl. Review volume names before moving existing data.
 
