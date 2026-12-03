@@ -1,6 +1,6 @@
 {
     "$schema": "http://json.schemastore.org/template",
-    "author": "GhaylStack (based on fullstackhero)",
+    "author": "GhaylStack",
     "classifications": [
         "WebAPI",
         "Modular Monolith",
@@ -18,7 +18,7 @@
     },
     "identity": "GhaylStack.NET.StarterKit",
     "name": "GhaylStack .NET Starter Kit",
-    "description": "A full-stack starter: modular .NET 11 monolith (VSA, CQRS, multitenancy, Identity, Aspire) + two React 19 apps + Docker/Terraform. Based on fullstackhero/dotnet-starter-kit.",
+    "description": "A full-stack starter: modular .NET 11 monolith (VSA, CQRS, multitenancy, Identity, Aspire) + two React 19 apps + Docker/Terraform.",
     "shortName": ["ghaylstack", "ghayl"],
     "sourceName": "GhaylStack",
     "preferNameDirectory": true,

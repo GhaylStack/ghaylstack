@@ -1,6 +1,10 @@
+## Before deploying
+
+The sample regions are examples. Select your AWS region and publish your own images before applying Terraform. Existing deployments must retain their current registry, image names and region unless deliberately migrating. The example API image name is now `ghaylstack-api`.
+
 # Starter App Stack
 
-Terraform root config for the FullStackHero Starter Kit on AWS. Composes the
+Terraform root config for the GhaylStack Starter Kit on AWS. Composes the
 shared modules in `../../modules`.
 
 What it provisions:

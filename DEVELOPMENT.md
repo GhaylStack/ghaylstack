@@ -5,6 +5,20 @@ Aspire builds PostgreSQL locally. Read the [migration guide](deploy/docker/postg
 
 Start with the commands in the README. The web and .NET Playwright versions match. Install their shared Chromium build with the README command. The application targets .NET 11, EF Core 11.0.0, Aspire 17.0.0 and Finbuckle 10.2.0. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
 
+## The g command
+
+Install the .NET 11 SDK, Git, Node.js with npm and Docker. Check for a shell alias named `g` before installing. The CLI does not modify shell profiles.
+
+```sh
+dotnet tool install --global GhaylStack.CLI
+g doctor
+g new MyCompany
+```
+
+Use `g new` for interactive choices. A named project uses both React clients and Aspire by default. The optional `--mobile` client is experimental. Use `--skip-install` to defer npm installation and `--git false` to skip repository initialization. Follow the generated README to start the application.
+
+To test local packages, pack both projects into one directory and run `bash src/Tools/CLI/smoke.sh /absolute/path/to/packages`.
+
 ## Local CLI
 
 These CLI and packaging commands apply to the starter kit repository. Generated applications omit the CLI and package project. Build the kit source and install the template from your own local package. The CLI accepts an output directory and can add the mobile app. Use a new directory for each run.
@@ -12,7 +26,7 @@ These CLI and packaging commands apply to the starter kit repository. Generated 
 ```sh
 dotnet build src/GhaylStack.slnx -c Release
 dotnet pack templates/GhaylStack.NET.StarterKit.csproj -c Release -o ./nupkgs
-dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.0.nupkg
+dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.1.nupkg
 dotnet src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll new SampleDesk --output ../SampleDesk --mobile --non-interactive --skip-install --git false
 ```
 
@@ -44,7 +58,7 @@ Run these commands from a clean checkout or extracted source archive. Use an emp
 
 ```sh
 dotnet pack templates/GhaylStack.NET.StarterKit.csproj -o ./nupkgs
-dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.0.nupkg
+dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.1.nupkg
 dotnet new ghaylstack -n MyCompany -o ../MyCompany
 ```
 

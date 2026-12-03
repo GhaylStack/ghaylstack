@@ -1,5 +1,11 @@
 # Changelog
 
+## Template 1.0.1 and GhaylStack.CLI 1.0.0
+
+* Create projects with `g new MyCompany`. A named project uses the default web and Aspire options. Run `g new` for interactive choices. The CLI refuses nonempty directories.
+* Remove the obsolete local tool dependency and refresh package, editor and deployment defaults. Existing Terraform users should retain their registry, region and image names until they explicitly migrate.
+* Keep original copyright and license notices in LICENSE. Mobile remains experimental.
+
 ## 1.0.0
 
 First release of the server, Admin, Dashboard and the .NET project template. The optional Android and iOS client remains experimental. See [supported configurations](KNOWN-LIMITATIONS.md).

@@ -27,7 +27,7 @@ internal static partial class ProjectNameValidator
         if (name.Contains("..", StringComparison.Ordinal))
             return "Project name cannot contain consecutive dots.";
 
-        if (FshConstants.ReservedNames.Contains(name))
+        if (GhaylConstants.ReservedNames.Contains(name))
             return $"'{name}' is a reserved name and cannot be used.";
 
         // Check for C# reserved keywords (common ones)

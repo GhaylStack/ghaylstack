@@ -18,7 +18,7 @@
     <PackageType>Template</PackageType>
     <PackageId>GhaylStack.NET.StarterKit</PackageId>
     <Title>GhaylStack .NET Starter Kit</Title>
-    <PackageVersion>1.0.0</PackageVersion>
+    <PackageVersion>1.0.1</PackageVersion>
     <Authors>GhaylStack</Authors>
     <Company>GhaylStack</Company>
     <Description>A .NET 11 project template for enterprise applications in Arabic and English, with React, Aspire, PostgreSQL, organizational permissions, approvals and tickets.</Description>
