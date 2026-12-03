@@ -1,7 +1,16 @@
 ---
 name: Feature proposal
-about: Describe a use case and its acceptance criteria
+about: Explain a workflow and how to verify the improvement
 ---
-## User need
 
-## Proposed behavior and acceptance criteria
+## Who needs this?
+
+Describe the task, current behavior and any workaround using a fictional example.
+
+## Proposed behavior
+
+Which client and roles are affected? Describe organizational scope and language needs where relevant.
+
+## Acceptance criteria
+
+Give an example of the starting conditions, the action and the observable result.

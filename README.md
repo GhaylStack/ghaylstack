@@ -1,13 +1,30 @@
-# GhaylStack
+<p align="center"><img src="branding/logos/ghaylstack-mark.svg" width="88" alt="GhaylStack"></p>
+<h1 align="center">GhaylStack · غَيْل</h1>
 
-GhaylStack is a modular .NET platform with an operator console, a tenant dashboard and an optional Android and iOS client. Modules cover identity, tenants, organizational scope, approvals and delegations, tickets and service levels, billing, catalog, files, chat, notifications, auditing and reports. The web clients support Arabic, English and Portuguese, right-to-left layouts and tenant branding.
+<p align="center"><strong>Build multilingual enterprise applications with .NET 10</strong><br>Made in Oman · English · العربية · Português</p>
 
+<p align="center"><a href="README.ar.md">الدليل العربي</a> · <a href="#run-locally">Quick start</a> · <a href="DEVELOPMENT.md">CLI and tests</a> · <a href="clients/mobile/README.md">Mobile</a> · <a href="KNOWN-LIMITATIONS.md">Limitations</a></p>
 
-For PostgreSQL, first load the reviewed Linux/amd64 image (or enable `DevelopmentTools__BuildPostgres=true` for a local source build). See [setup and migration](deploy/docker/postgres/README.md).
+GhaylStack is a modular starter kit for teams building software across organizations and departments. Start with identity, tenant settings, approvals and service tracking. Add the rules specific to your application.
 
-## Local development
+**Preview.** The first public release is in preparation. This guide runs a source checkout. See the [MIT license](LICENSE) and [third-party terms](THIRD-PARTY-NOTICES.md) before redistribution.
 
-Install Git, a .NET 10 SDK that satisfies global.json, Docker with Linux containers, and Node.js with npm. Use a current Node LTS compatible with the engines declared in each client. Run these commands from the repository root.
+## Explore the product
+
+| Workspace | What you can do |
+| --- | --- |
+| Admin | Manage tenants, platform access and configuration. |
+| Dashboard | Model departments, assign permissions, route approvals, delegate decisions and track service deadlines. |
+| Shared services | Use files, chat, notifications, audit records, billing, catalog and reports across workflows. |
+| Optional mobile app | Connect to a tenant from a device. See [native build and signing requirements](clients/mobile/README.md). |
+
+Both web clients support English, Arabic and Portuguese. Arabic uses a right-to-left layout. Each tenant can apply its own visual identity.
+
+## Run locally
+
+1. Install Git, a [.NET 10 SDK compatible with global.json](global.json), PowerShell 7, Docker with Linux containers, and a supported Node.js LTS with npm matching both client manifests (Node 22.13 or newer). Trust the local HTTPS development certificate where required.
+2. **Prepare PostgreSQL first.** Follow the [database guide](deploy/docker/postgres/README.md) to verify and load the Linux/amd64 archive, or set `DevelopmentTools__BuildPostgres=true` in the AppHost environment for a local build. Existing installations need the migration instructions in that guide.
+3. Start Docker and run the following from the repository root.
 
 ```sh
 npm ci --prefix clients/admin
@@ -17,8 +34,28 @@ pwsh src/Host/GhaylStack.Api/bin/Release/net10.0/playwright.ps1 install chromium
 dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile https
 ```
 
-Trust your local ASP.NET development certificate where required. Docker supplies PostgreSQL, Valkey and RustFS. The AppHost runs the migrator and development seeder before starting the API. Use the development account picker to enter the operator console or a demonstration tenant. Admin uses port 5173 and Dashboard uses 5174. Use separate browser profiles to compare tenant branding. Demo accounts belong in isolated development environments.
+Wait for migration and development seeding to finish. Open the endpoints shown by Aspire. Admin defaults to port **5173** and Dashboard to **5174**. Use the demo account picker only in an isolated development environment.
 
-For Linux PDF support install the pinned browser and its OS dependencies using `pwsh .../playwright.ps1 install --with-deps chromium`. Run as an unprivileged user with Chromium sandbox support. Docker Compose uses the supplied seccomp profile. PDF on AWS Fargate is currently unsupported.
+**First walkthrough.** Open a demo tenant in Dashboard, switch to Arabic and inspect the navigation direction. Open another demo tenant in a separate browser profile and compare branding. Return to Admin to see the operator view.
 
-[Arabic guide](README.ar.md) · [Developer setup, CLI and verification](DEVELOPMENT.md) · [Mobile setup](clients/mobile/README.md) · [Known limitations](KNOWN-LIMITATIONS.md) · [License](LICENSE) · [Dependency notices](THIRD-PARTY-NOTICES.md)
+## Local architecture
+
+```mermaid
+flowchart TD
+  A[Admin] --> API[ASP.NET Core API]
+  D[Dashboard] --> API
+  M[Optional mobile client] --> API
+  API --> DB[PostgreSQL]
+  API --> V[Valkey]
+  API --> S[RustFS]
+  B[DbMigrator] --> DB
+```
+
+Aspire coordinates local startup. DbMigrator owns schema changes and seeding. The API checks tenant membership and permissions separately. Keep module dependencies behind contracts.
+
+## Next steps
+
+- [Generate a project or run the test suites](DEVELOPMENT.md). Include mobile with `--mobile`.
+- [Configure an emulator and optional push delivery](clients/mobile/README.md). Validate iOS separately on Apple tooling.
+- **PDF on Linux** requires sandboxed Chromium under an unprivileged account. Use the installer above with `install --with-deps chromium` in place of `install chromium`. Compose supplies a seccomp profile. PDF generation on AWS Fargate is currently unsupported.
+- [Contribute a change](CONTRIBUTING.md) or [report a security concern privately](SECURITY.md).

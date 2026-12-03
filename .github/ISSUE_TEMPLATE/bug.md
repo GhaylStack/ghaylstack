@@ -1,11 +1,23 @@
 ---
 name: Bug report
-about: Report a reproducible product problem
+about: Describe a reproducible problem using synthetic data
 ---
-## Affected version and platform
 
-## Reproduction steps using synthetic data
+For suspected vulnerabilities, follow SECURITY.md privately. Remove secrets and personal or customer data.
 
-## Expected and actual result
+## Environment
 
-Report vulnerabilities privately according to SECURITY.md.
+Version or commit, client, platform, language and relevant configuration.
+
+## Steps to reproduce
+
+1.
+2.
+
+## Expected result
+
+## Actual result
+
+## Additional evidence
+
+Optional sanitized screenshots or a minimal example.
