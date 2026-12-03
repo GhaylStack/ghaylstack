@@ -43,6 +43,39 @@ jobs:
           dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.*.nupkg
           dotnet new ghaylstack -n MyCompany -o "$RUNNER_TEMP/MyCompany"
           dotnet build "$RUNNER_TEMP/MyCompany/src/MyCompany.slnx" -c Release
+
+  archive-runtime:
+    # Keep the template build and its duplicate SDK outputs off the Docker runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Download and verify the exact source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/zipball/$GITHUB_SHA" > "$RUNNER_TEMP/source.zip"
+          python3 .github/scripts/verify_archive.py "$RUNNER_TEMP/source.zip"
+      - name: Extract a second verified copy outside Git
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/unpacked"
+          mv "$RUNNER_TEMP"/unpacked/* "$RUNNER_TEMP/ghaylstack"
+          cd "$RUNNER_TEMP/ghaylstack"
+          test ! -e .git
+          npm ci --prefix clients/admin
+          npm ci --prefix clients/dashboard
+          npm exec --prefix clients/admin -- playwright install chromium
+          df -h "$RUNNER_TEMP"
       - name: Start a fresh database and sign in to both applications
         env:
           ASPIRE_DASHBOARD_BROWSER_DISABLED: 'true'
@@ -58,9 +91,13 @@ jobs:
           dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https > "$RUNNER_TEMP/host.log" 2>&1 &
           host=$!
           trap 'kill "$host" 2>/dev/null || true' EXIT
-          for attempt in {1..180}; do
-            if (( attempt % 24 == 0 )); then
+          for attempt in {1..150}; do
+            if (( attempt % 12 == 0 )); then
               df -h "$RUNNER_TEMP"
+              if (( $(df --output=avail -k "$RUNNER_TEMP" | tail -1) < 524288 )); then
+                echo "Insufficient runner disk space"
+                exit 1
+              fi
               docker ps -a --format '{{.Names}} {{.Status}}'
               # Report resource states only. Raw AppHost output can include private dashboard links.
               if timeout 30s dnx Aspire.Cli@17.0.0 --yes -- describe --non-interactive --format json > "$RUNNER_TEMP/states.json" 2>/dev/null; then

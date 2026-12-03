@@ -293,9 +293,20 @@ jobs:
 
       - name: Enforce coverage floor
         run: |
-          LINE=$(grep -oP 'Line coverage:\s*\K[0-9.]+' coverage-report/Summary.txt | head -1)
-          echo "Line coverage: ${LINE}% (floor: ${MIN_LINE}%)"
-          awk "BEGIN { exit !(${LINE} >= ${MIN_LINE}) }" || { echo "::error::Line coverage ${LINE}% is below the ${MIN_LINE}% floor"; exit 1; }
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("coverage-report/Cobertura.xml").getroot()
+          total = int(root.attrib["lines-valid"])
+          covered = int(root.attrib["lines-covered"])
+          floor = int(os.environ["MIN_LINE"])
+          if not 0 < total or not 0 <= covered <= total:
+              raise SystemExit("Missing or inconsistent coverage. Check assembly filters.")
+          print(f"Line coverage {covered}/{total} = {100 * covered / total:.4f}% (floor {floor}%)")
+          if 100 * covered < floor * total:
+              raise SystemExit("Line coverage below the required floor")
+          PY
 
   publish-dev-containers:
     name: Publish Dev Containers
