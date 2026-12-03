@@ -23,7 +23,7 @@
 		<!-- Docs -->
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<NoWarn>$(NoWarn);CS1591;MSG0005;CA1054;CA1056</NoWarn>
-		<!-- AV0029/AV0030 (Asp.Versioning 10.2+): advisories toward AddApiVersioning().AddOpenApi(). FSH deliberately registers one
+		<!-- AV0029/AV0030 (Asp.Versioning 10.2+): advisories toward AddApiVersioning().AddOpenApi(). GhaylStack deliberately registers one
 		     AddOpenApi(groupName) document per version (Web/OpenApi/Extensions.cs); also fires inside the OpenApi source-generated file. -->
 		<NoWarn>$(NoWarn);AV0029;AV0030</NoWarn>
 		<!-- Suppress warning about missing XML docs -->
@@ -45,15 +45,15 @@
 
 	<PropertyGroup>
 		<!-- Default NuGet metadata -->
-		<Authors>GhaylStack (based on fullstackhero)</Authors>
+		<Authors>GhaylStack</Authors>
 		<Company>GhaylStack</Company>
 		<Version>10.0.0</Version>
 		<RepositoryUrl>https://github.com/ghaylstack/ghaylstack</RepositoryUrl>
-		<PackageTags>GhaylStack;FullStackHero;Modular;CQRS;VerticalSlice;DotNet;CleanArchitecture</PackageTags>
+		<PackageTags>GhaylStack;Modular;CQRS;VerticalSlice;DotNet;CleanArchitecture</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
-		<PackageProjectUrl>https://ghaylstack.net</PackageProjectUrl>
-		<Description>GhaylStack - A production-ready modular .NET framework for building enterprise applications. Based on fullstackhero/dotnet-starter-kit.</Description>
+		<PackageProjectUrl>https://ghaylstack.github.io/</PackageProjectUrl>
+		<Description>GhaylStack - A production-ready modular .NET framework for building enterprise applications.</Description>
 		<!--
 		  Distribution model = SOURCE OWNERSHIP. Only TWO packages ship to NuGet.org:
 		  GhaylStack.NET.StarterKit (template, in templates/) and GhaylStack.CLI

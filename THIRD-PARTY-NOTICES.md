@@ -1,10 +1,10 @@
 # Third-party notices
 
-The root LICENSE applies to the original starter and to GhaylStack contributions for which the project holds the rights. The FullStackHero copyright and MIT permission notice remain in that file. Dependency publishers retain their rights. Repackaging libraries, browser binaries, typefaces or container layers carries the terms of those particular components.
+The root LICENSE applies to the original starter and to GhaylStack contributions for which the project holds the rights. The original copyright and MIT permission notice remain in that file. Dependency publishers retain their rights. Repackaging libraries, browser binaries, typefaces or container layers carries the terms of those particular components.
 
 ## Components shipped in the source tree
 
-- FullStackHero .NET Starter Kit, its authors and contributors. The inherited source is provided under MIT. See [LICENSE](LICENSE).
+- The original starter code and contributions are covered by the notices in [LICENSE](LICENSE).
 - Tajawal font, the Tajawal Project Authors. Keep the SIL Open Font License with the mobile font files and embedded report fonts. See [Tajawal font license](licenses/Tajawal-OFL.txt).
 - Mobile navigation icons retain the upstream notices included with the assets. See [navigation icon license](licenses/mobile-navigation-LICENSE).
 - The web clients bundle Tajawal and use Lucide icons from the npm lockfiles. The default HTML requests Figtree, Outfit and JetBrains Mono from Google Fonts. Keep the Lucide notices alongside distributed builds.

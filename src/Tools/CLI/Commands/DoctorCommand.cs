@@ -9,20 +9,20 @@ public sealed class DoctorCommand : AsyncCommand
 {
     public override async Task<int> ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        AnsiConsole.MarkupLine($"[bold {FshConstants.AccentColor}]GhaylStack Doctor[/] — checking your development environment");
+        AnsiConsole.MarkupLine($"[bold {GhaylConstants.AccentColor}]GhaylStack Doctor[/] — checking your development environment");
         AnsiConsole.WriteLine();
 
         var checks = new List<DoctorCheck>();
 
         await AnsiConsole.Status()
             .Spinner(Spinner.Known.Dots)
-            .SpinnerStyle(Style.Parse(FshConstants.AccentColor))
+            .SpinnerStyle(Style.Parse(GhaylConstants.AccentColor))
             .StartAsync("Running checks...", async _ =>
             {
                 checks.Add(await CheckDotNetSdkAsync(cancellationToken).ConfigureAwait(false));
                 checks.Add(await CheckGitAsync(cancellationToken).ConfigureAwait(false));
                 checks.Add(await CheckDockerAsync(cancellationToken).ConfigureAwait(false));
-                checks.Add(await CheckFshTemplateAsync(cancellationToken).ConfigureAwait(false));
+                checks.Add(await CheckGhaylTemplateAsync(cancellationToken).ConfigureAwait(false));
                 checks.Add(CheckPorts());
             }).ConfigureAwait(false);
 
@@ -37,9 +37,9 @@ public sealed class DoctorCommand : AsyncCommand
         {
             string statusMarkup = check.Status switch
             {
-                CheckStatus.Pass => $"[{FshConstants.SuccessColor}]PASS[/]",
-                CheckStatus.Warn => $"[{FshConstants.WarningColor}]WARN[/]",
-                CheckStatus.Fail => $"[{FshConstants.ErrorColor}]FAIL[/]",
+                CheckStatus.Pass => $"[{GhaylConstants.SuccessColor}]PASS[/]",
+                CheckStatus.Warn => $"[{GhaylConstants.WarningColor}]WARN[/]",
+                CheckStatus.Fail => $"[{GhaylConstants.ErrorColor}]FAIL[/]",
                 _ => "[dim]?[/]"
             };
 
@@ -54,15 +54,15 @@ public sealed class DoctorCommand : AsyncCommand
 
         if (!hasFailures && !hasWarnings)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.SuccessColor}]All checks passed. You're ready to go![/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.SuccessColor}]All checks passed. You're ready to go![/]");
         }
         else if (hasFailures)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.ErrorColor}]Some required tools are missing. Install them before continuing.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Some required tools are missing. Install them before continuing.[/]");
         }
         else
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.WarningColor}]Some optional checks need attention. See details above.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Some optional checks need attention. See details above.[/]");
         }
 
         return hasFailures ? 1 : 0;
@@ -109,14 +109,14 @@ public sealed class DoctorCommand : AsyncCommand
         return new("Docker", CheckStatus.Pass, version.Split('\n')[0]);
     }
 
-    private static async Task<DoctorCheck> CheckFshTemplateAsync(CancellationToken cancellationToken)
+    private static async Task<DoctorCheck> CheckGhaylTemplateAsync(CancellationToken cancellationToken)
     {
         string? version = await NuGetClient.GetInstalledTemplateVersionAsync(cancellationToken)
             .ConfigureAwait(false);
 
         if (version is null)
             return new("GhaylStack Template", CheckStatus.Warn,
-                $"Not installed. Run: dotnet new install {FshConstants.TemplatePackageId}");
+                $"Not installed. Run: dotnet new install {GhaylConstants.TemplatePackageId}");
 
         string detail = char.IsDigit(version[0]) ? $"v{version}" : version;
         return new("GhaylStack Template", CheckStatus.Pass, detail);
@@ -124,7 +124,7 @@ public sealed class DoctorCommand : AsyncCommand
 
     private static DoctorCheck CheckPorts()
     {
-        int[] ports = [FshConstants.ApiHttpPort, FshConstants.ApiHttpsPort, FshConstants.AspireDashboardPort];
+        int[] ports = [GhaylConstants.ApiHttpPort, GhaylConstants.ApiHttpsPort, GhaylConstants.AspireDashboardPort];
         var inUse = new List<int>();
 
         TcpConnectionInformation[] connections;

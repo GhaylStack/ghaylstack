@@ -32,7 +32,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         [CommandOption("--mobile")]
         public bool Mobile { get; init; }
 
-        [Description("Skip 'npm install' for the React apps after scaffolding.")]
+        [Description("Skip 'npm ci' for the React apps after scaffolding.")]
         [CommandOption("--skip-install")]
         [DefaultValue(false)]
         public bool SkipInstall { get; init; }
@@ -65,7 +65,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         string? validationError = ProjectNameValidator.Validate(name);
         if (validationError is not null)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.ErrorColor}]{validationError.EscapeMarkup()}[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]{validationError.EscapeMarkup()}[/]");
             return 1;
         }
 
@@ -74,23 +74,15 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         bool frontend = await ResolveFrontendAsync(settings, cancellationToken).ConfigureAwait(false);
 
 
-        string output = settings.Output ?? Path.GetFullPath(name);
+        string output = Path.GetFullPath(settings.Output ?? name);
 
         // 2. Check for existing directory
         if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.WarningColor}]Directory '{output}' already exists and is not empty.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Directory '{output}' already exists and is not empty.[/]");
 
-            if (settings.NonInteractive)
-            {
-                AnsiConsole.MarkupLine($"[{FshConstants.ErrorColor}]Use --output to specify a different directory, or delete the existing one.[/]");
-                return 1;
-            }
-
-            bool overwrite = await new ConfirmationPrompt("Overwrite existing directory?") { DefaultValue = false }
-                .ShowAsync(AnsiConsole.Console, cancellationToken).ConfigureAwait(false);
-
-            if (!overwrite) return 1;
+            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Choose a new directory with --output.[/]");
+            return 1;
         }
 
         // 3. Print summary
@@ -98,7 +90,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
 
         if (settings.DryRun)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.DimColor}]Dry run — no files were created.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.DimColor}]Dry run — no files were created.[/]");
             return 0;
         }
 
@@ -110,7 +102,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         int result = await ScaffoldProjectAsync(name, aspire, frontend, settings.Mobile, output, cancellationToken).ConfigureAwait(false);
         if (result != 0)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.ErrorColor}]Scaffolding failed. Check the output above for errors.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Scaffolding failed. Check the output above for errors.[/]");
             return 1;
         }
 
@@ -118,7 +110,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         GenerateDevSecrets(name, output);
         bool dockerEnvReady = GenerateDockerEnv(output);
 
-        // 7. Install frontend dependencies (npm install in both React apps)
+        // 7. Install frontend dependencies (npm ci in both React apps)
         if (frontend && !settings.SkipInstall)
         {
             await InstallFrontendAsync(output, cancellationToken).ConfigureAwait(false);
@@ -134,14 +126,14 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         await CheckForUpdatesAsync(cancellationToken).ConfigureAwait(false);
 
         // 10. Print next steps
-        PrintNextSteps(name, aspire, frontend, settings.Mobile, settings.SkipInstall, dockerEnvReady);
+        PrintNextSteps(name, output, aspire, frontend, settings.Mobile, settings.SkipInstall, dockerEnvReady);
 
         return 0;
     }
 
     private static void PrintBanner()
     {
-        AnsiConsole.Write(new FigletText("ghayl").Color(Color.DodgerBlue1));
+        AnsiConsole.Write(new FigletText("Ghayl").Color(Color.DodgerBlue1));
         AnsiConsole.MarkupLine("[bold]GhaylStack .NET Starter Kit[/]");
         AnsiConsole.WriteLine();
     }
@@ -151,9 +143,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         if (settings.Name is not null) return settings.Name;
 
         if (settings.NonInteractive)
-            throw new InvalidOperationException("Project name is required in non-interactive mode. Pass it as: ghayl new <name>");
+            throw new InvalidOperationException("Project name is required in non-interactive mode. Pass it as: g new <name>");
 
-        return await new TextPrompt<string>($"[{FshConstants.AccentColor}]Project name:[/]")
+        return await new TextPrompt<string>($"[{GhaylConstants.AccentColor}]Project name:[/]")
             .Validate(input =>
             {
                 string? error = ProjectNameValidator.Validate(input);
@@ -167,9 +159,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
     private static async Task<bool> ResolveAspireAsync(Settings settings, CancellationToken cancellationToken)
     {
         if (settings.NoAspire) return false;
-        if (settings.NonInteractive) return true;
+        if (settings.NonInteractive || settings.Name is not null) return true;
 
-        return await new ConfirmationPrompt($"[{FshConstants.AccentColor}]Include .NET Aspire AppHost?[/]")
+        return await new ConfirmationPrompt($"[{GhaylConstants.AccentColor}]Include .NET Aspire AppHost?[/]")
             { DefaultValue = true }
             .ShowAsync(AnsiConsole.Console, cancellationToken).ConfigureAwait(false);
     }
@@ -177,9 +169,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
     private static async Task<bool> ResolveFrontendAsync(Settings settings, CancellationToken cancellationToken)
     {
         if (settings.NoFrontend) return false;
-        if (settings.NonInteractive) return true;
+        if (settings.NonInteractive || settings.Name is not null) return true;
 
-        return await new ConfirmationPrompt($"[{FshConstants.AccentColor}]Include the React admin + dashboard apps?[/]")
+        return await new ConfirmationPrompt($"[{GhaylConstants.AccentColor}]Include the React admin + dashboard apps?[/]")
             { DefaultValue = true }
             .ShowAsync(AnsiConsole.Console, cancellationToken).ConfigureAwait(false);
     }
@@ -190,30 +182,27 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
 
         string mode = dryRun ? " [yellow](dry run)[/]" : "";
         AnsiConsole.MarkupLine($"[bold]Creating project:[/] {name.EscapeMarkup()}{mode}");
-        AnsiConsole.MarkupLine($"  [{FshConstants.DimColor}]Aspire:[/]    {(aspire ? "yes" : "no")}");
-        AnsiConsole.MarkupLine($"  [{FshConstants.DimColor}]Frontend:[/]  {(frontend ? "yes (admin + dashboard)" : "no")}");
-        AnsiConsole.MarkupLine($"  [{FshConstants.DimColor}]Output:[/]    {output.EscapeMarkup()}");
+        AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Aspire:[/]    {(aspire ? "yes" : "no")}");
+        AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Frontend:[/]  {(frontend ? "yes (admin + dashboard)" : "no")}");
+        AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Output:[/]    {output.EscapeMarkup()}");
         AnsiConsole.WriteLine();
     }
 
     private static async Task<bool> EnsureTemplateInstalledAsync(CancellationToken cancellationToken)
     {
         // Keep newer templates and local folder installations intact.
-        string cliVersion = CliVersion.Current;
+        const string minimumTemplate = "1.0.1";
         string? installed = await NuGetClient.GetInstalledTemplateVersionAsync(cancellationToken)
             .ConfigureAwait(false);
 
         if (installed == "local") return true;
-        if (installed is not null && !VersionComparer.IsNewer(cliVersion, installed)) return true;
+        if (installed is not null && !VersionComparer.IsNewer(minimumTemplate, installed)) return true;
 
-        bool pinnable = cliVersion.Length > 0 && char.IsDigit(cliVersion[0]);
-        string package = pinnable
-            ? $"{FshConstants.TemplatePackageId}::{cliVersion}"
-            : FshConstants.TemplatePackageId;
+        string package = $"{GhaylConstants.TemplatePackageId}@{minimumTemplate}";
 
         AnsiConsole.MarkupLine(installed is null
-            ? $"[{FshConstants.WarningColor}]GhaylStack template not found. Installing {package.EscapeMarkup()}...[/]"
-            : $"[{FshConstants.WarningColor}]GhaylStack template v{installed.EscapeMarkup()} is older than this CLI. Installing {package.EscapeMarkup()}...[/]");
+            ? $"[{GhaylConstants.WarningColor}]GhaylStack template not found. Installing {package.EscapeMarkup()}...[/]"
+            : $"[{GhaylConstants.WarningColor}]GhaylStack template v{installed.EscapeMarkup()} is older than this CLI. Installing {package.EscapeMarkup()}...[/]");
 
         await ProcessRunner.RunAsync("dotnet", $"new install {package}", cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -222,11 +211,11 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         string? nowInstalled = await NuGetClient.GetInstalledTemplateVersionAsync(cancellationToken)
             .ConfigureAwait(false);
         bool ok = nowInstalled is not null
-            && (nowInstalled == "local" || !VersionComparer.IsNewer(cliVersion, nowInstalled));
+            && (nowInstalled == "local" || !VersionComparer.IsNewer(minimumTemplate, nowInstalled));
 
         if (!ok)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.ErrorColor}]Failed to install the template. Run manually:[/] dotnet new install {package.EscapeMarkup()}");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Failed to install the template. Run manually:[/] dotnet new install {package.EscapeMarkup()}");
         }
 
         return ok;
@@ -237,33 +226,24 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
     {
         (int exitCode, string log) = await AnsiConsole.Status()
             .Spinner(Spinner.Known.Dots)
-            .SpinnerStyle(Style.Parse(FshConstants.AccentColor))
+            .SpinnerStyle(Style.Parse(GhaylConstants.AccentColor))
             .StartAsync("Scaffolding project...", async _ =>
             {
                 string aspireFlag = aspire ? "true" : "false";
                 string frontendFlag = frontend ? "true" : "false";
-                string args = $"new {FshConstants.TemplateShortName} -n {name} -o \"{output}\" --aspire {aspireFlag} --frontend {frontendFlag}{(mobile ? " --mobile true" : string.Empty)} --force";
-                string dotnetNewOutput = (await ProcessRunner.RunQuietAsync("dotnet", args, cancellationToken)
-                    .ConfigureAwait(false)).output;
-
-                // dotnet new may return non-zero due to workload warnings even on success.
-                // Verify by checking if the output directory was populated.
-                string slnxPath = Path.Combine(output, "src", $"{name}.slnx");
-                if (File.Exists(slnxPath))
-                    return (0, dotnetNewOutput);
-
-                // Fallback: check if any .slnx exists (template may have different naming)
-                bool anySolution = Directory.Exists(Path.Combine(output, "src"))
-                    && Directory.GetFiles(Path.Combine(output, "src"), "*.slnx").Length > 0;
-
-                return (anySolution ? 0 : 1, dotnetNewOutput);
+                string args = $"new {GhaylConstants.TemplateShortName} -n {name} -o \"{output}\" --aspire {aspireFlag} --frontend {frontendFlag}{(mobile ? " --mobile true" : string.Empty)} --skipRestore true";
+                var result = await ProcessRunner.RunQuietAsync("dotnet", args, cancellationToken).ConfigureAwait(false);
+                if (result.exitCode != 0) return result;
+                return File.Exists(Path.Combine(output, "src", $"{name}.slnx"))
+                    ? result
+                    : (1, "The expected solution was not generated.");
             }).ConfigureAwait(false);
 
         if (exitCode != 0 && log.Length > 0)
         {
             // The scaffold runs quietly; on failure show what dotnet new said.
             foreach (string line in log.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                AnsiConsole.MarkupLine($"  [{FshConstants.ErrorColor}]{line.TrimEnd().EscapeMarkup()}[/]");
+                AnsiConsole.MarkupLine($"  [{GhaylConstants.ErrorColor}]{line.TrimEnd().EscapeMarkup()}[/]");
         }
 
         return exitCode;
@@ -276,7 +256,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
 
         await AnsiConsole.Status()
             .Spinner(Spinner.Known.Dots)
-            .SpinnerStyle(Style.Parse(FshConstants.AccentColor))
+            .SpinnerStyle(Style.Parse(GhaylConstants.AccentColor))
             .StartAsync("Initializing git repository...", async _ =>
             {
                 await ProcessRunner.RunAsync("git", "init", output, showOutput: false, cancellationToken: cancellationToken)
@@ -301,19 +281,19 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
 
             await AnsiConsole.Status()
                 .Spinner(Spinner.Known.Dots)
-                .SpinnerStyle(Style.Parse(FshConstants.AccentColor))
-                .StartAsync($"Installing {app} dependencies (npm install)...", async _ =>
+                .SpinnerStyle(Style.Parse(GhaylConstants.AccentColor))
+                .StartAsync($"Installing {app} dependencies (npm ci)...", async _ =>
                 {
                     try
                     {
-                        int code = await RunNpmAsync("install --no-audit --no-fund", appDir, cancellationToken)
+                        int code = await RunNpmAsync("ci --no-audit --no-fund", appDir, cancellationToken)
                             .ConfigureAwait(false);
                         if (code != 0)
-                            AnsiConsole.MarkupLine($"[{FshConstants.WarningColor}]npm install failed for clients/{app}. Run it manually before 'npm run dev'.[/]");
+                            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]npm ci failed for clients/{app}. Run it manually before 'npm run dev'.[/]");
                     }
                     catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException)
                     {
-                        AnsiConsole.MarkupLine($"[{FshConstants.WarningColor}]npm not found — skipped clients/{app}. Install Node.js, then run 'npm install' there.[/]");
+                        AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]npm not found — skipped clients/{app}. Install Node.js, then run 'npm ci' there.[/]");
                     }
                 }).ConfigureAwait(false);
         }
@@ -335,7 +315,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         string appsettingsDev = Path.Combine(output, "src", "Host", $"{name}.Api", "appsettings.Development.json");
         if (!File.Exists(appsettingsDev)) return;
 
-        const string placeholder = "fsh-dev-only-do-not-use-in-prod-32+chars-min";
+        const string placeholder = "ghayl-dev-only-do-not-use-in-prod-32+chars-min";
         string content = File.ReadAllText(appsettingsDev);
         if (!content.Contains(placeholder, StringComparison.Ordinal)) return;
 
@@ -418,15 +398,15 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         try
         {
             string? latest = await NuGetClient.GetLatestVersionAsync(
-                FshConstants.CliPackageId, cancellationToken).ConfigureAwait(false);
+                GhaylConstants.CliPackageId, cancellationToken).ConfigureAwait(false);
 
             string currentVersion = typeof(NewCommand).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
             if (VersionComparer.IsNewer(latest, currentVersion))
             {
                 AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine($"[{FshConstants.WarningColor}]A newer version of GhaylStack CLI is available: {latest} (current: {currentVersion})[/]");
-                AnsiConsole.MarkupLine($"[{FshConstants.DimColor}]Run 'ghayl update' to upgrade.[/]");
+                AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]A newer version of GhaylStack CLI is available: {latest} (current: {currentVersion})[/]");
+                AnsiConsole.MarkupLine($"[{GhaylConstants.DimColor}]Run 'g update' to upgrade.[/]");
             }
         }
         catch
@@ -435,25 +415,25 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         }
     }
 
-    private static void PrintNextSteps(string name, bool aspire, bool frontend, bool mobile, bool skipInstall, bool dockerEnvReady)
+    private static void PrintNextSteps(string name, string output, bool aspire, bool frontend, bool mobile, bool skipInstall, bool dockerEnvReady)
     {
         AnsiConsole.WriteLine();
-        AnsiConsole.Write(new Rule($"[{FshConstants.SuccessColor}]Project created successfully![/]").RuleStyle(FshConstants.SuccessColor));
+        AnsiConsole.Write(new Rule($"[{GhaylConstants.SuccessColor}]Project created successfully![/]").RuleStyle(GhaylConstants.SuccessColor));
         AnsiConsole.WriteLine();
 
         string runProject = aspire
             ? $"src/Host/{name}.AppHost"
             : $"src/Host/{name}.Api";
 
-        var tree = new Tree($"[bold {FshConstants.AccentColor}]Next Steps[/]");
-        tree.AddNode($"[bold]cd[/] {name.EscapeMarkup()}");
+        var tree = new Tree($"[bold {GhaylConstants.AccentColor}]Next Steps[/]");
+        tree.AddNode($"[bold]cd[/] \"{output.EscapeMarkup()}\"");
         tree.AddNode($"[bold]dotnet run[/] --project {runProject.EscapeMarkup()}");
 
         if (aspire)
         {
-            tree.AddNode($"[{FshConstants.DimColor}]Aspire dashboard:[/] https://localhost:{FshConstants.AspireDashboardPort}");
+            tree.AddNode("Open the dashboard URL printed by Aspire.");
             if (frontend)
-                tree.AddNode($"[{FshConstants.DimColor}]Aspire launches the admin + dashboard apps automatically.[/]");
+                tree.AddNode($"[{GhaylConstants.DimColor}]Aspire launches the admin + dashboard apps automatically.[/]");
         }
         else if (frontend)
         {
@@ -462,15 +442,13 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         }
 
         if (frontend && skipInstall)
-            tree.AddNode($"[{FshConstants.WarningColor}]Run 'npm install' in clients/admin and clients/dashboard first.[/]");
+            tree.AddNode($"[{GhaylConstants.WarningColor}]Run 'npm ci' in clients/admin and clients/dashboard first.[/]");
 
-        tree.AddNode($"[{FshConstants.DimColor}]API docs:[/]         https://localhost:{FshConstants.ApiHttpsPort}/scalar");
-        tree.AddNode($"[{FshConstants.DimColor}]Health check:[/]     https://localhost:{FshConstants.ApiHttpsPort}/health/live");
 
         if (dockerEnvReady)
-            tree.AddNode($"[{FshConstants.DimColor}]Self-host:[/]        cd deploy/docker && docker compose up -d --build  [{FshConstants.DimColor}](secrets pre-generated in .env)[/]");
+            tree.AddNode($"[{GhaylConstants.DimColor}]Self-host:[/]        cd deploy/docker && docker compose up -d --build  [{GhaylConstants.DimColor}](secrets pre-generated in .env)[/]");
 
-        tree.AddNode($"[{FshConstants.DimColor}]Documentation:[/]    {FshConstants.DocsUrl}");
+        tree.AddNode($"[{GhaylConstants.DimColor}]Documentation:[/]    {GhaylConstants.DocsUrl}");
 
         if (mobile)
             tree.AddNode("Mobile: cd clients/mobile, set EXPO_PUBLIC_API_URL, then npm ci and npm start");

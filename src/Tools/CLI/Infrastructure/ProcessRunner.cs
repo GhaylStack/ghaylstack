@@ -37,11 +37,11 @@ internal static class ProcessRunner
         });
 
         Task outputTask = showOutput
-            ? StreamOutputAsync(process.StandardOutput, FshConstants.DimColor)
+            ? StreamOutputAsync(process.StandardOutput, GhaylConstants.DimColor)
             : process.StandardOutput.ReadToEndAsync(cancellationToken);
 
         Task errorTask = showOutput
-            ? StreamOutputAsync(process.StandardError, FshConstants.ErrorColor)
+            ? StreamOutputAsync(process.StandardError, GhaylConstants.ErrorColor)
             : process.StandardError.ReadToEndAsync(cancellationToken);
 
         await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);

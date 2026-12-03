@@ -6,10 +6,10 @@ var app = new CommandApp();
 
 app.Configure(config =>
 {
-    config.SetApplicationName("ghayl");
+    config.SetApplicationName("g");
     config.SetApplicationVersion(CliVersion.Current);
 
-    // Reject unknown options. Lenient parsing silently drops a typo or the `dotnet new fsh`
+    // Reject unknown options. Lenient parsing silently drops a typo or the `dotnet new ghaylstack`
     // spelling (`--aspire false`) and scaffolds a different project than the one asked for.
     config.UseStrictParsing();
 

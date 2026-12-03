@@ -8,17 +8,17 @@ public sealed class UpdateCommand : AsyncCommand
 {
     public override async Task<int> ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        AnsiConsole.MarkupLine($"[bold {FshConstants.AccentColor}]Updating GhaylStack tools...[/]");
+        AnsiConsole.MarkupLine($"[bold {GhaylConstants.AccentColor}]Updating GhaylStack tools...[/]");
         AnsiConsole.WriteLine();
 
         bool cliSuccess = await RunUpdateStepAsync(
             "Updating GhaylStack CLI",
-            "dotnet", $"tool update -g {FshConstants.CliPackageId}",
+            "dotnet", $"tool update -g {GhaylConstants.CliPackageId}",
             cancellationToken).ConfigureAwait(false);
 
         bool templateSuccess = await RunUpdateStepAsync(
             "Updating GhaylStack template",
-            "dotnet", $"new install {FshConstants.TemplatePackageId}",
+            "dotnet", $"new install {GhaylConstants.TemplatePackageId}",
             cancellationToken).ConfigureAwait(false);
 
         AnsiConsole.WriteLine();
@@ -26,11 +26,11 @@ public sealed class UpdateCommand : AsyncCommand
         bool allSuccess = cliSuccess && templateSuccess;
         if (allSuccess)
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.SuccessColor}]All updates complete.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.SuccessColor}]All updates complete.[/]");
         }
         else
         {
-            AnsiConsole.MarkupLine($"[{FshConstants.WarningColor}]Some updates failed. Check the output above.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Some updates failed. Check the output above.[/]");
         }
 
         return allSuccess ? 0 : 1;
@@ -41,7 +41,7 @@ public sealed class UpdateCommand : AsyncCommand
     {
         return await AnsiConsole.Status()
             .Spinner(Spinner.Known.Dots)
-            .SpinnerStyle(Style.Parse(FshConstants.AccentColor))
+            .SpinnerStyle(Style.Parse(GhaylConstants.AccentColor))
             .StartAsync(description, async _ =>
             {
                 int exitCode = await ProcessRunner.RunAsync(
@@ -51,11 +51,11 @@ public sealed class UpdateCommand : AsyncCommand
 
                 if (exitCode == 0)
                 {
-                    AnsiConsole.MarkupLine($"  [{FshConstants.SuccessColor}]{description}: done[/]");
+                    AnsiConsole.MarkupLine($"  [{GhaylConstants.SuccessColor}]{description}: done[/]");
                     return true;
                 }
 
-                AnsiConsole.MarkupLine($"  [{FshConstants.ErrorColor}]{description}: failed (exit code {exitCode})[/]");
+                AnsiConsole.MarkupLine($"  [{GhaylConstants.ErrorColor}]{description}: failed (exit code {exitCode})[/]");
                 return false;
             }).ConfigureAwait(false);
     }

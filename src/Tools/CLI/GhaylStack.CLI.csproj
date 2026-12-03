@@ -8,7 +8,8 @@
     <PackAsTool>true</PackAsTool>
     <!-- Keep the CLI debuggable from an offline source kit. The .NET SDK also maps hosted Git revisions through Source Link. -->
     <EmbedAllSources>true</EmbedAllSources>
-    <ToolCommandName>ghayl</ToolCommandName>
+    <Version>1.0.0</Version>
+    <ToolCommandName>g</ToolCommandName>
     <PackageId>GhaylStack.CLI</PackageId>
     <Description>CLI tool for scaffolding and managing GhaylStack .NET projects.</Description>
     <PackageIcon>icon.png</PackageIcon>
@@ -16,8 +17,8 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
     <!-- Strip pre-release suffix for AssemblyVersion (requires major.minor.build.revision format) -->
-    <AssemblyVersion>10.0.0.0</AssemblyVersion>
-    <FileVersion>10.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
 
     <!-- Trim for smaller tool size -->
     <PublishTrimmed>false</PublishTrimmed>
@@ -36,6 +37,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Remove="$(MSBuildThisFileDirectory)../../../README.md" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../../LICENSE" Pack="true" PackagePath="/" />
+    <None Update="*.LICENSE" Pack="true" PackagePath="licenses/" />
     <!-- Gallery icon for the published tool package. -->
     <None Include="..\..\..\.template.config\icon.png" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
