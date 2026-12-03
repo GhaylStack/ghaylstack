@@ -55,6 +55,8 @@ public sealed partial class PdfReportRenderer(IOptions<ReportingOptions> options
     private async Task<byte[]> PrintCoreAsync(string html, bool addFonts, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (options.Value.PdfWorkerUrl is not null)
+            return await RemotePdf.PrintAsync(options.Value, html, cancellationToken).ConfigureAwait(false);
         var browser = await chromium.GetBrowserAsync(cancellationToken).ConfigureAwait(false);
         try
         {
