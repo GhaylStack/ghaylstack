@@ -15,8 +15,8 @@ RUN dotnet publish src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj \
     --no-restore \
     -o /publish
 
-# Chiseled on purpose (compose). The csproj ContainerFamily (SDK publish, AWS)
-# is full noble: chiseled strips libgssapi_krb5, and Npgsql's GSSAPI probe
+# Chiseled on purpose (compose). The csproj ContainerBaseImage (SDK publish, AWS)
+# is full resolute: chiseled strips libgssapi_krb5, and Npgsql's GSSAPI probe
 # then logs a noisy (benign) load error. See the API Dockerfile.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-chiseled@sha256:d65614f569196c51b093c6ca79cd15c05ca048ab3b7308add972d04b225500c8 AS runtime
 WORKDIR /app

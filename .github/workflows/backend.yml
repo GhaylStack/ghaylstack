@@ -84,6 +84,9 @@ jobs:
       - name: Install sandboxed Chromium for PDF tests
         run: pwsh src/Host/GhaylStack.Api/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
 
+      - name: Enable the Chromium sandbox on hosted Ubuntu
+        run: bash .github/scripts/pdf-browser.sh
+
       # Gate on DIRECT vulnerable packages (the ones we control). Transitive
       # advisories are surfaced but not blocking — they often can't be fixed
       # without an upstream bump.
@@ -157,6 +160,9 @@ jobs:
         run: |
           dotnet build src/Tests/Integration.Tests -c Release --no-restore
           pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+
+      - name: Enable the Chromium sandbox on hosted Ubuntu
+        run: bash .github/scripts/pdf-browser.sh
 
       - name: Run integration tests with coverage
         run: |
