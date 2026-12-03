@@ -11,8 +11,22 @@
 ## Product
 
 <table>
+<tr><td width="50%" valign="top"><a href="branding/showcase/modules.md#scope"><img width="100%" src="branding/showcase/scope.svg" alt="Organizations and access"><br><strong>Organizations and access</strong></a><br>Scope each role to an organizational unit.</td><td width="50%" valign="top"><a href="branding/showcase/modules.md#approve"><img width="100%" src="branding/showcase/approve.svg" alt="Approvals and delegation"><br><strong>Approvals and delegation</strong></a><br>Keep decisions moving during an absence.</td></tr>
+<tr><td width="50%" valign="top"><a href="branding/showcase/modules.md#service"><img width="100%" src="branding/showcase/service.svg" alt="Tickets and service levels"><br><strong>Tickets and service levels</strong></a><br>Track deadlines and escalate overdue work.</td><td width="50%" valign="top"><a href="branding/showcase/modules.md#reports"><img width="100%" src="branding/showcase/reports.svg" alt="Reports and export"><br><strong>Reports and export</strong></a><br>Review outcomes and export operational records.</td></tr>
+<tr><td width="50%" valign="top"><a href="branding/showcase/modules.md#identity"><img width="100%" src="branding/showcase/identity.svg" alt="Tenant branding"><br><strong>Tenant branding</strong></a><br>Give each workspace its own visual identity.</td><td width="50%" valign="top"><a href="branding/showcase/modules.md#locale"><img width="100%" src="branding/showcase/locale.svg" alt="Languages and layout"><br><strong>Languages and layout</strong></a><br>Support English, Arabic RTL and Portuguese.</td></tr>
+</table>
+
+Reuse these modules and budget for your own routing rules, integrations and testing. [Plan the work →](branding/showcase/modules.md)
+
+### Follow a service request
+
+![Example approval and escalation timeline](branding/showcase/request.svg)
+
+In this illustrated example, a delegate approves a workspace request. The service desk opens a ticket, misses its target and resolves it after escalation. Your application defines the handoff and deadlines. The Android recording below shows the actual ticket list navigation.
+
+<table>
 <tr><td width="73%" valign="top"><strong>Operator console</strong><br>Review tenants, users and roles in the Arabic admin interface.</td><td width="27%" valign="top"><strong>Android</strong><br>Tickets, files and inbox.</td></tr>
-<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android-poster.webp" alt="Android demo workspace"></a></td></tr>
+<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording · Home to Tickets and back"></picture></a></td></tr>
 </table>
 
 **Preview.** The first public release is in preparation. This guide runs a source checkout. See the [MIT license](LICENSE) and [third-party terms](THIRD-PARTY-NOTICES.md) before redistribution.
@@ -48,16 +62,9 @@ Wait for migration and development seeding to finish. Open the endpoints shown b
 
 ## Local architecture
 
-```mermaid
-flowchart TD
-  A[Admin] --> API[ASP.NET Core API]
-  D[Dashboard] --> API
-  M[Optional mobile client] --> API
-  API --> DB[PostgreSQL]
-  API --> V[Valkey]
-  API --> S[RustFS]
-  B[DbMigrator] --> DB
-```
+![Web and mobile clients, API, database, cache and file storage](branding/showcase/architecture.svg)
+
+
 
 Aspire coordinates local startup. DbMigrator owns schema changes and seeding. The API checks tenant membership and permissions separately. Keep module dependencies behind contracts.
 

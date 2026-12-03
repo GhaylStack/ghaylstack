@@ -11,8 +11,22 @@
 ## من إدارة المنصة إلى الهاتف
 
 <table>
+<tr><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#scope"><img width="100%" src="branding/showcase/scope.svg" alt="الهيكل والصلاحيات"><br><strong>الهيكل والصلاحيات</strong></a><br>حدّد نطاق كل دور داخل الهيكل التنظيمي.</td><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#approve"><img width="100%" src="branding/showcase/approve.svg" alt="الموافقات والتفويض"><br><strong>الموافقات والتفويض</strong></a><br>حدّد من ينوب عن صاحب القرار أثناء غيابه.</td></tr>
+<tr><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#service"><img width="100%" src="branding/showcase/service.svg" alt="التذاكر ومستويات الخدمة"><br><strong>التذاكر ومستويات الخدمة</strong></a><br>تابع المهل وصعّد التذاكر المتأخرة.</td><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#reports"><img width="100%" src="branding/showcase/reports.svg" alt="التقارير والتصدير"><br><strong>التقارير والتصدير</strong></a><br>راجع النتائج وصدّر السجلات التشغيلية.</td></tr>
+<tr><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#identity"><img width="100%" src="branding/showcase/identity.svg" alt="هوية المؤسسة"><br><strong>هوية المؤسسة</strong></a><br>خصّص الهوية البصرية لكل مساحة عمل.</td><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#locale"><img width="100%" src="branding/showcase/locale.svg" alt="اللغات واتجاه العرض"><br><strong>اللغات واتجاه العرض</strong></a><br>ادعم العربية والإنجليزية والبرتغالية.</td></tr>
+</table>
+
+استفد من هذه الوحدات وخصّص وقت التطوير لقواعد مؤسستك والتكامل والاختبارات. [تقدير جهد التطوير ←](branding/showcase/modules.ar.md)
+
+### رحلة طلب خدمة
+
+![مثال للموافقة والتصعيد](branding/showcase/request.svg)
+
+في هذا المثال التوضيحي يعتمد المفوّض طلب مساحة عمل، ثم يفتح فريق الدعم تذكرة تتجاوز المهلة وتُنجز بعد التصعيد. يحدّد تطبيقك آلية الربط والمواعيد. ويعرض تسجيل أندرويد أدناه التنقّل الفعلي إلى قائمة التذاكر.
+
+<table>
 <tr><td width="73%" valign="top"><strong>إدارة المنصة</strong><br>نظرة عامة على المؤسسات والمستخدمين والصلاحيات.</td><td width="27%" valign="top"><strong>Android</strong><br>التذاكر والملفات والإشعارات.</td></tr>
-<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android-poster.webp" alt="Android demo workspace"></a></td></tr>
+<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording · Home to Tickets and back"></picture></a></td></tr>
 </table>
 
 ## جولة في غَيْل
@@ -46,16 +60,9 @@ dotnet run --project src/Host/GhaylStack.AppHost -c Release --launch-profile htt
 
 ## بنية التشغيل
 
-```mermaid
-flowchart TD
-  A[Admin] --> API[ASP.NET Core API]
-  D[Dashboard] --> API
-  M[Optional mobile client] --> API
-  API --> DB[PostgreSQL]
-  API --> V[Valkey]
-  API --> S[RustFS]
-  B[DbMigrator] --> DB
-```
+![الواجهات وطبقة التطبيق وقاعدة البيانات والذاكرة والتخزين](branding/showcase/architecture.svg)
+
+
 
 ينسّق Aspire تشغيل الخدمات، ويتولى DbMigrator الترحيل وإعداد البيانات. تتحقق واجهة البرمجة من عضوية المؤسسة ومن صلاحيات المستخدم بصورة مستقلة.
 
