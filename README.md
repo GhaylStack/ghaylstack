@@ -1,46 +1,46 @@
-![GhaylStack · غَيْل — Enterprise applications with .NET](branding/showcase/header.svg)
+<p align="center"><img width="100%" src="branding/showcase/platform.svg" alt="GhaylStack on the web and Android"></p>
 
-<p align="center"><a href="README.ar.md">الدليل العربي</a> · <a href="#run-locally">Quick start</a> · <a href="DEVELOPMENT.md">CLI and tests</a> · <a href="clients/mobile/README.md">Mobile</a> · <a href="KNOWN-LIMITATIONS.md">Limitations</a></p>
+<h1 align="center">Build multi-tenant apps with .NET 10</h1>
 
-**GhaylStack** gives .NET teams a starting point for applications that serve multiple organizations. Model departments, route approvals and track service requests in English, Arabic and Portuguese.
+<p align="center">Give each organization its own workspace, route approvals across departments, and track service deadlines in one application.</p>
 
-![Tenant branding and English and Arabic appearance settings](branding/showcase/tour.svg)
+<p align="center"><a href="#run-locally"><strong>Quick start</strong></a> · <a href="#product">Product tour</a> · <a href="branding/showcase/modules.md">Module guide</a> · <a href="#local-architecture">Architecture</a> · <a href="DEVELOPMENT.md">Developer guide</a></p>
 
-[Dark branding](branding/showcase/brand-dark.webp) · [Light branding](branding/showcase/brand-light.webp) · [English](branding/showcase/dash-en.webp) · [العربية · RTL](branding/showcase/dash-ar.webp)
+**Developer preview** · Review the [known limitations](KNOWN-LIMITATIONS.md), [MIT license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.md) before redistribution.
 
 ## Product
 
-<table>
-<tr><td width="50%" valign="top"><a href="branding/showcase/modules.md#scope"><img width="100%" src="branding/showcase/scope.svg" alt="Organizations and access"><br><strong>Organizations and access</strong></a><br>Scope each role to an organizational unit.</td><td width="50%" valign="top"><a href="branding/showcase/modules.md#approve"><img width="100%" src="branding/showcase/approve.svg" alt="Approvals and delegation"><br><strong>Approvals and delegation</strong></a><br>Keep decisions moving during an absence.</td></tr>
-<tr><td width="50%" valign="top"><a href="branding/showcase/modules.md#service"><img width="100%" src="branding/showcase/service.svg" alt="Tickets and service levels"><br><strong>Tickets and service levels</strong></a><br>Track deadlines and escalate overdue work.</td><td width="50%" valign="top"><a href="branding/showcase/modules.md#reports"><img width="100%" src="branding/showcase/reports.svg" alt="Reports and export"><br><strong>Reports and export</strong></a><br>Review outcomes and export operational records.</td></tr>
-<tr><td width="50%" valign="top"><a href="branding/showcase/modules.md#identity"><img width="100%" src="branding/showcase/identity.svg" alt="Tenant branding"><br><strong>Tenant branding</strong></a><br>Give each workspace its own visual identity.</td><td width="50%" valign="top"><a href="branding/showcase/modules.md#locale"><img width="100%" src="branding/showcase/locale.svg" alt="Languages and layout"><br><strong>Languages and layout</strong></a><br>Support English, Arabic RTL and Portuguese.</td></tr>
-</table>
+### Route a request across departments
 
-Reuse these modules and budget for your own routing rules, integrations and testing. [Plan the work →](branding/showcase/modules.md)
+Imagine a new employee in Muscat needs a workspace. Their manager is away, so a delegate approves the request. The service desk opens a ticket with an 11 AM deadline. When the team misses the deadline, the ticket escalates.
 
-### Follow a service request
+![Example request from submission at 08:45 to resolution at 11:30](branding/showcase/request.svg)
 
-![Example approval and escalation timeline](branding/showcase/request.svg)
+Your team defines the handoff from approval to ticket creation. The times above illustrate one service policy.
 
-In this illustrated example, a delegate approves a workspace request. The service desk opens a ticket, misses its target and resolves it after escalation. Your application defines the handoff and deadlines. The Android recording below shows the actual ticket list navigation.
-
-<table>
-<tr><td width="73%" valign="top"><strong>Operator console</strong><br>Review tenants, users and roles in the Arabic admin interface.</td><td width="27%" valign="top"><strong>Android</strong><br>Tickets, files and inbox.</td></tr>
-<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording · Home to Tickets and back"></picture></a></td></tr>
-</table>
-
-**Preview.** The first public release is in preparation. This guide runs a source checkout. See the [MIT license](LICENSE) and [third-party terms](THIRD-PARTY-NOTICES.md) before redistribution.
-
-## Workspaces and services
-
-| Workspace | What you can do |
+| What your team decides | What GhaylStack provides |
 | --- | --- |
-| Admin | Manage tenants, platform access and configuration. |
-| Dashboard | Model departments, assign permissions, route approvals, delegate decisions and track service deadlines. |
-| Shared services | Use files, chat, notifications, audit records, billing, catalog and reports across workflows. |
-| Optional mobile app | Connect to a tenant from a device. See [native build and signing requirements](clients/mobile/README.md). |
+| Which departments can a supervisor manage? | [Roles scoped to organizational units](branding/showcase/modules.md#scope) |
+| Who can approve during an absence? | [Approval routing and time-limited delegation](branding/showcase/modules.md#approve) |
+| When should someone follow up? | [Ticket deadlines and escalation](branding/showcase/modules.md#service) |
+| Where did the team miss its targets? | [Service reports and exports](branding/showcase/modules.md#reports) |
 
-Both web clients support English, Arabic and Portuguese. Arabic uses a right-to-left layout. Each tenant can apply its own visual identity.
+### Give each tenant its own workspace
+
+Operators manage tenants and platform access in **Admin**. Teams work in **Dashboard**, where each tenant can set its logo and colors. Both web apps support English, Portuguese and Arabic, including right-to-left layouts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/brand-dark.webp">
+  <img width="100%" src="branding/showcase/brand-light.webp" alt="Tenant branding settings with separate light and dark palettes">
+</picture>
+
+[Light theme](branding/showcase/brand-light.webp) · [Dark theme](branding/showcase/brand-dark.webp) · [Personal appearance settings](branding/showcase/dash-en.webp)
+
+### Check tickets on Android
+
+The optional mobile app brings tickets, files, conversations and notifications into the tenant workspace. This recording shows how to open the ticket list and return home.
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="252" src="branding/showcase/android.gif" alt="Android recording showing navigation from Home to Tickets and back"></picture></p>
 
 ## Run locally
 
@@ -64,8 +64,6 @@ Wait for migration and development seeding to finish. Open the endpoints shown b
 
 ![Web and mobile clients, API, database, cache and file storage](branding/showcase/architecture.svg)
 
-
-
 Aspire coordinates local startup. DbMigrator owns schema changes and seeding. The API checks tenant membership and permissions separately. Keep module dependencies behind contracts.
 
 ## Next steps
@@ -74,3 +72,4 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 - [Configure an emulator and optional push delivery](clients/mobile/README.md). Validate iOS separately on Apple tooling.
 - **PDF on Linux** requires sandboxed Chromium under an unprivileged account. Use the installer above with `install --with-deps chromium` in place of `install chromium`. Compose supplies a seccomp profile. PDF generation on AWS Fargate is currently unsupported.
 - [Contribute a change](CONTRIBUTING.md) or [report a security concern privately](SECURITY.md).
+
