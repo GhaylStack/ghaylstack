@@ -10,6 +10,6 @@
 
 <!-- Cover relevant areas only. Remove unused prompts. -->
 - Tenants, organizational scope and permissions
-- English, Arabic RTL, Portuguese and tenant branding
+- English, right-to-left Arabic and tenant branding
 - Database migration, configuration and rollback
 - Documentation, dependencies and license notices

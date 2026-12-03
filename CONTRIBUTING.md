@@ -13,7 +13,7 @@ Start with the [local setup](README.md#run-locally) and [verification commands](
 | Change | Evidence to include |
 | --- | --- |
 | API or data | Relevant test results, expected tenant and permission scope, and migration impact |
-| Web interface | Affected client, build, lint and relevant Playwright results. Check English, Arabic RTL and Portuguese, including narrow layouts. |
+| Web interface | Affected client, build, lint and relevant Playwright results. Check both English and right-to-left Arabic, including narrow layouts. |
 | Mobile | Tests, type checking, lint and the device or simulator exercised. Report Android and iOS separately. |
 | Dependencies or distribution | Lockfile changes, licensing impact and any required updates to [notices](THIRD-PARTY-NOTICES.md) |
 

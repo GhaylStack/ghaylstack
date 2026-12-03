@@ -1,14 +1,16 @@
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · .NET 11 · PostgreSQL 18.7"></a></p>
 
-<p align="center">GhaylStack is an open-source platform built in Oman. Give each organization its own workspace, route requests by department, delegate approvals and track service deadlines in Arabic, English and Portuguese.</p>
+<p align="center">GhaylStack is an open-source platform from Oman for building enterprise apps in English and Arabic. Give each organization its own branding, set access by department, delegate approvals and track service deadlines.</p>
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
 <p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/fe9117e42f7a38da844c15a5ea1a4b254649f93c.zip">Download tested ZIP</a> · Developer preview</p>
 
-## Product
+<p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a></p>
 
-Use **Admin** to manage tenants and platform access. Give each team a **Dashboard** with its own logo, colors and permissions. Both web apps support English, Portuguese and Arabic with right-to-left layouts.
+## One platform, separate workspaces
+
+Use **Admin** to manage tenants and platform access. Give each team a **Dashboard** with its own logo, colors and permissions. Both web apps support English and Arabic with right-to-left layouts.
 
 <table>
 <tr><td width="73%" valign="top"><strong>Dashboard</strong> · Tenant branding</td><td width="27%" valign="top"><strong>Android</strong> · Tickets</td></tr>
@@ -62,6 +64,8 @@ Wait for migration and development seeding to finish. Open the endpoints shown b
 **First successful run.** Open Dashboard from Aspire after seeding finishes. Choose Acme, then open Globex in a separate browser profile. Check the organization name in each window and switch between Arabic and English. Press `Ctrl+C` in the AppHost terminal to finish. Wait for the prompt, confirm the session services stopped and keep the volumes if you want to reuse the data.
 
 ## Technology
+
+The local database builds from [PostgreSQL 18.7](deploy/docker/postgres/Dockerfile) · [Official release notes](https://www.postgresql.org/docs/18/release-18-7.html)
 
 | Layer | Languages and tools | Explore |
 | --- | --- | --- |
