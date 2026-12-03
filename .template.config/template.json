@@ -137,7 +137,7 @@
     "sources": [
         {
             "source": "./",
-            "copyOnly": ["src/ThirdParty/**", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "licenses/**", "**/OFL.txt", "**/LICENSE"],
+            "copyOnly": ["START-HERE.md", "src/ThirdParty/**", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "licenses/**", "**/OFL.txt", "**/LICENSE"],
             "target": "./",
             "exclude": [
                 ".template.config/**",

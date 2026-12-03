@@ -9,6 +9,7 @@
 LICENSE
 NOTICE
 README-template.md
+START-HERE.md
 THIRD-PARTY-NOTICES.md
 clients/admin/.dockerignore
 clients/admin/.gitignore

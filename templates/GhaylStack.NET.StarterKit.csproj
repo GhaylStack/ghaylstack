@@ -18,17 +18,17 @@
     <PackageType>Template</PackageType>
     <PackageId>GhaylStack.NET.StarterKit</PackageId>
     <Title>GhaylStack .NET Starter Kit</Title>
-    <PackageVersion>10.0.0</PackageVersion>
-    <Authors>GhaylStack (based on fullstackhero)</Authors>
+    <PackageVersion>1.0.0-rc.1</PackageVersion>
+    <Authors>GhaylStack</Authors>
     <Company>GhaylStack</Company>
-    <Description>A production-ready full-stack starter: a modular .NET 11 monolith (Vertical Slice, CQRS, multitenancy, Identity, Aspire) plus two React 19 apps, Docker Compose, and Terraform. Scaffolds full, owned source — no per-module NuGet dependencies.</Description>
+    <Description>A .NET 11 project template for enterprise applications in Arabic and English, with React, Aspire, PostgreSQL, organizational permissions, approvals and tickets.</Description>
     <PackageTags>dotnet-new;templates;template;webapi;modular-monolith;vertical-slice;multitenancy;aspire;react;fullstack;starter-kit</PackageTags>
-    <PackageProjectUrl>https://ghaylstack.net</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/ghaylstack/ghaylstack</RepositoryUrl>
+    <PackageProjectUrl>https://ghaylstack.github.io/</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/GhaylStack/ghaylstack</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageIcon>icon.png</PackageIcon>
-    <!-- Render the project README on the nuget.org gallery page (same README the CLI ships). -->
+    <!-- Use the gallery-specific README. -->
     <PackageReadmeFile>README.md</PackageReadmeFile>
 
     <TargetFramework>net11.0</TargetFramework>
@@ -48,8 +48,8 @@
     <Compile Remove="**\*" />
     <!-- Gallery icon at package root (separate from the .template.config content copy). -->
     <None Include="..\.template.config\icon.png" Pack="true" PackagePath="\" Visible="false" />
-    <!-- Gallery README at package root (separate from the content/README.md scaffold copy). -->
-    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <!-- Keep NuGet links independent of the source tree. -->
+    <None Include="README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
   <!-- An explicit source manifest works in both Git checkouts and extracted ZIPs.
