@@ -4,7 +4,7 @@
 
 <p align="center">Give each organization its own workspace, route approvals across departments, and track service deadlines in one application.</p>
 
-<p align="center"><a href="#run-locally"><strong>Quick start</strong></a> · <a href="#product">Product tour</a> · <a href="branding/showcase/modules.md">Module guide</a> · <a href="#local-architecture">Architecture</a> · <a href="DEVELOPMENT.md">Developer guide</a></p>
+<p align="center"><a href="#run-locally"><strong>Quick start</strong></a> · <a href="#product">Product tour</a> · <a href="branding/showcase/modules.md">Module guide</a> · <a href="#technology">Tech stack</a> · <a href="#local-architecture">Architecture</a> · <a href="DEVELOPMENT.md">Developer guide</a></p>
 
 **Developer preview** · Review the [known limitations](KNOWN-LIMITATIONS.md), [MIT license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.md) before redistribution.
 
@@ -41,6 +41,18 @@ Operators manage tenants and platform access in **Admin**. Teams work in **Dashb
 The optional mobile app brings tickets, files, conversations and notifications into the tenant workspace. This recording shows how to open the ticket list and return home.
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="252" src="branding/showcase/android.gif" alt="Android recording showing navigation from Home to Tickets and back"></picture></p>
+
+## Technology
+
+| Layer | Languages and tools | Explore |
+| --- | --- | --- |
+| API and business rules | **C#** · .NET 10 · ASP.NET Core | [Domain modules](src/Modules) |
+| Web applications | **TypeScript** · React · CSS | [Admin](clients/admin) · [Dashboard](clients/dashboard) |
+| Mobile application | **TypeScript** · React Native · Expo | [Mobile client](clients/mobile) |
+| Local development | **C#** · Aspire | [AppHost](src/Host/GhaylStack.AppHost) |
+| Infrastructure | **HCL** · Terraform · PowerShell | [Deployment](deploy/terraform) |
+
+PostgreSQL stores application data, Valkey provides caching, and RustFS stores files.
 
 ## Run locally
 
