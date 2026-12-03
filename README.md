@@ -26,7 +26,6 @@ The stable release covers the server, both web applications and the project temp
 
 The baseline acceptance report recorded **3,118 passing automated tests** across the backend (2,464), Admin (262), Dashboard (379) and mobile (13). These counts predate the packaging changes.
 
-GhaylStack targets .NET 11 (STS). Both .NET 11 and .NET 10 reach end of support on November 14, 2028. See [Microsoft’s support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core).
 
 ## One platform, separate workspaces
 
