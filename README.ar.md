@@ -1,6 +1,6 @@
-<p align="center"><a href="https://ghaylstack.github.io/?lang=ar"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · .NET 11 · PostgreSQL 18.7"></a></p>
+<p align="center"><a href="https://ghaylstack.github.io/?lang=ar"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · مفتوح المصدر · مصمّم للمؤسسات · .NET 11 · PostgreSQL 18.7"></a></p>
 
-<p align="center">غَيْل منصة عُمانية مفتوحة المصدر لبناء تطبيقات المؤسسات بالعربية والإنجليزية. خصّص شعار كل مؤسسة وألوانها، وحدّد صلاحيات الأقسام، ونظّم الموافقات، وتابع التذاكر ومواعيد إنجازها.</p>
+<p align="center">غَيْل منصة مفتوحة المصدر لبناء تطبيقات المؤسسات بالعربية والإنجليزية. خصّص شعار كل مؤسسة وألوانها، وحدّد صلاحيات الأقسام، ونظّم الموافقات، وتابع التذاكر ومواعيد إنجازها.</p>
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 

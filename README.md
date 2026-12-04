@@ -1,6 +1,6 @@
-<p align="center"><a href="https://ghaylstack.github.io/?lang=en"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · .NET 11 · PostgreSQL 18.7"></a></p>
+<p align="center"><a href="https://ghaylstack.github.io/?lang=en"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · Open source · Built for enterprise · .NET 11 · PostgreSQL 18.7"></a></p>
 
-<p align="center">GhaylStack is an open-source platform from Oman for building enterprise apps in English and Arabic. Give each organization its own branding, set access by department, delegate approvals and track service deadlines.</p>
+<p align="center">GhaylStack is an open-source platform for building enterprise apps in English and Arabic. Give each organization its own branding, set access by department, delegate approvals and track service deadlines.</p>
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
@@ -161,7 +161,7 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 
 ---
 
-<p align="center">Built in Oman · <a href="LICENSE">MIT license</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party terms</a> · <a href="https://github.com/GhaylStack">GhaylStack on GitHub</a></p>
+<p align="center"><a href="LICENSE">MIT license</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party terms</a> · <a href="https://github.com/GhaylStack">GhaylStack on GitHub</a></p>
 
 For project generation and troubleshooting, see the [developer guide](DEVELOPMENT.md).
 
