@@ -141,3 +141,7 @@ jobs:
             '- Ran npm ci and production builds for Admin and Dashboard'
             "- Windows launcher: $dockerState"
           ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          # GitHub's pwsh wrapper exits with the last native command status.
+          # A deliberately rejected Docker preflight was already asserted above;
+          # clear only that EXPECTED nonzero status after recording the result.
+          $global:LASTEXITCODE = 0
