@@ -18,7 +18,7 @@ public_docs = [
     root / "clients/dashboard/README.md",
     root / "src/Host/GhaylStack.DbMigrator/README.md",
 ]
-bad = re.compile(r"(?i)\\b(?:FullStackHero|AsasStack|FSH|fsh-admin|fsh-dashboard|fsh-signalr)\\b|FSH_")
+bad = re.compile(r"(?i)\b(?:FullStackHero|AsasStack|FSH|fsh-admin|fsh-dashboard|fsh-signalr)\b|FSH_")
 errors = []
 for path in public_docs:
     if not path.is_file():
