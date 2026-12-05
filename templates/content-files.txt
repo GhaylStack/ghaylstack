@@ -635,7 +635,9 @@ clients/mobile/tsconfig.json
 coverage.runsettings
 deploy/docker/.env.example
 deploy/docker/.gitkeep
+deploy/docker/Caddyfile
 deploy/docker/README.md
+deploy/docker/docker-compose.https.yml
 deploy/docker/docker-compose.yml
 deploy/docker/maintenance/Dockerfile
 deploy/docker/postgres-init/01-create-databases.sql
@@ -710,6 +712,8 @@ deploy/terraform/modules/waf/main.tf
 deploy/terraform/modules/waf/outputs.tf
 deploy/terraform/modules/waf/variables.tf
 deploy/terraform/modules/waf/versions.tf
+docs/DEPLOY-HTTPS.md
+docs/WINDOWS-LOCAL.md
 global.json
 licenses/Tajawal-OFL.txt
 licenses/admin-web/lucide-react-LICENSE
@@ -763,6 +767,8 @@ licenses/packages/SQLite/3.54.1/LICENSE.txt
 licenses/packages/SQLitePCLRaw.lib.e_sqlite3/3.53.3/LICENSE.txt
 licenses/packages/SonarAnalyzer.CSharp/10.35.0.4138/LICENSE.txt
 licenses/packages/SonarAnalyzer.CSharp/10.37.0.15768/licenses/LICENSE.txt
+run-local.cmd
+run-local.ps1
 src/.editorconfig
 src/BuildingBlocks/Caching/CacheKeys.cs
 src/BuildingBlocks/Caching/Caching.csproj
