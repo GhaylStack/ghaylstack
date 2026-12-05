@@ -18,6 +18,7 @@ This is an **operational checklist**, not a claim that every platform switch is 
 - Separate JavaScript/TypeScript CodeQL analysis for `clients/**` on relevant pull requests and weekly schedule. The existing C# CodeQL job and its release-gating name are preserved. The new scan needs to finish successfully before anyone assumes coverage is active.
 - Help/security routing to Discussions and the repository security policy.
 - Community support and accessibility guidance in English and Arabic.
+- Bilingual README visibility for GitHub's four protected CI checks and the two public NuGet package versions using lightweight status/version badges.
 
 ## GitHub settings requiring a maintainer / إعدادات تتطلب مدير المستودع
 

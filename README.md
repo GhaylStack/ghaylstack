@@ -1,6 +1,15 @@
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · Open source · Built for enterprise · .NET 11 · PostgreSQL 18.7"></a></p>
 
 <p align="center">GhaylStack is an open-source platform for building enterprise apps in English and Arabic. Give each organization its own branding, set access by department, delegate approvals and track service deadlines.</p>
+<p align="center">
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml"><img alt="Backend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml"><img alt="Frontend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="Template Smoke Test" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml"><img alt="Windows acceptance" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml/badge.svg?branch=main"></a>
+  <a href="https://www.nuget.org/packages/GhaylStack.CLI/"><img alt="NuGet CLI version" src="https://img.shields.io/nuget/v/GhaylStack.CLI?label=Ghayl%20CLI"></a>
+  <a href="https://www.nuget.org/packages/GhaylStack.NET.StarterKit/"><img alt="NuGet StarterKit version" src="https://img.shields.io/nuget/v/GhaylStack.NET.StarterKit?label=StarterKit"></a>
+</p>
+
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
