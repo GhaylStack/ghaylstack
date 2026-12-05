@@ -1,4 +1,4 @@
-# GhaylStack — one-command local Windows startup.
+﻿# GhaylStack — one-command local Windows startup.
 # PowerShell 5.1+; all environment and PATH changes stay in this process and its children.
 [CmdletBinding()]
 param(
