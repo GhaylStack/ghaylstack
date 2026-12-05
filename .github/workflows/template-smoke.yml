@@ -122,7 +122,9 @@ jobs:
         run: |
           dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
           (cd "$RUNNER_TEMP" && dotnet "$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll" run smoke --dry-run) | tee "$RUNNER_TEMP/run-check.txt"
-          grep -F "Smoke.App.AppHost.csproj" "$RUNNER_TEMP/run-check.txt"
+          # Spectre.Console may wrap the command line according to terminal width.
+          grep -F "Project:" "$RUNNER_TEMP/run-check.txt"
+          grep -F "Start:" "$RUNNER_TEMP/run-check.txt"
           if (cd "$RUNNER_TEMP" && dotnet "$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll" run missing-project --dry-run); then
             echo "::error::CLI accepted a nonexistent project folder."
             exit 1
