@@ -95,6 +95,11 @@ jobs:
       - name: Install template
         run: dotnet new install "$RUNNER_TEMP"/pkg/GhaylStack.NET.StarterKit.*.nupkg
 
+      - name: Test Ghayl CLI and generated project settings
+        run: |
+          dotnet pack src/Tools/CLI/GhaylStack.CLI.csproj -c Release -o "$RUNNER_TEMP/pkg"
+          bash src/Tools/CLI/smoke.sh "$RUNNER_TEMP/pkg"
+
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
 
