@@ -19,6 +19,39 @@
 
 <p align="center"><strong>العربية</strong> · <a href="README.md">English</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2">الإصدار 1.0.2</a> · <a href="https://ghaylstack.github.io/start/?lang=ar">شرح التشغيل المصوّر في دقيقة</a></p>
 
+## استكشف غَيْل
+
+[![لوحة المؤسسة في غَيْل باللغة العربية](branding/showcase/dash-ar.webp)](branding/showcase/dash-ar.webp)
+
+<p align="center"><a href="branding/showcase/operator-ar.webp">لوحة الإدارة بالعربية</a> · <a href="branding/showcase/brand-light.webp">المظهر الفاتح</a> · <a href="branding/showcase/brand-dark.webp">المظهر الداكن</a> · <a href="branding/showcase/android.gif">تسجيل محاكي Android</a></p>
+
+تُستخدم واجهة **Admin** لإدارة المنصة والمؤسسات، بينما تمثّل **Dashboard** مساحة عمل كل مؤسسة. تطبيق الهاتف الاختياري المبني على React Native وExpo **تجريبي**. التسجيل المعروض من نسخة سابقة على محاكي Android، ولم يُتحقّق من التشغيل على جهاز iOS أو محاكيه. [دليل الهاتف والقيود](clients/mobile/README.md).
+
+## ماذا يمكنك بناءه؟
+
+| المجال | ما يقدّمه غَيْل |
+| --- | --- |
+| المؤسسات والصلاحيات | عزل المؤسسات، والهيكل التنظيمي، والأدوار، والصلاحيات، والشعار والألوان |
+| إدارة الخدمات | الموافقات والتفويض المحدّد بمدة، والتذاكر، ومهل الخدمة، والتصعيد والتقارير |
+| التعاون | المحادثات والإشعارات وإدارة الملفات |
+| الأعمال والتكامل | الكتالوج والفوترة وإشعارات الويب وسجل التدقيق |
+| أدوات التطوير | إنشاء المشاريع بأمر `g` وAspire وDocker والتخزين المؤقت والمهام الخلفية والاختبارات |
+
+تعرّف على [وحدات المنصة](https://ghaylstack.github.io/?lang=ar#modules) و[رحلة استخدام النظام](https://ghaylstack.github.io/?lang=ar#tour).
+
+### من الطلب إلى الإنجاز
+
+من تقديم الطلب إلى الموافقة وإسناد العمل ومتابعة مستويات الخدمة وتوثيق الإنجاز. هذا **مسار توضيحي قابل للتخصيص** وليس خطوات إلزامية أو أوقاتًا محددة.
+
+![مسار غَيْل التوضيحي: الطلب والموافقة والتنفيذ ومتابعة مستوى الخدمة ثم الإنجاز](branding/showcase/request-ar.svg)
+
+## بنية النظام
+
+![تتصل الإدارة ولوحة المؤسسة والهاتف الاختياري بواجهة برمجة تربط PostgreSQL وValkey وRustFS](branding/showcase/architecture-ar.svg)
+
+تستخدم لوحتا الإدارة والمؤسسة واجهة برمجة مشتركة مبنية على ASP.NET Core 11، مع عزل المؤسسات والتحقق من الصلاحيات. تخدم PostgreSQL وValkey وRustFS البيانات والتخزين المؤقت والملفات. تطبيق الهاتف اختياري وتجريبي، وينسّق Aspire التشغيل المحلي. [تعرف على بنية النظام](https://ghaylstack.github.io/docs/ar/architecture/).
+
+
 ## ابدأ مشروعك · الإصدار 1.0.2
 
 **المتطلبات:** حزمة ‎.NET 11 SDK، وNode.js بإصدار 22.13 أو أحدث مع npm، وDocker Desktop بحاويات Linux. على Windows، أنشئ تطبيقًا جديدًا باستخدام [أداة غَيْل المنشورة على NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2):
@@ -53,54 +86,19 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 
 </details>
 
-## استكشف غَيْل
-
-[![لوحة المؤسسة في غَيْل باللغة العربية](branding/showcase/dash-ar.webp)](branding/showcase/dash-ar.webp)
-
-<p align="center"><a href="branding/showcase/operator-ar.webp">لوحة الإدارة بالعربية</a> · <a href="branding/showcase/brand-light.webp">المظهر الفاتح</a> · <a href="branding/showcase/brand-dark.webp">المظهر الداكن</a> · <a href="branding/showcase/android.gif">تسجيل محاكي Android</a></p>
-
-تُستخدم واجهة **Admin** لإدارة المنصة والمؤسسات، بينما تمثّل **Dashboard** مساحة عمل كل مؤسسة. تطبيق الهاتف الاختياري المبني على React Native وExpo **تجريبي**. التسجيل المعروض من نسخة سابقة على محاكي Android، ولم يُتحقّق من التشغيل على جهاز iOS أو محاكيه. [دليل الهاتف والقيود](clients/mobile/README.md).
-
-## ماذا يمكنك بناءه؟
-
-| المجال | ما يقدّمه غَيْل |
-| --- | --- |
-| المؤسسات والصلاحيات | عزل المؤسسات، والهيكل التنظيمي، والأدوار، والصلاحيات، والشعار والألوان |
-| إدارة الخدمات | الموافقات والتفويض المحدّد بمدة، والتذاكر، ومهل الخدمة، والتصعيد والتقارير |
-| التعاون | المحادثات والإشعارات وإدارة الملفات |
-| الأعمال والتكامل | الكتالوج والفوترة وإشعارات الويب وسجل التدقيق |
-| أدوات التطوير | إنشاء المشاريع بأمر `g` وAspire وDocker والتخزين المؤقت والمهام الخلفية والاختبارات |
-
-تعرّف على [وحدات المنصة](https://ghaylstack.github.io/?lang=ar#modules) و[رحلة استخدام النظام](https://ghaylstack.github.io/?lang=ar#tour).
-
-### من الطلب إلى الإنجاز
-
-هذا **مثال توضيحي** لطلب يحصل على موافقة مفوّض، ثم تُفتح له تذكرة تتجاوز مهلة الخدمة قبل إغلاقها. يحدّد مشروعك قواعد الربط والمواعيد.
-
-![رحلة توضيحية من تقديم طلب الخدمة إلى الموافقة وفتح التذكرة والتصعيد وإغلاقها](branding/showcase/request-ar.svg)
-
-## بنية النظام
-
-![تتصل الإدارة ولوحة المؤسسة والهاتف الاختياري بواجهة برمجة تربط PostgreSQL وValkey وRustFS](branding/showcase/architecture-ar.svg)
-
-تتحقق واجهة البرمجة من عضوية المؤسسة والصلاحيات، ويتولى DbMigrator ترحيل البيانات وإعداد بيئة التطوير. ينسّق Aspire تشغيل الخدمات محليًا. اقرأ [دليل المعمارية](https://ghaylstack.github.io/docs/ar/architecture/) و[تعليمات التطوير](DEVELOPMENT.md).
-
 ## جودة الإصدار والتحقق
 
-الإصدار المستقر **1.0.2** يشمل الخادم ولوحتَي الويب وأداة `g` وقالب المشاريع. تشير الشارات أعلاه إلى فحوص فرع `main`؛ ويمكن مراجعة [نتائج GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions) بالتفصيل.
+**أحدث إصدار مستقر: [1.0.2](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)**، ويشمل الخادم ولوحتَي الويب وأداة الأوامر وقالب المشاريع. يبقى الهاتف اختياريًا و**تجريبيًا**، ولم يُتحقق من قبول تشغيله على أجهزة iOS.
 
-للتوثيق، سجّل **الإصدار السابق 1.0.1** نجاح **٣٬١١٨ اختبارًا**، منها **٦٤١ اختبار متصفح باستخدام Playwright**، مع **تغطية 89.27% لأسطر الخادم**. هذه أرقام تاريخية **ولا تمثّل بالضرورة نتائج اختبارات 1.0.2**. استخدمت اختبارات المتصفح استجابات API محاكية؛ وأُجري اختبار أرشيف مستقل لتسجيل الدخول مع خادم حقيقي. [أدلة الاختبارات وحدودها](docs/TEST-EVIDENCE.md).
+تعرض [GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions) فحوص الفرع `main`. يتضمن [توثيق الاختبارات](docs/TEST-EVIDENCE.md) نتائج الإصدارات السابقة وحدود تلك النتائج، دون نسبتها تلقائيًا إلى الإصدار الحالي. قبل التشغيل الإنتاجي، راجع [القيود المعروفة](KNOWN-LIMITATIONS.md) و[دليل النشر الآمن](docs/DEPLOY-HTTPS.md).
 
-راجع [التكوينات المدعومة والقيود المعروفة](KNOWN-LIMITATIONS.md) قبل النشر. يحتاج التشغيل الإنتاجي إلى أسرار فعلية وHTTPS ونسخ احتياطي واختبارات ملائمة لبيئتك؛ اقرأ [دليل النشر الآمن باستخدام Docker وCaddy](docs/DEPLOY-HTTPS.md).
+## الأدلة والمجتمع
 
-## الأدلة والمساهمة
-
-| ما تريد فعله | الدليل |
+| أريد أن… | الرابط |
 | --- | --- |
-| إنشاء مشروع أو تشغيل المصدر | [دليل التطوير](DEVELOPMENT.md) · [التشغيل على Windows](docs/WINDOWS-LOCAL.md) |
-| تعلّم تفاصيل المنصة | [الدليل العربي](https://ghaylstack.github.io/docs/ar/) · [الدليل الإنجليزي](https://ghaylstack.github.io/docs/en/) |
-| طلب المساعدة أو تقديم مقترح | [المناقشات](https://github.com/GhaylStack/ghaylstack/discussions) · [المشكلات](https://github.com/GhaylStack/ghaylstack/issues) |
-| النشر والتشغيل | [دليل التشغيل والنشر](docs/README.md) · [إعداد HTTPS](docs/DEPLOY-HTTPS.md) · [الطباعة بصيغة PDF](docs/PDF-DEPLOYMENT.md) |
-| المساهمة بأمان | [دليل المساهمة](.github/CONTRIBUTING.md) · [دليل الوكلاء](AGENTS.md) · [الإبلاغ الأمني الخاص](SECURITY.md) |
+| أبدأ مشروعًا أو أحل مشكلة تشغيل | [البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/) · [دليل Windows](docs/WINDOWS-LOCAL.md) |
+| أفهم المنصة أو أنشرها | [دليل المطوّر](https://ghaylstack.github.io/docs/ar/) · [أدلة النشر](docs/README.md) |
+| أطرح سؤالًا أو أقترح ميزة | [المناقشات](https://github.com/GhaylStack/ghaylstack/discussions) · [المشكلات](https://github.com/GhaylStack/ghaylstack/issues) |
+| أساهم أو أبلغ عن ثغرة | [المساهمة](.github/CONTRIBUTING.md) · [الأمان](SECURITY.md) |
 
 **الترخيص:** [MIT](LICENSE). حُفظت حقوق المكونات الخارجية في [NOTICE](NOTICE) و[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
