@@ -1,0 +1,36 @@
+name: Public guide branding
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'README*.md'
+      - 'START-HERE.md'
+      - 'KNOWN-LIMITATIONS.md'
+      - 'docs/**'
+      - 'deploy/docker/README.md'
+      - 'clients/*/README.md'
+      - 'src/Host/*/README.md'
+      - '.github/scripts/check-branding.py'
+      - '.github/workflows/public-branding.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/scripts/check-branding.py'
+      - '.github/workflows/public-branding.yml'
+      - 'README*.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-guides:
+    name: Public guide branding
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check public documentation
+        run: python3 .github/scripts/check-branding.py

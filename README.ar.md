@@ -13,7 +13,7 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">تنزيل الإصدار 1.0.2</a> · الهاتف تجريبي</p>
+<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">تنزيل الإصدار 1.0.2</a></p>
 
 <p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a>　·　<a href="AGENTS.md">دليل الوكلاء</a>　·　<a href=".github/SUPPORT.md">الدعم</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">المناقشات</a></p>
 
@@ -49,7 +49,7 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 
 ## ما الذي يتضمنه الإصدار 1.0.2؟
 
-يشمل الإصدار المستقر الخادم ولوحتَي الويب وقالب إنشاء المشاريع. تطبيق الهاتف اختياري وتجريبي، وقد اختُبرت نسخة سابقة منه على محاكي Android.
+يشمل الإصدار الخادم ولوحتَي الويب وأداة CLI وقالب المشاريع. تطبيق الهاتف اختياري وتجريبي.
 
 | احتياج الفريق | ما يوفّره غَيْل |
 | --- | --- |
@@ -79,11 +79,9 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 
 تعمل اختبارات الويب في Chromium وتحاكي ردود واجهة البرمجة. وفي [اختبار مستقل للإصدار 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229/job/144577064249)، نزّلنا المصدر وأنشأنا مشروعًا وشغّلنا قاعدة بيانات جديدة وتحققنا من تسجيل الدخول إلى اللوحتين عبر الخادم الفعلي. لا يدخل هذا الفحص ضمن اختبارات المتصفح الـ٦٤١.
 
-### ما الذي اختبرناه على الهاتف؟
+### تطبيق الهاتف الاختياري
 
-اختُبرت نسخة سابقة من تطبيق Android على محاكي x86_64. وفي فحوصات الإصدار، نجحت اختبارات الهاتف الـ١٣، وعمل خادم Expo، ونجح تصدير حزم Android وiOS. بقي التحقق على أجهزة فعلية ومحاكي iOS.
-
-شملت تجربة محاكي Android تسجيل الدخول والتحقق بخطوتين، والتبديل بين المؤسسات، والتذاكر والمرفقات، والإشعارات، والمحادثات، واستعادة الاتصال وتسجيل الخروج. أُجريت هذه التجربة قبل بناء الإصدار. ويحتاج وصول الإشعارات عند إغلاق التطبيق إلى اختبار مستقل. [تسجيل تجربة Android](branding/showcase/android.gif) · [سجل اختبارات الهاتف](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887)
+يتوفر تطبيق الهاتف للتطوير باستخدام Expo. راجع [دليل التشغيل](clients/mobile/README.md) و[عرض Android](branding/showcase/android.gif) و[نتائج الاختبارات](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887). يتطلب النشر في المتاجر إعداد التوقيع والتحقق على المنصة المستهدفة.
 
 
 ## ما الذي يمكنك تخصيصه في غَيْل؟
@@ -107,16 +105,6 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 <tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording · Home to Tickets and back"></picture></a></td></tr>
 </table>
 
-## جولة في غَيْل
-
-| الواجهة | الاستخدام |
-| --- | --- |
-| إدارة المنصة (Admin) | إدارة المؤسسات وإعدادات المنصة وصلاحيات الوصول |
-| لوحة المؤسسة (Dashboard) | تنظيم الوحدات وتفويض الصلاحيات ومتابعة الموافقات والتذاكر ومهل الخدمة والتصعيد |
-| الخدمات المشتركة | الملفات والمحادثات والإشعارات والتدقيق والفوترة والكتالوج والتقارير |
-| الهاتف الاختياري | الوصول إلى خدمات المؤسسة من الهاتف وفق إعدادات التطبيق |
-
-تتوفر لوحتا الإدارة والمؤسسة بالعربية والإنجليزية، وتُعرض العربية من اليمين إلى اليسار. ويمكن لكل مؤسسة استخدام شعارها وألوانها.
 
 ## من الموافقة إلى التقرير
 
@@ -137,9 +125,8 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 [دليل Windows والأخطاء الشائعة](docs/WINDOWS-LOCAL.md) · [نشر HTTPS على دومين حقيقي باستخدام Caddy](docs/DEPLOY-HTTPS.md). جميع حسابات Acme/Globex التجريبية وبيانات الدخول المحلية مخصّصة للتطوير فقط.
 
 
-اجتازت النسخة `e271024` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة.
+للتفاصيل راجع [دليل التطوير](DEVELOPMENT.md) و[تشغيل Windows](docs/WINDOWS-LOCAL.md) و[نشر HTTPS](docs/DEPLOY-HTTPS.md).
 
-[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip) · [اختبار أرشيف الإصدار السابق 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
@@ -170,5 +157,5 @@ dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 ## قبل التوزيع
 
 - راجع [دليل إنشاء مشروع جديد وتشغيل الاختبارات](DEVELOPMENT.md). أضف الخيار `--mobile` لإضافة تطبيق الهاتف. تحتاج إلى جهاز Mac وXcode لبناء نسخة iOS محليًا.
-- لإنشاء ملفات PDF على Linux، استبدل `install chromium` في أمر التثبيت أعلاه بـ `install --with-deps chromium`، وشغّل المتصفح بحساب عادي يدعم العزل. يتضمن Compose ملف seccomp. يمكن تجربة [خدمة الطباعة الخاصة](PDF-DEPLOYMENT.md) خارج Fargate. لم نتحقق من التشغيل على AWS بعد.
+- [إعداد ملفات PDF ومتطلبات نشرها](PDF-DEPLOYMENT.md).
 - راجع [ترخيص MIT](LICENSE) و[حقوق المكونات الخارجية](THIRD-PARTY-NOTICES.md) و[دليل المساهمة](CONTRIBUTING.md) و[الإبلاغ الخاص عن المشكلات الأمنية](SECURITY.md).

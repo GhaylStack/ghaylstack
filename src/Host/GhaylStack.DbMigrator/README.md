@@ -1,4 +1,4 @@
-# FSH DbMigrator
+# GhaylStack DbMigrator
 
 One-shot console application that applies EF Core migrations across the
 tenant catalog and every tenant's per-module databases, then exits.
@@ -175,6 +175,4 @@ errors per request.
    `--seed` is set) which walks every registered `IDbInitializer`
    inside a scoped multi-tenant context.
 
-The per-tenant pass reuses `TenantService.MigrateTenantAsync` — the
-exact code path the runtime app uses today — so behavior is identical
-between the migrator and the API's startup pass when both are enabled.
+The per-tenant migration pass uses the established tenant migration service. Database schema changes and seeding belong in the DbMigrator, not the API startup path.
