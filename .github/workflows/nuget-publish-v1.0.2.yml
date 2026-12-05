@@ -1,13 +1,8 @@
 name: Publish verified v1.0.2 packages to NuGet
 
-# One-time release activation after the NuGet Trusted Publishing policy became active.
-# Trigger on this file's push to main. It publishes only pinned v1.0.2 GitHub assets;
-# this trigger will be removed after the release is verified.
+# Manual-only OIDC publishing after the verified v1.0.2 release push.
+# This file never republishes packages automatically on future main commits.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/nuget-publish-v1.0.2.yml'
   workflow_dispatch:
     inputs:
       nuget_owner:
