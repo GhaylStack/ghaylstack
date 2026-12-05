@@ -21,11 +21,8 @@ export function issueToken(input: {
       password: input.password,
       ...(input.twoFactorCode ? { twoFactorCode: input.twoFactorCode } : {}),
     }),
-    // x-fsh-app tells the API this credential request originated from the (temporary contract; keep during rename)
-    // tenant dashboard. The server uses it to enforce the SuperAdmin / app
-    // boundary — a root-tenant login submitted with x-fsh-app=dashboard is
-    // rejected with 403 instead of receiving a usable token.
-    headers: { tenant: input.tenant, "x-fsh-app": "dashboard" },
+    // Send both names during the server-first rollout; old servers still enforce the app boundary.
+    headers: { tenant: input.tenant, "x-ghayl-app": "dashboard", "x-fsh-app": "dashboard" },
     skipAuth: true,
   });
 }
