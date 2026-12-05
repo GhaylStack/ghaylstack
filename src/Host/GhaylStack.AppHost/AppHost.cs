@@ -63,8 +63,10 @@ if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:Re
 
 // Object storage (RustFS, S3-compatible; replaces MinIO, whose images were withdrawn). CORS via RUSTFS_CORS_ALLOWED_ORIGINS so browser presigned PUTs from the admin (:5173)/dashboard (:5174) dev origins work without proxying through the API.
 const string S3Bucket = "ghaylstack-uploads";
-const string AdminOrigin = "http://localhost:5173";
-const string DashboardOrigin = "http://localhost:5174";
+var webHttps = string.Equals(builder.Configuration["GHAYL_WEB_HTTPS"], "true", StringComparison.OrdinalIgnoreCase);
+var webScheme = webHttps ? "https" : "http";
+var adminOrigin = $"{webScheme}://localhost:5173";
+var dashboardOrigin = $"{webScheme}://localhost:5174";
 
 var s3User = builder.AddParameter("rustfs-user", "rustfsadmin");
 var s3Password = builder.AddParameter("rustfs-password", "rustfsadmin", secret: true);
@@ -76,7 +78,7 @@ var rustfs = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.7")
     .WithEnvironment("RUSTFS_ACCESS_KEY", s3User)
     .WithEnvironment("RUSTFS_SECRET_KEY", s3Password)
     .WithEnvironment("RUSTFS_CONSOLE_ENABLE", "true")
-    .WithEnvironment("RUSTFS_CORS_ALLOWED_ORIGINS", $"{AdminOrigin},{DashboardOrigin}")
+    .WithEnvironment("RUSTFS_CORS_ALLOWED_ORIGINS", $"{adminOrigin},{dashboardOrigin}")
     .WithVolume($"{appPrefix}-rustfs-data", "/data")
     .WithLifetime(lifetime);
 
@@ -148,7 +150,10 @@ var api = builder.AddDotnetProject($"{appPrefix}-api", "../GhaylStack.Api/GhaylS
     .WithEnvironment("Storage__S3__AccessKey", s3User)
     .WithEnvironment("Storage__S3__SecretKey", s3Password)
     .WithEnvironment("Storage__S3__ForcePathStyle", "true")
-    .WithEnvironment("Storage__S3__PublicBaseUrl", ReferenceExpression.Create($"{s3ApiEndpoint}/{S3Bucket}"));
+    .WithEnvironment("Storage__S3__PublicBaseUrl", ReferenceExpression.Create($"{s3ApiEndpoint}/{S3Bucket}"))
+    .WithEnvironment("FrontendOptions__AllowedOrigins__0", adminOrigin)
+    .WithEnvironment("FrontendOptions__AllowedOrigins__1", dashboardOrigin)
+    .WithEnvironment("FrontendOptions__DefaultOrigin", dashboardOrigin);
 
 if (localDevelopment)
 {
@@ -165,22 +170,36 @@ if (localDevelopment)
 
 //#if (frontend)
 // Admin console (React + Vite). Target the API's HTTPS endpoint directly — UseHttpsRedirection's 307 to https is cross-origin and strips the Authorization header.
-builder.AddJavaScriptApp($"{appPrefix}-admin", "../../../clients/admin", "dev")
+var adminApp = builder.AddJavaScriptApp($"{appPrefix}-admin", "../../../clients/admin", "dev")
     .WithNpm()
     .WithReference(api)
     .WaitFor(api)
-    .WithHttpEndpoint(port: 5173, targetPort: 5173, isProxied: false)
-    .WithExternalHttpEndpoints()
     .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"));
+if (webHttps)
+{
+    adminApp.WithHttpsEndpoint(port: 5173, targetPort: 5173, isProxied: false);
+}
+else
+{
+    adminApp.WithHttpEndpoint(port: 5173, targetPort: 5173, isProxied: false);
+}
+adminApp.WithExternalHttpEndpoints();
 
 // Tenant-facing dashboard (React + Vite, with SSE live feed)
-builder.AddJavaScriptApp($"{appPrefix}-dashboard", "../../../clients/dashboard", "dev")
+var dashboardApp = builder.AddJavaScriptApp($"{appPrefix}-dashboard", "../../../clients/dashboard", "dev")
     .WithNpm()
     .WithReference(api)
     .WaitFor(api)
-    .WithHttpEndpoint(port: 5174, targetPort: 5174, isProxied: false)
-    .WithExternalHttpEndpoints()
     .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"));
+if (webHttps)
+{
+    dashboardApp.WithHttpsEndpoint(port: 5174, targetPort: 5174, isProxied: false);
+}
+else
+{
+    dashboardApp.WithHttpEndpoint(port: 5174, targetPort: 5174, isProxied: false);
+}
+dashboardApp.WithExternalHttpEndpoints();
 //#else
 // React apps excluded: discard the unused api handle to keep the no-frontend scaffold warning-clean (S1481 under TreatWarningsAsErrors).
 _ = api;
