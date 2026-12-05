@@ -1,4 +1,6 @@
 name: Windows onboarding and HTTPS configuration
+# The successful windows-script-syntax and production-compose job names are
+# also consumed by the v1.0.2 release acceptance gate.
 
 on:
   pull_request:
