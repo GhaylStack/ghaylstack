@@ -19,6 +19,39 @@ GhaylStack is a free, open-source .NET 11 platform with modular services, organi
 
 <p align="center"><strong>English</strong> · <a href="README.ar.md">العربية</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2">Release v1.0.2</a> · <a href="https://ghaylstack.github.io/start/?lang=en">Watch the one-minute setup guide</a></p>
 
+## Explore GhaylStack
+
+[![GhaylStack organization dashboard in English](branding/showcase/dash-en.webp)](branding/showcase/dash-en.webp)
+
+<p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/operator-ar.webp">Arabic admin preview</a> · <a href="branding/showcase/android.gif">Android emulator recording</a></p>
+
+**Admin** manages the platform and tenants; **Dashboard** is each organization's workspace. The optional React Native / Expo mobile client is **experimental**. The Android recording is from an earlier emulator build; iOS device and simulator acceptance has not been verified. [Mobile setup and limitations](clients/mobile/README.md).
+
+## What you can build
+
+| Capability | Included foundation |
+| --- | --- |
+| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes |
+| Service delivery | Approval workflows, dated delegation, tickets, SLA targets, escalation and reports |
+| Collaboration | Chat, notifications and file management |
+| Business and integrations | Catalog, billing, webhooks and audit history |
+| Developer experience | `g` project creation, Aspire, Docker, caching, background jobs and automated tests |
+
+Explore the [platform modules](https://ghaylstack.github.io/?lang=en#modules) and [real workflows](https://ghaylstack.github.io/?lang=en#tour).
+
+### From request to resolution
+
+Start with a service request, route it for approval, assign work, monitor service levels and close with an audit trail. The steps are an example—not a prescribed workflow.
+
+![Illustrative five-stage GhaylStack workflow: request, approval, delivery, SLA tracking, resolution](branding/showcase/request.svg)
+
+## Architecture
+
+![Admin, Dashboard and optional Mobile clients connect through the API to PostgreSQL, Valkey and RustFS](branding/showcase/system.svg)
+
+Admin and Dashboard use the shared ASP.NET Core 11 API with tenant isolation and permission checks. PostgreSQL, Valkey and RustFS support data, caching and files. The optional mobile client is experimental; Aspire coordinates local development. [Explore the architecture](https://ghaylstack.github.io/docs/en/architecture/).
+
+
 ## Get started · v1.0.2
 
 **Prerequisites:** .NET 11 SDK, Node.js 22.13+ with npm, and Docker Desktop running Linux containers. On Windows, create a new application using the published [Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2):
@@ -53,54 +86,19 @@ Updating a template does not automatically update an already generated applicati
 
 </details>
 
-## Explore GhaylStack
-
-[![GhaylStack organization dashboard in English](branding/showcase/dash-en.webp)](branding/showcase/dash-en.webp)
-
-<p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/operator-ar.webp">Arabic admin preview</a> · <a href="branding/showcase/android.gif">Android emulator recording</a></p>
-
-**Admin** manages the platform and tenants; **Dashboard** is each organization's workspace. The optional React Native / Expo mobile client is **experimental**. The Android recording is from an earlier emulator build; iOS device and simulator acceptance has not been verified. [Mobile setup and limitations](clients/mobile/README.md).
-
-## What you can build
-
-| Capability | Included foundation |
-| --- | --- |
-| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes |
-| Service delivery | Approval workflows, dated delegation, tickets, SLA targets, escalation and reports |
-| Collaboration | Chat, notifications and file management |
-| Business and integrations | Catalog, billing, webhooks and audit history |
-| Developer experience | `g` project creation, Aspire, Docker, caching, background jobs and automated tests |
-
-Explore the [platform modules](https://ghaylstack.github.io/?lang=en#modules) and [real workflows](https://ghaylstack.github.io/?lang=en#tour).
-
-### From request to resolution
-
-This *illustrative* journey follows a delegated approval, a ticket that misses its target and the final resolution. Your project defines the business rules and deadlines.
-
-![Illustrative workflow timeline: submitted, approved, ticket opened, escalated, resolved](branding/showcase/request.svg)
-
-## Architecture
-
-![Admin, Dashboard and optional Mobile clients connect through the API to PostgreSQL, Valkey and RustFS](branding/showcase/system.svg)
-
-The API enforces organization membership and permissions; DbMigrator owns schema changes and development seeding. Aspire coordinates local services. Read the [architecture guide](https://ghaylstack.github.io/docs/en/architecture/) and [development instructions](DEVELOPMENT.md).
-
 ## Release quality
 
-**Stable v1.0.2** covers the backend, both web apps, CLI and project template. The badges above report checks on the `main` branch; see [all GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions) for individual runs.
+**Current stable release: [v1.0.2](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)** — backend, Admin, Dashboard, CLI and starter template. Mobile remains optional and **experimental**; device-level iOS acceptance has not been verified.
 
-For traceable historical evidence, the **previous v1.0.1 run** recorded **3,118 passed tests**, including **641 Playwright browser checks**, and **89.27% backend line coverage**. Those figures are **not** a claim about the v1.0.2 run. The browser suites used mocked APIs; a separate archive test exercised real sign-in. [Test evidence and caveats](docs/TEST-EVIDENCE.md).
+[GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions) shows current checks on `main`. See [test evidence](docs/TEST-EVIDENCE.md) for historical results and their limitations. Production environments require HTTPS, secrets, backups and deployment-specific validation; review [known limitations](KNOWN-LIMITATIONS.md) and the [HTTPS deployment guide](docs/DEPLOY-HTTPS.md).
 
-Review [supported configurations and known limitations](KNOWN-LIMITATIONS.md) before deploying. Production deployments require real secrets, HTTPS, backups and environment-specific verification; see the [Docker and Caddy HTTPS guide](docs/DEPLOY-HTTPS.md).
+## Documentation and community
 
-## Guides and community
-
-| Goal | Resource |
+| I want to… | Go to |
 | --- | --- |
-| Start from source or create a project | [Developer guide](DEVELOPMENT.md) · [Windows launch](docs/WINDOWS-LOCAL.md) |
-| Learn the platform | [English handbook](https://ghaylstack.github.io/docs/en/) · [Arabic handbook](https://ghaylstack.github.io/docs/ar/) |
-| Get help or suggest an improvement | [Discussions](https://github.com/GhaylStack/ghaylstack/discussions) · [Issues](https://github.com/GhaylStack/ghaylstack/issues) |
-| Deploy or operate | [Operations guides](docs/README.md) · [HTTPS setup](docs/DEPLOY-HTTPS.md) · [PDF printing](docs/PDF-DEPLOYMENT.md) |
-| Contribute safely | [Contributing](.github/CONTRIBUTING.md) · [AI agent guide](AGENTS.md) · [Private security reporting](SECURITY.md) |
+| Start or troubleshoot | [Quick start](https://ghaylstack.github.io/docs/en/quickstart/) · [Windows guide](docs/WINDOWS-LOCAL.md) |
+| Understand or deploy the platform | [Developer handbook](https://ghaylstack.github.io/docs/en/) · [Deployment docs](docs/README.md) |
+| Ask a question or propose a feature | [Discussions](https://github.com/GhaylStack/ghaylstack/discussions) · [Issues](https://github.com/GhaylStack/ghaylstack/issues) |
+| Contribute or report a vulnerability | [Contributing](.github/CONTRIBUTING.md) · [Security](SECURITY.md) |
 
 **License:** [MIT](LICENSE). Required third-party credits are preserved in [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
