@@ -13,7 +13,7 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
-<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">Download v1.0.2</a> · Experimental mobile client</p>
+<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">Download v1.0.2</a></p>
 
 <p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a>　·　<a href="AGENTS.md">AI agent guide</a>　·　<a href=".github/SUPPORT.md">Support</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">Discussions</a></p>
 
@@ -47,7 +47,7 @@ Installing a newer template **does not** automatically upgrade previously genera
 
 ## What ships in 1.0.2?
 
-The stable release covers the server, both web applications and the project template. The optional mobile client is experimental and was tested on an Android emulator in an earlier build.
+The release includes the backend, Admin, Dashboard, CLI and project template. The optional mobile client is experimental.
 
 | Team need | Included in GhaylStack |
 | --- | --- |
@@ -77,11 +77,9 @@ The five suites reported zero skipped tests in this release run. Playwright repo
 
 The browser suites run in Chromium with mocked API responses. A [separate v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229/job/144577064249) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications against the running API. This check is separate from the 641 browser tests.
 
-### Mobile verification
+### Optional mobile client
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified.
-
-The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test. [Android recording](branding/showcase/android.gif) · [Mobile test log](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887)
+Mobile development is available through Expo. See the [setup guide](clients/mobile/README.md), [Android demonstration](branding/showcase/android.gif) and [automated test record](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887). Platform-specific signing and device checks are required before store distribution.
 
 
 ## One platform, separate workspaces
@@ -129,27 +127,8 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 For optional HTTPS web development, use `.\run-local.ps1 -WebHttps -TrustDevCertificate` and read the [Windows guide](docs/WINDOWS-LOCAL.md), including its S3 mixed-content limitation. Production uses [Caddy with real-domain automatic HTTPS](docs/DEPLOY-HTTPS.md), **not** development certificates.
 
 
-All five GitHub workflows passed for `e271024`. The archive test generated MyCompany and verified sign-in to both web apps.
+For build commands, integration checks and troubleshooting, see [Development](DEVELOPMENT.md), [Windows startup](docs/WINDOWS-LOCAL.md) and [Docker/HTTPS deployment](docs/DEPLOY-HTTPS.md).
 
-[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip) · [v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [Third-party notices](THIRD-PARTY-NOTICES.md)
-
-Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
-
-1. Install a [.NET 11 SDK compatible with global.json](global.json), Docker with Linux containers, and a supported Node.js LTS with npm matching both client manifests (Node 22.13 or newer). Trust the local HTTPS development certificate where required.
-2. Aspire builds PostgreSQL 18.7 from the included recipe. Read the [database guide](deploy/docker/postgres/README.md) before moving existing data.
-3. Start Docker and run the following from the repository root.
-
-```sh
-npm ci --prefix clients/admin
-npm ci --prefix clients/dashboard
-dotnet build src/GhaylStack.slnx -c Release
-npm exec --prefix clients/admin -- playwright install chromium
-dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
-```
-
-Wait for migration and development seeding to finish. Open the endpoints shown by Aspire. Admin defaults to port **5173** and Dashboard to **5174**. Use the demo account picker only in an isolated development environment.
-
-**First successful run.** Open Dashboard from Aspire after seeding finishes. Choose Acme, then open Globex in a separate browser profile. Check the organization name in each window and switch between Arabic and English. Press `Ctrl+C` in the AppHost terminal to finish. Wait for the prompt, confirm the session services stopped and keep the volumes if you want to reuse the data.
 
 ## Technology
 
@@ -173,7 +152,7 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 
 - [Generate a project or run the test suites](DEVELOPMENT.md). Include mobile with `--mobile`.
 - [Configure an emulator and optional push delivery](clients/mobile/README.md). Validate iOS separately on Apple tooling.
-- **PDF on Linux** requires sandboxed Chromium under an unprivileged account. Use the installer above with `install --with-deps chromium` in place of `install chromium`. Compose supplies a seccomp profile. For restricted hosts, try the [private PDF worker](PDF-DEPLOYMENT.md). Local rendering on Fargate remains unsupported. The external worker has not been validated on AWS.
+- [Set up PDF generation and its deployment requirements](PDF-DEPLOYMENT.md).
 - [Contribute a change](CONTRIBUTING.md) or [report a security concern privately](SECURITY.md).
 
 
@@ -182,6 +161,3 @@ Aspire coordinates local startup. DbMigrator owns schema changes and seeding. Th
 
 <p align="center"><a href="LICENSE">MIT license</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party terms</a> · <a href="https://github.com/GhaylStack">GhaylStack on GitHub</a></p>
 
-For project generation and troubleshooting, see the [developer guide](DEVELOPMENT.md).
-
-Use the root demo account in Admin. Select Acme or Globex in the organization dashboard.
