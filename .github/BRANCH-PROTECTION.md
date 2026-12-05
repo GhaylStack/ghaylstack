@@ -19,6 +19,9 @@ Do **not** mark `analyze` (CodeQL) or any conditional scaffold/build matrix job 
 
 ## Activate (one-time admin action)
 
+**Fastest option: import the prepared JSON**. GitHub supports `Settings → Rules → Rulesets → New ruleset → Import a ruleset`. Download [`policies/main-ruleset.json`](policies/main-ruleset.json), select it, review the four checks, ensure enforcement **Active**, and click **Create**. Only a repository administrator can finish this action; importing is not performed automatically by this commit.
+
+
 1. Open [repository rulesets settings](https://github.com/GhaylStack/ghaylstack/settings/rules). Click **New ruleset → New branch ruleset**. Set enforcement **Active** and target **main**.
 2. Require a pull request, 0 required approvals, and resolved conversations. Block deletion and force-pushing. Keep bypass list empty.
 3. Require the four check names above, and require branches to be up to date before merge. Save and confirm the rule is Active.
