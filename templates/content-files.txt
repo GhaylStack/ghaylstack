@@ -1032,8 +1032,8 @@ src/Directory.Build.props
 src/Directory.Packages.props
 src/GhaylStack.slnx
 src/Host/GhaylStack.Api/Dockerfile
-src/Host/GhaylStack.Api/FSH.Api.http
 src/Host/GhaylStack.Api/GhaylStack.Api.csproj
+src/Host/GhaylStack.Api/GhaylStack.Api.http
 src/Host/GhaylStack.Api/OrphanedOutboxRecurringJobCleanupService.cs
 src/Host/GhaylStack.Api/Program.cs
 src/Host/GhaylStack.Api/Properties/launchSettings.json
