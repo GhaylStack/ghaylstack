@@ -32,7 +32,7 @@ Set `GHAYL_ACME_EMAIL`, a strong generated `JWT_SIGNING_KEY` (e.g. `openssl rand
 ```bash
 cd deploy/docker
 docker compose -f docker-compose.yml -f docker-compose.https.yml config --quiet
-docker compose -f docker-compose.yml -f docker-compose.https.yml run --rm --no-deps caddy validate --config /etc/caddy/Caddyfile
+docker compose -f docker-compose.yml -f docker-compose.https.yml run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile
 docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f caddy
 ```
