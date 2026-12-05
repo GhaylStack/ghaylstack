@@ -16,7 +16,7 @@ This brings up the full stack on a single host:
 | `rustfs` | `${COMPOSE_PROJECT_NAME}-rustfs:1.0.7-local` | `FSH_S3_PORT` (default 9000), S3 API only | S3-compatible blob store for the Files module ([RustFS](https://rustfs.com)); published because browsers upload to it through presigned URLs |
 | `mailpit` | `${COMPOSE_PROJECT_NAME}-mailpit:v1.34.1-local` | `127.0.0.1:FSH_MAILPIT_PORT` (default 8025), SMTP 1025 internal | Local mail catcher ([Mailpit](https://mailpit.axllent.org)), only with the `mail-catcher` profile, which `.env.example` enables |
 
-The compose file does **not** include a reverse proxy or TLS terminator. You bring your own edge — Cloudflare Tunnel, AWS ALB, Tailscale Funnel, your existing nginx, anything that can route a TLS subdomain to a host:port on this machine.
+The base compose file does **not** include a reverse proxy or TLS terminator. For an included production-ready starting configuration, use [the Caddy HTTPS overlay](../../docs/DEPLOY-HTTPS.md) and `docker-compose.https.yml`. You bring your own edge — Cloudflare Tunnel, AWS ALB, Tailscale Funnel, your existing nginx, anything that can route a TLS subdomain to a host:port on this machine.
 
 ## Prerequisites
 
@@ -67,7 +67,7 @@ Both frontends sign an idle session out: the admin after 10 minutes and the dash
 
 ## Wire up your external proxy
 
-Point four TLS subdomains at the published ports:
+For a proxy on this Docker host, or the included Caddy container on its private network, route four TLS subdomains to these services. These host ports are intentionally loopback-only:
 
 | Public URL (your domain) | Host port |
 |---|---|
@@ -82,7 +82,7 @@ Presigned uploads and downloads skip the API: the browser talks to RustFS throug
 
 Public files (avatars, product images) are served without a signature: the API keeps them under the `public/` prefix, hands out `FSH_S3_PUBLIC_URL/ghaylstack-uploads/public/...` URLs, and `rustfs-init` grants anonymous read on `public/*` of the `fsh` bucket only. Private files live under `private/` and are only reachable through presigned URLs.
 
-**Lock down the S3 port.** Compose publishes `FSH_S3_PORT` on all interfaces. Firewall it so only your proxy can reach it, or, when the proxy runs on the same host, bind it to loopback by changing the `rustfs` port mapping to `"127.0.0.1:${FSH_S3_PORT:-9000}:9000"`.
+**S3 port security.** Compose binds API, Admin, Dashboard and RustFS host ports to `127.0.0.1`. Use the [Caddy overlay](../../docs/DEPLOY-HTTPS.md) for public HTTPS; do not expose the HTTP backend ports.
 
 ## Sign in for the first time
 
