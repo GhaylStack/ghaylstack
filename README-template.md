@@ -32,8 +32,6 @@ dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
 
 Trust your local ASP.NET development certificate where required. Docker supplies PostgreSQL, Valkey and RustFS. The AppHost runs the migrator and development seeder before starting the API. Use the development account picker to enter the operator console or a demonstration tenant. Admin uses port 5173 and Dashboard uses 5174. Use separate browser profiles to compare tenant branding. Demo accounts belong in isolated development environments.
 
-For Linux PDF support install the pinned browser and its OS dependencies using `pwsh .../playwright.ps1 install --with-deps chromium`. Run as an unprivileged user with Chromium sandbox support. Docker Compose uses the supplied seccomp profile. For restricted hosts, try the [private PDF worker](PDF-DEPLOYMENT.md). Local rendering on Fargate remains unsupported. The external worker has not been validated on AWS.
+For Linux PDF support install the pinned browser and its OS dependencies using `pwsh .../playwright.ps1 install --with-deps chromium`. Run as an unprivileged user with Chromium sandbox support. Docker Compose uses the supplied seccomp profile. For restricted hosts, try the [private PDF worker](docs/PDF-DEPLOYMENT.md). Local rendering on Fargate remains unsupported. The external worker has not been validated on AWS.
 
-[English and Arabic guides and platform limitations](START-HERE.md) · [Licenses and attribution](THIRD-PARTY-NOTICES.md)
-
-Use the root demo account in Admin. Select Acme or Globex in the organization dashboard.
+[Project guides](docs/README.md) · [English and Arabic quick starts](START-HERE.md) · [Licenses and attribution](THIRD-PARTY-NOTICES.md)

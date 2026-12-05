@@ -100,6 +100,7 @@ Review [supported configurations and known limitations](KNOWN-LIMITATIONS.md) be
 | Start from source or create a project | [Developer guide](DEVELOPMENT.md) · [Windows launch](docs/WINDOWS-LOCAL.md) |
 | Learn the platform | [English handbook](https://ghaylstack.github.io/docs/en/) · [Arabic handbook](https://ghaylstack.github.io/docs/ar/) |
 | Get help or suggest an improvement | [Discussions](https://github.com/GhaylStack/ghaylstack/discussions) · [Issues](https://github.com/GhaylStack/ghaylstack/issues) |
-| Contribute safely | [Contributing](CONTRIBUTING.md) · [AI agent guide](AGENTS.md) · [Private security reporting](SECURITY.md) |
+| Deploy or operate | [Operations guides](docs/README.md) · [HTTPS setup](docs/DEPLOY-HTTPS.md) · [PDF printing](docs/PDF-DEPLOYMENT.md) |
+| Contribute safely | [Contributing](.github/CONTRIBUTING.md) · [AI agent guide](AGENTS.md) · [Private security reporting](SECURITY.md) |
 
 **License:** [MIT](LICENSE). Required third-party credits are preserved in [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).

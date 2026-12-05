@@ -37,9 +37,9 @@
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+KNOWN-LIMITATIONS.md
 LICENSE
 NOTICE
-PDF-DEPLOYMENT.md
 README-template.md
 START-HERE.md
 THIRD-PARTY-NOTICES.md
@@ -744,6 +744,8 @@ deploy/terraform/modules/waf/outputs.tf
 deploy/terraform/modules/waf/variables.tf
 deploy/terraform/modules/waf/versions.tf
 docs/DEPLOY-HTTPS.md
+docs/PDF-DEPLOYMENT.md
+docs/README.md
 docs/WINDOWS-LOCAL.md
 global.json
 licenses/Tajawal-OFL.txt

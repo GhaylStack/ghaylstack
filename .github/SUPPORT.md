@@ -4,7 +4,7 @@ GhaylStack is an open-source starter kit for Arabic- and English-language enterp
 
 ## Get help
 
-- **Start here:** [English quickstart](https://ghaylstack.github.io/?lang=en#quick) · [الدليل بالعربية](https://ghaylstack.github.io/?lang=ar#quick)
+- **Start here:** [English quickstart](https://ghaylstack.github.io/docs/en/quickstart/) · [الدليل بالعربية](https://ghaylstack.github.io/docs/ar/quickstart/)
 - **Local Windows setup:** [Windows guide](../docs/WINDOWS-LOCAL.md)
 - **Ask a question:** [GitHub Discussions](https://github.com/GhaylStack/ghaylstack/discussions)
 - **Report a reproducible bug or documentation error:** [Issue forms](https://github.com/GhaylStack/ghaylstack/issues/new/choose)
@@ -15,7 +15,7 @@ When asking for help, include the installed version, OS, selected options, what 
 
 ## كيف تحصل على المساعدة؟
 
-- **التشغيل:** [البدء السريع بالعربية](https://ghaylstack.github.io/?lang=ar#quick) أو [بالإنجليزية](https://ghaylstack.github.io/?lang=en#quick).
+- **التشغيل:** [البدء السريع بالعربية](https://ghaylstack.github.io/docs/ar/quickstart/) أو [بالإنجليزية](https://ghaylstack.github.io/docs/en/quickstart/).
 - **الأسئلة والمناقشات:** [GitHub Discussions](https://github.com/GhaylStack/ghaylstack/discussions).
 - **الأخطاء وملاحظات التوثيق:** [نماذج البلاغات](https://github.com/GhaylStack/ghaylstack/issues/new/choose).
 - **اقتراح الميزات:** استخدم نموذج المقترح من صفحة البلاغات.
