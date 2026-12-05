@@ -10,7 +10,7 @@ This is the canonical, tool-neutral development guide for GhaylStack. اقرأ �
 - The operator app is clients/admin; the organization portal is clients/dashboard. Both must support Arabic RTL and English, light/dark themes and per-tenant branding.
 - Optional clients/mobile uses Expo / React Native. It is experimental. Never claim iOS or physical-device validation without a real test report.
 - Distinct product modules currently include Identity, Multitenancy, Organizations, Workflows, Reporting, Auditing, Billing, Catalog, Chat, Files, Notifications, Tickets and Webhooks.
-- The released source template is installed with GhaylStack.NET.StarterKit; the g CLI creates a detached, independently owned application. Do not replace it with black-box runtime packages.
+- This is detached, source-owned code. The starter template and g CLI may generate an application, but the generated app has no runtime dependency on the template package. Do not replace owned modules with black-box runtime packages.
 - Only Arabic and English are supported in product localization. Do not introduce additional languages or hidden paid services. Preserve third-party license and attribution files.
 
 ## Repository map
@@ -27,7 +27,7 @@ This is the canonical, tool-neutral development guide for GhaylStack. اقرأ �
 | Docker/Terraform/deployment infrastructure | deploy/ |
 | CLI for maintainers | src/Tools/CLI/ |
 | Template definition and package allowlist | .template.config/, templates/ |
-| Public documentation site | Separate repository: GhaylStack/GhaylStack.github.io |
+| Public documentation site | Upstream project website: https://ghaylstack.github.io/ (separately maintained) |
 
 ## Non-negotiable engineering boundaries
 
@@ -88,10 +88,10 @@ This is the canonical, tool-neutral development guide for GhaylStack. اقرأ �
 
 ## PR and release expectations
 
-GitHub main is protected by required checks: Backend CI, Frontend CI, Template Smoke Test and Windows consumer acceptance. Windows hosted acceptance validates installation, generated build and real launcher preflight; it does not prove Docker Desktop runtime on an actual Windows workstation.
+In the upstream starter repository, main is protected by required checks: Backend CI, Frontend CI, Template Smoke Test and Windows consumer acceptance. Generated applications must configure their own branch protection; these checks are **not** automatically installed in another GitHub repository. Hosted Windows acceptance validates installation, build and launcher preflight, not the full Docker Desktop runtime.
 
 Before merging: list exact commands and results, migration/security impact, documentation/site synchronization, Arabic/English impact, generated-project behavior and any limitations. Releases, NuGet publication, GitHub Packages or public-site publication require explicit authorization and their own gates.
 
 ## Generated projects
 
-This agent guidance may be included in future generated applications. Treat current files as a technical map, not a promise of current package availability; the released v1.0.2 is immutable. In a generated app, adapt its brand and use its own project names and deployment settings; maintainer-only packaging actions apply only when the corresponding paths exist.
+This agent guidance may be included in future generated applications. Treat current files as a technical map, not a promise of current package availability; earlier published NuGet releases (including v1.0.2) are immutable. In a generated app, adapt its brand and use its own project names and deployment settings; maintainer-only packaging actions apply only when the corresponding paths exist.

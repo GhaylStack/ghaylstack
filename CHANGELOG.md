@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — AI-assisted development kit (proposed next release)
+
+* Add Ghayl-specific AGENTS.md, engineering rules, reusable skills and multi-agent review workflows; no paid AI service or automatic agent execution required.
+* Add Claude/Gemini/Copilot guidance pointers and an optional --agents false parameter to generated project templates (agents are included by default in newly packed templates).
+* Guard generated default/opt-out behavior in Template Smoke Test and update the explicit source package manifest. **Already published NuGet.org v1.0.2 artifacts are unchanged**.
+
 ## 1.0.2 — Windows setup and HTTPS deployment
 
 * Add one-command Windows startup from `run-local.ps1` / `run-local.cmd`: detect the .NET 11 SDK, Node/npm and running Docker Linux daemon, repair the session PATH for Docker Desktop and install locked frontend dependencies as necessary.
