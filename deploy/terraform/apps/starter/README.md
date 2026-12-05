@@ -1,6 +1,6 @@
 ## Before deploying
 
-The sample regions are examples. Select your AWS region and publish your own images before applying Terraform. Existing deployments must retain their current registry, image names and region unless deliberately migrating. The example API image name is now `ghaylstack-api`.
+These are deployment examples. Set your own AWS region, globally unique S3 bucket names, existing Terraform backend state location and container registry before applying. For existing installations, preserve deployed resource names and migrate Terraform state explicitly before renaming infrastructure.
 
 # Starter App Stack
 
