@@ -4,4 +4,4 @@ Report suspected vulnerabilities privately to the maintainers. If private vulner
 
 Install official dependencies from the locked versions. Use distinct credentials per deployment, protect signing keys, restrict file storage and preserve tenant authorization. Review dependency and container advisories for each deployment.
 
-For production, review [known limitations](KNOWN-LIMITATIONS.md) and complete the [deployment checks](PDF-DEPLOYMENT.md#production-sign-off). Remote printing sends document contents to the configured private worker.
+For production, review [known limitations](KNOWN-LIMITATIONS.md) and complete the [PDF deployment checks](docs/PDF-DEPLOYMENT.md#production-sign-off). Remote printing sends document contents to the configured private worker.

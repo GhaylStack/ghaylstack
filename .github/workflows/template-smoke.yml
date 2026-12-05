@@ -16,6 +16,16 @@ on:
       - 'src/**'
       - 'run-local.*'
       - 'README-template.md'
+      - 'START-HERE.md'
+      - 'KNOWN-LIMITATIONS.md'
+      - 'docs/README.md'
+      - 'docs/PDF-DEPLOYMENT.md'
+      - 'docs/WINDOWS-LOCAL.md'
+      - 'docs/DEPLOY-HTTPS.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'GEMINI.md'
+      - '.agents/**'
       - 'global.json'
       - '.github/workflows/template-smoke.yml'
   pull_request:
@@ -58,6 +68,16 @@ jobs:
               - 'src/**'
               - 'run-local.*'
               - 'README-template.md'
+              - 'START-HERE.md'
+              - 'KNOWN-LIMITATIONS.md'
+              - 'docs/README.md'
+              - 'docs/PDF-DEPLOYMENT.md'
+              - 'docs/WINDOWS-LOCAL.md'
+              - 'docs/DEPLOY-HTTPS.md'
+              - 'AGENTS.md'
+              - 'CLAUDE.md'
+              - 'GEMINI.md'
+              - '.agents/**'
               - 'global.json'
               - '.github/workflows/template-smoke.yml'
 
@@ -97,6 +117,15 @@ jobs:
 
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
+
+      - name: Verify generated documentation and migration paths
+        run: |
+          test -s "$RUNNER_TEMP/smoke/START-HERE.md"
+          test -s "$RUNNER_TEMP/smoke/KNOWN-LIMITATIONS.md"
+          test -s "$RUNNER_TEMP/smoke/docs/README.md"
+          test -s "$RUNNER_TEMP/smoke/docs/PDF-DEPLOYMENT.md"
+          test ! -e "$RUNNER_TEMP/smoke/PDF-DEPLOYMENT.md"
+          test ! -e "$RUNNER_TEMP/smoke/docs/TEST-EVIDENCE.md"
 
       - name: Verify AI agent kit in default generated source
         run: |

@@ -176,7 +176,7 @@
                 "**/obj/**",
                 ".mcp.json",
                 "README.md",
-                "CONTRIBUTING.md",
+                "docs/TEST-EVIDENCE.md",
                 "SECURITY.md",
                 "RELEASE-NOTES-*.md"
             ],

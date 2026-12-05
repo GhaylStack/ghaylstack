@@ -100,6 +100,7 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 | إنشاء مشروع أو تشغيل المصدر | [دليل التطوير](DEVELOPMENT.md) · [التشغيل على Windows](docs/WINDOWS-LOCAL.md) |
 | تعلّم تفاصيل المنصة | [الدليل العربي](https://ghaylstack.github.io/docs/ar/) · [الدليل الإنجليزي](https://ghaylstack.github.io/docs/en/) |
 | طلب المساعدة أو تقديم مقترح | [المناقشات](https://github.com/GhaylStack/ghaylstack/discussions) · [المشكلات](https://github.com/GhaylStack/ghaylstack/issues) |
-| المساهمة بأمان | [دليل المساهمة](CONTRIBUTING.md) · [دليل الوكلاء](AGENTS.md) · [الإبلاغ الأمني الخاص](SECURITY.md) |
+| النشر والتشغيل | [دليل التشغيل والنشر](docs/README.md) · [إعداد HTTPS](docs/DEPLOY-HTTPS.md) · [الطباعة بصيغة PDF](docs/PDF-DEPLOYMENT.md) |
+| المساهمة بأمان | [دليل المساهمة](.github/CONTRIBUTING.md) · [دليل الوكلاء](AGENTS.md) · [الإبلاغ الأمني الخاص](SECURITY.md) |
 
 **الترخيص:** [MIT](LICENSE). حُفظت حقوق المكونات الخارجية في [NOTICE](NOTICE) و[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
