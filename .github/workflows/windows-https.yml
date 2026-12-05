@@ -31,7 +31,7 @@ jobs:
             [ref]$parseErrors
           ) | Out-Null
           if ($parseErrors.Count -gt 0) {
-            $parseErrors | Format-List
+            $parseErrors | ForEach-Object { Write-Host ($_.Extent.StartLineNumber.ToString() + ':' + $_.Extent.StartColumnNumber + ' ' + $_.ErrorId + ': ' + $_.Message) }
             throw "run-local.ps1 contains PowerShell syntax errors."
           }
 
@@ -62,4 +62,4 @@ jobs:
               | all(.host_ip == "127.0.0.1"))'
       - name: Validate Caddyfile
         working-directory: deploy/docker
-        run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml run --rm --no-deps caddy validate --config /etc/caddy/Caddyfile
+        run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile
