@@ -1,1 +1,74 @@
-<svg lang="ar" xmlns="http://www.w3.org/2000/svg" width="1000" height="293" viewBox="0 0 1000 293" role="img"><title>رحلة توضيحية لطلب خدمة متأخر</title><style>@media(prefers-reduced-motion:no-preference){.flow{animation:run 4s linear infinite}@keyframes run{to{stroke-dashoffset:-92}}}@media(prefers-reduced-motion:no-preference){.step{opacity:.38;animation:focus 15s infinite}@keyframes focus{0%,19%{opacity:1}20%,100%{opacity:.38}}}</style><defs><radialGradient id="g" cx=".75" cy=".2" r="1"><stop stop-color="#123d50"/><stop offset="1" stop-color="#091628"/></radialGradient></defs><rect width="100%" height="100%" rx="20" fill="url(#g)"/><g font-family="Tahoma, Arial, sans-serif"><text x="500" y="47" font-size="24" fill="#60ebdb" font-weight="500" text-anchor="middle">رحلة طلب خدمة توضيحية / OM–104</text><path d="M108 154H892" fill="none" stroke="#33737e" stroke-width="3"/><path d="M108 154H892" class="flow" fill="none" stroke="#60ebdb" stroke-width="3" stroke-linecap="round" stroke-dasharray="10 82"/><g class="step" style="animation-delay:0s"><circle cx="108" cy="154" r="24" fill="#147078"/><circle cx="108" cy="154" r="9" fill="#8ef8e7"/></g><text x="108" y="111" font-size="24" fill="#60ebdb" font-weight="500" text-anchor="middle">08:45</text><text x="108" y="215" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">أُرسل الطلب</text><text x="108" y="251" font-size="19" fill="#b1cbd7" font-weight="500" text-anchor="middle">مكتب مسقط</text><g class="step" style="animation-delay:3s"><circle cx="304" cy="154" r="24" fill="#147078"/><circle cx="304" cy="154" r="9" fill="#8ef8e7"/></g><text x="304" y="111" font-size="24" fill="#60ebdb" font-weight="500" text-anchor="middle">08:50</text><text x="304" y="215" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">اعتُمد</text><text x="304" y="251" font-size="19" fill="#b1cbd7" font-weight="500" text-anchor="middle">المدير المفوّض</text><g class="step" style="animation-delay:6s"><circle cx="500" cy="154" r="24" fill="#147078"/><circle cx="500" cy="154" r="9" fill="#8ef8e7"/></g><text x="500" y="111" font-size="24" fill="#60ebdb" font-weight="500" text-anchor="middle">09:00</text><text x="500" y="215" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">فُتحت التذكرة</text><text x="500" y="251" font-size="19" fill="#b1cbd7" font-weight="500" text-anchor="middle">المهلة 11:00</text><g class="step" style="animation-delay:9s"><circle cx="696" cy="154" r="24" fill="#147078"/><circle cx="696" cy="154" r="9" fill="#8ef8e7"/></g><text x="696" y="111" font-size="24" fill="#60ebdb" font-weight="500" text-anchor="middle">11:15</text><text x="696" y="215" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">صُعّدت</text><text x="696" y="251" font-size="19" fill="#b1cbd7" font-weight="500" text-anchor="middle">تجاوزت المهلة</text><g class="step" style="animation-delay:12s"><circle cx="892" cy="154" r="24" fill="#147078"/><circle cx="892" cy="154" r="9" fill="#8ef8e7"/></g><text x="892" y="111" font-size="24" fill="#60ebdb" font-weight="500" text-anchor="middle">11:30</text><text x="892" y="215" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">أُغلقت</text><text x="892" y="251" font-size="19" fill="#b1cbd7" font-weight="500" text-anchor="middle">تأخير ٣٠ دقيقة</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="375" viewBox="0 0 1200 375" role="img" aria-labelledby="title desc" xml:lang="ar">
+<title id="title">من الطلب إلى الإنجاز</title>
+<desc id="desc">مسار توضيحي قابل للتخصيص — ليست خطوات أو مواعيد إلزامية</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071827"/><stop offset=".53" stop-color="#0C2539"/><stop offset="1" stop-color="#071B2D"/></linearGradient>
+ <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#193A4D"/><stop offset="1" stop-color="#10293B"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#12B8C4" stop-opacity=".17"/><stop offset="1" stop-color="#12B8C4" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#7BA5B7" stroke-opacity=".055" stroke-width="1"/></pattern>
+</defs>
+<rect width="1200" height="375" rx="21" fill="url(#bg)"/>
+<rect width="1200" height="375" rx="21" fill="url(#grid)"/>
+<circle cx="100" cy="70" r="220" fill="url(#glow)"/>
+<rect x="1149" y="42" width="4" height="61" rx="2" fill="#12B8C4"/>
+<text x="1139" y="66" text-anchor="end" direction="rtl" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="32" font-weight="700" fill="#F1FBFF">من الطلب إلى الإنجاز</text>
+<text x="1139" y="101" text-anchor="end" direction="rtl" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="18" fill="#AACBD9">خطوات مترابطة يمكن تخصيصها حسب إجراءات كل مؤسسة</text>
+<rect x="41" y="43" width="136" height="29" rx="14.5" fill="#0A4052" stroke="#226C77"/>
+<text x="109" y="62" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-weight="700" font-size="13" fill="#7FE7ED">سير العمل</text>
+<path d="M247 238H267" stroke="#4AA2A9" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M253 233L247 238L253 243" stroke="#5CE7E7" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M476 238H496" stroke="#4AA2A9" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M482 233L476 238L482 243" stroke="#5CE7E7" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M705 238H725" stroke="#4AA2A9" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M711 233L705 238L711 243" stroke="#5CE7E7" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M934 238H954" stroke="#4AA2A9" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M940 233L934 238L940 243" stroke="#5CE7E7" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<g>
+ <rect x="956" y="155" width="205" height="166" rx="17" fill="url(#panel)" stroke="#294E63" stroke-width="1.5"/>
+ <rect x="957" y="156" width="203" height="4" rx="2" fill="#12B8C4" opacity=".65"/>
+ <rect x="1094" y="174" width="47" height="29" rx="10" fill="#104B60" stroke="#266E79"/>
+ <text x="1117.5" y="194" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#78ECED">01</text>
+ <g transform="translate(990,190)" fill="none" stroke="#53DCE4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="-9" y="-10" width="18" height="21" rx="3"/><path d="M-5 -4H5M-5 1H3M-5 6H2"/></g>
+ <text x="1141" y="249" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="end" direction="rtl" fill="#F4FBFF">الطلب</text>
+ <text x="1141" y="278" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">إرسال طلب الخدمة</text>
+ <text x="1141" y="300" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">مع البيانات اللازمة</text>
+ </g>
+<g>
+ <rect x="727" y="155" width="205" height="166" rx="17" fill="url(#panel)" stroke="#294E63" stroke-width="1.5"/>
+ <rect x="728" y="156" width="203" height="4" rx="2" fill="#12B8C4" opacity=".65"/>
+ <rect x="865" y="174" width="47" height="29" rx="10" fill="#104B60" stroke="#266E79"/>
+ <text x="888.5" y="194" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#78ECED">02</text>
+ <g transform="translate(761,190)" fill="none" stroke="#53DCE4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 -1L-2 5L9 -7"/><circle cx="0" cy="0" r="12"/></g>
+ <text x="912" y="249" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="end" direction="rtl" fill="#F4FBFF">الموافقة</text>
+ <text x="912" y="278" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">توجيه الطلب</text>
+ <text x="912" y="300" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">للمسؤول أو المفوّض</text>
+ </g>
+<g>
+ <rect x="498" y="155" width="205" height="166" rx="17" fill="url(#panel)" stroke="#294E63" stroke-width="1.5"/>
+ <rect x="499" y="156" width="203" height="4" rx="2" fill="#12B8C4" opacity=".65"/>
+ <rect x="636" y="174" width="47" height="29" rx="10" fill="#104B60" stroke="#266E79"/>
+ <text x="659.5" y="194" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#78ECED">03</text>
+ <g transform="translate(532,190)" fill="none" stroke="#53DCE4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="-11" y="-8" width="22" height="18" rx="3"/><path d="M-6 -3H6M-6 2H3"/></g>
+ <text x="683" y="249" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="end" direction="rtl" fill="#F4FBFF">التنفيذ</text>
+ <text x="683" y="278" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">إسناد العمل</text>
+ <text x="683" y="300" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">وتحديد المسؤول</text>
+ </g>
+<g>
+ <rect x="269" y="155" width="205" height="166" rx="17" fill="url(#panel)" stroke="#294E63" stroke-width="1.5"/>
+ <rect x="270" y="156" width="203" height="4" rx="2" fill="#12B8C4" opacity=".65"/>
+ <rect x="407" y="174" width="47" height="29" rx="10" fill="#104B60" stroke="#266E79"/>
+ <text x="430.5" y="194" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#78ECED">04</text>
+ <g transform="translate(303,190)" fill="none" stroke="#53DCE4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="0" cy="0" r="12"/><path d="M0 -7V0L5 4"/></g>
+ <text x="454" y="249" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="end" direction="rtl" fill="#F4FBFF">المتابعة</text>
+ <text x="454" y="278" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">رصد مستوى الخدمة</text>
+ <text x="454" y="300" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">والتصعيد عند الحاجة</text>
+ </g>
+<g>
+ <rect x="40" y="155" width="205" height="166" rx="17" fill="url(#panel)" stroke="#168B9A" stroke-width="1.5"/>
+ <rect x="41" y="156" width="203" height="4" rx="2" fill="#45DDE4" opacity="1"/>
+ <rect x="178" y="174" width="47" height="29" rx="10" fill="#104B60" stroke="#266E79"/>
+ <text x="201.5" y="194" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#78ECED">05</text>
+ <g transform="translate(74,190)" fill="none" stroke="#53DCE4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="0" cy="0" r="12"/><path d="M-6 0L-1 5L7 -5"/></g>
+ <text x="225" y="249" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="end" direction="rtl" fill="#F4FBFF">الإنجاز</text>
+ <text x="225" y="278" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">إغلاق الطلب</text>
+ <text x="225" y="300" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" text-anchor="end" direction="rtl" fill="#BBD0DE">وتوثيق الإجراءات</text>
+ </g>
+<circle cx="1144" cy="351" r="4" fill="#45DDE4"/>
+<text x="1128" y="356" text-anchor="end" direction="rtl" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="15" fill="#A3C1D0">مسار توضيحي قابل للتخصيص — ليست خطوات أو مواعيد إلزامية</text>
+</svg>
