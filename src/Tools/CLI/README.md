@@ -7,10 +7,12 @@ dotnet tool install --global GhaylStack.CLI
 g new MyCompany
 ```
 
-The first run installs the project template from NuGet if needed. Open the generated README to run the application. The default project includes Aspire and both React web applications. Run `g new` without a name for interactive choices.
+The first run installs the project template from NuGet if needed. After `g new FMS`, launch it from the same directory with `g run FMS`. On Windows, this invokes the generated launcher, including Docker and port checks. Existing v1.0.2 installations do not yet have `g run`; use the generated `run-local.cmd` until a CLI update is published. The default project includes Aspire and both React web applications. Run `g new` without a name for interactive choices.
 
 | Command | Purpose |
 | --- | --- |
+| `g run FMS` | Run an app from the directory containing FMS (or pass an absolute path) |
+| `g run FMS --dry-run` | Resolve the path and show how it would start without launching anything |
 | `g doctor` | Check local tools |
 | `g info` | Show versions |
 | `g new MyApi --no-frontend --no-aspire` | Generate a backend project |
