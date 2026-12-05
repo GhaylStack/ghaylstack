@@ -1,7 +1,12 @@
-const ACCESS_KEY = "fsh.admin.accessToken";
-const REFRESH_KEY = "fsh.admin.refreshToken";
-const TENANT_KEY = "fsh.admin.tenant";
-const PERMS_KEY = "fsh.admin.permissions";
+// The GhaylStack segment is substituted with each generated project's name by the
+// .NET template (for example FMS or OMAN). Browser storage is origin-scoped, not
+// project-scoped: never reuse a prior app's tokens on the same localhost port.
+// Legacy storage keys are intentionally NOT imported or cleared, to avoid crossing
+// application boundaries and signing another local project out.
+const ACCESS_KEY = "GhaylStack.admin.accessToken";
+const REFRESH_KEY = "GhaylStack.admin.refreshToken";
+const TENANT_KEY = "GhaylStack.admin.tenant";
+const PERMS_KEY = "GhaylStack.admin.permissions";
 
 type Listener = () => void;
 

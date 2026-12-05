@@ -43,11 +43,11 @@ test("view permission follows the active tenant through impersonation and exit",
   const token = fakeJwt({ sub: TEST_USER.sub, tenant: "globex", act_sub: "operator", act_tenant: "root",
     exp: Math.floor(Date.now() / 1000) + 3600 });
   await page.evaluate(token => {
-    localStorage.setItem("fsh.dashboard.accessToken", token);
-    localStorage.setItem("fsh.dashboard.tenant", "globex");
-    localStorage.removeItem("fsh.dashboard.permissions");
-    localStorage.removeItem("fsh.dashboard.refreshToken");
-    window.dispatchEvent(new StorageEvent("storage", { key: "fsh.dashboard.accessToken" }));
+    localStorage.setItem("GhaylStack.dashboard.accessToken", token);
+    localStorage.setItem("GhaylStack.dashboard.tenant", "globex");
+    localStorage.removeItem("GhaylStack.dashboard.permissions");
+    localStorage.removeItem("GhaylStack.dashboard.refreshToken");
+    window.dispatchEvent(new StorageEvent("storage", { key: "GhaylStack.dashboard.accessToken" }));
   }, token);
   await expect.poll(primary).toBe("#873554");
   await expect(logo).toHaveAttribute("src", /icon-512.png$/);

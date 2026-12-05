@@ -1,15 +1,19 @@
-const ACCESS_KEY = "fsh.dashboard.accessToken";
-const REFRESH_KEY = "fsh.dashboard.refreshToken";
-const TENANT_KEY = "fsh.dashboard.tenant";
-const PERMS_KEY = "fsh.dashboard.permissions";
+// The GhaylStack segment is substituted with the generated project name (e.g. FMS).
+// Browser storage is origin-scoped; never reuse an older project's credentials
+// when different projects are run on the same localhost port. Do not migrate or
+// delete legacy keys, as another local project may still own them.
+const ACCESS_KEY = "GhaylStack.dashboard.accessToken";
+const REFRESH_KEY = "GhaylStack.dashboard.refreshToken";
+const TENANT_KEY = "GhaylStack.dashboard.tenant";
+const PERMS_KEY = "GhaylStack.dashboard.permissions";
 
 // Impersonation stash. While an operator is impersonating another user,
 // the live token store holds the impersonation tokens; the operator's
 // original tokens sit under these keys so the End flow can fall back to
 // them locally if the server-side End call fails (e.g. network down).
-const STASH_ACCESS_KEY = "fsh.dashboard.impersonation.actorAccessToken";
-const STASH_REFRESH_KEY = "fsh.dashboard.impersonation.actorRefreshToken";
-const STASH_TENANT_KEY = "fsh.dashboard.impersonation.actorTenant";
+const STASH_ACCESS_KEY = "GhaylStack.dashboard.impersonation.actorAccessToken";
+const STASH_REFRESH_KEY = "GhaylStack.dashboard.impersonation.actorRefreshToken";
+const STASH_TENANT_KEY = "GhaylStack.dashboard.impersonation.actorTenant";
 
 type Listener = () => void;
 

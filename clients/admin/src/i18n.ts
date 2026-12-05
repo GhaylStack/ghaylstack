@@ -171,7 +171,7 @@ export async function initI18n(deploymentDefault: string) {
         // namespaced the same way (fsh.<app>.*).
         order: ["querystring", "localStorage", "navigator"],
         caches: ["localStorage"],
-        lookupLocalStorage: "fsh.admin.lng",
+        lookupLocalStorage: "GhaylStack.admin.lng",
         lookupQuerystring: "culture",
         convertDetectedLanguage: toCanonical, // pt/pt-PT->pt-BR, en/en-GB->en-US
       },
