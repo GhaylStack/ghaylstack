@@ -1,1 +1,68 @@
-<svg lang="ar" xmlns="http://www.w3.org/2000/svg" width="1000" height="480" viewBox="0 0 1000 480" role="img"><title>تتصل واجهات المستخدم بواجهة البرمجة وقاعدة البيانات والذاكرة والتخزين. ينسّق Aspire التشغيل المحلي.</title><style>@media(prefers-reduced-motion:no-preference){.flow{animation:run 4s linear infinite}@keyframes run{to{stroke-dashoffset:-92}}}</style><defs><radialGradient id="g" cx=".75" cy=".2" r="1"><stop stop-color="#123d50"/><stop offset="1" stop-color="#091628"/></radialGradient></defs><rect width="100%" height="100%" rx="20" fill="url(#g)"/><g font-family="Tahoma, Arial, sans-serif"><path d="M180 103V144H500V188 M500 103V188 M820 103V144H500 M500 248V326 M500 290H180V326 M500 290H820V326" fill="none" stroke="#33737e" stroke-width="3"/><path d="M180 103V144H500V188 M500 103V188 M820 103V144H500 M500 248V326 M500 290H180V326 M500 290H820V326" class="flow" fill="none" stroke="#60ebdb" stroke-width="3" stroke-linecap="round" stroke-dasharray="10 82"/><rect x="50.0" y="43.0" width="260" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="180" y="81" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">الإدارة · React</text><rect x="370.0" y="43.0" width="260" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="500" y="81" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">لوحة المؤسسة · React</text><rect x="690.0" y="43.0" width="260" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="820" y="81" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">الهاتف · Expo</text><rect x="50.0" y="326.0" width="260" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="180" y="364" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">PostgreSQL</text><rect x="370.0" y="326.0" width="260" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="500" y="364" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">Valkey</text><rect x="690.0" y="326.0" width="260" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="820" y="364" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">RustFS</text><rect x="330.0" y="188.0" width="340" height="60" rx="14" fill="#102c42" stroke="#39707e" stroke-width="1.6"/><text x="500" y="226" font-size="23" fill="#eef9ff" font-weight="500" text-anchor="middle">واجهة البرمجة · ASP.NET</text><text x="500" y="440" font-size="23" fill="#60ebdb" font-weight="500" text-anchor="middle">Aspire ينسّق التشغيل المحلي</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="664" viewBox="0 0 1200 664" role="img" aria-labelledby="title desc" xml:lang="ar">
+<title id="title">بنية واضحة قابلة للتوسّع</title>
+<desc id="desc">الإدارة ولوحة المؤسسة والهاتف التجريبي تتصل بواجهة ASP.NET Core 11 مشتركة تدعم عزل المؤسسات والصلاحيات؛ تعتمد على PostgreSQL وValkey وRustFS.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071827"/><stop offset=".53" stop-color="#0B263A"/><stop offset="1" stop-color="#071827"/></linearGradient>
+ <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#193C50"/><stop offset="1" stop-color="#10293B"/></linearGradient>
+ <linearGradient id="api" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0E6268"/><stop offset="1" stop-color="#0D3D54"/></linearGradient>
+ <radialGradient id="shine"><stop stop-color="#12B8C4" stop-opacity=".13"/><stop offset="1" stop-color="#12B8C4" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" stroke="#6793AA" stroke-opacity=".055" fill="none"/></pattern>
+</defs>
+<rect width="1200" height="664" rx="22" fill="url(#bg)"/>
+<rect width="1200" height="664" rx="22" fill="url(#grid)"/>
+<circle cx="597" cy="355" r="325" fill="url(#shine)"/>
+<rect x="1150" y="44" width="4" height="65" rx="2" fill="#12B8C4"/>
+<text x="1138" y="68" text-anchor="end" direction="rtl" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="32" font-weight="700" fill="#F2FBFF">بنية واضحة قابلة للتوسّع</text>
+<text x="1138" y="107" text-anchor="end" direction="rtl" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="19" fill="#B0CAD9">واجهات متخصصة تتصل بخادم مشترك مع عزل المؤسسات وإدارة الصلاحيات</text>
+<g fill="none" stroke="#356C7A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M219 268V300H600V341M600 268V341M981 268V300H600"/>
+ <path d="M600 466V493H219V518M600 493V518M600 493H981V518"/>
+</g>
+<g fill="none" stroke="#44D9D9" stroke-opacity=".95" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 15">
+ <path d="M219 268V300H600V341M600 268V341M981 268V300H600"/>
+ <path d="M600 466V493H219V518M600 493V518M600 493H981V518"/>
+</g>
+<g>
+ <rect x="822" y="151" width="318" height="117" rx="18" fill="url(#panel)" stroke="#30576C" stroke-width="1.6"/>
+ <rect x="823" y="152" width="316" height="4" rx="2" fill="#12B8C4"/>
+ <text x="981" y="209" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="25" font-weight="700" fill="#EFFAFF">الإدارة</text>
+ <text x="981" y="244" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="18" fill="#B6CCD9">إدارة المنصة والمؤسسات</text>
+ </g>
+<g>
+ <rect x="441" y="151" width="318" height="117" rx="18" fill="url(#panel)" stroke="#30576C" stroke-width="1.6"/>
+ <rect x="442" y="152" width="316" height="4" rx="2" fill="#12B8C4"/>
+ <text x="600" y="209" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="25" font-weight="700" fill="#EFFAFF">لوحة المؤسسة</text>
+ <text x="600" y="244" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="18" fill="#B6CCD9">مساحة عمل كل مؤسسة</text>
+ </g>
+<g>
+ <rect x="60" y="151" width="318" height="117" rx="18" fill="url(#panel)" stroke="#30576C" stroke-width="1.6"/>
+ <rect x="61" y="152" width="316" height="4" rx="2" fill="#2D7085"/>
+ <text x="219" y="209" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="25" font-weight="700" fill="#EFFAFF">الهاتف</text>
+ <text x="219" y="244" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="18" fill="#B6CCD9">اختياري · تجريبي</text>
+ </g>
+<rect x="330" y="341" width="540" height="125" rx="19" fill="url(#api)" stroke="#33B7C2" stroke-width="1.6"/>
+<rect x="502" y="355" width="196" height="26" rx="13" fill="#093C4B" stroke="#208B97"/>
+<text x="600" y="373" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="13" font-weight="700" fill="#8FF2F1">الخادم المشترك</text>
+<text x="600" y="414" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-weight="700" font-size="30" fill="#F2FDFF">ASP.NET Core 11 API</text>
+<text x="600" y="444" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="18" fill="#C8E7EA">عزل المؤسسات · الأدوار · الصلاحيات</text>
+<g>
+ <rect x="822" y="518" width="318" height="89" rx="16" fill="#112C41" stroke="#30566A" stroke-width="1.5"/>
+ <circle cx="849" cy="548" r="5" fill="#45DDE4"/>
+ <text x="981" y="555" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="25" font-weight="700" fill="#EFFAFF">PostgreSQL</text>
+ <text x="981" y="586" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" fill="#B6CCD9">بيانات التطبيق</text>
+ </g>
+<g>
+ <rect x="441" y="518" width="318" height="89" rx="16" fill="#112C41" stroke="#30566A" stroke-width="1.5"/>
+ <circle cx="468" cy="548" r="5" fill="#45DDE4"/>
+ <text x="600" y="555" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="25" font-weight="700" fill="#EFFAFF">Valkey</text>
+ <text x="600" y="586" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" fill="#B6CCD9">التخزين المؤقت</text>
+ </g>
+<g>
+ <rect x="60" y="518" width="318" height="89" rx="16" fill="#112C41" stroke="#30566A" stroke-width="1.5"/>
+ <circle cx="87" cy="548" r="5" fill="#45DDE4"/>
+ <text x="219" y="555" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="25" font-weight="700" fill="#EFFAFF">RustFS</text>
+ <text x="219" y="586" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" fill="#B6CCD9">تخزين الملفات</text>
+ </g>
+<circle cx="1141" cy="639" r="4" fill="#45DDE4"/>
+<text x="1126" y="644" text-anchor="end" direction="rtl" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="16" fill="#ABC5D2">تشغيل محلي منسّق باستخدام Aspire وDocker · التفاصيل في دليل المعمارية</text>
+</svg>
