@@ -33,6 +33,8 @@ On Windows, open the generated folder and run `run-local.cmd` or `run-local.ps1`
 
 The `GhaylStack.CLI` and `GhaylStack.NET.StarterKit` NuGet commands require those versions to be published to nuget.org. If NuGet availability is not yet confirmed, install the `.nupkg` assets attached to this GitHub release from a local folder instead, using `dotnet tool install --global GhaylStack.CLI --add-source . --version 1.0.2` and `dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg`.
 
+**Release acceptance:** The automated publish workflow requires the actual CodeQL `analyze` job and the backend, frontend, template and Windows checks to succeed on the exact release commit. It does not depend on a PR-only GitHub Advanced Security status name.
+
 **Evidence:** [GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions), [changes](https://github.com/GhaylStack/ghaylstack/pull/7), [Windows guide](https://github.com/GhaylStack/ghaylstack/blob/main/docs/WINDOWS-LOCAL.md), [HTTPS guide](https://github.com/GhaylStack/ghaylstack/blob/main/docs/DEPLOY-HTTPS.md).
 
 ## غَيْل 1.0.2

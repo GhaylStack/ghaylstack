@@ -126,7 +126,8 @@ var demoSeeder = builder.AddDotnetProject($"{appPrefix}-demo-seeder", "../GhaylS
     .WithEnvironment("Seed__DemoPassword", "Password123!")
     .WithArgs("seed-demo");
 
-// API Service
+// API Service — keep the HTTPS endpoint used by web clients distinct from the
+// optional Vite development HTTPS endpoints and the production Caddy proxy.
 var api = builder.AddDotnetProject($"{appPrefix}-api", "../GhaylStack.Api/GhaylStack.Api.csproj")
     .WithReference(postgres)
     .WaitFor(postgres)

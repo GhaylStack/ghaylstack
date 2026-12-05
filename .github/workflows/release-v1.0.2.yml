@@ -45,6 +45,9 @@ jobs:
 
           # Require the actual main commit's checks, not checks on a different
           # PR/branch or an older release. Check-run IDs distinguish reruns.
+          # The CodeQL Actions job is named 'analyze' on main. The separate
+          # 'CodeQL' check provided by GitHub Advanced Security can appear on
+          # PRs but isn't guaranteed on a main-branch commit.
           required = {
               'Backend CI',
               'Frontend CI',
@@ -57,7 +60,7 @@ jobs:
               'Scaffold without React and build with the selected SDK',
               'windows-script-syntax',
               'production-compose',
-              'CodeQL',
+              'analyze',
           }
           path = f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['GITHUB_SHA']}/check-runs?per_page=100"
           for attempt in range(120):
