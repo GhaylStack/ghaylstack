@@ -185,7 +185,7 @@ const LAZY_FONTS_HREF =
     "display=swap",
   ].join("&");
 
-const LAZY_FONTS_LINK_ID = "fsh-lazy-fonts";
+const LAZY_FONTS_LINK_ID = "ghayl-lazy-fonts";
 
 export function ensureLazyFontsLoaded(): void {
   if (typeof document === "undefined") return;
