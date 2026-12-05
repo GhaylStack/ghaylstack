@@ -152,8 +152,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onStorage = (e: StorageEvent) => {
       if (
         e.key !== null &&
-        e.key !== "fsh.admin.accessToken" &&
-        e.key !== "fsh.admin.refreshToken"
+        e.key !== "GhaylStack.admin.accessToken" &&
+        e.key !== "GhaylStack.admin.refreshToken"
       ) {
         return;
       }
