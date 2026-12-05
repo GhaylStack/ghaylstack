@@ -126,7 +126,7 @@ jobs:
           grep -Fq '"Smoke.App.dashboard.accessToken"' "$RUNNER_TEMP/smoke/clients/dashboard/src/auth/token-store.ts"
           grep -Fq '"Other.App.admin.accessToken"' "$RUNNER_TEMP/other/clients/admin/src/auth/token-store.ts"
           grep -Fq '"Other.App.dashboard.accessToken"' "$RUNNER_TEMP/other/clients/dashboard/src/auth/token-store.ts"
-          ! grep -Eq 'fsh\\.(admin|dashboard)\\.' "$RUNNER_TEMP/smoke/clients/admin/src/auth/token-store.ts" "$RUNNER_TEMP/smoke/clients/dashboard/src/auth/token-store.ts"
+          ! grep -Eq 'fsh\.(admin|dashboard)\.' "$RUNNER_TEMP/smoke/clients/admin/src/auth/token-store.ts" "$RUNNER_TEMP/smoke/clients/dashboard/src/auth/token-store.ts"
 
       - name: Verify generated documentation and migration paths
         run: |
