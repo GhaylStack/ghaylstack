@@ -4,6 +4,9 @@ GhaylStack is a modular .NET platform with an operator console, a tenant dashboa
 
 ## Local development
 
+On Windows, use the included `run-local.cmd` or `.\\run-local.ps1` from the project root to check .NET 11/Node/npm/Docker Desktop, install dependencies when needed and start Aspire. Use `-TrustDevCertificate` to explicitly trust the development cert, `-CheckOnly` for a preflight check, or `-WebHttps` for optional Vite HTTPS. See [Windows quick start](docs/WINDOWS-LOCAL.md) and [Caddy production HTTPS](docs/DEPLOY-HTTPS.md). Do not use dev credentials/certificates in production.
+
+
 Docker builds the [included PostgreSQL recipe](deploy/docker/postgres/README.md). The following commands assume the default options. Omit client commands when frontend is disabled. Without Aspire, provide your own services and run DbMigrator before the API.
 
 Install Git, a .NET 11 SDK that satisfies global.json, Docker with Linux containers, and Node.js with npm. Use a current Node LTS compatible with the engines declared in each client. Run these commands from the repository root.

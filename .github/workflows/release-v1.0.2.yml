@@ -1,0 +1,213 @@
+name: Publish GhaylStack v1.0.2
+
+# One-shot release built from main after the reviewed release-notes change lands.
+# It never publishes from a pull request, and it keeps NuGet authentication separate.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'RELEASE-NOTES-v1.0.2.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghaylstack-v1.0.2-release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  RELEASE_VERSION: '1.0.2'
+
+jobs:
+  acceptance-gates:
+    name: Require main-branch acceptance checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    steps:
+      - name: Require successful backend, frontend, template, security and Windows checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+
+          # Require the actual main commit's checks, not checks on a different
+          # PR/branch or an older release. Check-run IDs distinguish reruns.
+          required = {
+              'Backend CI',
+              'Frontend CI',
+              'Coverage Gate',
+              'Unit Tests',
+              'Integration Tests',
+              'DbMigrator Container Smoke',
+              'Scaffold (Aspire + React) and build',
+              'Scaffold (no Aspire, no React) and build',
+              'Scaffold without React and build with the selected SDK',
+              'windows-script-syntax',
+              'production-compose',
+              'CodeQL',
+          }
+          path = f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['GITHUB_SHA']}/check-runs?per_page=100"
+          for attempt in range(120):
+              response = subprocess.check_output(['gh', 'api', path], text=True)
+              runs = json.loads(response)['check_runs']
+              current = {}
+              for run in runs:
+                  name = run['name']
+                  if name in required and (name not in current or run['id'] > current[name]['id']):
+                      current[name] = run
+              failed = {name: run.get('conclusion') for name, run in current.items()
+                        if run.get('conclusion') in ('failure', 'timed_out', 'cancelled', 'action_required')}
+              if failed:
+                  print('::error::Release blocked by failed acceptance checks:', failed)
+                  sys.exit(1)
+              pending = sorted(name for name in required if name not in current
+                               or current[name].get('conclusion') != 'success')
+              if not pending:
+                  print('All v1.0.2 main-commit checks passed:', ', '.join(sorted(required)))
+                  sys.exit(0)
+              if attempt % 4 == 0:
+                  print('Release gate still needs:', ', '.join(pending), flush=True)
+              time.sleep(15)
+          print('::error::Acceptance checks did not all pass; no release created.')
+          sys.exit(1)
+          PY
+
+  package-validation:
+    name: Pack and verify v1.0.2
+    needs: acceptance-gates
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+      - name: Validate release versions and template manifest
+        run: |
+          grep -q '<Version>1.0.2</Version>' src/Directory.Build.props
+          grep -q '<PackageVersion>1.0.2</PackageVersion>' templates/GhaylStack.NET.StarterKit.csproj
+          grep -q '<Version>1.0.2</Version>' src/Tools/CLI/GhaylStack.CLI.csproj
+          grep -q 'minimumTemplate = "1.0.2"' src/Tools/CLI/Commands/NewCommand.cs
+          python3 templates/manifest.py --check
+      - name: Build .NET 11 solution
+        run: |
+          dotnet restore src/GhaylStack.slnx
+          dotnet build src/GhaylStack.slnx -c Release --no-restore -warnaserror
+      - name: Package CLI and source-owned template
+        run: |
+          mkdir -p dist
+          dotnet pack src/Tools/CLI/GhaylStack.CLI.csproj -c Release --no-build -o dist
+          dotnet pack templates/GhaylStack.NET.StarterKit.csproj -c Release -o dist
+          test -s dist/GhaylStack.CLI.1.0.2.nupkg
+          test -s dist/GhaylStack.NET.StarterKit.1.0.2.nupkg
+      - name: Verify actual downloaded-package shape and independent scaffold
+        run: |
+          unzip -l dist/GhaylStack.NET.StarterKit.1.0.2.nupkg | grep -F 'run-local.ps1'
+          unzip -l dist/GhaylStack.NET.StarterKit.1.0.2.nupkg | grep -F 'docker-compose.https.yml'
+          dotnet new install "$GITHUB_WORKSPACE/dist/GhaylStack.NET.StarterKit.1.0.2.nupkg"
+          dotnet new ghaylstack -n ReleaseSmoke -o "$RUNNER_TEMP/ReleaseSmoke" --skipRestore true
+          test -s "$RUNNER_TEMP/ReleaseSmoke/run-local.ps1"
+          test -s "$RUNNER_TEMP/ReleaseSmoke/run-local.cmd"
+          test -s "$RUNNER_TEMP/ReleaseSmoke/docs/WINDOWS-LOCAL.md"
+          test -s "$RUNNER_TEMP/ReleaseSmoke/docs/DEPLOY-HTTPS.md"
+          test -s "$RUNNER_TEMP/ReleaseSmoke/deploy/docker/docker-compose.https.yml"
+          dotnet build "$RUNNER_TEMP/ReleaseSmoke/src/ReleaseSmoke.slnx" -c Release -warnaserror
+          npm ci --prefix "$RUNNER_TEMP/ReleaseSmoke/clients/admin"
+          npm run build --prefix "$RUNNER_TEMP/ReleaseSmoke/clients/admin"
+          npm ci --prefix "$RUNNER_TEMP/ReleaseSmoke/clients/dashboard"
+          npm run build --prefix "$RUNNER_TEMP/ReleaseSmoke/clients/dashboard"
+          dotnet tool install GhaylStack.CLI --tool-path "$RUNNER_TEMP/ghayl-cli" --source "$GITHUB_WORKSPACE/dist" --version 1.0.2
+          "$RUNNER_TEMP/ghayl-cli/g" --help
+      - name: Record checksums
+        run: (cd dist && sha256sum GhaylStack.*.1.0.2.nupkg > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ghaylstack-v1.0.2-packages
+          path: |
+            dist/GhaylStack.CLI.1.0.2.nupkg
+            dist/GhaylStack.NET.StarterKit.1.0.2.nupkg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  github-release:
+    name: Create GitHub v1.0.2 release
+    needs: package-validation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ghaylstack-v1.0.2-packages
+          path: dist
+      - name: Create verified v1.0.2 tag and publish signed-off assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.0.2 >/dev/null 2>&1; then
+            echo "v1.0.2 already exists; refusing to overwrite published assets."
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin refs/tags/v1.0.2 >/dev/null 2>&1; then
+            git fetch --depth=1 origin refs/tags/v1.0.2:refs/tags/v1.0.2
+            tagged="$(git rev-parse 'refs/tags/v1.0.2^{}')"
+            test "$tagged" = "$GITHUB_SHA" || { echo "::error::Tag exists at a different commit"; exit 1; }
+          else
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a v1.0.2 -m 'GhaylStack v1.0.2'
+            git push origin refs/tags/v1.0.2
+          fi
+          gh release create v1.0.2 dist/*.nupkg dist/SHA256SUMS.txt \
+            --verify-tag --title 'GhaylStack v1.0.2 · Windows one-command and HTTPS' \
+            --notes-file RELEASE-NOTES-v1.0.2.md --latest
+
+  nuget-publish:
+    name: Publish v1.0.2 to NuGet (trusted owner)
+    needs: [package-validation, github-release]
+    # Never attempt to publish using an inherited upstream package owner's login.
+    # Configure the owning NuGet username and a matching Trusted Publishing policy
+    # for GhaylStack/ghaylstack / release-v1.0.2.yml / environment nuget.
+    if: vars.NUGET_OWNER_USERNAME != '' && vars.ENABLE_RELEASE_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ghaylstack-v1.0.2-packages
+          path: dist
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+      - name: Authenticate to NuGet using the real package owner
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_OWNER_USERNAME }}
+      - name: Publish both packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "dist/GhaylStack.NET.StarterKit.1.0.2.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          dotnet nuget push "dist/GhaylStack.CLI.1.0.2.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

@@ -7,6 +7,12 @@ import path from "node:path";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const apiBase = env.VITE_API_BASE_URL ?? "https://localhost:7030";
+  const https = process.env.GHAYL_WEB_HTTPS === "true"
+    ? {
+        pfx: fs.readFileSync(process.env.GHAYL_WEB_PFX_PATH ?? ""),
+        passphrase: process.env.GHAYL_WEB_PFX_PASSWORD ?? "",
+      }
+    : undefined;
 
   // Dev only: serve the runtime config with apiBase pointed straight at the API. This makes
   // REST + the long-lived SSE / SignalR streams hit localhost:7030 directly instead of being
@@ -65,6 +71,7 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 600,
     },
     server: {
+      https,
       port: 5174,
       strictPort: true,
       proxy: {

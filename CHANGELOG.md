@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2 — candidate, not yet published
+
+* Add one-command Windows startup from `run-local.ps1` / `run-local.cmd`: detect the .NET 11 SDK, Node/npm and running Docker Linux daemon, repair the session PATH for Docker Desktop and install locked frontend dependencies as necessary.
+* Provide optional local Vite HTTPS for Admin and Dashboard and clear, bilingual startup/troubleshooting guidance. Local HTTPS browser uploads to a separate HTTP RustFS endpoint may still be blocked as mixed content; use the reverse proxy stack for complete HTTPS.
+* Add an opt-in Caddy / Docker Compose deployment overlay with automatic public HTTPS, redirect and persistent certificate storage for API, Admin, Dashboard and S3, with an explicit trusted proxy address and loopback-only backend ports.
+* Keep ASP.NET Core Forwarded Headers logic already present; wire it to the trusted ingress rather than duplicating security middleware.
+* Preserve application features and existing independent CLI 1.0.0. The 1.0.2 template package must be published and verified separately before the public documentation changes its recommended download from 1.0.1.
+
+
 ## Template 1.0.1 and GhaylStack.CLI 1.0.0
 
 * Create projects with `g new MyCompany`. A named project uses the default web and Aspire options. Run `g new` for interactive choices. The CLI refuses nonempty directories.

@@ -79,13 +79,11 @@ services:
       interval: 10s
       timeout: 3s
       retries: 12
-    # The S3 API is published because browsers reach it directly through the
-    # presigned URLs the API hands out (FSH_S3_PUBLIC_URL). This binds all
-    # interfaces: firewall the port, or when your proxy runs on this host bind
-    # it to loopback instead ("127.0.0.1:${FSH_S3_PORT:-9000}:9000") so only
-    # the proxy can reach it. Uncomment the console (admin UI) line to expose it too:
+    # Browsers use presigned URLs for the S3 API. Bind the host port only to
+    # loopback; production's Caddy container reaches rustfs:9000 on its Docker
+    # network. Do not publish the optional RustFS admin console.
     ports:
-      - "${FSH_S3_PORT:-9000}:9000"   # S3 API
+      - "127.0.0.1:${FSH_S3_PORT:-9000}:9000"   # S3 API
     #   - "9001:9001"   # Web console
 
   # One-shot: create the bucket the Files module writes to and open public/*
@@ -201,7 +199,7 @@ services:
       FrontendOptions__DefaultOrigin: ${FSH_DASHBOARD_URL}
       OpenTelemetryOptions__Exporter__Otlp__Endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
-      - "${FSH_API_PORT:-8080}:8080"
+      - "127.0.0.1:${FSH_API_PORT:-8080}:8080"
 
 #if (frontend)
   admin:
@@ -219,7 +217,7 @@ services:
       FSH_INACTIVITY_WARNING_MS: ${FSH_INACTIVITY_WARNING_MS:-}
       FSH_DEFAULT_LANGUAGE: ${FSH_DEFAULT_LANGUAGE:-}
     ports:
-      - "${FSH_ADMIN_PORT:-8081}:80"
+      - "127.0.0.1:${FSH_ADMIN_PORT:-8081}:80"
 
   dashboard:
     build:
@@ -235,7 +233,7 @@ services:
       FSH_INACTIVITY_WARNING_MS: ${FSH_INACTIVITY_WARNING_MS:-}
       FSH_DEFAULT_LANGUAGE: ${FSH_DEFAULT_LANGUAGE:-}
     ports:
-      - "${FSH_DASHBOARD_PORT:-8082}:80"
+      - "127.0.0.1:${FSH_DASHBOARD_PORT:-8082}:80"
 #endif
 
 volumes:

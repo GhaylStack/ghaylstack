@@ -1,0 +1,63 @@
+# Add this file with: docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+# Only Caddy publishes 80/443 publicly. Base service ports are loopback-only.
+services:
+  api:
+    environment:
+      AllowedHosts: ${GHAYL_API_DOMAIN:?Set GHAYL_API_DOMAIN in .env}
+      TrustedProxyOptions__KnownProxies__0: ${GHAYL_PROXY_IP:-172.30.241.2}
+    networks:
+      - default
+      - edge
+
+#if (frontend)
+  admin:
+    networks:
+      - default
+      - edge
+
+  dashboard:
+    networks:
+      - default
+      - edge
+#endif
+
+  rustfs:
+    networks:
+      - default
+      - edge
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      GHAYL_ACME_EMAIL: ${GHAYL_ACME_EMAIL:?Set an ACME contact email in .env}
+      GHAYL_API_DOMAIN: ${GHAYL_API_DOMAIN:?Set GHAYL_API_DOMAIN in .env}
+#if (frontend)
+      GHAYL_ADMIN_DOMAIN: ${GHAYL_ADMIN_DOMAIN:?Set GHAYL_ADMIN_DOMAIN in .env}
+      GHAYL_DASHBOARD_DOMAIN: ${GHAYL_DASHBOARD_DOMAIN:?Set GHAYL_DASHBOARD_DOMAIN in .env}
+#endif
+      GHAYL_S3_DOMAIN: ${GHAYL_S3_DOMAIN:?Set GHAYL_S3_DOMAIN in .env}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    networks:
+      edge:
+        ipv4_address: ${GHAYL_PROXY_IP:-172.30.241.2}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+networks:
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${GHAYL_EDGE_SUBNET:-172.30.241.0/24}
+
+volumes:
+  caddy_data:
+  caddy_config:

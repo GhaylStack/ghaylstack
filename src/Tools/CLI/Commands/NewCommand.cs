@@ -191,7 +191,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
     private static async Task<bool> EnsureTemplateInstalledAsync(CancellationToken cancellationToken)
     {
         // Keep newer templates and local folder installations intact.
-        const string minimumTemplate = "1.0.1";
+        const string minimumTemplate = "1.0.2";
         string? installed = await NuGetClient.GetInstalledTemplateVersionAsync(cancellationToken)
             .ConfigureAwait(false);
 

@@ -1,0 +1,38 @@
+{
+    email {$GHAYL_ACME_EMAIL}
+}
+
+(common_security) {
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        Strict-Transport-Security "max-age=31536000"
+    }
+}
+
+{$GHAYL_API_DOMAIN} {
+    import common_security
+    encode zstd gzip
+    reverse_proxy api:8080
+}
+
+#if (frontend)
+{$GHAYL_ADMIN_DOMAIN} {
+    import common_security
+    encode zstd gzip
+    reverse_proxy admin:80
+}
+
+{$GHAYL_DASHBOARD_DOMAIN} {
+    import common_security
+    encode zstd gzip
+    reverse_proxy dashboard:80
+}
+#endif
+
+# Signed S3 requests require the original Host header and unchanged request body.
+# Caddy's reverse_proxy preserves Host when the upstream is HTTP.
+{$GHAYL_S3_DOMAIN} {
+    import common_security
+    reverse_proxy rustfs:9000
+}

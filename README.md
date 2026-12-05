@@ -110,6 +110,18 @@ Your application defines how an approval becomes a ticket. The deadlines in this
 
 ## Run locally
 
+**Windows — one command:** from the repository root, run `run-local.cmd` or `.\run-local.ps1` in PowerShell. The launcher checks .NET 11, Node/npm and Docker Desktop, repairs this session's Docker PATH, installs missing/stale frontend dependencies with `npm ci`, then starts Aspire. To trust the development certificate explicitly use `.\run-local.ps1 -TrustDevCertificate`; to check prerequisites without starting, add `-CheckOnly`.
+
+| Local service | Default URL |
+| --- | --- |
+| Aspire dashboard | https://localhost:15888 |
+| Admin (operator console) | http://localhost:5173 |
+| Dashboard (organization workspace) | http://localhost:5174 |
+| API | Open the actual HTTPS endpoint from Aspire (usually https://localhost:7030) |
+
+For optional HTTPS web development, use `.\run-local.ps1 -WebHttps -TrustDevCertificate` and read the [Windows guide](docs/WINDOWS-LOCAL.md), including its S3 mixed-content limitation. Production uses [Caddy with real-domain automatic HTTPS](docs/DEPLOY-HTTPS.md), **not** development certificates.
+
+
 All five GitHub workflows passed for `e271024`. The archive test generated MyCompany and verified sign-in to both web apps.
 
 [Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip) · [v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [Third-party notices](THIRD-PARTY-NOTICES.md)
