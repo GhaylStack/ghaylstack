@@ -98,6 +98,16 @@ jobs:
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
 
+      - name: Verify AI agent kit in default generated source
+        run: |
+          test -s "$RUNNER_TEMP/smoke/AGENTS.md"
+          test -s "$RUNNER_TEMP/smoke/CLAUDE.md"
+          test -s "$RUNNER_TEMP/smoke/GEMINI.md"
+          test -s "$RUNNER_TEMP/smoke/.agents/rules/architecture.md"
+          test -s "$RUNNER_TEMP/smoke/.agents/skills/add-feature/SKILL.md"
+          test -s "$RUNNER_TEMP/smoke/.agents/workflows/code-review.md"
+          test ! -e "$RUNNER_TEMP/smoke/.github/copilot-instructions.md"
+
       - name: Build backend (warnings as errors)
         run: dotnet build "$RUNNER_TEMP/smoke/src/Smoke.App.slnx" -c Release -warnaserror
 
@@ -172,6 +182,15 @@ jobs:
       # (!aspire) conditional gating in AppHost.cs and the solution.
       - name: Scaffold backend-only project
         run: dotnet new ghaylstack -n Smoke.Api -o "$RUNNER_TEMP/min" --aspire false --frontend false --skipRestore true
+
+      - name: Verify opt-out keeps generated app free of agent files
+        run: |
+          dotnet new ghaylstack -n NoAgents -o "$RUNNER_TEMP/no-agents" --aspire false --frontend false --agents false --skipRestore true
+          test -s "$RUNNER_TEMP/no-agents/src/NoAgents.slnx"
+          test ! -e "$RUNNER_TEMP/no-agents/AGENTS.md"
+          test ! -e "$RUNNER_TEMP/no-agents/CLAUDE.md"
+          test ! -e "$RUNNER_TEMP/no-agents/GEMINI.md"
+          test ! -e "$RUNNER_TEMP/no-agents/.agents"
 
       - name: Build backend (warnings as errors)
         run: dotnet build "$RUNNER_TEMP/min/src/Smoke.Api.slnx" -c Release -warnaserror

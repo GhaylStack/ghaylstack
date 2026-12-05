@@ -15,7 +15,7 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">تنزيل الإصدار 1.0.2</a> · الهاتف تجريبي</p>
 
-<p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a>　·　<a href=".github/SUPPORT.md">الدعم</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">المناقشات</a></p>
+<p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a>　·　<a href="AGENTS.md">دليل الوكلاء</a>　·　<a href=".github/SUPPORT.md">الدعم</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">المناقشات</a></p>
 
 ![واجهة غَيْل بالعربية](branding/showcase/dash-ar.webp)
 

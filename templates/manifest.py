@@ -5,7 +5,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 names = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
-skip = (".github/", ".devcontainer/", "templates/", "branding/", "src/Tools/", ".agents/", ".vscode/")
+skip = (".github/", ".devcontainer/", "templates/", "branding/", "src/Tools/", ".vscode/")
 docs = {"README.md", "README.ar.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "CHANGELOG.md", "DEVELOPMENT.md", "KNOWN-LIMITATIONS.md"}
 content = "".join(p + "\n" for p in sorted(names) if p and not p.startswith(skip) and p not in docs and not p.startswith("RELEASE-NOTES-"))
 manifest = root / "templates/content-files.txt"
