@@ -79,11 +79,9 @@ services:
       interval: 10s
       timeout: 3s
       retries: 12
-    # The S3 API is published because browsers reach it directly through the
-    # presigned URLs the API hands out (FSH_S3_PUBLIC_URL). This binds all
-    # interfaces: firewall the port, or when your proxy runs on this host bind
-    # it on loopback so only the local host or proxy containers can reach it.
-    # the proxy can reach it. Uncomment the console (admin UI) line to expose it too:
+    # Browsers use presigned URLs for the S3 API. Bind the host port only to
+    # loopback; production's Caddy container reaches rustfs:9000 on its Docker
+    # network. Do not publish the optional RustFS admin console.
     ports:
       - "127.0.0.1:${FSH_S3_PORT:-9000}:9000"   # S3 API
     #   - "9001:9001"   # Web console
