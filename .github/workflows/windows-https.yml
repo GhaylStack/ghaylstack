@@ -1,0 +1,65 @@
+name: Windows onboarding and HTTPS configuration
+
+on:
+  pull_request:
+    paths:
+      - 'run-local.*'
+      - 'clients/*/vite.config.ts'
+      - 'src/Host/GhaylStack.AppHost/AppHost.cs'
+      - 'deploy/docker/**'
+      - '.github/workflows/windows-https.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'run-local.*'
+      - 'deploy/docker/**'
+      - '.github/workflows/windows-https.yml'
+
+jobs:
+  windows-script-syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse bootstrap under Windows PowerShell
+        shell: powershell
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path run-local.ps1).Path,
+            [ref]$tokens,
+            [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List
+            throw "run-local.ps1 contains PowerShell syntax errors."
+          }
+
+  production-compose:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: ghayl-onboarding-ci
+      GHAYL_ACME_EMAIL: test@example.com
+      JWT_SIGNING_KEY: only-for-static-ci-validation-not-for-production-0123456789
+      SEED_ADMIN_PASSWORD: CI-Only-Root-Passw0rd!
+      HANGFIRE_USERNAME: ci-admin
+      HANGFIRE_PASSWORD: CI-Only-Hangfire-Passw0rd!
+      POSTGRES_PASSWORD: CI-Only-Postgres-Passw0rd!
+      REDIS_PASSWORD: CI-Only-Redis-Passw0rd!
+      RUSTFS_ACCESS_KEY: ciaccesskey
+      RUSTFS_SECRET_KEY: CI-Only-Rustfs-Secret-Passw0rd!
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate merged Compose files without exposing secrets
+        working-directory: deploy/docker
+        run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml config --quiet
+      - name: Verify backend host ports are loopback-only
+        working-directory: deploy/docker
+        shell: bash
+        run: |
+          docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml config --format json |
+            jq -e '([.services.api.ports[], .services.admin.ports[], .services.dashboard.ports[], .services.rustfs.ports[]]
+              | all(.host_ip == "127.0.0.1"))'
+      - name: Validate Caddyfile
+        working-directory: deploy/docker
+        run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml run --rm --no-deps caddy validate --config /etc/caddy/Caddyfile
