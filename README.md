@@ -12,19 +12,29 @@
 
 ## Create a project with g
 
-**Stable v1.0.2:** [Download both verified packages and SHA-256 checksums from GitHub Releases](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2). Local package installation works even when NuGet.org has not indexed the version yet.
+**Stable v1.0.2:** [CLI on NuGet.org](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2) · [StarterKit on NuGet.org](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.2) · [GitHub release + SHA-256](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2).
 
-From the directory containing the two downloaded `.nupkg` files:
+Install the **.NET 11 SDK**, **Node.js with npm**, and **Docker Desktop** with Linux containers. On Windows, create and run your project without downloading package files manually:
+
+```powershell
+dotnet tool install --global GhaylStack.CLI --version 1.0.2
+g new MyCompany
+cd MyCompany
+.\run-local.cmd
+```
+
+The `g` command installs the matching starter template when needed. For an existing CLI installation, use `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. The Windows launcher verifies prerequisites, installs missing frontend dependencies and starts Aspire. [Windows guide](docs/WINDOWS-LOCAL.md) · [Production Caddy HTTPS](docs/DEPLOY-HTTPS.md).
+
+**Using only the .NET project template:** run `dotnet new install GhaylStack.NET.StarterKit@1.0.2`, then `dotnet new ghaylstack -n MyCompany -o MyCompany`.
+
+**Offline fallback:** download both `.nupkg` assets from the [GitHub release](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2) and install them from their download directory:
 
 ```powershell
 dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
 dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
-g new MyCompany
 ```
 
-Open the generated project on Windows and run `run-local.cmd` or `.\run-local.ps1`. It checks .NET 11, Docker Desktop and Node/npm before starting Aspire. [Windows guide](docs/WINDOWS-LOCAL.md) · [Production Caddy HTTPS](docs/DEPLOY-HTTPS.md).
-
-Once NuGet.org lists these versions, they can also be installed directly from the gallery. Existing generated applications must be upgraded deliberately; installing the new template does not rewrite their source.
+Installing a newer template **does not** automatically upgrade previously generated applications; review the changes before applying them.
 
 ## What ships in 1.0.2?
 
