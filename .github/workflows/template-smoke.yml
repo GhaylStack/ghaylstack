@@ -118,6 +118,18 @@ jobs:
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
 
+      - name: Verify g run resolves a generated project from its parent directory
+        run: |
+          dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
+          (cd "$RUNNER_TEMP" && dotnet "$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll" run smoke --dry-run) | tee "$RUNNER_TEMP/run-check.txt"
+          # Spectre.Console may wrap the command line according to terminal width.
+          grep -F "Project:" "$RUNNER_TEMP/run-check.txt"
+          grep -F "Start:" "$RUNNER_TEMP/run-check.txt"
+          if (cd "$RUNNER_TEMP" && dotnet "$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll" run missing-project --dry-run); then
+            echo "::error::CLI accepted a nonexistent project folder."
+            exit 1
+          fi
+
       - name: Verify generated documentation and migration paths
         run: |
           test -s "$RUNNER_TEMP/smoke/START-HERE.md"

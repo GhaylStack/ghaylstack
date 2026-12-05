@@ -18,6 +18,11 @@ app.Configure(config =>
         .WithExample("new", "MyApp")
         .WithExample("new", "MyApp", "--no-aspire", "--no-frontend");
 
+    config.AddCommand<RunCommand>("run")
+        .WithDescription("Start a generated project by name or full path without changing directories.")
+        .WithExample("run", "FMS")
+        .WithExample("run", "FMS", "--dry-run");
+
     config.AddCommand<DoctorCommand>("doctor")
         .WithDescription("Check your development environment for required tools.");
 
