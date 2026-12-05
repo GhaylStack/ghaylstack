@@ -14,19 +14,29 @@
 
 ## أنشئ مشروعك بأمر g
 
-**الإصدار المستقر 1.0.2:** [نزّل الحزمتين وملف SHA-256 من GitHub Releases](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2). يتوفر تثبيت مضمون من ملفات الإصدار حتى لو لم يظهر التحديث بعد على NuGet.org.
+**الإصدار المستقر 1.0.2:** [أداة غَيْل في NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2) · [قالب المشاريع في NuGet](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.2) · [الإصدار وملف SHA-256 على GitHub](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2).
 
-من المجلد الذي نزّلت إليه الحزمتين:
+ثبّت **حزمة تطوير ‎.NET 11** و**Node.js مع npm** و**Docker Desktop** في وضع حاويات Linux. ثم أنشئ مشروعك وشغّله على Windows دون تنزيل الحزم يدويًا:
+
+```powershell
+dotnet tool install --global GhaylStack.CLI --version 1.0.2
+g new MyCompany
+cd MyCompany
+.\run-local.cmd
+```
+
+تثبّت أداة `g` قالب المشاريع المطابق عند الحاجة. إذا كانت الأداة مثبّتة من قبل، حدّثها بالأمر `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. يفحص مشغّل Windows المتطلبات ويثبّت تبعيات الواجهات الناقصة ثم يبدأ Aspire. [دليل Windows](docs/WINDOWS-LOCAL.md) · [نشر HTTPS عبر Caddy](docs/DEPLOY-HTTPS.md).
+
+**لتثبيت القالب وحده:** نفّذ `dotnet new install GhaylStack.NET.StarterKit@1.0.2` ثم `dotnet new ghaylstack -n MyCompany -o MyCompany`.
+
+**بديل دون الاعتماد على NuGet مباشرة:** نزّل ملفّي `.nupkg` من [GitHub Releases](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)، ثم نفّذ من مجلد التنزيل:
 
 ```powershell
 dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
 dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
-g new MyCompany
 ```
 
-ثم افتح مجلد مشروعك في Windows وشغّل `run-local.cmd` أو `.\run-local.ps1`. يفحص المشغّل ‎.NET 11 وDocker Desktop وNode/npm ويتولى بدء Aspire. [دليل Windows](docs/WINDOWS-LOCAL.md) · [نشر HTTPS بالإنتاج عبر Caddy](docs/DEPLOY-HTTPS.md).
-
-عند توفر النسخة نفسها على NuGet.org، يمكن أيضًا تثبيت الأداة والقالب من المصدر الرسمي. لا تحتاج إلى إعادة إنشاء تطبيق قائم؛ راجع التغييرات قبل ترقيته.
+تثبيت قالب أحدث **لا يحدّث** تلقائيًا المشاريع المنشأة سابقًا؛ راجع التغييرات قبل ترقيتها.
 
 ## ما الذي يتضمنه الإصدار 1.0.2؟
 
