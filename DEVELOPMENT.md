@@ -5,6 +5,12 @@ Aspire builds PostgreSQL locally. Read the [migration guide](deploy/docker/postg
 
 Start with the commands in the README. The web and .NET Playwright versions match. Install their shared Chromium build with the README command. The application targets .NET 11, EF Core 11.0.0, Aspire 17.0.0 and Finbuckle 10.2.0. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
 
+## Windows startup and production HTTPS
+
+Run `run-local.cmd` or `.\\run-local.ps1` from the repository root to inspect prerequisites, locate Docker Desktop on PATH, verify its daemon, conditionally `npm ci` both web apps and launch the actual `GhaylStack.AppHost` HTTPS profile. `-CheckOnly` validates without starting, `-TrustDevCertificate` opts in to trusting local certificates, and `-WebHttps` enables the optional encrypted-PFX Vite HTTPS endpoints. Local RustFS signed HTTP uploads may be blocked as mixed content in this mode. See [Windows onboarding](docs/WINDOWS-LOCAL.md).
+
+For real domains use [Caddy production HTTPS](docs/DEPLOY-HTTPS.md) and the Compose overlay `deploy/docker/docker-compose.https.yml`; the API already supports trusted forwarded headers. Production app/S3 host ports are loopback-only by default to prevent bypassing Caddy.
+
 ## The g command
 
 Install the .NET 11 SDK, Git, Node.js with npm and Docker. Check for a shell alias named `g` before installing. The CLI does not modify shell profiles.
