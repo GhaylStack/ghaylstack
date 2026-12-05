@@ -22,8 +22,72 @@ env:
   RELEASE_VERSION: '1.0.2'
 
 jobs:
+  acceptance-gates:
+    name: Require main-branch acceptance checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    steps:
+      - name: Require successful backend, frontend, template, security and Windows checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+
+          # Require the actual main commit's checks, not checks on a different
+          # PR/branch or an older release. Check-run IDs distinguish reruns.
+          required = {
+              'Backend CI',
+              'Frontend CI',
+              'Coverage Gate',
+              'Unit Tests',
+              'Integration Tests',
+              'DbMigrator Container Smoke',
+              'Scaffold (Aspire + React) and build',
+              'Scaffold (no Aspire, no React) and build',
+              'Scaffold without React and build with the selected SDK',
+              'windows-script-syntax',
+              'production-compose',
+              'CodeQL',
+          }
+          path = f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['GITHUB_SHA']}/check-runs?per_page=100"
+          for attempt in range(120):
+              response = subprocess.check_output(['gh', 'api', path], text=True)
+              runs = json.loads(response)['check_runs']
+              current = {}
+              for run in runs:
+                  name = run['name']
+                  if name in required and (name not in current or run['id'] > current[name]['id']):
+                      current[name] = run
+              failed = {name: run.get('conclusion') for name, run in current.items()
+                        if run.get('conclusion') in ('failure', 'timed_out', 'cancelled', 'action_required')}
+              if failed:
+                  print('::error::Release blocked by failed acceptance checks:', failed)
+                  sys.exit(1)
+              pending = sorted(name for name in required if name not in current
+                               or current[name].get('conclusion') != 'success')
+              if not pending:
+                  print('All v1.0.2 main-commit checks passed:', ', '.join(sorted(required)))
+                  sys.exit(0)
+              if attempt % 4 == 0:
+                  print('Release gate still needs:', ', '.join(pending), flush=True)
+              time.sleep(15)
+          print('::error::Acceptance checks did not all pass; no release created.')
+          sys.exit(1)
+          PY
+
   package-validation:
     name: Pack and verify v1.0.2
+    needs: acceptance-gates
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 50
