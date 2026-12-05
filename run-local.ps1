@@ -101,9 +101,7 @@ if (($dockerOs | Out-String).Trim() -ne 'linux') {
 
 Write-Host "[OK] .NET 11 SDK / Node.js $nodeVersion / npm / Docker Linux engine"
 
-# Detect conflicts *before* installing dependencies or starting Aspire. Its dashboard
-# binds more than the two public URLs: OTLP, MCP and resource-service listeners also
-# have dedicated ports (e.g. 22203). Derive these from the generated AppHost profile.
+# Detect occupied Aspire dashboard and frontend ports before any installs or startup.
 $requiredPorts = New-Object 'System.Collections.Generic.HashSet[int]'
 foreach ($client in @('admin', 'dashboard')) {
     if (Test-Path -LiteralPath (Join-Path $root "clients\$client") -PathType Container) {
@@ -113,14 +111,42 @@ foreach ($client in @('admin', 'dashboard')) {
 }
 $launchSettingsPath = Join-Path $appHostPath 'Properties\launchSettings.json'
 if (-not (Test-Path -LiteralPath $launchSettingsPath -PathType Leaf)) {
-    Stop-Startup 'AppHost launchSettings.json is missing. Cannot verify development ports.' 'ملف إعدادات تشغيل Aspire مفقود، ولا يمكن التحقق من المنافذ.'
+    Stop-Startup 'Missing AppHost HTTPS launch settings; cannot check ports.' 'تعذّر العثور على إعدادات تشغيل Aspire.'
 }
 try {
     $httpsProfile = (Get-Content -LiteralPath $launchSettingsPath -Raw | ConvertFrom-Json).profiles.https
-    if ($null -eq $httpsProfile) { throw 'HTTPS launch profile not found' }
+    if ($null -eq $httpsProfile) { throw 'Missing https profile' }
     $endpointUrls = @($httpsProfile.applicationUrl -split ';')
     foreach ($item in $httpsProfile.environmentVariables.PSObject.Properties) {
-        if ($item.Name -match '^(ASPIRE_DASHBOARD_.*_ENDPOINT_URL|ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL)
+        if ($item.Name.StartsWith('ASPIRE_') -and $item.Name.EndsWith('_ENDPOINT_URL')) {
+            $endpointUrls += [string]$item.Value
+        }
+    }
+    foreach ($address in $endpointUrls) {
+        if ([string]::IsNullOrWhiteSpace($address)) { continue }
+        $uri = New-Object System.Uri($address)
+        if ($uri.IsAbsoluteUri -and $uri.Port -gt 0) { [void]$requiredPorts.Add($uri.Port) }
+    }
+} catch {
+    Stop-Startup 'Cannot read HTTPS AppHost endpoints to check ports.' 'تعذّر قراءة منافذ Aspire من إعدادات التشغيل.'
+}
+
+$busyPorts = @()
+if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+    foreach ($port in ($requiredPorts | Sort-Object)) {
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+        foreach ($ownerPid in @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)) {
+            $ownerProcess = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
+            $ownerName = if ($null -ne $ownerProcess) { $ownerProcess.ProcessName } else { 'unknown' }
+            Write-Warning "Port $port is used by $ownerName (PID $ownerPid) / المنفذ مستخدم"
+            $busyPorts += $port
+        }
+    }
+}
+if ($busyPorts.Count -gt 0) {
+    Stop-Startup 'Required ports are occupied. Verify the listed process IDs, stop the conflicting application, then retry.' 'منافذ التشغيل مستخدمة. تحقق من العملية المشغّلة وأوقف المشروع المتعارض ثم أعد المحاولة.'
+}
+
 if ($CheckOnly) {
     Write-Host 'Checks passed. No dependencies installed and no services started.'
     exit 0
