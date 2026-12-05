@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">Download v1.0.2</a> · Experimental mobile client</p>
 
-<p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a></p>
+<p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a>　·　<a href=".github/SUPPORT.md">Support</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">Discussions</a></p>
 
 [![Arabic workspace with right-to-left navigation](branding/showcase/dash-ar.webp)](README.ar.md)
 

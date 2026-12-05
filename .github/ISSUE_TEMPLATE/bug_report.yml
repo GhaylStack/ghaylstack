@@ -1,0 +1,84 @@
+name: "Bug report / بلاغ خلل"
+description: "Report a reproducible defect in GhaylStack / الإبلاغ عن مشكلة قابلة للتكرار"
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. For security vulnerabilities, follow [the private reporting policy](https://github.com/GhaylStack/ghaylstack/security/policy), **not** a public issue.
+        ابحث في البلاغات السابقة أولاً. لا تنشر الثغرات الأمنية أو البيانات الخاصة هنا.
+  - type: input
+    id: version
+    attributes:
+      label: "Version / الإصدار"
+      description: "Release, commit SHA or generated-template version / رقم الإصدار أو نقطة Git"
+      placeholder: "v1.0.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: "Affected surface / الجزء المتأثر"
+      options:
+        - "Backend / API"
+        - "Admin web"
+        - "Tenant dashboard"
+        - "CLI / .NET template"
+        - "Mobile (experimental)"
+        - "Deployment / Docker / Aspire"
+        - "Documentation"
+        - "Other"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: "Environment / بيئة التشغيل"
+      placeholder: "Windows 11, Docker Desktop, Chrome; or Ubuntu and browser"
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: "UI language / لغة الواجهة"
+      options:
+        - "Arabic / العربية"
+        - "English / الإنجليزية"
+        - "Both / اللغتان"
+        - "Not applicable / غير منطبق"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce / خطوات إعادة المشكلة"
+      description: "Use fake tenants and synthetic test data / استخدم بيانات اختبار وهمية"
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected result / النتيجة المتوقعة"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual result / النتيجة الفعلية"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Sanitized evidence / أدلة منزوعة البيانات الحساسة"
+      description: "Optional logs/screenshots; remove secrets and customer data"
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: "Privacy check / التحقق من الخصوصية"
+      options:
+        - label: "I removed credentials, tokens and personal/customer data / حذفت كلمات المرور والرموز والبيانات الشخصية وبيانات العملاء"
+          required: true
