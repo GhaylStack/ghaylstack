@@ -29,6 +29,20 @@ if ($env:OS -ne 'Windows_NT') {
 }
 
 Set-Location -LiteralPath $root
+$hostParent = Join-Path $root 'src\Host'
+if (-not (Test-Path -LiteralPath $hostParent -PathType Container)) {
+    Stop-Startup 'No src/Host folder. Run from the GhaylStack source or a generated Aspire project.' 'لم يُعثر على src/Host؛ شغّل السكربت من المشروع الصحيح.'
+}
+$preferred = Join-Path $hostParent 'GhaylStack.AppHost'
+if (Test-Path -LiteralPath $preferred -PathType Container) {
+    $appHostPath = $preferred
+} else {
+    $hosts = @(Get-ChildItem -LiteralPath $hostParent -Filter '*.AppHost' -Directory)
+    if ($hosts.Count -ne 1) {
+        Stop-Startup 'Cannot find one AppHost project (maybe generated without --aspire). Check src/Host.' 'لم يُعثر على مشروع Aspire واحد. راجع src/Host وخيارات توليد المشروع.'
+    }
+    $appHostPath = $hosts[0].FullName
+}
 Require-Executable 'dotnet.exe' 'Install the .NET 11 SDK.'
 Require-Executable 'node.exe' 'Install Node.js 22.13+ or 20.19+.'
 Require-Executable 'npm.cmd' 'Install npm with Node.js.'
@@ -127,6 +141,10 @@ if ($WebHttps) {
 
 foreach ($client in @('admin', 'dashboard')) {
     $dir = Join-Path $root "clients\$client"
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+        Write-Host "[SKIP] clients/$client is not present in this generated project."
+        continue
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $dir 'package-lock.json'))) {
         Stop-Startup "Missing clients/$client/package-lock.json." "ملف قفل npm مفقود في clients/$client."
     }
@@ -159,5 +177,8 @@ Write-Host "  Dashboard $($scheme)://localhost:5174"
 Write-Host '  API      Open the HTTPS endpoint shown inside Aspire (usually https://localhost:7030)'
 Write-Host '  Ctrl+C   Stop the local AppHost and its managed services'
 Write-Host ''
-& dotnet run --project (Join-Path $root 'src\Host\GhaylStack.AppHost') --launch-profile https
+if ($WebHttps) {
+    Write-Warning 'Local RustFS presigned HTTP URLs may be blocked as mixed content in HTTPS Vite pages. Use production Caddy for full HTTPS file uploads.'
+}
+& dotnet run --project $appHostPath --launch-profile https
 exit $LASTEXITCODE
