@@ -1,6 +1,8 @@
 # Protecting `main` in GhaylStack
 
-The template below is **proposed configuration**: GitHub does **not** enforce a ruleset merely because a JSON file is committed. A repository administrator must create the GitHub Ruleset through **Settings → Rules → Rulesets**, or use the GitHub REST API with repository **Administration: write** permission. The connected ChatGPT GitHub App does not possess this permission.
+**Verified live on GitHub (2026-12-05):** [GhaylStack: protect main (CI + Windows acceptance)](https://github.com/GhaylStack/ghaylstack/rules/28821437) is **Active** and targets `main`. It requires pull requests, squash merges, resolved conversations and four checks; blocks force-push and deletion, and has no bypass actors. **Do not import or create a duplicate ruleset.**
+
+The checked-in JSON is a reference/backup configuration: committing it alone never activates or updates GitHub settings. The connected GitHub App cannot modify admin-only ruleset settings.
 
 ## Exact recommended rule
 
@@ -17,9 +19,9 @@ The template below is **proposed configuration**: GitHub does **not** enforce a 
 
 Do **not** mark `analyze` (CodeQL) or any conditional scaffold/build matrix job directly required: those checks are not always emitted for all PRs. Do not mark a workflow name required when its jobs are conditional; use the stable gate job names above.
 
-## Activate (one-time admin action)
+## Restore only if the live ruleset is missing or disabled
 
-**Fastest option: import the prepared JSON**. GitHub supports `Settings → Rules → Rulesets → New ruleset → Import a ruleset`. Download [`policies/main-ruleset.json`](policies/main-ruleset.json), select it, review the four checks, ensure enforcement **Active**, and click **Create**. Only a repository administrator can finish this action; importing is not performed automatically by this commit.
+**Only if the existing active rule was deleted or disabled:** import the prepared JSON. GitHub supports `Settings → Rules → Rulesets → New ruleset → Import a ruleset`. Download [`policies/main-ruleset.json`](policies/main-ruleset.json), select it, review the four checks, ensure enforcement **Active**, and click **Create**. Only a repository administrator can finish this action; importing is not performed automatically by this commit.
 
 
 1. Open [repository rulesets settings](https://github.com/GhaylStack/ghaylstack/settings/rules). Click **New ruleset → New branch ruleset**. Set enforcement **Active** and target **main**.
@@ -41,6 +43,10 @@ The independent `Windows consumer acceptance` job requires no repository checkou
 **Important:** Standard GitHub-hosted Windows machines do not guarantee a running **Docker Desktop Linux engine**, which Ghayl's Aspire stack needs. On such a host the test verifies that the launcher correctly rejects the unsupported environment with an actionable Docker error; it does **not** claim that the API and containers launched successfully on Windows.
 
 A full positive Windows runtime smoke test still needs a Windows device/VM with Docker Desktop running Linux containers (or a self-hosted Windows runner equipped that way). The previous Linux Aspire archive/runtime tests cannot substitute for that final OS-specific acceptance.
+
+## حالة الحماية الحالية
+
+قاعدة حماية `main` **مفعّلة بالفعل** منذ 5 ديسمبر 2026. لا تنشئ قاعدة مكررة؛ راجع [القاعدة الحالية](https://github.com/GhaylStack/ghaylstack/rules/28821437) أولًا.
 
 ## بعد التفعيل
 
