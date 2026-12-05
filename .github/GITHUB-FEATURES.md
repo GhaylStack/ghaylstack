@@ -13,7 +13,8 @@ This is an **operational checklist**, not a claim that every platform switch is 
 ## Added by this change / يضاف عبر هذا التحديث
 
 - `.github/dependabot.yml`: weekly review-only proposals for NuGet, both React apps, cautious Expo mobile patches, and GitHub Actions; no auto-merge, major version upgrades require deliberate review. These schedules take effect **after merging to the default branch**. Security updates/alerts are independent repository settings.
-- Structured issue forms, with required reproduction/acceptance details and privacy checks.
+- Structured issue forms, with required reproduction/acceptance details, privacy checks, and automatic assignment of existing issue labels (bug, enhancement, documentation).
+- Native GitHub-generated release-note categories in `.github/release.yml` using the repository's existing labels. These are applied only when a maintainer explicitly chooses **Generate release notes** for a future release.
 - Help/security routing to Discussions and the repository security policy.
 - Community support and accessibility guidance in English and Arabic.
 

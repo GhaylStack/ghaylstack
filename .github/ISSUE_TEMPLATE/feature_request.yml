@@ -1,6 +1,7 @@
 name: "Feature proposal / اقتراح ميزة"
 description: "Suggest an improvement with testable acceptance criteria / اقتراح تحسين بمعايير قبول واضحة"
 title: "[Feature]: "
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:

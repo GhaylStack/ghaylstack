@@ -1,6 +1,7 @@
 name: "Bug report / بلاغ خلل"
 description: "Report a reproducible defect in GhaylStack / الإبلاغ عن مشكلة قابلة للتكرار"
 title: "[Bug]: "
+labels: ["bug"]
 body:
   - type: markdown
     attributes:

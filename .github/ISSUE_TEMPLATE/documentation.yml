@@ -1,6 +1,7 @@
 name: "Documentation correction / تصحيح التوثيق"
 description: "Report missing, unclear or incorrect guides / ملاحظات نقص أو خطأ في الأدلة"
 title: "[Docs]: "
+labels: ["documentation"]
 body:
   - type: input
     id: page
