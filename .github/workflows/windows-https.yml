@@ -65,6 +65,9 @@ jobs:
           } finally {
             Pop-Location
           }
+          # The intentionally failed missing-project check leaves the native exit
+          # code at 1; the assertion above has already validated that behavior.
+          $global:LASTEXITCODE = 0
 
   production-compose:
     runs-on: ubuntu-latest
