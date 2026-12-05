@@ -44,7 +44,7 @@ type Branding = {
 };
 const localLanguage = (): Language => {
   const code = getLocales()[0]?.languageCode;
-  return code === "ar" || code === "pt" ? code : "en";
+  return code === "ar" ? "ar" : "en";
 };
 function useStateModel() {
   const [lang, setLang] = useState<Language>(localLanguage),
@@ -85,7 +85,7 @@ function useStateModel() {
       .then((v) => {
         if (v) {
           const p = JSON.parse(v);
-          if (["ar", "en", "pt"].includes(p.lang)) setLang(p.lang);
+          if (["ar", "en"].includes(p.lang)) setLang(p.lang);
           if (["system", "light", "dark"].includes(p.mode)) setMode(p.mode);
         }
       })

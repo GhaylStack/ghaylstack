@@ -13,7 +13,6 @@ export function Languages() {
         [
           ["ar", "العربية"],
           ["en", "English"],
-          ["pt", "Português"],
         ] as const
       ).map(([v, text]) => (
         <Button
