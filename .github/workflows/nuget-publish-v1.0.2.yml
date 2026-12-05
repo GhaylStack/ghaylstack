@@ -1,0 +1,123 @@
+name: Publish verified v1.0.2 packages to NuGet
+
+# Manual, least-privilege OIDC publish of the exact packages already released
+# on GitHub. Does not rebuild or retag GhaylStack v1.0.2.
+on:
+  workflow_dispatch:
+    inputs:
+      nuget_owner:
+        description: "NuGet.org account or organization that owns BOTH package IDs"
+        type: string
+        required: true
+        default: abdo92370707
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghaylstack-nuget-v1.0.2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish GitHub release assets to NuGet.org
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write  # OIDC, no stored NuGet API key
+
+    steps:
+      - name: Download only the immutable GitHub v1.0.2 release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release view v1.0.2 --repo GhaylStack/ghaylstack --json isDraft \
+            --jq '.isDraft == false' | grep -qx true
+          gh release download v1.0.2 --repo GhaylStack/ghaylstack --dir dist \
+            --pattern 'GhaylStack.CLI.1.0.2.nupkg' \
+            --pattern 'GhaylStack.NET.StarterKit.1.0.2.nupkg' \
+            --pattern 'SHA256SUMS.txt'
+          test -s dist/GhaylStack.CLI.1.0.2.nupkg
+          test -s dist/GhaylStack.NET.StarterKit.1.0.2.nupkg
+          test -s dist/SHA256SUMS.txt
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+
+      - name: Assert package IDs and versions before publishing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as ET
+          required = (
+              ('GhaylStack.CLI', '1.0.2'),
+              ('GhaylStack.NET.StarterKit', '1.0.2'),
+          )
+          for package_id, version in required:
+              path = Path('dist') / f'{package_id}.{version}.nupkg'
+              with ZipFile(path) as archive:
+                  specs = [name for name in archive.namelist()
+                           if name.lower().endswith('.nuspec')]
+                  if len(specs) != 1:
+                      raise SystemExit(f'Expected one nuspec in {path.name}')
+                  root = ET.fromstring(archive.read(specs[0]))
+                  meta = next((el for el in root.iter()
+                               if el.tag.rsplit('}', 1)[-1] == 'metadata'), None)
+                  if meta is None:
+                      raise SystemExit(f'No nuspec metadata: {path.name}')
+                  props = {el.tag.rsplit('}', 1)[-1]: (el.text or '').strip()
+                           for el in meta}
+                  if (props.get('id'), props.get('version')) != (package_id, version):
+                      raise SystemExit(f'Unexpected NuGet metadata in {path.name}')
+                  print(f'Verified package: {package_id} {version}')
+          PY
+
+      - name: Set up .NET for NuGet publish
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Exchange GitHub OIDC token for short-lived NuGet key
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ inputs.nuget_owner }}
+
+      - name: Push the two verified release packages
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          dotnet nuget push dist/GhaylStack.CLI.1.0.2.nupkg \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+          dotnet nuget push dist/GhaylStack.NET.StarterKit.1.0.2.nupkg \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - name: Confirm both versions appear on the public NuGet feed
+        run: |
+          set -euo pipefail
+          for package in ghaylstack.cli ghaylstack.net.starterkit; do
+            found=false
+            for attempt in $(seq 1 45); do
+              response=$(curl --connect-timeout 12 --max-time 20 -fsSL \
+                "https://api.nuget.org/v3-flatcontainer/${package}/index.json" || true)
+              if printf '%s' "$response" | jq -e '.versions | index("1.0.2") != null' >/dev/null 2>&1; then
+                echo "$package version 1.0.2 is available from NuGet.org"
+                found=true
+                break
+              fi
+              sleep 20
+            done
+            if [[ "$found" != true ]]; then
+              echo "::error::NuGet did not list $package 1.0.2; inspect its validation status."
+              exit 1
+            fi
+          done
