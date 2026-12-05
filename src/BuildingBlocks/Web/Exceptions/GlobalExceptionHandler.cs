@@ -241,17 +241,25 @@ public class GlobalExceptionHandler(
             ?? httpContext.TraceIdentifier;
         problemDetails.Extensions["correlationId"] = correlationId;
 
-        // Log the raw (English) exception message and type, never the localized ProblemDetails body,
-        // so log entries stay culture-independent regardless of the request's negotiated culture.
-        // PushProperty returns an IDisposable that pops the property on dispose; scope it to the LogError
-        // call so it does not leak onto every subsequent log entry of the request (AsyncLocal contamination).
+        // Expected client rejections (including expired/revoked refresh tokens) are not
+        // server faults. Keep them observable as warnings, without polluting Error-level
+        // dashboards or changing their HTTP/ProblemDetails responses. Unexpected server
+        // failures remain errors. Never include raw access/refresh tokens in the log.
+        // PushProperty is scoped to this entry to avoid leaking exception details into
+        // subsequent request logs through AsyncLocal.
         var logPath = httpContext.Request.Path.Value?.Replace(Environment.NewLine, string.Empty);
+        var logLevel = statusCode >= StatusCodes.Status500InternalServerError
+            ? LogLevel.Error
+            : LogLevel.Warning;
         using (LogContext.PushProperty("exception_type", exception.GetType().Name))
         using (LogContext.PushProperty("exception_detail", exception.Message))
         using (LogContext.PushProperty("exception_statusCode", statusCode))
         using (LogContext.PushProperty("exception_stackTrace", exception.StackTrace))
         {
-            logger.LogError("Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
+            if (logLevel == LogLevel.Error)
+                logger.LogError("Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
+            else
+                logger.LogWarning("Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
         }
 
         await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken).ConfigureAwait(false);
