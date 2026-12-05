@@ -58,6 +58,14 @@ Set `GN_TEST_POSTGRES_IMAGE` as described in the database guide to test the loca
 
 For native PDF rendering, install the matching Chromium locally with the Playwright script in the built API output. To isolate the browser, set `PLAYWRIGHT_BROWSERS_PATH` to the same dedicated absolute directory when installing it and when running the API or tests. Use `PLAYWRIGHT_SKIP_BROWSER_GC=1` if your machine also has Playwright browsers for other projects.
 
+## AI agent development kit (source and generated projects)
+
+The source repository has a canonical agent guide in AGENTS.md, with dedicated .agents/rules/, .agents/skills/ and .agents/workflows/. CLAUDE.md and GEMINI.md point to the same instructions. These playbooks organize work; they do not automatically run multiple AI agents.
+
+For **the next package release**, the .NET project template defaults to including these guidance files. To opt out with a locally packed template, pass --agents false to dotnet new ghaylstack. The existing NuGet.org v1.0.2 artifact remains unchanged; do not claim that it includes this new kit.
+
+Any edit to the agent guidance that is intended for future generated users must be reviewed for outdated source paths and reflected in templates/content-files.txt via python templates/manifest.py. Keep sensitive or maintainer-only .github settings out of generated outputs.
+
 ## Create an independent application
 
 Run these commands from a clean checkout or extracted source archive. Use an empty output directory. The short name ghayl remains an alias.

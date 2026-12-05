@@ -24,6 +24,7 @@
     "preferNameDirectory": true,
     "guids": ["681c2df0-11af-4767-a636-0d0d2feff40a"],
     "symbols": {
+        "agents": { "type": "parameter", "datatype": "bool", "defaultValue": "true", "description": "Include GhaylStack AI coding guidance (AGENTS.md, .agents/ and Claude/Gemini bridges)." },
         "resourceStem": { "type": "derived", "valueSource": "name", "valueTransform": "resourceStemForm", "replaces": "ghaylstack-" },
         "assemblyHelper": { "type": "derived", "valueSource": "name", "valueTransform": "assemblyHelperForm", "replaces": "GhaylStackAssemblies" },
         "assemblyTest": { "type": "derived", "valueSource": "name", "valueTransform": "assemblyTestForm", "replaces": "GhaylStack_Assemblies" },
@@ -188,6 +189,10 @@
                     "exclude": [
                         "src/Host/GhaylStack.AppHost/**"
                     ]
+                },
+                {
+                    "condition": "(!agents)",
+                    "exclude": ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".agents/**"]
                 },
                 {
                     "condition": "(!mobile)",

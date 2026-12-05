@@ -2,6 +2,17 @@
 
 GhaylStack is a modular .NET platform with an operator console, a tenant dashboard and an optional experimental Android and iOS client. Modules cover identity, tenants, organizational scope, approvals and delegations, tickets and service levels, billing, catalog, files, chat, notifications, auditing and reports. The web clients support Arabic and English, right-to-left layouts and tenant branding.
 
+<!--#if (agents) -->
+## AI-assisted development / التطوير بمساعدة الوكلاء
+
+This generated project includes the **AGENTS.md** guide and **.agents/** rules, skills and workflows. They help coding tools follow the project's source-owned architecture, tenant isolation, authorization and Arabic/English conventions. They do not run AI agents automatically and require no paid service.
+
+ابدأ من AGENTS.md ثم اختر الملف المناسب في .agents/rules/ و .agents/skills/. لا تُعد هذه الإرشادات بديلاً عن الاختبارات والمراجعة.
+
+To omit these guidance files when generating a project directly from the template, use the option: --agents false.
+
+<!--#endif -->
+
 ## Local development
 
 On Windows, use the included `run-local.cmd` or `.\\run-local.ps1` from the project root to check .NET 11/Node/npm/Docker Desktop, install dependencies when needed and start Aspire. Use `-TrustDevCertificate` to explicitly trust the development cert, `-CheckOnly` for a preflight check, or `-WebHttps` for optional Vite HTTPS. See [Windows quick start](docs/WINDOWS-LOCAL.md) and [Caddy production HTTPS](docs/DEPLOY-HTTPS.md). Do not use dev credentials/certificates in production.
