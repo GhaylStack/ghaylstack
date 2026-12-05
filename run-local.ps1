@@ -83,8 +83,16 @@ if (-not (Get-Command 'docker.exe' -ErrorAction SilentlyContinue)) {
 }
 
 # A discovered docker.exe does not mean the daemon is running.
-$dockerOs = & docker.exe info --format '{{.OSType}}' 2>$null
-if ($LASTEXITCODE -ne 0) {
+$dockerInfoFailed = $false
+$dockerOs = ''
+try {
+    $dockerOs = & docker.exe info --format '{{.OSType}}' 2>$null
+    if ($LASTEXITCODE -ne 0) { $dockerInfoFailed = $true }
+} catch {
+    # Windows PowerShell 5.1 can treat native command stderr as a terminating error.
+    $dockerInfoFailed = $true
+}
+if ($dockerInfoFailed) {
     Stop-Startup 'Docker daemon is not running. Start Docker Desktop and enable Linux containers.' 'محرك Docker متوقف؛ افتح Docker Desktop وشغّل حاويات Linux.'
 }
 if (($dockerOs | Out-String).Trim() -ne 'linux') {
@@ -106,8 +114,14 @@ if ($CheckOnly) {
     exit 0
 }
 
-& dotnet dev-certs https --check --trust 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
+$certificateTrusted = $false
+try {
+    & dotnet dev-certs https --check --trust 2>$null | Out-Null
+    $certificateTrusted = $LASTEXITCODE -eq 0
+} catch {
+    $certificateTrusted = $false
+}
+if (-not $certificateTrusted) {
     if ($TrustDevCertificate) {
         & dotnet dev-certs https --trust
         if ($LASTEXITCODE -ne 0) {
@@ -124,6 +138,9 @@ if ($WebHttps) {
     $certDir = Join-Path $env:LOCALAPPDATA 'GhaylStack\dev-certs'
     New-Item -ItemType Directory -Path $certDir -Force | Out-Null
     $certPath = Join-Path $certDir 'localhost.pfx'
+    if (Test-Path -LiteralPath $certPath) {
+        Remove-Item -LiteralPath $certPath -Force
+    }
     $randomBytes = New-Object byte[] 32
     $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $random.GetBytes($randomBytes) } finally { $random.Dispose() }
