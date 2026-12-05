@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — AI-assisted development kit (proposed next release)
+## Unreleased — Improvements
 
 * Add Ghayl-specific AGENTS.md, engineering rules, reusable skills and multi-agent review workflows; no paid AI service or automatic agent execution required.
 * Add Claude/Gemini/Copilot guidance pointers and an optional --agents false parameter to generated project templates (agents are included by default in newly packed templates).
@@ -12,7 +12,7 @@
 * Provide optional local Vite HTTPS for Admin and Dashboard and clear, bilingual startup/troubleshooting guidance. Local HTTPS browser uploads to a separate HTTP RustFS endpoint may still be blocked as mixed content; use the reverse proxy stack for complete HTTPS.
 * Add an opt-in Caddy / Docker Compose deployment overlay with automatic public HTTPS, redirect and persistent certificate storage for API, Admin, Dashboard and S3, with an explicit trusted proxy address and loopback-only backend ports.
 * Keep ASP.NET Core Forwarded Headers logic already present; wire it to the trusted ingress rather than duplicating security middleware.
-* Publish the independent CLI and starter-kit template as version 1.0.2, with local package installation as an alternative while NuGet indexing is pending. Preserve application features and existing data migrations; mobile remains experimental.
+* Publish the independent CLI and starter-kit template as version 1.0.2, with the published NuGet packages and GitHub Release archives as an offline alternative. Preserve application features and existing data migrations; mobile remains experimental.
 
 
 ## Template 1.0.1 and GhaylStack.CLI 1.0.0

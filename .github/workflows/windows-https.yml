@@ -7,14 +7,19 @@ on:
     paths:
       - 'run-local.*'
       - 'clients/*/vite.config.ts'
+      - 'clients/*/docker/**'
+      - 'clients/*/Dockerfile'
       - 'src/Host/GhaylStack.AppHost/AppHost.cs'
       - 'deploy/docker/**'
+      - 'deploy/terraform/**'
+      - 'docs/DEPLOY-HTTPS.md'
       - '.github/workflows/windows-https.yml'
   push:
     branches: [main]
     paths:
       - 'run-local.*'
       - 'deploy/docker/**'
+      - 'docs/DEPLOY-HTTPS.md'
       - '.github/workflows/windows-https.yml'
 
 jobs:
@@ -62,6 +67,38 @@ jobs:
           docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml config --format json |
             jq -e '([.services.api.ports[], .services.admin.ports[], .services.dashboard.ports[], .services.rustfs.ports[]]
               | all(.host_ip == "127.0.0.1"))'
+      - name: Verify deployment documentation and legacy variable compatibility
+        working-directory: deploy/docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Ein 'FSH[_ .-]|FullStackHero' ../../docs/DEPLOY-HTTPS.md README.md .env.example; then
+            echo "::error::Public deployment documentation contains old product names"
+            exit 1
+          fi
+          legacy="$(mktemp)"
+          trap 'rm -f "$legacy"' EXIT
+          sed -e 's/^GHAYL_API_URL=/FSH_API_URL=/' \
+              -e 's/^GHAYL_ADMIN_URL=/FSH_ADMIN_URL=/' \
+              -e 's/^GHAYL_DASHBOARD_URL=/FSH_DASHBOARD_URL=/' \
+              -e 's/^GHAYL_S3_PUBLIC_URL=/FSH_S3_PUBLIC_URL=/' \
+              .env.example > "$legacy"
+          docker compose --env-file "$legacy" -f docker-compose.yml -f docker-compose.https.yml config --format json |
+            jq -e '.services.admin.environment.GHAYL_API_URL == "https://api.example.com" and .services.api.environment.CorsOptions__AllowedOrigins__0 == "https://admin.example.com" and .services.api.environment.Storage__S3__PresignServiceUrl == "https://s3.example.com"'
+
+      - name: Verify Terraform deploy entrypoints and current assemblies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f src/Host/GhaylStack.Api/GhaylStack.Api.csproj
+          test -f src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj
+          grep -q 'GhaylStack.Api/GhaylStack.Api.csproj' deploy/terraform/apps/starter/deploy.sh
+          grep -q 'GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj' deploy/terraform/apps/starter/deploy.sh
+          if grep -RniE 'FSH\.Starter|fshdb|fshadmin|fsh-state-bucket|fsh-tfstate|fsh-app-bucket' deploy/terraform/apps/starter; then
+            echo "::error::Terraform examples include obsolete GhaylStack paths or resource names"
+            exit 1
+          fi
+
       - name: Validate Caddyfile
         working-directory: deploy/docker
         run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.https.yml run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile

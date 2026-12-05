@@ -2,7 +2,7 @@
 
 ## Mobile verification
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified. The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test.
+Mobile is an optional, experimental Expo client. Use the platform-specific instructions below to build and validate Android or iOS, including push notifications and device signing.
 
 ## Run locally
 

@@ -6,4 +6,4 @@
 - [Local database and migrations](deploy/docker/postgres/README.md)
 - [Licenses and attribution](THIRD-PARTY-NOTICES.md)
 
-The online guides describe the upstream template. Use the solution name and options from your generated project when following examples.
+These guides cover GhaylStack. Use the project name and options you selected when following examples.

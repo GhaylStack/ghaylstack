@@ -131,18 +131,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build image
-        run: docker build -t fsh-${{ matrix.app }}:ci clients/${{ matrix.app }}
+        run: docker build -t ghayl-${{ matrix.app }}:ci clients/${{ matrix.app }}
 
       - name: Smoke test start and restart
         env:
-          IMAGE: fsh-${{ matrix.app }}:ci
+          IMAGE: ghayl-${{ matrix.app }}:ci
           DEFAULT_IDLE_MS: ${{ matrix.app == 'admin' && 600000 || 1200000 }}
         run: |
           set -euo pipefail
           docker run -d --name smoke -p 8080:80 \
-            -e FSH_API_URL=http://api.example.test -e FSH_DEFAULT_TENANT=acme \
-            -e FSH_DASHBOARD_URL=http://app.example.test \
-            -e FSH_INACTIVITY_IDLE_MS= -e FSH_INACTIVITY_WARNING_MS= "$IMAGE"
+            -e GHAYL_API_URL=http://api.example.test -e GHAYL_DEFAULT_TENANT=acme \
+            -e GHAYL_DASHBOARD_URL=http://app.example.test \
+            -e GHAYL_INACTIVITY_IDLE_MS= -e GHAYL_INACTIVITY_WARNING_MS= "$IMAGE"
           check() {
             rm -f config.json
             for _ in $(seq 1 20); do
@@ -154,11 +154,11 @@ jobs:
             # Empty inactivity variables (what compose passes when .env leaves them unset)
             # fall back to the app's built-in timings.
             jq -e --argjson idle "$DEFAULT_IDLE_MS" '.inactivityIdleMs == $idle and .inactivityWarningMs == 60000' config.json
-            # Unset FSH_DEFAULT_LANGUAGE falls back to the bundle's own default.
+            # Unset GHAYL_DEFAULT_LANGUAGE falls back to the bundle's own default.
             jq -e '.defaultLanguage == "en-US"' config.json
           }
           check
-          if curl -fsS http://localhost:8080/config.json.template | grep -qF '${FSH_API_URL}'; then
+          if curl -fsS http://localhost:8080/config.json.template | grep -qF '${GHAYL_API_URL}'; then
             echo "::error::config.json.template is served from the web root"
             exit 1
           fi
@@ -167,12 +167,12 @@ jobs:
 
       - name: Inactivity timings from the environment
         env:
-          IMAGE: fsh-${{ matrix.app }}:ci
+          IMAGE: ghayl-${{ matrix.app }}:ci
         run: |
           set -euo pipefail
           docker run -d --name tuned -p 8081:80 \
-            -e FSH_API_URL=http://api.example.test -e FSH_DASHBOARD_URL=http://app.example.test \
-            -e FSH_INACTIVITY_IDLE_MS=300000 -e FSH_INACTIVITY_WARNING_MS=30000 "$IMAGE"
+            -e GHAYL_API_URL=http://api.example.test -e GHAYL_DASHBOARD_URL=http://app.example.test \
+            -e GHAYL_INACTIVITY_IDLE_MS=300000 -e GHAYL_INACTIVITY_WARNING_MS=30000 "$IMAGE"
           for _ in $(seq 1 20); do
             curl -fsS http://localhost:8081/config.json -o tuned.json && break
             sleep 1
@@ -180,14 +180,30 @@ jobs:
           jq -e '.inactivityIdleMs == 300000 and .inactivityWarningMs == 30000' tuned.json
           # A value that would render invalid JSON must stop the container, not break the app.
           for bad in abc 0 -5 1.5 "10 20" 007; do
-            if docker run --rm -e FSH_API_URL=http://api.example.test \
-              -e FSH_DASHBOARD_URL=http://app.example.test \
-              -e FSH_INACTIVITY_IDLE_MS="$bad" "$IMAGE" 2> bad.err; then
-              echo "::error::FSH_INACTIVITY_IDLE_MS='$bad' was accepted"
+            if docker run --rm -e GHAYL_API_URL=http://api.example.test \
+              -e GHAYL_DASHBOARD_URL=http://app.example.test \
+              -e GHAYL_INACTIVITY_IDLE_MS="$bad" "$IMAGE" 2> bad.err; then
+              echo "::error::GHAYL_INACTIVITY_IDLE_MS='$bad' was accepted"
               exit 1
             fi
-            grep -q "FSH_INACTIVITY_IDLE_MS must be a positive integer" bad.err
+            grep -q "GHAYL_INACTIVITY_IDLE_MS must be a positive integer" bad.err
           done
+
+      - name: Test compatibility with prior container environment keys
+        env:
+          IMAGE: ghayl-${{ matrix.app }}:ci
+        run: |
+          set -euo pipefail
+          docker run -d --name legacy -p 8082:80 \
+            -e FSH_API_URL=http://legacy-api.example.test \
+            -e FSH_DASHBOARD_URL=http://legacy-app.example.test \
+            -e FSH_DEFAULT_TENANT=legacy "$IMAGE"
+          for _ in $(seq 1 20); do
+            curl -fsS http://localhost:8082/config.json -o legacy.json && break
+            sleep 1
+          done
+          jq -e '.apiBase == "http://legacy-api.example.test" and .defaultTenant == "legacy"' legacy.json
+          docker rm -f legacy
 
       - name: Container logs
         if: failure()

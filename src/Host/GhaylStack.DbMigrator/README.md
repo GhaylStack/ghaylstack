@@ -1,4 +1,4 @@
-# FSH DbMigrator
+# GhaylStack DbMigrator
 
 One-shot console application that applies EF Core migrations across the
 tenant catalog and every tenant's per-module databases, then exits.
