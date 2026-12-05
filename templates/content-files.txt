@@ -2620,6 +2620,7 @@ src/Tests/Framework.Tests/Web/ExceptionLocalizationPipelineTests.cs
 src/Tests/Framework.Tests/Web/ForwardedHeadersHostDefaultsTests.cs
 src/Tests/Framework.Tests/Web/FrontendOriginResolverTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLocalizationTests.cs
+src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLogLevelTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerTests.cs
 src/Tests/Framework.Tests/Web/IdempotencyEndpointFilterReplayTests.cs
 src/Tests/Framework.Tests/Web/OptionsDefaultsTests.cs
