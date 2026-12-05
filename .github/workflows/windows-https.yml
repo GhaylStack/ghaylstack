@@ -37,6 +37,35 @@ jobs:
             throw "run-local.ps1 contains PowerShell syntax errors."
           }
 
+      - name: Set up .NET 11 for CLI path tests
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Verify g run resolves Windows folders with spaces
+        shell: powershell
+        run: |
+          dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw "CLI failed to build on Windows" }
+          $parent = Join-Path $env:RUNNER_TEMP 'Parent With Spaces'
+          $root = Join-Path $parent 'FMS folder'
+          $hostFolder = Join-Path $root 'src\Host\FMS.AppHost'
+          New-Item -ItemType Directory -Path $hostFolder -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $hostFolder 'FMS.AppHost.csproj') -Value '<Project Sdk="Microsoft.NET.Sdk" />'
+          Set-Content -LiteralPath (Join-Path $root 'run-local.ps1') -Value '# dry-run fixture; must not execute'
+          $dll = Join-Path $env:GITHUB_WORKSPACE 'src\Tools\CLI\bin\Release\net11.0\GhaylStack.CLI.dll'
+          Push-Location $parent
+          try {
+            $report = (& dotnet $dll run 'FMS folder' --dry-run | Out-String)
+            if ($LASTEXITCODE -ne 0 -or $report -notmatch 'run-local.ps1') {
+              throw "g run did not resolve the generated Windows project: $report"
+            }
+            & dotnet $dll run 'missing-project' --dry-run
+            if ($LASTEXITCODE -eq 0) { throw "g run accepted a missing project folder" }
+          } finally {
+            Pop-Location
+          }
+
   production-compose:
     runs-on: ubuntu-latest
     env:
