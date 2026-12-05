@@ -120,7 +120,7 @@ g new MyCompany
 
 اجتازت النسخة `e271024` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة.
 
-[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip) · [اختبار تنزيل الإصدار 1.0.2](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
+[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip) · [اختبار أرشيف الإصدار السابق 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
