@@ -36,7 +36,7 @@ export const DialogOverlay = React.forwardRef<
     data-slot="dialog-overlay"
     className={cn(
       "fixed inset-0 z-50 bg-[oklch(0_0_0_/_0.4)] backdrop-blur-[6px]",
-      "data-[state=open]:animate-fsh-overlay-in data-[state=closed]:animate-fsh-overlay-out",
+      "data-[state=open]:animate-ghayl-overlay-in data-[state=closed]:animate-ghayl-overlay-out",
       className,
     )}
     {...props}
@@ -59,7 +59,7 @@ export const DialogContent = React.forwardRef<
         "fixed left-1/2 top-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2",
         "rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]",
         "shadow-xl outline-none sm:max-w-lg",
-        "data-[state=open]:animate-fsh-dialog-in data-[state=closed]:animate-fsh-dialog-out",
+        "data-[state=open]:animate-ghayl-dialog-in data-[state=closed]:animate-ghayl-dialog-out",
         className,
       )}
       {...props}
