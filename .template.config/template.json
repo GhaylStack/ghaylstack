@@ -152,7 +152,6 @@
                 "superpowers/**",
                 "templates/**/*",
                 "demo/**",
-                "docs/**",
                 "nupkgs/**",
                 "release-artifacts/**",
                 "upgrade-report/**",
