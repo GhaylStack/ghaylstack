@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip">تنزيل الإصدار 1.0.1</a> · الهاتف تجريبي</p>
+<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">تنزيل الإصدار 1.0.2</a> · الهاتف تجريبي</p>
 
 <p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a></p>
 
@@ -14,33 +14,21 @@
 
 ## أنشئ مشروعك بأمر g
 
-[أداة غَيْل](https://www.nuget.org/packages/GhaylStack.CLI/1.0.0) · ثبّتها مرة واحدة. تجلب الأداة القالب تلقائيًا عند إنشاء أول مشروع.
+**الإصدار المستقر 1.0.2:** [نزّل الحزمتين وملف SHA-256 من GitHub Releases](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2). يتوفر تثبيت مضمون من ملفات الإصدار حتى لو لم يظهر التحديث بعد على NuGet.org.
 
-```sh
-dotnet tool install --global GhaylStack.CLI
+من المجلد الذي نزّلت إليه الحزمتين:
+
+```powershell
+dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
+dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 g new MyCompany
 ```
 
-[تنزيل الأداة والقالب وتثبيتهما من الملفات](https://ghaylstack.github.io/downloads/)
+ثم افتح مجلد مشروعك في Windows وشغّل `run-local.cmd` أو `.\run-local.ps1`. يفحص المشغّل ‎.NET 11 وDocker Desktop وNode/npm ويتولى بدء Aspire. [دليل Windows](docs/WINDOWS-LOCAL.md) · [نشر HTTPS بالإنتاج عبر Caddy](docs/DEPLOY-HTTPS.md).
 
-استخدم `g doctor` لفحص أدوات التطوير، و`g new` لاختيار المكوّنات تفاعليًا. إذا كان الاسم `g` مستخدمًا في الطرفية، استعمل أوامر القالب أدناه.
+عند توفر النسخة نفسها على NuGet.org، يمكن أيضًا تثبيت الأداة والقالب من المصدر الرسمي. لا تحتاج إلى إعادة إنشاء تطبيق قائم؛ راجع التغييرات قبل ترقيته.
 
-### التثبيت بالقالب مباشرة
-
-ثبّت [قالب غَيْل من NuGet](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.1) باستخدام ‎.NET 11 SDK، ثم افتح ملف `README.md` داخل مجلد المشروع لتشغيله.
-
-```sh
-dotnet new install GhaylStack.NET.StarterKit@1.0.1
-dotnet new ghaylstack -n MyCompany -o MyCompany
-```
-
-يمكنك أيضًا تنزيل [ملف القالب](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.1/GhaylStack.NET.StarterKit.1.0.1.nupkg) وتثبيته من مجلد التنزيلات بالأمر
-
-```sh
-dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
-```
-
-## ما الذي يتضمنه الإصدار 1.0.1؟
+## ما الذي يتضمنه الإصدار 1.0.2؟
 
 يشمل الإصدار المستقر الخادم ولوحتَي الويب وقالب إنشاء المشاريع. تطبيق الهاتف اختياري وتجريبي، وقد اختُبرت نسخة سابقة منه على محاكي Android.
 
@@ -56,7 +44,7 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
 
 ## نتائج الاختبارات على GitHub
 
-نجح **٣٬١١٨ اختبارًا** للإصدار 1.0.1 ([النسخة المختبرة](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769))، منها **٦٤١ اختبارًا للويب باستخدام Playwright**. يفتح كل رابط سجل التنفيذ.
+سُجل نجاح **٣٬١١٨ اختبارًا** للإصدار السابق 1.0.1 ([النسخة المختبرة](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769))، منها **٦٤١ اختبارًا للويب باستخدام Playwright**. يفتح كل رابط سجل التنفيذ.
 
 | المجموعة | عدد الاختبارات الناجحة |
 | --- | ---: |
@@ -132,7 +120,7 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
 
 اجتازت النسخة `e271024` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة.
 
-[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip) · [اختبار تنزيل الإصدار 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
+[تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip) · [اختبار تنزيل الإصدار 1.0.2](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
 
 1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
 2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
