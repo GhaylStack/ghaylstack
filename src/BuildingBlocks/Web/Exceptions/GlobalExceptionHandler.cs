@@ -256,7 +256,10 @@ public class GlobalExceptionHandler(
         using (LogContext.PushProperty("exception_statusCode", statusCode))
         using (LogContext.PushProperty("exception_stackTrace", exception.StackTrace))
         {
-            logger.Log(logLevel, "Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
+            if (logLevel == LogLevel.Error)
+                logger.LogError("Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
+            else
+                logger.LogWarning("Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
         }
 
         await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken).ConfigureAwait(false);
