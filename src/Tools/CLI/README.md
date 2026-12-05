@@ -18,7 +18,7 @@ The first run installs the project template from NuGet if needed. Open the gener
 | `g new MyApp --dry-run` | Preview the options |
 | `g update` | Update the tool and template |
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified.
+The optional mobile client is experimental. See [mobile setup](../../../clients/mobile/README.md) for platform-specific instructions.
 
 If your shell already assigns `g` to another command, invoke the installed executable by its full path. The installer does not change shell aliases.
 
