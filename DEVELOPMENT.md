@@ -32,7 +32,7 @@ These CLI and packaging commands apply to the starter kit repository. Generated 
 ```sh
 dotnet build src/GhaylStack.slnx -c Release
 dotnet pack templates/GhaylStack.NET.StarterKit.csproj -c Release -o ./nupkgs
-dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.1.nupkg
+dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.2.nupkg
 dotnet src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll new SampleDesk --output ../SampleDesk --mobile --non-interactive --skip-install --git false
 ```
 
@@ -64,7 +64,7 @@ Run these commands from a clean checkout or extracted source archive. Use an emp
 
 ```sh
 dotnet pack templates/GhaylStack.NET.StarterKit.csproj -o ./nupkgs
-dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.1.nupkg
+dotnet new install ./nupkgs/GhaylStack.NET.StarterKit.1.0.2.nupkg
 dotnet new ghaylstack -n MyCompany -o ../MyCompany
 ```
 
