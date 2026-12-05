@@ -1,39 +1,47 @@
 # NuGet.org Trusted Publishing — GhaylStack v1.0.2
 
-## What is already published
+## Publication verified · 5 December 2026
 
-The following artifacts are **published on GitHub Releases**, not automatically on NuGet.org:
+Both v1.0.2 packages are available via NuGet.org. The GitHub Actions publish and **public feed verification** completed successfully:
 
-- [GhaylStack CLI 1.0.2](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.2/GhaylStack.CLI.1.0.2.nupkg)
-- [GhaylStack StarterKit 1.0.2](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.2/GhaylStack.NET.StarterKit.1.0.2.nupkg)
-- [SHA-256 checksums](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.2/SHA256SUMS.txt)
+- [GhaylStack.CLI 1.0.2 on NuGet.org](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2)
+- [GhaylStack.NET.StarterKit 1.0.2 on NuGet.org](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.2)
+- [Successful trusted publish, package metadata verification and public feed check](https://github.com/GhaylStack/ghaylstack/actions/runs/47535901964)
+- [Immutable GitHub Release packages and SHA-256 checksums](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)
 
-The existing initial GitHub release workflow reported `NuGet: skipped` because it required two repository variables. This manual, standalone workflow eliminates those variables and **publishes exactly the already-released artifacts**, after verifying SHA-256 and NuGet package metadata. It does not rebuild v1.0.2, create a new tag, or need a long-lived API key.
+**Quick install:**
 
-## One-time NuGet.org authorization
+```powershell
+dotnet tool install --global GhaylStack.CLI --version 1.0.2
+g new MyCompany
+```
 
-1. Sign in to [nuget.org](https://www.nuget.org) as the **package owner**, and select **Manage Packages**. Confirm the same user or NuGet organization owns both `GhaylStack.CLI` and `GhaylStack.NET.StarterKit`. Signing in is not proof of package ownership.
-2. Open [Trusted Publishing](https://www.nuget.org/account/trustedpublishing) and create a **GitHub Actions** policy with these exact fields:
-   - Repository Owner: `GhaylStack`
-   - Repository: `ghaylstack`
-   - Workflow file: **`nuget-publish-v1.0.2.yml`** (file name only; do not type `.github/workflows/`)
-   - Environment: `nuget`
-   - Policy owner: NuGet account or organization owning both package IDs, normally `abdo92370707` when confirmed
-   - Scope: allow publishing new **versions of existing packages**, restricted to `GhaylStack.CLI` and `GhaylStack.NET.StarterKit` (or `GhaylStack.*` when a single glob is required)
-3. Configure the GitHub Actions `nuget` environment at [repository environments](https://github.com/GhaylStack/ghaylstack/settings/environments), including any required reviewer permissions.
+## Current authorization and security
 
-## Launch the verified publish
+The active NuGet.org Trusted Publishing policy is:
 
-Visit [Publish verified v1.0.2 packages to NuGet](https://github.com/GhaylStack/ghaylstack/actions/workflows/nuget-publish-v1.0.2.yml), choose **Run workflow**, and keep the branch at `main`. Enter the actual NuGet package-owner account in `nuget_owner` (default: `abdo92370707`).
+| Field | Exact value |
+| --- | --- |
+| NuGet package owner | `abdo92370707` |
+| Publisher | GitHub Actions |
+| GitHub organization | `GhaylStack` |
+| GitHub repository | `ghaylstack` |
+| Workflow file | `nuget-publish-v1.0.2.yml` |
+| GitHub environment | `nuget` |
+| Package scopes | `GhaylStack.CLI` and `GhaylStack.NET.StarterKit` only |
 
-The workflow will download the signed-off GitHub release assets, verify their SHA-256 hashes and embedded package IDs, get a short-lived OIDC key using `NuGet/login`, publish both packages, and check that both appear in the public NuGet feed.
+Publishing uses an exchangeable, short-lived **OIDC credential** (`NuGet/login`), not a permanent NuGet API key or GitHub secret.
 
-**No GitHub repository variables, NuGet API keys or passwords are required for this workflow.**
+## How the release was published
 
-This publishing workflow must only run after the matching Trusted Publishing policy is configured. If the account signed in to nuget.org is not an owner of either package, add/confirm ownership before attempting to publish.
+The initial one-shot GitHub release successfully created both `.nupkg` assets on 5 December 2026. Its conditional NuGet job was skipped because the historical workflow expected repository variables. The separate verified-publish workflow was then authorized with the policy above and triggered once; it downloaded the already released assets, checked their SHA-256 hashes and NuGet package metadata, pushed them, and confirmed both versions in the official public feed.
 
-Official guide: https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing
+The temporary push trigger was **removed after successful upload**. `.github/workflows/nuget-publish-v1.0.2.yml` is manual-only on `main` now, protecting against accidental duplicate runs.
+
+**For a future release:** create a new versioned release and publishing workflow (or carefully refactor to a generic release process). Verify that NuGet policy scopes, workflow filename, GitHub environment and package owner still match before publishing. Do not repeat a v1.0.2 workflow expecting it to update an already published immutable package version.
+
+Official reference: https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing
 
 ## بالعربية
 
-بعد التأكد من ملكية الحزمتين في NuGet، افتح **Trusted Publishing** وأنشئ سياسة Github Actions لمستودع `GhaylStack/ghaylstack` وملف `nuget-publish-v1.0.2.yml` وبيئة `nuget`. ثم شغّل مسار النشر اليدوي من GitHub. سيستخدم حزم إصدار GitHub الأصلية بعد فحص بصمتها ولن يخزّن كلمة مرور أو مفتاح API دائمًا.
+نجح إصدار غَيْل 1.0.2 على GitHub وNuGet.org، وتحقق مسار النشر من ظهور الحزمتين في الفهرس العام. سياسة Trusted Publishing مفعّلة للحزمتين فقط، وتستخدم GitHub Actions وبيئة `nuget` دون حفظ مفتاح API دائم. أُزيل مشغّل النشر المؤقت وأصبح المسار يدويًا لتفادي إعادة النشر العرضية.
