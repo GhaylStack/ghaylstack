@@ -69,9 +69,13 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings>
         string windowsLauncher = Path.Combine(root, "run-local.ps1");
         bool useLauncher = aspire && OperatingSystem.IsWindows() && File.Exists(windowsLauncher);
 
+        string dotnetArguments = $"run --project \"{project}\"";
+        if (aspire)
+            dotnetArguments += " --launch-profile https";
+
         string command = useLauncher
             ? $"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{windowsLauncher}\""
-            : $"dotnet run --project \"{project}\"{(aspire ? " --launch-profile https" : string.Empty)}";
+            : $"dotnet {dotnetArguments}";
 
         AnsiConsole.MarkupLine($"[bold]Project:[/] {root.EscapeMarkup()}");
         AnsiConsole.MarkupLine($"[bold]Start:[/] {command.EscapeMarkup()}");
@@ -92,7 +96,7 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings>
                     "powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{windowsLauncher}\"",
                     root, cancellationToken: cancellationToken).ConfigureAwait(false)
                 : await ProcessRunner.RunAsync(
-                    "dotnet", $"run --project \"{project}\"{(aspire ? " --launch-profile https" : string.Empty)}",
+                    "dotnet", dotnetArguments,
                     root, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
