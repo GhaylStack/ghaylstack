@@ -426,8 +426,10 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             : $"src/Host/{name}.Api";
 
         var tree = new Tree($"[bold {GhaylConstants.AccentColor}]Next Steps[/]");
-        tree.AddNode($"[bold]cd[/] \"{output.EscapeMarkup()}\"");
-        tree.AddNode($"[bold]dotnet run[/] --project {runProject.EscapeMarkup()}");
+        // The full path keeps this a runnable one-liner even from the original shell.
+        tree.AddNode($"[bold]g run[/] \"{output.EscapeMarkup()}\"    [dim](start from any folder)[/]");
+        tree.AddNode($"[dim]To edit the source:[/] cd \"{output.EscapeMarkup()}\"");
+        tree.AddNode($"[dim]Manual start (inside that folder):[/] dotnet run --project {runProject.EscapeMarkup()}");
 
         if (aspire)
         {
