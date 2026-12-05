@@ -47,7 +47,7 @@ Installing a newer template **does not** automatically upgrade previously genera
 
 ## What ships in 1.0.2?
 
-The stable release covers the server, both web applications and the project template. The optional mobile client is experimental and was tested on an Android emulator in an earlier build.
+The stable release covers the server, both web applications and the project template. The optional Expo mobile client is experimental.
 
 | Team need | Included in GhaylStack |
 | --- | --- |
@@ -79,7 +79,7 @@ The browser suites run in Chromium with mocked API responses. A [separate v1.0.1
 
 ### Mobile verification
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified.
+Mobile platforms have separate device and signing requirements; see the mobile guide.
 
 The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test. [Android recording](branding/showcase/android.gif) · [Mobile test log](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887)
 
