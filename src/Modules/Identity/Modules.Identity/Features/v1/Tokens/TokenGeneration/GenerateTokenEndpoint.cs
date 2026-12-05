@@ -23,7 +23,8 @@ public static class GenerateTokenEndpoint
     /// belt-and-braces check; the dashboard client also rejects root-tenant tokens
     /// locally for a cleaner UX.
     /// </summary>
-    public const string AppHeader = "X-FSH-App";
+    public const string AppHeader = "X-Ghayl-App";
+    public const string LegacyAppHeader = "X-FSH-App";
     public const string AppAdmin = "admin";
     public const string AppDashboard = "dashboard";
 
@@ -36,11 +37,20 @@ public static class GenerateTokenEndpoint
             ([FromBody] GenerateTokenCommand command,
             [DefaultValue("root")][FromHeader] string tenant,
             [FromHeader(Name = AppHeader)] string? app,
+            [FromHeader(Name = LegacyAppHeader)] string? legacyApp,
             [FromServices] IMediator mediator,
             [FromServices] IStringLocalizer<SharedResources> localizer,
             CancellationToken ct) =>
             {
-                if (IsRootViaDashboard(tenant, app))
+                // Treat contradictory old/new client hints as invalid before issuing credentials.
+                if (HeadersConflict(app, legacyApp))
+                {
+                    return TypedResults.Problem(
+                        statusCode: StatusCodes.Status400BadRequest,
+                        title: localizer["Error.BadRequest"]);
+                }
+
+                if (IsRootViaDashboard(tenant, string.IsNullOrWhiteSpace(app) ? legacyApp : app))
                 {
                     return TypedResults.Problem(
                         statusCode: StatusCodes.Status403Forbidden,
@@ -55,7 +65,7 @@ public static class GenerateTokenEndpoint
             })
             .WithName("IssueJwtTokens")
             .WithSummary("Issue JWT access and refresh tokens")
-            .WithDescription("Submit credentials to receive a JWT access token and a refresh token. Provide the 'tenant' header to select the tenant context (defaults to 'root'). The 'X-FSH-App' header (admin|dashboard) is used to enforce the SuperAdmin / dashboard boundary.")
+            .WithDescription("Submit credentials to receive a JWT access token and a refresh token. Provide the 'tenant' header to select the tenant context (defaults to 'root'). The 'X-Ghayl-App' header (admin|dashboard) is used to enforce the SuperAdmin / dashboard boundary.")
             .Produces<TokenResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
@@ -63,9 +73,16 @@ public static class GenerateTokenEndpoint
             .Produces(StatusCodes.Status500InternalServerError);
     }
 
-    private static bool IsRootViaDashboard(string tenant, string? app)
+    internal static bool HeadersConflict(string? modern, string? legacy)
+    {
+        return !string.IsNullOrWhiteSpace(modern)
+            && !string.IsNullOrWhiteSpace(legacy)
+            && !string.Equals(modern.Trim(), legacy.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsRootViaDashboard(string tenant, string? app)
     {
         return string.Equals(tenant, MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(app, AppDashboard, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(app?.Trim(), AppDashboard, StringComparison.OrdinalIgnoreCase);
     }
 }
