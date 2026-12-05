@@ -17,7 +17,7 @@ namespace Identity.Tests.Services;
 /// </summary>
 public sealed class UserPasswordServiceTests
 {
-    private const string TenantId = "codefi";
+    private const string TenantId = "acme";
 
     private readonly UserManager<FshUser> _userManager;
     private readonly IJobService _jobService;
@@ -33,7 +33,7 @@ public sealed class UserPasswordServiceTests
         _tenantAccessor = Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>();
 
         var mtContext = Substitute.For<IMultiTenantContext<AppTenantInfo>>();
-        mtContext.TenantInfo.Returns(new AppTenantInfo(TenantId, TenantId, "Codefi"));
+        mtContext.TenantInfo.Returns(new AppTenantInfo(TenantId, TenantId, "Acme"));
         _tenantAccessor.MultiTenantContext.Returns(mtContext);
 
         // The mail job is enqueued as an expression; compile + invoke it so the captured MailRequest
@@ -61,7 +61,7 @@ public sealed class UserPasswordServiceTests
     {
         // Arrange — trailing slash on the origin (as Uri.ToString() produces for a host-only URL) and an
         // email with reserved characters ('+', '@') to exercise all three defects at once.
-        const string email = "marcelo+reset@codefi.com.br";
+        const string email = "marcelo+reset@example.test";
         var user = new FshUser { Email = email, UserName = email };
         _userManager.FindByEmailAsync(email).Returns(user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("raw-token");
@@ -69,12 +69,12 @@ public sealed class UserPasswordServiceTests
         var sut = CreateSut();
 
         // Act
-        await sut.ForgotPasswordAsync(email, "https://appbase.codefi.com.br/", CancellationToken.None);
+        await sut.ForgotPasswordAsync(email, "https://appbase.example.test/", CancellationToken.None);
 
         // Assert — the link is asserted on the text/plain alternative, which carries the URL verbatim.
         // The HTML part necessarily escapes '&' as '&amp;' (see the anchor test below).
         var body = CaptureSentMail().TextBody!;
-        body.ShouldContain("https://appbase.codefi.com.br/reset-password?");
+        body.ShouldContain("https://appbase.example.test/reset-password?");
         body.ShouldNotContain("//reset-password");                       // defect 3: no double slash
         body.ShouldContain($"&tenant={TenantId}");                       // defect 4: tenant present
         // defect 5: reserved chars are encoded — '+' must become %2B (an unencoded '+' would decode to a
@@ -89,7 +89,7 @@ public sealed class UserPasswordServiceTests
     {
         // Arrange — the body travels as text/html (BodyBuilder.HtmlBody / SendGrid htmlContent), and most
         // clients do not auto-link a bare URL inside an HTML part: it reaches the user as dead text.
-        const string email = "operator@codefi.com.br";
+        const string email = "operator@example.test";
         var user = new FshUser { Email = email, UserName = email };
         _userManager.FindByEmailAsync(email).Returns(user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("raw-token");
@@ -97,11 +97,11 @@ public sealed class UserPasswordServiceTests
         var sut = CreateSut();
 
         // Act
-        await sut.ForgotPasswordAsync(email, "https://adminbase.codefi.com.br", CancellationToken.None);
+        await sut.ForgotPasswordAsync(email, "https://adminbase.example.test", CancellationToken.None);
 
         // Assert
         var html = CaptureSentMail().Body!;
-        html.ShouldContain("<a href=\"https://adminbase.codefi.com.br/reset-password?");
+        html.ShouldContain("<a href=\"https://adminbase.example.test/reset-password?");
         // Inside HTML the query separator must be the entity, or the parser eats the following parameter.
         html.ShouldContain("&amp;tenant=");
         html.ShouldNotContain("&tenant=");
@@ -111,7 +111,7 @@ public sealed class UserPasswordServiceTests
     public async Task ForgotPasswordAsync_Should_SendATextAlternative_AlongsideTheHtml()
     {
         // Arrange — HTML-only mail leaves text-only clients with nothing and scores worse with spam filters.
-        const string email = "operator@codefi.com.br";
+        const string email = "operator@example.test";
         var user = new FshUser { Email = email, UserName = email };
         _userManager.FindByEmailAsync(email).Returns(user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("raw-token");
@@ -119,12 +119,12 @@ public sealed class UserPasswordServiceTests
         var sut = CreateSut();
 
         // Act
-        await sut.ForgotPasswordAsync(email, "https://adminbase.codefi.com.br", CancellationToken.None);
+        await sut.ForgotPasswordAsync(email, "https://adminbase.example.test", CancellationToken.None);
 
         // Assert
         var mail = CaptureSentMail();
         mail.TextBody.ShouldNotBeNullOrWhiteSpace();
-        mail.TextBody.ShouldContain("https://adminbase.codefi.com.br/reset-password?");
+        mail.TextBody.ShouldContain("https://adminbase.example.test/reset-password?");
         mail.TextBody.ShouldNotContain("<a ");
         mail.TextBody.ShouldNotContain("&amp;");
     }
@@ -137,7 +137,7 @@ public sealed class UserPasswordServiceTests
         var sut = CreateSut();
 
         // Act
-        await sut.ForgotPasswordAsync("ghost@codefi.com.br", "https://appbase.codefi.com.br/", CancellationToken.None);
+        await sut.ForgotPasswordAsync("ghost@example.test", "https://appbase.example.test/", CancellationToken.None);
 
         // Assert
         _jobService.DidNotReceive().Enqueue(Arg.Any<Expression<Func<Task>>>());

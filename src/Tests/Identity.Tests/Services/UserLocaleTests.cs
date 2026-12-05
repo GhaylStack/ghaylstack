@@ -50,7 +50,7 @@ public sealed class UserLocaleTests
     public async Task UpdateAsync_persists_the_supplied_locale_onto_the_user()
     {
         // Arrange
-        var user = new FshUser { Id = "u1", Email = "u@codefi.com.br", UserName = "u" };
+        var user = new FshUser { Id = "u1", Email = "u@example.test", UserName = "u" };
         _userManager.FindByIdAsync("u1").Returns(user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
         var sut = CreateSut();
@@ -66,7 +66,7 @@ public sealed class UserLocaleTests
     public async Task UpdateAsync_with_null_locale_preserves_the_existing_value()
     {
         // Arrange — a text-only edit forwards a null locale; the user already chose en-US.
-        var user = new FshUser { Id = "u1", Email = "u@codefi.com.br", UserName = "u", Locale = "en-US" };
+        var user = new FshUser { Id = "u1", Email = "u@example.test", UserName = "u", Locale = "en-US" };
         _userManager.FindByIdAsync("u1").Returns(user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
         var sut = CreateSut();
@@ -82,7 +82,7 @@ public sealed class UserLocaleTests
     public async Task GetAsync_projects_the_persisted_locale_onto_the_dto()
     {
         // Arrange
-        var user = new FshUser { Id = "u1", Email = "u@codefi.com.br", UserName = "u", Locale = "pt-BR" };
+        var user = new FshUser { Id = "u1", Email = "u@example.test", UserName = "u", Locale = "pt-BR" };
         _userManager.Users.Returns(new[] { user }.AsAsyncQueryable());
         var sut = CreateSut();
 

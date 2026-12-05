@@ -10,12 +10,12 @@ namespace Identity.Tests.Services;
 public sealed class CreateBasicClaimsTests
 {
     private static FshUser User(string? locale) =>
-        new() { Id = "u1", Email = "u@codefi.com.br", UserName = "u", FirstName = "First", LastName = "Last", Locale = locale };
+        new() { Id = "u1", Email = "u@example.test", UserName = "u", FirstName = "First", LastName = "Last", Locale = locale };
 
     [Fact]
     public void Emits_locale_claim_when_user_locale_is_set()
     {
-        var claims = IdentityService.CreateBasicClaims(User("pt-BR"), "codefi");
+        var claims = IdentityService.CreateBasicClaims(User("pt-BR"), "acme");
 
         claims.Single(c => c.Type == "locale").Value.ShouldBe("pt-BR");
     }
@@ -23,7 +23,7 @@ public sealed class CreateBasicClaimsTests
     [Fact]
     public void Omits_locale_claim_when_user_locale_is_null()
     {
-        var claims = IdentityService.CreateBasicClaims(User(null), "codefi");
+        var claims = IdentityService.CreateBasicClaims(User(null), "acme");
 
         claims.Any(c => c.Type == "locale").ShouldBeFalse();
     }
@@ -31,7 +31,7 @@ public sealed class CreateBasicClaimsTests
     [Fact]
     public void Omits_locale_claim_when_user_locale_is_whitespace()
     {
-        var claims = IdentityService.CreateBasicClaims(User("   "), "codefi");
+        var claims = IdentityService.CreateBasicClaims(User("   "), "acme");
 
         claims.Any(c => c.Type == "locale").ShouldBeFalse();
     }

@@ -25,12 +25,12 @@ namespace Identity.Tests.Services;
 public sealed class ConfirmEmailMessageTests
 {
     [Theory]
-    [InlineData("en-US", "Your email u@codefi.com.br is confirmed. You can now sign in.")]
-    [InlineData("pt-BR", "Seu e-mail u@codefi.com.br foi confirmado. Agora você já pode entrar.")]
+    [InlineData("en-US", "Your email u@example.test is confirmed. You can now sign in.")]
+    [InlineData("pt-BR", "Seu e-mail u@example.test foi confirmado. Agora você já pode entrar.")]
     public async Task ConfirmEmailAsync_returns_the_success_message_in_the_request_language(string culture, string expected)
     {
         // Arrange
-        var user = new FshUser { Id = "u1", Email = "u@codefi.com.br", UserName = "u", EmailConfirmed = false };
+        var user = new FshUser { Id = "u1", Email = "u@example.test", UserName = "u", EmailConfirmed = false };
         var userManager = Substitute.For<UserManager<FshUser>>(
             Substitute.For<IUserStore<FshUser>>(), null, null, null, null, null, null, null, null);
         userManager.Users.Returns(new[] { user }.AsAsyncQueryable());

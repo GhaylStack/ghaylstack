@@ -39,7 +39,7 @@ public sealed class StaleProfileLocalizationTests
             Substitute.For<ILogger<SignInManager<FshUser>>>(),
             Substitute.For<IAuthenticationSchemeProvider>(),
             Substitute.For<IUserConfirmation<FshUser>>());
-        var user = new FshUser { Id = "u1", Email = "u@codefi.com.br", UserName = "u", ConcurrencyStamp = "current" };
+        var user = new FshUser { Id = "u1", Email = "u@example.test", UserName = "u", ConcurrencyStamp = "current" };
         userManager.FindByIdAsync("u1").Returns(user);
         var sut = new UserProfileService(
             userManager,

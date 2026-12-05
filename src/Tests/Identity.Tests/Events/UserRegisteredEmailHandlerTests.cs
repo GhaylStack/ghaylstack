@@ -26,7 +26,7 @@ public sealed class UserRegisteredEmailHandlerTests
             CorrelationId: Guid.NewGuid().ToString(),
             Source: "self-registration",
             UserId: Guid.NewGuid().ToString(),
-            Email: "new.user@codefi.com.br",
+            Email: "new.user@example.test",
             FirstName: firstName,
             LastName: "Maciel");
 
@@ -59,12 +59,12 @@ public sealed class UserRegisteredEmailHandlerTests
         var sut = CreateSut();
 
         // Act
-        await sut.HandleAsync(EventWithFirstName("Marcelo"), CancellationToken.None);
+        await sut.HandleAsync(EventWithFirstName("Alex"), CancellationToken.None);
 
         // Assert
         var mail = CaptureSentMail();
-        mail.TextBody.ShouldBe("Hi Marcelo, thanks for registering.");
-        mail.Body!.ShouldContain("Hi Marcelo, thanks for registering.");
+        mail.TextBody.ShouldBe("Hi Alex, thanks for registering.");
+        mail.Body!.ShouldContain("Hi Alex, thanks for registering.");
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class UserRegisteredEmailHandlerTests
     {
         // Arrange — nothing to send to; the handler must not build a message at all.
         var sut = CreateSut();
-        var @event = EventWithFirstName("Marcelo") with { Email = string.Empty };
+        var @event = EventWithFirstName("Alex") with { Email = string.Empty };
 
         // Act
         await sut.HandleAsync(@event, CancellationToken.None);
