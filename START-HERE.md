@@ -1,9 +1,11 @@
-# Platform guides
+# GhaylStack documentation | توثيق غيل
 
-- [English quick start](https://ghaylstack.github.io/?lang=en#quick)
-- [دليل التشغيل بالعربية](https://ghaylstack.github.io/?lang=ar#quick)
-- [Supported configurations and limitations](https://github.com/GhaylStack/ghaylstack/blob/main/KNOWN-LIMITATIONS.md)
-- [Local database and migrations](deploy/docker/postgres/README.md)
-- [Licenses and attribution](THIRD-PARTY-NOTICES.md)
+GhaylStack provides a source-owned .NET platform for enterprise applications in Arabic and English.
 
-The online guides describe the upstream template. Use the solution name and options from your generated project when following examples.
+- [English quick start](https://ghaylstack.github.io/?lang=en#quick) · [البدء السريع بالعربية](https://ghaylstack.github.io/?lang=ar#quick)
+- [Windows local development](docs/WINDOWS-LOCAL.md) · [تشغيل Docker](deploy/docker/README.md)
+- [Production HTTPS with Caddy](docs/DEPLOY-HTTPS.md) · [Database and migrations](deploy/docker/postgres/README.md)
+- [CLI and project template](DEVELOPMENT.md) · [AI coding guide](AGENTS.md)
+- [Supported platforms and prerequisites](KNOWN-LIMITATIONS.md) · [Open-source licenses](THIRD-PARTY-NOTICES.md)
+
+For a generated application, follow its README and use its own project name and configuration.

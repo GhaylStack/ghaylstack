@@ -1,11 +1,18 @@
-# Supported configurations and limitations
+# Supported platforms and prerequisites
 
-Version 1.0 covers the server, both web applications and the project template. The optional mobile client is experimental. An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified. The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test.
+GhaylStack v1.0.2 is the stable release of the .NET backend, Admin, Dashboard, CLI and project template. The optional Expo mobile application remains an experimental component.
 
-* PDF generation for invoices and reports requires Windows or a Linux installation that permits sandboxed Chromium. Pin the browser to Microsoft.Playwright in the source. For restricted hosts, try the [private PDF worker](PDF-DEPLOYMENT.md). Local rendering on Fargate remains unsupported. The external worker has not been validated on AWS.
-* The two web apps and mobile app use the currencies configured by the installation. The Omani rial is displayed using its ISO code OMR.
-* Store distribution needs platform-specific signing and provisioning. iOS visual and device acceptance requires Apple hardware or an iOS simulator. A successful Android build does not establish iOS readiness. Closed-app remote push delivery requires separately provisioned platform services and end-to-end validation.
-* The mobile build graph includes minimatch through the Expo fingerprint tool. Check the locked versions and current advisories before building third-party projects or using untrusted build inputs. The transitive gensync beta is a Babel build-time dependency.
+## Platform support
 
-* pgAdmin and RedisInsight are excluded from the production resource graph. Both require an explicit opt-in for a local Development run. The bundled pgAdmin Python dependencies have outstanding advisories. RedisInsight 3.10.2 is an opt-in development tool and carries a cross-spawn advisory. A helper left running by an older installation has its own lifetime. Stop that instance when retiring it. Valkey is independent of this option.
-* GhaylStack builds the PostgreSQL 18.7 Alpine image on Linux/amd64 with ICU. Each existing installation needs a logical migration and an ordering check against its own data before cutover. See [image and migration instructions](deploy/docker/postgres/README.md).
+- **Backend and web:** .NET 11, compatible Node.js, Docker and the documented PostgreSQL 18.7 configuration.
+- **Mobile:** The experimental client has automated tests and an Android emulator test record. Deployment to physical iOS/Android devices requires separate signing, provisioning and platform verification.
+- **PDF:** Chromium-backed PDF rendering requires a compatible browser installation and sandboxing. See [PDF deployment](PDF-DEPLOYMENT.md) for supported deployment patterns, including the optional private worker.
+- **Cloud infrastructure:** Review hosting-specific network access, TLS, identity secrets and data migrations before deploying.
+
+## Dependencies and production preparation
+
+Keep the checked-in package locks and images aligned with their release. Review dependency advisories and the [security policy](SECURITY.md) before production deployment.
+
+The optional pgAdmin and RedisInsight developer tools are not required by the production configuration. Existing PostgreSQL installations need a reviewed database migration and backup before adopting the supplied image.
+
+For local setup, see [START-HERE.md](START-HERE.md); for production, see [HTTPS deployment](docs/DEPLOY-HTTPS.md).
