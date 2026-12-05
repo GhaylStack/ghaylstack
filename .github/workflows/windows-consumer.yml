@@ -1,0 +1,147 @@
+name: Windows consumer acceptance
+
+# Independent, real Windows validation of the packages published on NuGet.org.
+# This job checks out NO repository code: it recreates the consumer experience
+# using only the public GhaylStack.CLI and StarterKit version 1.0.2.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-consumer.yml'
+      - '.github/workflows/template-smoke.yml'
+      - 'templates/**'
+      - '.template.config/**'
+      - 'src/Tools/CLI/**'
+      - 'run-local.ps1'
+      - 'run-local.cmd'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-consumer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows-consumer:
+    name: Windows consumer acceptance
+    runs-on: windows-2025
+    timeout-minutes: 55
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+    steps:
+      - name: Set up public .NET 11 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Set up supported Node.js LTS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.5'
+
+      - name: Install g CLI from PUBLIC NuGet.org, not from this checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolsDir = Join-Path $env:RUNNER_TEMP 'ghayl-tools'
+          dotnet tool install GhaylStack.CLI --tool-path "$toolsDir" --version 1.0.2 --source https://api.nuget.org/v3/index.json
+          if ($LASTEXITCODE -ne 0) { throw 'Public NuGet GhaylStack CLI installation failed.' }
+          $tool = Join-Path $toolsDir 'g.exe'
+          if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'g.exe tool shim missing.' }
+          & $tool --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed g CLI does not run.' }
+          Add-Content -Path $env:GITHUB_PATH -Value $toolsDir
+          Add-Content -Path $env:GITHUB_ENV -Value "GHAYL_CONSUMER_PROJECT=$($env:RUNNER_TEMP)\Ghayl Consumer Windows"
+
+      - name: Generate an app with public g CLI in a path containing spaces
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Do not preinstall the template: the CLI must fetch v1.0.2 automatically.
+          g new WindowsSmoke --output "$env:GHAYL_CONSUMER_PROJECT" --non-interactive --skip-install
+          if ($LASTEXITCODE -ne 0) { throw 'g new failed on Windows.' }
+          $p = $env:GHAYL_CONSUMER_PROJECT
+          foreach ($file in @(
+            'run-local.cmd', 'run-local.ps1', 'src/WindowsSmoke.slnx',
+            'src/Host/WindowsSmoke.AppHost', 'clients/admin/package-lock.json',
+            'clients/dashboard/package-lock.json', 'deploy/docker/.env'
+          )) {
+            $full = Join-Path $p $file
+            if (-not (Test-Path -LiteralPath $full)) { throw "Generated project missing: $file" }
+          }
+          # The CLI should create local, non-committed dev credentials, never publish them.
+          $appCfg = Join-Path $p 'src/Host/WindowsSmoke.Api/appsettings.Development.json'
+          if (-not (Test-Path -LiteralPath $appCfg)) { throw 'Generated dev config is missing.' }
+          if ((Get-Content -LiteralPath $appCfg -Raw).Contains('ghayl-dev-only-do-not-use-in-prod-32+chars-min')) {
+            throw 'Development signing key was not replaced.'
+          }
+          Write-Host 'Windows consumer project created from NuGet in a spaced path.'
+
+      - name: Compile the fresh Windows .NET 11 project
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $solution = Join-Path $env:GHAYL_CONSUMER_PROJECT 'src/WindowsSmoke.slnx'
+          dotnet build "$solution" -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Windows generated backend did not compile.' }
+
+      - name: Install and build both generated React apps on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($app in @('admin', 'dashboard')) {
+            $dir = Join-Path $env:GHAYL_CONSUMER_PROJECT "clients/$app"
+            & npm.cmd ci --prefix "$dir" --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Windows npm ci failed for $app" }
+            & npm.cmd run build --prefix "$dir"
+            if ($LASTEXITCODE -ne 0) { throw "Windows React build failed for $app" }
+          }
+
+      - name: Exercise actual Windows launcher preflight (no fake Docker)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $launcher = Join-Path $env:GHAYL_CONSUMER_PROJECT 'run-local.ps1'
+          $dockerLinux = $false
+          if (Get-Command docker.exe -ErrorAction SilentlyContinue) {
+            try {
+              $dockerOs = (& docker.exe info --format '{{.OSType}}' 2>$null | Out-String).Trim()
+              $dockerLinux = ($LASTEXITCODE -eq 0 -and $dockerOs -eq 'linux')
+            } catch { $dockerLinux = $false }
+          }
+          # The real launcher, not a mocked script. It checks SDK, npm, PATH and Docker.
+          $preflightOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$launcher" -CheckOnly 2>&1 | Out-String
+          $exit = $LASTEXITCODE
+          if ($dockerLinux) {
+            if ($exit -ne 0) { throw "Windows Linux-Docker preflight unexpectedly failed: $preflightOutput" }
+            $dockerState = 'Real Linux Docker engine: preflight PASSED.'
+          } else {
+            # Standard hosted Windows runners do not guarantee Docker Desktop
+            # with a Linux engine. The launcher must fail clearly, not fake success.
+            if ($exit -eq 0) { throw 'Launcher reported readiness without a Linux Docker engine.' }
+            if ($preflightOutput -notmatch 'Docker|docker|حاويات') {
+              throw "Launcher did not explain the Docker prerequisite: $preflightOutput"
+            }
+            $dockerState = 'No real Linux Docker engine on hosted Windows; expected actionable preflight BLOCK verified. Full Windows container runtime NOT tested.'
+          }
+          Write-Host $dockerState
+          @(
+            '### Windows consumer acceptance — v1.0.2'
+            '- Clean hosted Windows Server 2025 runner (no repository checkout)'
+            '- Installed GhaylStack CLI from the PUBLIC NuGet.org gallery'
+            '- Generated a new app through g and auto-installed its matching template'
+            '- Compiled the generated .NET 11 solution'
+            '- Ran npm ci and production builds for Admin and Dashboard'
+            "- Windows launcher: $dockerState"
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          # GitHub's pwsh wrapper exits with the last native command status.
+          # A deliberately rejected Docker preflight was already asserted above;
+          # clear only that EXPECTED nonzero status after recording the result.
+          $global:LASTEXITCODE = 0

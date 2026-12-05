@@ -5,6 +5,7 @@ name: Template Smoke Test
 # architecture tests. Catches regressions like the .slnx referencing an excluded
 # project, the Aspire `Projects.*` rename breaking, or clients/** dropping out.
 
+
 on:
   push:
     branches: [main]
@@ -13,14 +14,13 @@ on:
       - 'templates/**'
       - 'clients/**'
       - 'src/**'
+      - 'run-local.*'
+      - 'README-template.md'
+      - 'global.json'
       - '.github/workflows/template-smoke.yml'
   pull_request:
     branches: [main]
-    paths:
-      - '.template.config/**'
-      - 'templates/**'
-      - 'clients/**'
-      - 'src/**'
+    # Every PR must report the stable Template Smoke Test check.
   workflow_dispatch:
 
 concurrency:
@@ -36,8 +36,35 @@ env:
   DOTNET_NOLOGO: true
 
 jobs:
+  changes:
+    name: Detect template changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      template: ${{ github.event_name != 'pull_request' || steps.filter.outputs.template == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            template:
+              - '.template.config/**'
+              - 'templates/**'
+              - 'clients/**'
+              - 'src/**'
+              - 'run-local.*'
+              - 'README-template.md'
+              - 'global.json'
+              - '.github/workflows/template-smoke.yml'
+
   scaffold-full:
     name: Scaffold (Aspire + React) and build
+    needs: changes
+    if: needs.changes.outputs.template == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -88,6 +115,8 @@ jobs:
   # Generated projects retain global.json. Exercise the no-frontend variant too.
   scaffold-latest-sdk:
     name: Scaffold without React and build with the selected SDK
+    needs: changes
+    if: needs.changes.outputs.template == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -117,6 +146,8 @@ jobs:
 
   scaffold-minimal:
     name: Scaffold (no Aspire, no React) and build
+    needs: changes
+    if: needs.changes.outputs.template == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -144,3 +175,36 @@ jobs:
 
       - name: Build backend (warnings as errors)
         run: dotnet build "$RUNNER_TEMP/min/src/Smoke.Api.slnx" -c Release -warnaserror
+
+  template-gate:
+    # Stable required status: conditional scaffold matrix checks may be skipped.
+    name: Template Smoke Test
+    needs: [changes, scaffold-full, scaffold-latest-sdk, scaffold-minimal]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every applicable scaffold build to succeed
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          APPLICABLE: ${{ needs.changes.outputs.template }}
+          FULL: ${{ needs['scaffold-full'].result }}
+          LATEST: ${{ needs['scaffold-latest-sdk'].result }}
+          MINIMAL: ${{ needs['scaffold-minimal'].result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANGES" != success ]]; then
+            echo "::error::Template change detection failed: $CHANGES"
+            exit 1
+          fi
+          if [[ "$APPLICABLE" == false ]]; then
+            echo "No template/runtime changes; scaffold builds intentionally skipped."
+            exit 0
+          fi
+          for status in "$FULL" "$LATEST" "$MINIMAL"; do
+            if [[ "$status" != success ]]; then
+              echo "::error::A required scaffold build did not pass: $status"
+              exit 1
+            fi
+          done
+          echo "All three generated-template variants passed."
