@@ -207,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // to the tab — otherwise `isAuthenticated` stays true while the token
     // is gone, and protected requests silently 401 with no header attached.
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key.startsWith("fsh.dashboard.")) refresh();
+      if (e.key === null || e.key.startsWith("GhaylStack.dashboard.")) refresh();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") refresh();
