@@ -1,0 +1,62 @@
+name: "Feature proposal / اقتراح ميزة"
+description: "Suggest an improvement with testable acceptance criteria / اقتراح تحسين بمعايير قبول واضحة"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check current modules and existing proposals first. GhaylStack supports English and Arabic with RTL; avoid assuming an organization-specific workflow applies to everyone.
+        راجع الوحدات والمقترحات السابقة، واحرص على أن يكون الحل عامًا للعربية والإنجليزية.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "User problem / المشكلة التي تعالجها الميزة"
+      description: "Who needs this and why? Use fictional examples / من يستفيد منها ولماذا؟"
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: "Affected area / المجال"
+      options:
+        - "Backend / API"
+        - "Identity / tenancy / permissions"
+        - "Workflow / tickets / SLA"
+        - "Admin web"
+        - "Tenant dashboard"
+        - "CLI / template"
+        - "Mobile (experimental)"
+        - "Documentation"
+        - "Other"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed behavior / السلوك المقترح"
+      description: "Include roles, permissions and tenant scope where relevant / أدوار المستخدمين والصلاحيات ونطاق المؤسسة عند الحاجة"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Acceptance criteria / معايير القبول"
+      description: "Observable, verifiable behavior / نتائج قابلة للاختبار"
+      placeholder: "- Given ... / عند ...\n- When ... / عندما ...\n- Then ... / يجب ..."
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: "Compatibility and alternatives / التوافق والبدائل"
+      description: "Arabic RTL, English, light/dark mode, mobile, licensing, migrations or alternative approaches"
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: "Privacy / الخصوصية"
+      options:
+        - label: "This proposal contains no private credentials or real customer records / لا يحتوي المقترح على بيانات سرية أو سجلات عملاء فعلية"
+          required: true

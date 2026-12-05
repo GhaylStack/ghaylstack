@@ -18,3 +18,7 @@ Start with the [local setup](README.md#run-locally) and [verification commands](
 | Dependencies or distribution | Lockfile changes, licensing impact and any required updates to [notices](THIRD-PARTY-NOTICES.md) |
 
 Keep module boundaries, attribution and tenant isolation intact. In the pull request, distinguish checks that passed, failed or were skipped. Include rollout or rollback notes when existing installations are affected.
+
+## Community and support / المجتمع والدعم
+
+Use the [issue forms](https://github.com/GhaylStack/ghaylstack/issues/new/choose) to report defects, propose features or correct documentation. Ask general questions in [Discussions](https://github.com/GhaylStack/ghaylstack/discussions), and see [support / الدعم](.github/SUPPORT.md) and [accessibility / سهولة الوصول](.github/ACCESSIBILITY.md). All security concerns belong in the [private security reporting process](SECURITY.md), never public issues.

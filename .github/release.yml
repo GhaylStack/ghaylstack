@@ -1,0 +1,27 @@
+# Native GitHub-generated release notes. No action, token, or paid service required.
+# These labels already exist in this repository. Publishing remains manual.
+changelog:
+  exclude:
+    labels:
+      - "duplicate"
+      - "invalid"
+      - "wontfix"
+  categories:
+    - title: "Features / الميزات"
+      labels:
+        - "enhancement"
+    - title: "Bug fixes / إصلاحات الأخطاء"
+      labels:
+        - "bug"
+    - title: "Documentation & accessibility / التوثيق والإتاحة"
+      labels:
+        - "documentation"
+        - "localization"
+        - "accessibility"
+    - title: "Packaging & releases / التوزيع والإصدارات"
+      labels:
+        - "packaging"
+        - "release"
+    - title: "Other changes / تغييرات أخرى"
+      labels:
+        - "*"
