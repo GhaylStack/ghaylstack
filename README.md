@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
 
-<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip">Download v1.0.1</a> · Experimental mobile client</p>
+<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">Download v1.0.2</a> · Experimental mobile client</p>
 
 <p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a></p>
 
@@ -12,33 +12,21 @@
 
 ## Create a project with g
 
-[GhaylStack CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.0) · Install once. The tool fetches the template on first use.
+**Stable v1.0.2:** [Download both verified packages and SHA-256 checksums from GitHub Releases](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2). Local package installation works even when NuGet.org has not indexed the version yet.
 
-```sh
-dotnet tool install --global GhaylStack.CLI
+From the directory containing the two downloaded `.nupkg` files:
+
+```powershell
+dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
+dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 g new MyCompany
 ```
 
-[Download both packages and install from files](https://ghaylstack.github.io/downloads/)
+Open the generated project on Windows and run `run-local.cmd` or `.\run-local.ps1`. It checks .NET 11, Docker Desktop and Node/npm before starting Aspire. [Windows guide](docs/WINDOWS-LOCAL.md) · [Production Caddy HTTPS](docs/DEPLOY-HTTPS.md).
 
-Run `g doctor` to check prerequisites or `g new` for interactive choices. If your shell already uses `g`, use the template commands below.
+Once NuGet.org lists these versions, they can also be installed directly from the gallery. Existing generated applications must be upgraded deliberately; installing the new template does not rewrite their source.
 
-### Use the template directly
-
-Install the [NuGet template](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.1) with the .NET 11 SDK. Follow the README in the generated folder to run your application.
-
-```sh
-dotnet new install GhaylStack.NET.StarterKit@1.0.1
-dotnet new ghaylstack -n MyCompany -o MyCompany
-```
-
-Alternatively, download the [template package](https://github.com/GhaylStack/ghaylstack/releases/download/v1.0.1/GhaylStack.NET.StarterKit.1.0.1.nupkg) and run this command from your downloads folder.
-
-```sh
-dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
-```
-
-## What ships in 1.0.1?
+## What ships in 1.0.2?
 
 The stable release covers the server, both web applications and the project template. The optional mobile client is experimental and was tested on an Android emulator in an earlier build.
 
@@ -54,7 +42,7 @@ The stable release covers the server, both web applications and the project temp
 
 ## Test results on GitHub
 
-**3,118 tests passed** for v1.0.1 ([tested commit](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769)), including **641 Playwright web E2E tests**. Each link opens the corresponding job log.
+**3,118 tests passed** in the previous v1.0.1 release run ([tested commit](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769)), including **641 Playwright web E2E tests**. Each link opens the corresponding job log.
 
 | Suite | Passed |
 | --- | ---: |
@@ -124,7 +112,7 @@ For optional HTTPS web development, use `.\run-local.ps1 -WebHttps -TrustDevCert
 
 All five GitHub workflows passed for `e271024`. The archive test generated MyCompany and verified sign-in to both web apps.
 
-[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip) · [v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[Download source](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip) · [v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Start from a source checkout. Review the [known limitations](KNOWN-LIMITATIONS.md) before deployment.
 
