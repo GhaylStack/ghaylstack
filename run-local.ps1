@@ -100,13 +100,144 @@ if (($dockerOs | Out-String).Trim() -ne 'linux') {
 }
 
 Write-Host "[OK] .NET 11 SDK / Node.js $nodeVersion / npm / Docker Linux engine"
-if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
-    foreach ($port in @(5173, 5174, 15888, 15036)) {
-        $inUse = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
-        if ($inUse.Count -gt 0) {
-            Write-Warning "Port $port is already in use / المنفذ $port مستخدم حاليًا"
+
+# Detect conflicts *before* installing dependencies or starting Aspire. Its dashboard
+# binds more than the two public URLs: OTLP, MCP and resource-service listeners also
+# have dedicated ports (e.g. 22203). Derive these from the generated AppHost profile.
+$requiredPorts = New-Object 'System.Collections.Generic.HashSet[int]'
+foreach ($client in @('admin', 'dashboard')) {
+    if (Test-Path -LiteralPath (Join-Path $root "clients\$client") -PathType Container) {
+        if ($client -eq 'admin') { [void]$requiredPorts.Add(5173) }
+        if ($client -eq 'dashboard') { [void]$requiredPorts.Add(5174) }
+    }
+}
+$launchSettingsPath = Join-Path $appHostPath 'Properties\launchSettings.json'
+if (-not (Test-Path -LiteralPath $launchSettingsPath -PathType Leaf)) {
+    Stop-Startup 'AppHost launchSettings.json is missing. Cannot verify development ports.' 'ملف إعدادات تشغيل Aspire مفقود، ولا يمكن التحقق من المنافذ.'
+}
+try {
+    $httpsProfile = (Get-Content -LiteralPath $launchSettingsPath -Raw | ConvertFrom-Json).profiles.https
+    if ($null -eq $httpsProfile) { throw 'HTTPS launch profile not found' }
+    $endpointUrls = @($httpsProfile.applicationUrl -split ';')
+    foreach ($item in $httpsProfile.environmentVariables.PSObject.Properties) {
+        if ($item.Name -match '^(ASPIRE_DASHBOARD_.*_ENDPOINT_URL|ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL)
+if ($CheckOnly) {
+    Write-Host 'Checks passed. No dependencies installed and no services started.'
+    exit 0
+}
+
+$certificateTrusted = $false
+try {
+    & dotnet dev-certs https --check --trust 2>$null | Out-Null
+    $certificateTrusted = $LASTEXITCODE -eq 0
+} catch {
+    $certificateTrusted = $false
+}
+if (-not $certificateTrusted) {
+    if ($TrustDevCertificate) {
+        & dotnet dev-certs https --trust
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Startup 'Could not trust the ASP.NET Core development certificate.' 'تعذّر توثيق شهادة HTTPS الخاصة بالتطوير.'
+        }
+    } else {
+        Write-Warning 'HTTPS certificate is not trusted. Re-run with -TrustDevCertificate (or dotnet dev-certs https --trust).'
+    }
+}
+
+$env:GHAYL_WEB_HTTPS = if ($WebHttps) { 'true' } else { 'false' }
+if ($WebHttps) {
+    # Export an encrypted developer PFX for Vite; no plaintext PEM private key in the repository.
+    $certDir = Join-Path $env:LOCALAPPDATA 'GhaylStack\dev-certs'
+    New-Item -ItemType Directory -Path $certDir -Force | Out-Null
+    $certPath = Join-Path $certDir 'localhost.pfx'
+    if (Test-Path -LiteralPath $certPath) {
+        Remove-Item -LiteralPath $certPath -Force
+    }
+    $randomBytes = New-Object byte[] 32
+    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $random.GetBytes($randomBytes) } finally { $random.Dispose() }
+    $password = [Convert]::ToBase64String($randomBytes)
+    & dotnet dev-certs https --export-path $certPath --password $password
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Startup 'Could not export an encrypted development certificate for Vite.' 'تعذّر تصدير شهادة تطوير مشفّرة لواجهات Vite.'
+    }
+    $env:GHAYL_WEB_PFX_PATH = $certPath
+    $env:GHAYL_WEB_PFX_PASSWORD = $password
+} else {
+    Remove-Item Env:\GHAYL_WEB_PFX_PATH -ErrorAction SilentlyContinue
+    Remove-Item Env:\GHAYL_WEB_PFX_PASSWORD -ErrorAction SilentlyContinue
+}
+
+foreach ($client in @('admin', 'dashboard')) {
+    $dir = Join-Path $root "clients\$client"
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+        Write-Host "[SKIP] clients/$client is not present in this generated project."
+        continue
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $dir 'package-lock.json'))) {
+        Stop-Startup "Missing clients/$client/package-lock.json." "ملف قفل npm مفقود في clients/$client."
+    }
+
+    $lock = Join-Path $dir 'package-lock.json'
+    $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
+    $marker = Join-Path $dir 'node_modules\.ghaylstack-lock-sha256'
+    $viteShim = Join-Path $dir 'node_modules\.bin\vite.cmd'
+    $installedHash = if (Test-Path -LiteralPath $marker) {
+        (Get-Content -LiteralPath $marker -Raw).Trim()
+    } else { '' }
+    if ($ForceNpmInstall -or -not (Test-Path -LiteralPath $viteShim) -or $installedHash -ne $lockHash) {
+        Write-Host "Installing locked npm dependencies for $client (npm ci) ..."
+        & npm.cmd ci --prefix $dir
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Startup "npm ci failed for $client." "فشل تثبيت حزم npm لواجهة $client."
+        }
+        [System.IO.File]::WriteAllText($marker, $lockHash)
+    } else {
+        Write-Host "[OK] $client npm dependencies are current."
+    }
+}
+
+$scheme = if ($WebHttps) { 'https' } else { 'http' }
+Write-Host ''
+Write-Host 'GhaylStack local URLs / روابط غَيْل المحلية:'
+Write-Host '  Aspire   https://localhost:15888  (may request dashboard token)'
+Write-Host "  Admin    $($scheme)://localhost:5173"
+Write-Host "  Dashboard $($scheme)://localhost:5174"
+Write-Host '  API      Open the HTTPS endpoint shown inside Aspire (usually https://localhost:7030)'
+Write-Host '  Ctrl+C   Stop the local AppHost and its managed services'
+Write-Host ''
+if ($WebHttps) {
+    Write-Warning 'Local RustFS presigned HTTP URLs may be blocked as mixed content in HTTPS Vite pages. Use production Caddy for full HTTPS file uploads.'
+}
+& dotnet run --project $appHostPath --launch-profile https
+exit $LASTEXITCODE
+) {
+            $endpointUrls += [string]$item.Value
         }
     }
+    foreach ($address in $endpointUrls) {
+        if ([string]::IsNullOrWhiteSpace($address)) { continue }
+        $uri = [Uri]$address
+        if ($uri.IsAbsoluteUri -and $uri.Port -gt 0) { [void]$requiredPorts.Add($uri.Port) }
+    }
+} catch {
+    Stop-Startup 'Cannot read AppHost HTTPS launch settings to check ports.' 'تعذّر قراءة إعدادات تشغيل Aspire للتحقق من المنافذ.'
+}
+
+$busyPorts = @()
+if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+    foreach ($port in ($requiredPorts | Sort-Object)) {
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+        foreach ($ownerPid in @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)) {
+            $ownerProcess = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
+            $ownerName = if ($null -ne $ownerProcess) { $ownerProcess.ProcessName } else { 'unknown' }
+            Write-Warning "Port $port is occupied by $ownerName (PID $ownerPid) / المنفذ $port يستخدمه $ownerName"
+            $busyPorts += $port
+        }
+    }
+}
+if ($busyPorts.Count -gt 0) {
+    Stop-Startup 'Required local ports are occupied. Close the other running project after checking its process ID, then retry. To inspect: Get-CimInstance Win32_Process -Filter "ProcessId = <PID>" | Select-Object Name,CommandLine' 'بعض منافذ المشروع مستخدمة. تحقّق من رقم العملية ثم أغلق المشروع الآخر وأعد المحاولة؛ لا توقف عمليات غير معروفة.'
 }
 
 if ($CheckOnly) {
