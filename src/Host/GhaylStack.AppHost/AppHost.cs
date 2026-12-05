@@ -174,7 +174,10 @@ var adminApp = builder.AddJavaScriptApp($"{appPrefix}-admin", "../../../clients/
     .WithNpm()
     .WithReference(api)
     .WaitFor(api)
-    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"));
+    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"))
+    .WithEnvironment("GHAYL_WEB_HTTPS", webHttps ? "true" : "false")
+    .WithEnvironment("GHAYL_WEB_PFX_PATH", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PATH") ?? string.Empty)
+    .WithEnvironment("GHAYL_WEB_PFX_PASSWORD", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PASSWORD") ?? string.Empty);
 if (webHttps)
 {
     adminApp.WithHttpsEndpoint(port: 5173, targetPort: 5173, isProxied: false);
@@ -190,7 +193,10 @@ var dashboardApp = builder.AddJavaScriptApp($"{appPrefix}-dashboard", "../../../
     .WithNpm()
     .WithReference(api)
     .WaitFor(api)
-    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"));
+    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"))
+    .WithEnvironment("GHAYL_WEB_HTTPS", webHttps ? "true" : "false")
+    .WithEnvironment("GHAYL_WEB_PFX_PATH", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PATH") ?? string.Empty)
+    .WithEnvironment("GHAYL_WEB_PFX_PASSWORD", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PASSWORD") ?? string.Empty);
 if (webHttps)
 {
     dashboardApp.WithHttpsEndpoint(port: 5174, targetPort: 5174, isProxied: false);
