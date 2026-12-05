@@ -343,10 +343,10 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             ["RUSTFS_ACCESS_KEY"] = "rustfsadmin",
             ["RUSTFS_SECRET_KEY"] = GenerateSecret(24),
             // Local-working defaults: the compose stack publishes these host ports.
-            ["FSH_API_URL"] = "http://localhost:8080",
-            ["FSH_ADMIN_URL"] = "http://localhost:8081",
-            ["FSH_DASHBOARD_URL"] = "http://localhost:8082",
-            ["FSH_S3_PUBLIC_URL"] = "http://localhost:9000"
+            ["GHAYL_API_URL"] = "http://localhost:8080",
+            ["GHAYL_ADMIN_URL"] = "http://localhost:8081",
+            ["GHAYL_DASHBOARD_URL"] = "http://localhost:8082",
+            ["GHAYL_S3_PUBLIC_URL"] = "http://localhost:9000"
         };
 
         string[] lines = File.ReadAllLines(examplePath);
