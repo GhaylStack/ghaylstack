@@ -117,6 +117,19 @@ dotnet new install ./GhaylStack.NET.StarterKit.1.0.1.nupkg
 
 ## التشغيل المحلي
 
+**على Windows بأمر واحد:** افتح PowerShell في مجلد المشروع ونفّذ `.\run-local.ps1`، أو شغّل `run-local.cmd` من CMD. يتحقق المشغّل من ‎.NET 11 وNode وnpm وDocker Desktop، ويصحّح PATH للجلسة الحالية، ثم يثبّت الحزم اللازمة ويشغّل Aspire.
+
+```powershell
+.\run-local.ps1 -CheckOnly
+.\run-local.ps1 -TrustDevCertificate
+.\run-local.ps1
+```
+
+**روابط التشغيل الافتراضية:** [Aspire](https://localhost:15888) (HTTPS)، [Admin](http://localhost:5173) لإدارة المنصة، [Dashboard](http://localhost:5174) لعمل المؤسسة؛ تجد رابط API الآمن الفعلي داخل Aspire. للاختيار التجريبي لواجهتَي HTTPS استخدم `-WebHttps` مع معرفة قيود روابط RustFS المحلية.
+
+[دليل Windows والأخطاء الشائعة](docs/WINDOWS-LOCAL.md) · [نشر HTTPS على دومين حقيقي باستخدام Caddy](docs/DEPLOY-HTTPS.md). جميع حسابات Acme/Globex التجريبية وبيانات الدخول المحلية مخصّصة للتطوير فقط.
+
+
 اجتازت النسخة `e271024` فحوصات GitHub الخمسة. بعد تنزيل المصدر، أنشأنا مشروعًا باسم `MyCompany` وتحققنا من تسجيل الدخول إلى لوحتي الإدارة والمؤسسة.
 
 [تنزيل المصدر](https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.1.zip) · [اختبار تنزيل الإصدار 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229) · [CodeQL](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766318) · [تراخيص المكوّنات](THIRD-PARTY-NOTICES.md)
