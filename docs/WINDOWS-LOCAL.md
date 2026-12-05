@@ -4,6 +4,20 @@
 
 ## Start | التشغيل
 
+For a project created using `g new FMS`, the CLI's next release will support running it directly from its containing folder:
+
+```powershell
+cd "$HOME\Projects"
+g run FMS
+```
+
+Until that version is published, use the current generated project's existing Windows launcher:
+
+```powershell
+cd "$HOME\Projects\FMS"
+.\run-local.cmd
+```
+
 Open PowerShell at the source checkout or generated application's root:
 
 ```powershell
@@ -50,7 +64,7 @@ The `-WebHttps` switch changes the two Vite URLs to `https://localhost:5173` and
 | `failed to start Docker command 'Version'` | Docker may be installed but its daemon stopped. Start Docker Desktop, select Linux containers, verify `docker info`. |
 | `npm ci` failure | Check npm/network/Node and retry `.\run-local.ps1 -ForceNpmInstall`. |
 | Certificate warning | `dotnet dev-certs https --check --trust`, then `.\run-local.ps1 -TrustDevCertificate`. Restart browser if required. |
-| Port 5173, 5174 or 15888 busy | Close the conflicting application. Check via `Get-NetTCPConnection -State Listen -LocalPort 5173,5174,15888`. |
+| Aspire or Vite port already in use (e.g. 15888, 15036, 22203) | The Windows launcher checks the HTTPS AppHost profile's configured dashboard, OTLP, MCP, resource-service and web ports before starting. Inspect the reported PID with `Get-CimInstance Win32_Process -Filter "ProcessId = 1234" | Select-Object Name,CommandLine`. Stop only a confirmed conflicting application, then retry. |
 | Page won't load | The default Vite pages are **HTTP**, Aspire/API **HTTPS**. `-WebHttps` makes Vite HTTPS. Check logs and real API link in Aspire. |
 | API waits for dependencies | Inspect PostgreSQL, DbMigrator and demo-seeder resources and Docker storage/network. |
 | Browser blocks file upload in HTTPS dev mode | RustFS URL may be HTTP (mixed content); run the full Caddy HTTPS deployment for end-to-end TLS. |
