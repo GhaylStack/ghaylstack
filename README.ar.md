@@ -1,12 +1,21 @@
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · مفتوح المصدر · مصمّم للمؤسسات · .NET 11 · PostgreSQL 18.7"></a></p>
 
 <p align="center">غَيْل منصة مفتوحة المصدر لبناء تطبيقات المؤسسات بالعربية والإنجليزية. خصّص شعار كل مؤسسة وألوانها، وحدّد صلاحيات الأقسام، ونظّم الموافقات، وتابع التذاكر ومواعيد إنجازها.</p>
+<p align="center">
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml"><img alt="Backend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml"><img alt="Frontend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="Template Smoke Test" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml"><img alt="Windows acceptance" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml/badge.svg?branch=main"></a>
+  <a href="https://www.nuget.org/packages/GhaylStack.CLI/"><img alt="NuGet CLI version" src="https://img.shields.io/nuget/v/GhaylStack.CLI?label=Ghayl%20CLI"></a>
+  <a href="https://www.nuget.org/packages/GhaylStack.NET.StarterKit/"><img alt="NuGet StarterKit version" src="https://img.shields.io/nuget/v/GhaylStack.NET.StarterKit?label=StarterKit"></a>
+</p>
+
 
 <p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">تنزيل الإصدار 1.0.2</a> · الهاتف تجريبي</p>
 
-<p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a></p>
+<p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a>　·　<a href=".github/SUPPORT.md">الدعم</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">المناقشات</a></p>
 
 ![واجهة غَيْل بالعربية](branding/showcase/dash-ar.webp)
 

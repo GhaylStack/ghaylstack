@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Questions and community / الأسئلة والمجتمع"
+    url: "https://github.com/GhaylStack/ghaylstack/discussions"
+    about: "Ask setup questions, discuss ideas and help other users / للأسئلة والمساعدة والنقاشات العامة"
+  - name: "Private security reporting / الإبلاغ الأمني الخاص"
+    url: "https://github.com/GhaylStack/ghaylstack/security/policy"
+    about: "Do not publish vulnerabilities in Issues; follow the security policy / لا تنشر الثغرات في البلاغات العامة"
