@@ -65,13 +65,6 @@ jobs:
           node --version
           npm --version
           df -h "$RUNNER_TEMP"
-          python3 templates/manifest.py --check
-          mkdir "$RUNNER_TEMP/native-feed"
-          for project in src/Tools/CLI/GhaylStack.CLI.csproj templates/GhaylStack.NET.StarterKit.csproj; do
-            dotnet pack "$project" -c Release -warnaserror -m:2 \
-              -p:Version=1.1.0 -p:PackageVersion=1.1.0 \
-              -p:AssemblyVersion=1.1.0.0 -p:FileVersion=1.1.0.0 \
-              -p:RepositoryCommit="$CANDIDATE_SHA" -o "$RUNNER_TEMP/native-feed"
-          done
+          pwsh -NoProfile -File .github/scripts/pack-candidate.ps1 -Feed "$RUNNER_TEMP/native-feed"
       - name: Install both local packages, run the generated app and restore its synthetic database
         run: python3 -u .github/scripts/native_linux.py "$RUNNER_TEMP/native-feed" "$CANDIDATE_SHA"
