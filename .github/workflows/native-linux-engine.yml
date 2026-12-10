@@ -25,6 +25,8 @@ jobs:
       DOTNET_NOLOGO: '1'
       DOTNET_PROCESSOR_COUNT: '3'
       GHAYL_NO_UPDATE_CHECK: '1'
+      # This job exercises Docker. Auto-detecting Podman can start its persistent namespace helper.
+      ASPIRE_CONTAINER_RUNTIME: docker
       MSBUILDDISABLENODEREUSE: '1'
       DOTNET_CLI_USE_MSBUILD_SERVER: '0'
       UseSharedCompilation: 'false'
@@ -56,6 +58,7 @@ jobs:
           test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
           test "$(docker info --format '{{.KernelVersion}}')" = "$(uname -r)"
           docker info --format '{{.OperatingSystem}} {{.OSType}} {{.Architecture}} Engine {{.ServerVersion}}'
+          echo "Aspire container runtime $ASPIRE_CONTAINER_RUNTIME"
           docker compose version
           docker buildx version
           dotnet --version
