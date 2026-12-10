@@ -70,3 +70,7 @@ test -s "$work/login.png"
   echo 'The debug build installed and rendered the English sign-in form. Native metadata lists Arabic and English.'
   echo 'Authentication, reconnect and physical-device behavior remain untested by this check.'
 } >> "$GITHUB_STEP_SUMMARY"
+
+if (( $# )); then
+  "$@"
+fi

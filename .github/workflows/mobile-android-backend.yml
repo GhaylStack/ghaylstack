@@ -1,0 +1,77 @@
+name: Mobile Android backend smoke
+
+on:
+  pull_request:
+    paths:
+      - 'clients/mobile/**'
+      - '.github/mobile-native/android.sh'
+      - '.github/scripts/mobile_android_backend.py'
+      - '.github/scripts/native_linux.py'
+      - '.github/workflows/mobile-android-backend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-backend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  android-backend:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'r3/v1.1.0-integration' &&
+      github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_GIT_STATUS: '1'
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:15099
+      MOBILE_ANDROID_ID: com.example.ghaylstack
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_PROCESSOR_COUNT: '2'
+      GHAYL_NO_UPDATE_CHECK: '1'
+      ASPIRE_CONTAINER_RUNTIME: docker
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      UseSharedCompilation: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Pack the exact candidate into a local feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "${DOCKER_HOST:-}"
+          test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          python3 templates/manifest.py --check
+          mkdir "$RUNNER_TEMP/mobile-backend-feed"
+          for project in src/Tools/CLI/GhaylStack.CLI.csproj templates/GhaylStack.NET.StarterKit.csproj; do
+            dotnet pack "$project" -c Release -warnaserror -m:2 \
+              -p:Version=1.1.0 -p:PackageVersion=1.1.0 \
+              -p:AssemblyVersion=1.1.0.0 -p:FileVersion=1.1.0.0 \
+              -p:RepositoryCommit="$CANDIDATE_SHA" -o "$RUNNER_TEMP/mobile-backend-feed"
+          done
+      - run: npm ci
+        working-directory: clients/mobile
+      - name: Run the signed-out launch check and the real-backend Android smoke
+        shell: bash
+        working-directory: clients/mobile
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/mobile-native/android.sh" \
+            python3 -u "$GITHUB_WORKSPACE/.github/scripts/mobile_android_backend.py" \
+            "$RUNNER_TEMP/mobile-backend-feed" "$CANDIDATE_SHA"

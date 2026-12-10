@@ -77,13 +77,13 @@ def request(port, path, tls, body=None, headers=None):
         conn.close()
 
 
-def ready(proc, tls):
+def ready(proc, tls, ports=PORTS):
     deadline = time.monotonic() + 1800
     previous = None
     while time.monotonic() < deadline:
         need(proc.poll() is None, "g run exited before readiness")
         result = {}
-        for port in PORTS:
+        for port in ports:
             try:
                 result[port], body = request(
                     port, "/health/ready" if port == 7030 else "/login", tls
@@ -105,9 +105,13 @@ def ready(proc, tls):
     raise RuntimeError("readiness timeout")
 
 
-def sign_in(app, tls):
+def demo_password(app):
     host = (app / "src/Host/Trial.One.AppHost/AppHost.cs").read_text()
-    password = re.search(r'"Seed__DemoPassword", "([^"]+)"', host).group(1)
+    return re.search(r'"Seed__DemoPassword", "([^"]+)"', host).group(1)
+
+
+def sign_in(app, tls):
+    password = demo_password(app)
     for tenant, client in [("root", "admin"), ("acme", "dashboard")]:
         status, body = request(
             7030,
@@ -240,7 +244,7 @@ def verify_shutdown(session, app, baseline):
         time.sleep(2)
 
 
-def exercise(root, app, g, env, tls):
+def exercise(root, app, g, env, tls, backend_probe=None):
     prefix = "r3s01-" + secrets.token_hex(5)
     label = "ghayl.native=" + prefix
     volumes = {prefix + "-" + suffix for suffix in VOLUMES}
@@ -268,9 +272,13 @@ def exercise(root, app, g, env, tls):
             )
             session = proc.pid
             try:
-                ready(proc, tls)
-                sign_in(app, tls)
-                verify_restore(prefix)
+                if backend_probe is None:
+                    ready(proc, tls)
+                    sign_in(app, tls)
+                    verify_restore(prefix)
+                else:
+                    ready(proc, tls, (7030,))
+                    backend_probe(app, tls)
                 print("Before SIGINT", resources(session, app, baseline))
             finally:
                 stop(proc)
@@ -283,7 +291,7 @@ def exercise(root, app, g, env, tls):
         print("Verified scoped shutdown, listeners, containers and volume cleanup")
 
 
-def run(root, feed, sha):
+def run(root, feed, sha, backend_probe=None):
     cli = package(feed, "GhaylStack.CLI", sha)
     template = package(feed, "GhaylStack.NET.StarterKit", sha)
     app = root / "Test App"
@@ -343,12 +351,15 @@ def run(root, feed, sha):
             ),
             "installed package digest mismatch",
         )
+    options = () if backend_probe is None else ("--no-frontend",)
     command(
-        g, "new", "Trial.One", "-o", app, "--skip-install", "--git", "false", local=True
+        g, "new", "Trial.One", "-o", app, "--skip-install", "--git", "false",
+        *options, local=True,
     )
     command(g, "run", "--dry-run", cwd=app)
-    for client in ("admin", "dashboard"):
-        command("npm", "ci", "--prefix", "clients/" + client, cwd=app)
+    if backend_probe is None:
+        for client in ("admin", "dashboard"):
+            command("npm", "ci", "--prefix", "clients/" + client, cwd=app)
 
     cert = root / "localhost.crt"
     command(
@@ -363,7 +374,7 @@ def run(root, feed, sha):
     )
     command("dotnet", "dev-certs", "https", "--check", cwd=app)
     env["NODE_EXTRA_CA_CERTS"] = str(cert)
-    exercise(root, app, g, env, ssl.create_default_context(cafile=str(cert)))
+    exercise(root, app, g, env, ssl.create_default_context(cafile=str(cert)), backend_probe)
 
 
 if __name__ == "__main__":
