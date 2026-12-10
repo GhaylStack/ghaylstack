@@ -18,6 +18,10 @@ on:
         description: 'Package version (e.g., 10.0.0-rc.1)'
         required: false
         type: string
+      approved_source_sha:
+        description: 'Full source commit SHA approved for publication'
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -394,17 +398,23 @@ jobs:
 
       - name: Determine version
         id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
         run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ] && [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/v}"
-          else
-            echo "No version specified and not a tag push"
+          if [[ ! "$APPROVED_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || "$APPROVED_SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            echo 'Publication requires the full approved source SHA to match this workflow run.' >&2
             exit 1
           fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Publishing version: $VERSION"
+          # Canonical SemVer supported by NuGet and OCI tags, with no build metadata.
+          numeric='(0|[1-9][0-9]*)'
+          identifier="($numeric|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          pattern="^$numeric\.$numeric\.$numeric(-$identifier(\.$identifier)*)?$"
+          if [[ ! "$VERSION" =~ $pattern || ${#VERSION} -gt 128 ]]; then
+            echo 'Supply a canonical package version that is valid as a container tag.' >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Restore and Build with version
         run: |
@@ -425,6 +435,47 @@ jobs:
       - name: Pack Template
         run: dotnet pack templates/GhaylStack.NET.StarterKit.csproj -c Release -o ./nupkgs -p:PackageVersion=${{ steps.version.outputs.version }}
 
+      - name: Verify the two packages and reject existing versions
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - "$VERSION" <<'PY'
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from zipfile import ZipFile
+
+          version = sys.argv[1]
+          ids = ("GhaylStack.CLI", "GhaylStack.NET.StarterKit")
+          directory = Path("nupkgs")
+          expected = {directory / f"{package_id}.{version}.nupkg" for package_id in ids}
+          if set(directory.glob("*.nupkg")) != expected:
+              raise SystemExit("Unexpected NuGet package inventory.")
+          for package_id in ids:
+              with ZipFile(directory / f"{package_id}.{version}.nupkg") as package:
+                  metadata = ElementTree.fromstring(package.read(f"{package_id}.nuspec")).find("{*}metadata")
+                  if metadata.findtext("{*}id") != package_id or metadata.findtext("{*}version") != version:
+                      raise SystemExit(f"Unexpected package metadata: {package_id}.")
+          PY
+          (cd nupkgs && sha256sum -- *.nupkg > SHA256SUMS.txt)
+          api=https://api.nuget.org/v3-flatcontainer
+          for id in ghaylstack.cli ghaylstack.net.starterkit; do
+            version="${VERSION,,}"
+            status=$(curl --silent --show-error --retry 2 --max-time 30 --output /dev/null \
+              --write-out '%{http_code}' "$api/$id/$version/$id.$version.nupkg")
+            if [[ "$status" != 404 ]]; then
+              echo "NuGet did not confirm a fresh version for $id (HTTP $status)." >&2
+              exit 1
+            fi
+          done
+
+      - name: Retain release package checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package-checksums-${{ steps.version.outputs.version }}
+          path: nupkgs/SHA256SUMS.txt
+          if-no-files-found: error
+
       # Exchanges the job's GitHub OIDC token for a NuGet API key valid for one hour, so it
       # runs right before the push.
       - name: NuGet login (Trusted Publishing)
@@ -434,7 +485,15 @@ jobs:
           user: ${{ vars.NUGET_OWNER_USERNAME }}
 
       - name: Push to NuGet.org
-        run: dotnet nuget push "./nupkgs/*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          (cd nupkgs && sha256sum --check SHA256SUMS.txt)
+          for id in GhaylStack.CLI GhaylStack.NET.StarterKit; do
+            dotnet nuget push "./nupkgs/$id.$VERSION.nupkg" --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json
+          done
 
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

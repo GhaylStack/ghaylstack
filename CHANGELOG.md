@@ -6,11 +6,14 @@
 * Add Claude/Gemini/Copilot guidance pointers and an optional --agents false parameter to generated project templates (agents are included by default in newly packed templates).
 * Guard generated default/opt-out behavior in Template Smoke Test and update the explicit source package manifest. **Already published NuGet.org v1.0.2 artifacts are unchanged**.
 
-* Add `g run` on Windows to start a generated application and report Aspire port conflicts before launch.
+* Add `g run` on Windows to start a generated application and report Aspire port conflicts before launch. Document the Aspire startup route with Docker Engine on Linux and isolated local NuGet feeds.
 * Accept the new login application header on compatible servers alongside the existing header. Current clients continue to send the existing header during the server rollout.
 * Isolate browser inactivity settings by generated project and portal. Keep raw exception and request values out of exception logs.
-* Introduce `GHAYL_*` aliases for Docker deployments while retaining existing variables and settings. Stop startup when aliases conflict.
-* Offer Arabic and English in both web portals and the experimental mobile client.
+* Introduce `GHAYL_*` aliases for Docker deployments while retaining existing variables, volumes and persisted identity keys. Stop startup when aliases conflict.
+* Offer Arabic and English in both web portals and the experimental mobile client. Serve web fonts locally and preserve the existing backend locale contract.
+* Update to .NET 11.0.1 and Expo 58.1.2. Keep the PDF renderer sandboxed.
+* Generate development signing material in an ignored local file. Add isolated Windows and Linux package-consumer checks to CI.
+* Bind the existing manual release workflow to an explicit source SHA and package version. Verify package metadata and checksums and reject versions already available from NuGet.
 
 ## 1.0.2 — Windows setup and HTTPS deployment
 
