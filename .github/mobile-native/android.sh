@@ -2,7 +2,16 @@
 set -euo pipefail
 
 export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required on the hosted runner}"
-export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+if [[ ! -x "$sdkmanager" && -d "$ANDROID_HOME/cmdline-tools" ]]; then
+  sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -mindepth 3 -maxdepth 3 -type f -name sdkmanager \
+    | sort -V | tail -n 1)
+fi
+if [[ ! -x "$sdkmanager" ]]; then
+  echo 'The hosted Android SDK does not contain executable command-line tools.' >&2
+  exit 1
+fi
+export PATH="$JAVA_HOME/bin:$(dirname "$sdkmanager"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 java -version
 
 work=$(mktemp -d "$RUNNER_TEMP/mobile-android.XXXXXX")
@@ -19,7 +28,7 @@ fi
 if [[ ! -f "$ANDROID_HOME/ndk/27.1.12297006/source.properties" ]]; then
   packages+=('ndk;27.1.12297006')
 fi
-sdkmanager --install "${packages[@]}" </dev/null
+"$sdkmanager" --sdk_root="$ANDROID_HOME" --install "${packages[@]}" </dev/null
 
 test -c /dev/kvm
 if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
