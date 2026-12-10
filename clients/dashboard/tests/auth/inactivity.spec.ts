@@ -62,6 +62,8 @@ test.describe("inactivity auto-logout", () => {
     await page.clock.runFor(WARNING_MS);
 
     await expect(page).toHaveURL(/\/login$/);
+    // The lazy login route can resolve after the final fake-clock tick.
+    await page.clock.resume();
     await expect(page.getByText(/signed out due to inactivity/i)).toBeVisible();
   });
 });
