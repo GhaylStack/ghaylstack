@@ -17,7 +17,7 @@
   <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="فحص قالب المشاريع" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
 </p>
 
-<p align="center"><strong>العربية</strong> · <a href="README.md">English</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2">الإصدار 1.0.2</a> · <a href="https://ghaylstack.github.io/start/?lang=ar">شرح التشغيل المصوّر في دقيقة</a></p>
+<p align="center"><strong>العربية</strong> · <a href="README.md">English</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2">الإصدار 1.0.2</a> · <a href="https://ghaylstack.github.io/start/?lang=ar">شرح التشغيل التوضيحي في دقيقة</a></p>
 
 ## استكشف غَيْل
 
@@ -37,6 +37,8 @@
 | الأعمال والتكامل | الكتالوج والفوترة وإشعارات الويب وسجل التدقيق |
 | أدوات التطوير | إنشاء المشاريع بأمر `g` وAspire وDocker والتخزين المؤقت والمهام الخلفية والاختبارات |
 
+جرّب سيناريوهات المنصة ببيانات توضيحية في [التجربة التفاعلية](https://ghaylstack.github.io/demo/?lang=ar).
+
 تعرّف على [وحدات المنصة](https://ghaylstack.github.io/?lang=ar#modules) و[رحلة استخدام النظام](https://ghaylstack.github.io/?lang=ar#tour).
 
 ### من الطلب إلى الإنجاز
@@ -54,7 +56,7 @@
 
 ## ابدأ مشروعك · الإصدار 1.0.2
 
-**المتطلبات:** حزمة ‎.NET 11 SDK، وNode.js بإصدار 22.13 أو أحدث مع npm، وDocker Desktop بحاويات Linux. على Windows، أنشئ تطبيقًا جديدًا باستخدام [أداة غَيْل المنشورة على NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2):
+يستخدم التشغيل السريع على Windows حزمة ‎.NET 11 SDK وNode.js بإصدار 22.13 أو أحدث مع npm، وDocker Desktop بحاويات Linux عندما يسمح ترخيصه بالاستخدام. أنشئ مشروعًا باستخدام [أداة غَيْل المنشورة على NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2).
 
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.0.2
@@ -63,7 +65,7 @@ cd MyCompany
 .\run-local.cmd
 ~~~
 
-يثبّت الأمر `g` قالب المشاريع المطابق عند الحاجة. يفحص مشغّل Windows المتطلبات، ويثبّت تبعيات الويب الناقصة، ثم يشغّل Aspire. للاطلاع على الأخطاء الشائعة افتح [دليل Windows](docs/WINDOWS-LOCAL.md)، أو اتبع [دليل البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/).
+لإيقاف Aspire، اضغط **Ctrl+C** في نافذة المشغّل. يثبّت الأمر `g` قالب المشاريع المطابق عند الحاجة. يفحص مشغّل Windows المتطلبات، ويثبّت تبعيات الويب الناقصة، ثم يشغّل Aspire. للاطلاع على الأخطاء الشائعة افتح [دليل Windows](docs/WINDOWS-LOCAL.md)، أو اتبع [دليل البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/).
 
 <details>
 <summary>خيارات أخرى: تثبيت القالب فقط أو التحديث أو التثبيت دون اتصال مباشر</summary>
@@ -75,18 +77,29 @@ dotnet new install GhaylStack.NET.StarterKit@1.0.2
 dotnet new ghaylstack -n MyCompany -o MyCompany
 ~~~
 
-لتحديث أداة مثبّتة استخدم `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. وللتثبيت دون اتصال مباشر بـNuGet، نزّل ملفَي `.nupkg` من [إصدار GitHub](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)، ثم نفّذ من مجلد التنزيل:
+لتحديث أداة مثبّتة استخدم `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. وللتثبيت دون اتصال مباشر بـNuGet، نزّل ملفَي `.nupkg` من [إصدار GitHub](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)، واحفظ الإعداد الآتي باسم `NuGet.Config` في مجلد التنزيل. يعزل هذا الإعداد تثبيت الأداة والقالب عن مصادر الحزم البعيدة. قد يحتاج بناء المشروع المولّد إلى تنزيل اعتماديات أخرى.
+
+~~~xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-release" value="." />
+  </packageSources>
+</configuration>
+~~~
+
+نفّذ الأوامر من مجلد التنزيل.
 
 ~~~powershell
 dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
-dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
+dotnet tool install --global GhaylStack.CLI --version 1.0.2 --configfile ./NuGet.Config
 ~~~
 
 لا يؤدي تثبيت نسخة أحدث من القالب إلى تحديث المشاريع المنشأة سابقًا تلقائيًا.
 
 </details>
 
-لتشغيل نسخة من المستودع، راجع [دليل التشغيل](docs/WINDOWS-LOCAL.md) على Windows أو بمحرك Docker Engine الأصلي على Linux. يتوفر Docker Desktop كخيار على Windows عندما يسمح ترخيصه بالاستخدام.
+لتشغيل نسخة من المستودع، راجع [دليل التشغيل](docs/WINDOWS-LOCAL.md) على Windows أو بمحرك Docker Engine الأصلي على Linux.
 
 ## جودة الإصدار والتحقق
 

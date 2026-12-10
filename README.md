@@ -17,7 +17,7 @@ GhaylStack is a free, open-source .NET 11 platform with modular services, organi
   <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="Template Smoke Test" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="README.ar.md">العربية</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2">Release v1.0.2</a> · <a href="https://ghaylstack.github.io/start/?lang=en">Watch the one-minute setup guide</a></p>
+<p align="center"><strong>English</strong> · <a href="README.ar.md">العربية</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2">Release v1.0.2</a> · <a href="https://ghaylstack.github.io/start/?lang=en">Watch the illustrated setup guide</a></p>
 
 ## Explore GhaylStack
 
@@ -37,6 +37,8 @@ GhaylStack is a free, open-source .NET 11 platform with modular services, organi
 | Business and integrations | Catalog, billing, webhooks and audit history |
 | Developer experience | `g` project creation, Aspire, Docker, caching, background jobs and automated tests |
 
+For a preview with sample data, open the [interactive demo](https://ghaylstack.github.io/demo/?lang=en).
+
 Explore the [platform modules](https://ghaylstack.github.io/?lang=en#modules) and [real workflows](https://ghaylstack.github.io/?lang=en#tour).
 
 ### From request to resolution
@@ -54,7 +56,7 @@ Admin and Dashboard use the shared ASP.NET Core 11 API with tenant isolation and
 
 ## Get started · v1.0.2
 
-**Prerequisites:** .NET 11 SDK, Node.js 22.13+ with npm, and Docker Desktop running Linux containers. On Windows, create a new application using the published [Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2):
+The Windows quick start uses the .NET 11 SDK, Node.js 22.13+ with npm and Docker Desktop in Linux-container mode where its license permits use. Create a project with the [published Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2).
 
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.0.2
@@ -63,7 +65,7 @@ cd MyCompany
 .\run-local.cmd
 ~~~
 
-The `g` command installs the matching starter template if needed. The Windows launcher checks prerequisites, installs missing web dependencies and starts Aspire. Follow the [Windows setup guide](docs/WINDOWS-LOCAL.md) for troubleshooting, or use the [online quick start](https://ghaylstack.github.io/docs/en/quickstart/).
+Press **Ctrl+C** in the launcher terminal to stop Aspire. The `g` command installs the matching starter template if needed. The Windows launcher checks prerequisites, installs missing web dependencies and starts Aspire. Follow the [Windows setup guide](docs/WINDOWS-LOCAL.md) for troubleshooting, or use the [online quick start](https://ghaylstack.github.io/docs/en/quickstart/).
 
 <details>
 <summary>Other installation options: template only, update, or offline</summary>
@@ -75,18 +77,29 @@ dotnet new install GhaylStack.NET.StarterKit@1.0.2
 dotnet new ghaylstack -n MyCompany -o MyCompany
 ~~~
 
-Update an existing CLI with `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. For offline installation, download both `.nupkg` packages from the [v1.0.2 release](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2), then install them from the downloaded directory:
+Update an existing CLI with `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. For offline installation, download both `.nupkg` packages from the [v1.0.2 release](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2), then save the following as `NuGet.Config` in the download directory. This isolates tool and template installation from remote package sources. Building a generated project can still require other downloads.
+
+~~~xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-release" value="." />
+  </packageSources>
+</configuration>
+~~~
+
+Run these commands in the download directory.
 
 ~~~powershell
 dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
-dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
+dotnet tool install --global GhaylStack.CLI --version 1.0.2 --configfile ./NuGet.Config
 ~~~
 
 Updating a template does not automatically update an already generated application.
 
 </details>
 
-For a source checkout, see the [startup guide](docs/WINDOWS-LOCAL.md) for Windows and native Linux Docker Engine. Docker Desktop is one option on Windows where its license permits use.
+For a source checkout, see the [startup guide](docs/WINDOWS-LOCAL.md) for Windows and native Linux Docker Engine.
 
 ## Release quality
 
