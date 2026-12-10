@@ -18,6 +18,16 @@ This brings up the full stack on a single host:
 
 The base compose file does **not** include a reverse proxy or TLS terminator. For an included production-ready starting configuration, use [the Caddy HTTPS overlay](../../docs/DEPLOY-HTTPS.md) and `docker-compose.https.yml`. You bring your own edge — Cloudflare Tunnel, AWS ALB, Tailscale Funnel, your existing nginx, anything that can route a TLS subdomain to a host:port on this machine.
 
+## Environment names on upgrade
+
+New installations use the `GHAYL_*` names in `.env.example`. Existing `FSH_*`
+settings still work. If both names are set, their nonempty values must match.
+The Compose configuration check stops a conflicting startup and reports only the
+variable names. Unset and empty values use the corresponding fallback. The
+same rule applies to direct Admin and Dashboard container deployments.
+Preserve the values of your Redis namespace, endpoint URLs, credentials, Compose
+project name and storage locations when replacing an old variable name.
+
 ## Prerequisites
 
 - Docker Engine 24+ with the Compose plugin (`docker compose version` should print v2.x).
