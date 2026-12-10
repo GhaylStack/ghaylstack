@@ -136,6 +136,22 @@ def stop(proc):
     need(code in (0, 130, -signal.SIGINT), "unexpected launcher exit")
 
 
+def pause_metadata(entry):
+    # Reading the existing marker avoids starting Podman to diagnose a Docker job.
+    runtime = Path(os.getenv("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    marker = runtime / "libpod/tmp/pause.pid"
+    result = {}
+    try:
+        result["libpod_pause_pid_match"] = marker.read_text().strip() == entry.name
+    except OSError:
+        result["libpod_pause_pid_match"] = None
+    try:
+        result["pause_mode"] = b"-P" in (entry / "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        result["pause_mode"] = None
+    return result
+
+
 def processes(session, app):
     """Report only process metadata. Never emit arguments, environment or raw paths."""
     found = []
@@ -167,6 +183,7 @@ def processes(session, app):
                     "nuget_tool": ".nuget" in executable.parts,
                     "system_tool": executable.is_relative_to("/usr"),
                     "children": len(children),
+                    **(pause_metadata(entry) if name == "catatonit" else {}),
                 }
             )
         except OSError:
