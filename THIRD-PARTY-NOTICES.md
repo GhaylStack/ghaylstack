@@ -27,9 +27,15 @@ Docker configuration references third-party images. They are downloaded separate
 
 The RedisInsight 3.10.2 source license includes the Server Side Public License. Review RedisInsight's terms separately for hosted services and redistribution. The GhaylStack source kit contains the development sidecar reference, not a RedisInsight image. [Versioned RedisInsight license](https://github.com/redis/RedisInsight/blob/3.10.2/LICENSE).
 
-The optional Redis Insight image build updates its bundled cross-spawn module to 7.1.2. It verifies the npm archive SHA-512 before installation and retains the upstream MIT license in the module directory. [cross-spawn package and license](https://www.npmjs.com/package/cross-spawn/v/7.1.2).
+The optional RedisInsight 3.10.2 image services cross-spawn 7.1.2, Engine.IO 6.6.13, Socket.IO Adapter 2.5.9, ws 8.23.0 and qs 6.16.1. The build checks each npm archive SHA-512 and retains its license in the installed module directory. The RedisInsight runtime stage leaves the analytics write key unset. Operators may supply their own key at runtime if they choose to use analytics. [RedisInsight source and terms](https://github.com/redis/RedisInsight/tree/3.10.2).
 
 The PostgreSQL image build recompiles the upstream gosu 1.20 privilege-drop helper with a patched Go toolchain. Source code and module dependencies are fetched at build time. The resulting image retains their license texts under /usr/share/doc/ghaylstack-gosu/. [gosu source and license](https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565).
+
+## Locally built maintenance images
+
+The Mailpit build compiles the pinned v1.34.1 source with the serviced Go toolchain and networking module. The runtime image includes the Mailpit MIT license and generated Go dependency credits in `/usr/share/doc/mailpit/`. The Caddy build compiles v2.11.9 with the pinned dependency fixes and copies the default site assets from the pinned upstream image. Its runtime image retains the Caddy and Go license texts in `/usr/share/doc/caddy/`. [Mailpit license](https://github.com/axllent/mailpit/blob/v1.34.1/LICENSE) · [Caddy license](https://github.com/caddyserver/caddy/blob/v2.11.9/LICENSE).
+
+The optional pgAdmin 9.20 image uses the upstream PostgreSQL-licensed application and its bundled Python environment. The AWS CLI 2.43.2 image uses the official upstream image and the pinned Amazon Linux 2023 repository snapshot. Run the maintenance builds locally. For binary or registry distribution, review the complete image contents, provide applicable license and attribution texts and fulfill corresponding-source or source-offer obligations. A clean filesystem copy still contains the component code and its respective terms. [pgAdmin licensing](https://www.pgadmin.org/licence/) · [Official AWS CLI container documentation](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-docker.html) · [Versioned Amazon Linux repositories](https://docs.aws.amazon.com/linux/al2023/ug/deterministic-upgrades.html).
 
 ## Dependency choices
 
@@ -37,4 +43,4 @@ Finbuckle.MultiTenant 10.2.0 is Apache-2.0. The two EF Core adapters are compile
 
 The Terraform CLI is optional. HashiCorp distributes its current CLI under BUSL-1.1 with an additional use grant. Review [HashiCorp licensing](https://www.hashicorp.com/en/license) before using it in a competing hosted offering. Running this kit locally requires no paid NuGet or npm subscription. Cloud resources, store distribution and optional hosted services may have separate charges.
 
-The source kit uses Playwright for PDF rendering and does not depend on QuestPDF. Mailpit is a development mail sink. See its [MIT license](https://github.com/axllent/mailpit/blob/develop/LICENSE). Check image-layer notices separately. Keep the attribution and applicable source offers for redistributed MPL components. Review the individual package files flagged in the inventories before shipping binaries. The supplied showcase and brand artwork are separate from third-party library licenses.
+The source kit uses Playwright for PDF rendering. The supplied showcase and brand artwork are separate from third-party library licenses. Keep the attribution and applicable source offers for redistributed MPL components. Review the individual package files flagged in the inventories before shipping binaries.

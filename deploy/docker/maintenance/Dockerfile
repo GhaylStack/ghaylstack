@@ -1,28 +1,113 @@
-FROM valkey/valkey:9.2.1-alpine AS valkey-alpine
+FROM valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 AS valkey-alpine-serviced
 RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client openssl zlib
 
-FROM rustfs/rustfs:1.0.7 AS rustfs
+# Copy the serviced filesystem so older APK payloads are absent from the delivered layers.
+FROM scratch AS valkey-alpine
+COPY --from=valkey-alpine-serviced / /
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    VALKEY_VERSION="16.7"
+LABEL org.opencontainers.image.source="https://github.com/valkey-io/valkey"
+WORKDIR /data
+EXPOSE 6379/tcp
+ENTRYPOINT ["tini", "--", "docker-entrypoint.sh"]
+CMD ["valkey-server"]
+
+FROM rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c AS rustfs-serviced
 USER root
 RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
 USER rustfs
 
-FROM axllent/mailpit:v1.34.1 AS mailpit
-RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
+# Keep the upstream entrypoint, writable data volume, and nonroot runtime user.
+FROM scratch AS rustfs
+COPY --from=rustfs-serviced / /
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS="*" \
+    RUSTFS_VOLUMES="/data" \
+    RUSTFS_OBS_LOGGER_LEVEL="warn" \
+    RUSTFS_OBS_LOG_DIRECTORY="/logs" \
+    RUSTFS_OBS_ENVIRONMENT="production"
+LABEL build-date="" \
+      description="RustFS is a distributed object storage system written in Rust, supporting erasure coding, multi-tenant management, and observability." \
+      license="Apache-2.0" \
+      maintainer="RustFS Team <dev@rustfs.com>" \
+      name="RustFS" \
+      org.opencontainers.image.title="RustFS,org.opencontainers.image.description=RustFS distributed object storage system,org.opencontainers.image.version=1.0.7,org.opencontainers.image.revision=03c8a1733d57a6ffc3095f63f765d396f5d04a3a,org.opencontainers.image.source=https://github.com/rustfs/rustfs,org.opencontainers.image.created=2026-11-26T11:58:29Z,org.opencontainers.image.build-type=release" \
+      release="1.0.7" \
+      summary="High-performance distributed object storage system compatible with S3 API" \
+      url="https://rustfs.com" \
+      vcs-ref="" \
+      vendor="RustFS Team" \
+      version="v1.0.7"
+VOLUME ["/data"]
+EXPOSE 9000/tcp 9001/tcp
+USER rustfs
+ENTRYPOINT ["/etc/rustfs/entrypoint.sh"]
+CMD ["rustfs"]
 
-FROM amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49 AS aws-cli
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS mailpit-builder
+ENV GOMAXPROCS=2 GOTOOLCHAIN=local
+RUN apk add --no-cache git npm
+WORKDIR /app
+RUN git init && git remote add origin https://github.com/axllent/mailpit.git && git fetch --depth=1 origin 6d9f86af4c85ff65a144f76d8d724e83fd1a723e && git checkout --detach FETCH_HEAD && test "$(git rev-parse HEAD)" = 6d9f86af4c85ff65a144f76d8d724e83fd1a723e
+RUN npm ci --no-audit --no-fund && npm run package
+RUN go get golang.org/x/net@v0.64.0 && go mod verify
+RUN go mod download || go mod download || go mod download
+RUN go install github.com/google/go-licenses/v2@v2.0.1
+RUN go-licenses report ./... --template .github/third-party-licenses.tpl --ignore github.com/axllent/mailpit > internal/licenses/third-party.txt && test -s internal/licenses/third-party.txt
+RUN git fetch --depth=1 origin refs/tags/v1.34.1:refs/tags/v1.34.1 && git describe --tags --exact-match HEAD | grep -Fx v1.34.1
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/axllent/mailpit/config.Version=v1.34.1-ghaylstack.1" -o /mailpit
+
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS mailpit
+LABEL org.opencontainers.image.source="https://github.com/GhaylStack/ghaylstack" io.ghaylstack.upstream="https://github.com/axllent/mailpit/commit/6d9f86af4c85ff65a144f76d8d724e83fd1a723e" \
+      org.opencontainers.image.title="GhaylStack Mailpit" \
+      org.opencontainers.image.description="An email and SMTP testing tool with API for developers" \
+      org.opencontainers.image.documentation="https://mailpit.axllent.org/docs/" \
+      org.opencontainers.image.url="https://mailpit.axllent.org" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="v1.34.1-ghaylstack.1"
+COPY --from=mailpit-builder /mailpit /mailpit
+COPY --from=mailpit-builder /app/LICENSE /app/internal/licenses/third-party.txt /usr/share/doc/mailpit/
+RUN apk upgrade --no-cache && apk add --no-cache tzdata && ln -sf /mailpit /usr/sbin/sendmail && ln -sf /mailpit /usr/local/bin/sendmail
+EXPOSE 1025/tcp 1110/tcp 8025/tcp
+HEALTHCHECK --interval=15s --start-period=10s --start-interval=1s CMD ["/mailpit", "readyz"]
+ENTRYPOINT ["/mailpit"]
+
+FROM amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49 AS aws-cli-serviced
 # Use the tested AL2023 repository snapshot for a repeatable OS upgrade.
 # Keep the AWS CLI version fixed while servicing all installed RPMs.
 RUN yum clean all && yum -y --refresh --releasever=2023.12.20261210 upgrade && yum clean all
 
-FROM dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077 AS pgadmin
+# Copy the serviced install so earlier RPMs are absent from the delivered layers.
+FROM scratch AS aws-cli
+COPY --from=aws-cli-serviced / /
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+WORKDIR /aws
+ENTRYPOINT ["/usr/local/bin/aws"]
+
+FROM dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077 AS pgadmin-serviced
 USER root
 RUN apk add --no-cache --upgrade busybox busybox-binsh libcrypto3 libssl3 ssl_client krb5-libs sqlite-libs=3.54.1-r0 zlib=1.4-r0
 # pgAdmin runs in its prebuilt virtual environment. The global installer
 # and its vendored packages are unnecessary in this runtime image.
-RUN /usr/local/bin/python3 -m pip --isolated --disable-pip-version-check uninstall --yes pip
+RUN /usr/local/bin/python3 -m pip --isolated --disable-pip-version-check uninstall --yes pip \
+    && rm /usr/local/lib/python3.15/ensurepip/_bundled/pip-26.2.2-py3-none-any.whl
 USER 5050
 
-FROM redis/redisinsight:3.10.2@sha256:2c4684628233e6f3aee1d8279b54cd19f420afb64b8ce6d9cc477919c234373d AS redis-insight
+# Keep the application virtual environment and configuration data volume.
+FROM scratch AS pgadmin
+COPY --from=pgadmin-serviced / /
+ENV PATH="/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    LANG="C.UTF-8" \
+    PYTHON_VERSION="3.15.2" \
+    PYTHON_SHA256="8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de" \
+    PYTHONPATH="/pgadmin4"
+WORKDIR /pgadmin4
+VOLUME ["/var/lib/pgadmin"]
+EXPOSE 443/tcp 80/tcp
+USER 5050
+ENTRYPOINT ["/entrypoint.sh"]
+
+FROM redis/redisinsight:3.10.2@sha256:2c4684628233e6f3aee1d8279b54cd19f420afb64b8ce6d9cc477919c234373d AS redis-insight-serviced
 USER root
 RUN apk add --no-cache --upgrade busybox busybox-binsh libcrypto3 libssl3 ssl_client zlib=1.4-r0
 # Keep the packaged application and its dependency ranges. Refresh the
@@ -54,6 +139,22 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx
 USER node
 
+# Keep the upstream Node entrypoint and leave analytics credentials for the operator.
+FROM scratch AS redis-insight
+COPY --from=redis-insight-serviced / /
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    NODE_VERSION="24.22.2" \
+    YARN_VERSION="1.22.22" \
+    RI_APP_BUILD_COMMIT_SHA="c4cf43053ff252d442e4b892ddb4b832e6199063" \
+    NODE_ENV="production" \
+    RI_SERVE_STATICS="true" \
+    RI_BUILD_TYPE="DOCKER_ON_PREMISE" \
+    RI_APP_FOLDER_ABSOLUTE_PATH="/data"
+WORKDIR /usr/src/app
+EXPOSE 5540/tcp
+USER node
+ENTRYPOINT ["./docker-entry.sh", "node", "redisinsight/api/dist/src/main"]
+
 # Caddy PR 8368 merged the Smallstep JOSE migration after v2.11.9.
 # Use its exact CA revision until an official Caddy release includes the fix.
 FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS caddy-builder
@@ -71,6 +172,8 @@ RUN go mod download github.com/caddyserver/caddy/v2@v2.11.9 \
         go.opentelemetry.io/otel/sdk@v1.47.0 go.opentelemetry.io/otel/sdk/log@v1.47.0 \
     && go build -p 2 -trimpath -ldflags="-s -w -X github.com/caddyserver/caddy/v2.CustomVersion=v2.11.9" -o /out/caddy github.com/caddyserver/caddy/v2/cmd/caddy \
     && go version -m /out/caddy
+RUN cp "$(go env GOMODCACHE)/github.com/caddyserver/caddy/v2@v2.11.9/LICENSE" /out/caddy-LICENSE \
+    && cp "$(go env GOROOT)/LICENSE" /out/go-LICENSE
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy-assets
 # Match the upstream image's Alpine release and configuration. Copy only
 # the default assets so the published layers omit the upstream Caddy binary.
@@ -84,6 +187,7 @@ RUN apk add --no-cache --upgrade ca-certificates curl libcap mailcap \
 COPY --from=caddy-assets /etc/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=caddy-assets /usr/share/caddy/index.html /usr/share/caddy/index.html
 COPY --chown=1001:1001 --from=caddy-builder /out/caddy /usr/bin/caddy
+COPY --from=caddy-builder /out/caddy-LICENSE /out/go-LICENSE /usr/share/doc/caddy/
 RUN setcap cap_net_bind_service=p /usr/bin/caddy && caddy version
 ENV CADDY_VERSION=v2.11.9 XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data
 LABEL org.opencontainers.image.title="GhaylStack Caddy" \
