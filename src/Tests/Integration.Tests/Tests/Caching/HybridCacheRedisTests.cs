@@ -28,6 +28,22 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _redis.DisposeAsync();
 
+    private static async Task<IDataProtector> CreateReadyProtectorAsync(IServiceProvider provider, string purpose)
+    {
+        // Container readiness is checked inside the container. Data Protection performs
+        // synchronous key-ring I/O on the application's host-side multiplexer.
+        var redis = provider.GetRequiredService<IConnectionMultiplexer>();
+        using var readiness = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        readiness.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!redis.IsConnected)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), readiness.Token);
+        }
+
+        await redis.GetDatabase().PingAsync().WaitAsync(readiness.Token);
+        return provider.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+    }
+
     private (HybridCache cache, IDistributedCache distributedCache, ServiceProvider provider) CreateCache(string? keyPrefix = null)
     {
         var services = new ServiceCollection();
@@ -200,7 +216,8 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
         await using (provider)
         {
             // Protecting forces the key ring to create (and persist) its first key.
-            provider.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Protect("payload");
+            var protector = await CreateReadyProtectorAsync(provider, "test");
+            protector.Protect("payload");
 
             using var redis = await ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString());
             var db = redis.GetDatabase();
@@ -215,7 +232,7 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
         const string purpose = "namespace-transition";
         const string newRing = "app-a:prod:DataProtection-Keys";
         await using var original = CreateCache().provider;
-        var oldProtector = original.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        var oldProtector = await CreateReadyProtectorAsync(original, purpose);
         var before = oldProtector.Protect("before");
 
         using var redis = await ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString());
@@ -225,12 +242,12 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
         (await db.KeyCopyAsync("DataProtection-Keys", newRing)).ShouldBeFalse();
 
         await using var migrated = CreateCache("app-a:prod").provider;
-        var newProtector = migrated.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        var newProtector = await CreateReadyProtectorAsync(migrated, purpose);
         newProtector.Unprotect(before).ShouldBe("before");
         var after = newProtector.Protect("after");
 
         await using var rollback = CreateCache().provider;
-        var restored = rollback.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        var restored = await CreateReadyProtectorAsync(rollback, purpose);
         restored.Unprotect(after).ShouldBe("after");
     }
 
@@ -249,7 +266,8 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
             provider.GetRequiredService<IOptions<RedisCacheOptions>>().Value.InstanceName.ShouldBeNullOrEmpty();
 
             await cache.SetAsync("theme:t:root", "v");
-            provider.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Protect("payload");
+            var protector = await CreateReadyProtectorAsync(provider, "test");
+            protector.Protect("payload");
 
             using var redis = await ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString());
             var db = redis.GetDatabase();
