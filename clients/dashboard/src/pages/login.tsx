@@ -217,7 +217,7 @@ export function LoginPage() {
                   </Label>
                   <Link
                     to="/forgot-password"
-                    className="text-[11px] font-medium text-[var(--color-muted-foreground)] underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline"
+                    className="text-[11px] font-medium text-[var(--color-muted-foreground)] underline-offset-4 transition-colors hover:text-[var(--color-foreground)] hover:underline"
                   >
                     {t("login.forgot")}
                   </Link>
@@ -265,7 +265,7 @@ export function LoginPage() {
                 <Button
                   type="submit"
                   disabled={submitting || !email || !password || !tenant}
-                  className="group h-11 w-full text-[14px] font-semibold"
+                  className="ghayl-login-submit group h-11 w-full text-[14px] font-semibold"
                 >
                   {submitting ? (
                     <>
@@ -288,7 +288,7 @@ export function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setDemoOpen(true)}
-                  className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-primary/25 bg-transparent text-[12.5px] font-medium text-primary/70 transition-all duration-150 hover:border-primary/40 hover:bg-primary/[0.04] hover:text-primary"
+                  className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-primary/25 bg-transparent text-[12.5px] font-medium text-[var(--color-foreground)] transition-all duration-150 hover:border-primary/40 hover:bg-primary/[0.04]"
                 >
                   <Sparkles className="size-[13px]" />
                   <span>{t("login.demoButton")}</span>
