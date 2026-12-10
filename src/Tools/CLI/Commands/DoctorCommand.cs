@@ -100,7 +100,7 @@ public sealed class DoctorCommand : AsyncCommand
         if (!installed)
             return new("Docker", CheckStatus.Fail, "Not found. Install from https://docker.com");
 
-        (bool running, string os) = await ProcessRunner.CaptureAsync("docker", "info --format {{.OSType}}", cancellationToken)
+        (bool running, string os) = await ProcessRunner.CaptureAsync("docker", "version --format {{.Server.Os}}", cancellationToken)
             .ConfigureAwait(false);
 
         if (!running)

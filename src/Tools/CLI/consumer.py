@@ -149,11 +149,14 @@ def test(feed, version, root):
     if os.name == "nt":
         # Real launcher, unreachable local Docker endpoint. No certificate or service changes.
         env.pop("DOCKER_CONTEXT", None)
-        env["DOCKER_HOST"] = "npipe:////./pipe/ghayl-consumer-unavailable"
         system32 = Path(os.environ["SystemRoot"]) / "System32"
         powershell = system32 / "WindowsPowerShell/v1.0/powershell.exe"
-        run(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
-            "-CheckOnly", failure=True, contains="Cannot reach Docker")
+        # Reserve a loopback port without listening. Missing named pipes can retry for minutes.
+        with socket.socket() as unavailable:
+            unavailable.bind(("127.0.0.1", 0))
+            env["DOCKER_HOST"] = f"tcp://127.0.0.1:{unavailable.getsockname()[1]}"
+            run(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
+                "-CheckOnly", failure=True, contains="Cannot reach Docker")
         env["PATH"] = str(system32)
         run(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
             "-CheckOnly", failure=True, contains="dotnet.exe was not found")

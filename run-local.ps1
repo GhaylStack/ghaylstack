@@ -90,7 +90,8 @@ if (-not (Get-Command 'docker.exe' -ErrorAction SilentlyContinue)) {
 $dockerInfoFailed = $false
 $dockerOs = ''
 try {
-    $dockerOs = & docker.exe info --format '{{.OSType}}' 2>$null
+    # Query the server directly. Docker info also enumerates client plugins.
+    $dockerOs = & docker.exe version --format '{{.Server.Os}}' 2>$null
     if ($LASTEXITCODE -ne 0) { $dockerInfoFailed = $true }
 } catch {
     # Windows PowerShell 5.1 can treat native command stderr as a terminating error.

@@ -37,7 +37,7 @@ Install the **.NET 11 SDK**, PowerShell 5.1+ and a Docker CLI connected to a loc
 
 يتطلب التشغيل على ويندوز ‎.NET 11 SDK وPowerShell ومحرك حاويات Linux محليًا. تحتاج واجهات الويب أيضًا إلى Node.js وnpm. تحقّق من ترخيص Docker Desktop لمؤسستك. يمكنك استخدام Docker Engine مباشرة على Linux دون اشتراك Desktop.
 
-The launcher checks tool versions, fixes the Docker CLI PATH for **this process only**, verifies the Docker daemon with `docker info`, and calls `npm ci` only when a frontend's installed dependency lock hash differs or its install is missing. It then runs:
+The launcher checks tool versions, searches for the Docker CLI, verifies the server OS with `docker version`, and calls `npm ci` when a frontend install is missing or its lock file changed. It then runs the AppHost.
 
 ```powershell
 dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
