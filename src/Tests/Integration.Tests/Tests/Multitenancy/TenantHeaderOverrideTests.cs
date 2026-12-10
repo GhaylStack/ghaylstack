@@ -175,6 +175,30 @@ public sealed class TenantHeaderOverrideTests : IAsyncLifetime
         page.Items.ShouldContain(u => u.Email == _tenantAAdminEmail);
     }
 
+    [Theory]
+    [InlineData("X-FSH-App")]
+    [InlineData("X-Ghayl-App")]
+    public async Task DashboardLogin_UsesCredentialsFromSelectedTenant(string appHeader)
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add(appHeader, "dashboard");
+        client.DefaultRequestHeaders.Add("tenant", _tenantA);
+        var url = $"{TestConstants.IdentityBasePath}/token/issue";
+        using var own = await client.PostAsJsonAsync(url, new
+        {
+            email = _tenantAAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+        own.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        using var other = await client.PostAsJsonAsync(url, new
+        {
+            email = _tenantBAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+        other.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
     // ─── helpers ────────────────────────────────────────────────────────
 
     private async Task<TokenResult> GetTokenWithRetryAsync(string email, string password, string tenant, int maxRetries = 30)
