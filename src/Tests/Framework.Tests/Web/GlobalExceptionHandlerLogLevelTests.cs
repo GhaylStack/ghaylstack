@@ -2,6 +2,7 @@ using System.Net;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Web.Exceptions;
 using Framework.Tests.Localization;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -55,17 +56,25 @@ public sealed class GlobalExceptionHandlerLogLevelTests
         var context = NewContext();
         using var responseBody = context.Response.Body;
         context.Request.Path = "/test/synthetic-path-value";
-        context.SetEndpoint(new RouteEndpoint(
-            _ => Task.CompletedTask, RoutePatternFactory.Parse("/test/{value}"), 0,
-            EndpointMetadataCollection.Empty, "Test route"));
+        context.Request.Headers["X-Correlation-ID"] = "synthetic-correlation-value";
+        context.TraceIdentifier = "server-trace-id";
+        var exception = new InvalidOperationException("synthetic-exception-value");
+        context.Features.Set<IExceptionHandlerFeature>(new ExceptionHandlerFeature
+        {
+            Error = exception,
+            Endpoint = new RouteEndpoint(
+                _ => Task.CompletedTask, RoutePatternFactory.Parse("/test/{value}"), 0,
+                EndpointMetadataCollection.Empty, "Test route"),
+        });
 
-        await NewHandler(logger).TryHandleAsync(
-            context, new InvalidOperationException("synthetic-exception-value"), CancellationToken.None);
+        await NewHandler(logger).TryHandleAsync(context, exception, CancellationToken.None);
 
         logger.Messages.Count.ShouldBe(1);
         logger.Messages[0].ShouldContain("/test/{value}");
         logger.Messages[0].ShouldNotContain("synthetic-path-value");
         logger.Messages[0].ShouldNotContain("synthetic-exception-value");
+        logger.Messages[0].ShouldNotContain("synthetic-correlation-value");
+        logger.Messages[0].ShouldContain("server-trace-id");
     }
 
     private static DefaultHttpContext NewContext()
