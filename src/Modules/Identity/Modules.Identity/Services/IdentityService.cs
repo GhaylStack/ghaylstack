@@ -352,7 +352,7 @@ public sealed class IdentityService : IIdentityService
         claims.AddRange(allRoles.Select(r => new Claim(ClaimTypes.Role, r)));
     }
 
-    private static string HashToken(string token)
+    internal static string HashToken(string token)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(token);
         var hash = System.Security.Cryptography.SHA256.HashData(bytes);

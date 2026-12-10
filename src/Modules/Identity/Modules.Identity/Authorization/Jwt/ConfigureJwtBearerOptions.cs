@@ -2,9 +2,11 @@ using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Modules.Identity.Contracts.Services;
+using GhaylStack.Modules.Identity.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -159,40 +161,13 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
                 }
                 return Task.CompletedTask;
             },
-            // Server-side teeth behind /impersonation/revoke: for an impersonation token, reject if its
-            // grant is revoked/ended — otherwise revocation wouldn't stop tokens already in flight.
             OnTokenValidated = async context =>
             {
-                var actSub = context.Principal?.FindFirstValue(ClaimConstants.ActorSubject);
-                if (string.IsNullOrEmpty(actSub))
+                if (!await SessionAccess.IsAllowedAsync(context.Principal, context.HttpContext.RequestServices,
+                    context.HttpContext.RequestAborted).ConfigureAwait(false))
                 {
-                    // Not an impersonation token — zero cost for normal sessions.
-                    return;
-                }
-
-                var jti = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
-                if (string.IsNullOrEmpty(jti))
-                {
-                    // jti is always minted by Start; reject defensively so a malformed/stripped token
-                    // can't bypass the revocation check.
-                    context.HttpContext.Items[FailureKey] = "Impersonation token missing jti claim";
-                    context.Fail("impersonation token missing jti claim");
-                    return;
-                }
-
-                // Resolve in a CHILD scope: this hook runs before Finbuckle resolves the tenant, so a request-
-                // scoped IdentityDbContext would cache a null-tenant context and NRE later tenant query filters.
-                await using var hookScope = context.HttpContext.RequestServices.CreateAsyncScope();
-                var grants = hookScope.ServiceProvider
-                    .GetRequiredService<IImpersonationGrantService>();
-                var revoked = await grants
-                    .IsRevokedOrEndedAsync(jti, context.HttpContext.RequestAborted)
-                    .ConfigureAwait(false);
-
-                if (revoked)
-                {
-                    context.HttpContext.Items[FailureKey] = "Impersonation grant revoked or ended";
-                    context.Fail("impersonation grant revoked or ended");
+                    context.HttpContext.Items[FailureKey] = "Inactive session or impersonation grant";
+                    context.Fail("Inactive session or impersonation grant");
                 }
             },
             OnForbidden = _ => throw new ForbiddenException(),
@@ -232,5 +207,62 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
             buffer.Append(char.IsControl(c) ? '_' : c);
         }
         return buffer.ToString();
+    }
+}
+internal static class SessionAccess
+{
+    internal static async Task<bool> IsAllowedAsync(ClaimsPrincipal? principal, IServiceProvider services, CancellationToken ct)
+    {
+        if (principal is null) return false;
+        string failureType;
+        var bindings = principal.FindAll(ClaimConstants.SessionId).ToArray();
+        try
+        {
+            if (!string.IsNullOrEmpty(principal.FindFirstValue(ClaimConstants.ActorSubject)))
+            {
+                var jti = principal.FindFirstValue(JwtRegisteredClaimNames.Jti);
+                if (bindings.Length != 0 || string.IsNullOrEmpty(jti)) return false;
+
+                // Grant storage is global. Do not cache a pre-tenant DbContext in the request scope.
+                await using var scope = services.CreateAsyncScope();
+                var grants = scope.ServiceProvider.GetRequiredService<IImpersonationGrantService>();
+                return !await grants.IsRevokedOrEndedAsync(jti, ct).ConfigureAwait(false);
+            }
+
+            // Previously issued ordinary JWTs have no binding and expire on their original schedule.
+            if (bindings.Length == 0) return true;
+            var tenant = principal.FindFirstValue(ClaimConstants.Tenant);
+            var subject = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            return bindings.Length == 1 && Guid.TryParseExact(bindings[0].Value, "D", out var id)
+                && id != Guid.Empty && !string.IsNullOrWhiteSpace(tenant) && !string.IsNullOrWhiteSpace(subject)
+                && await BoundSession.IsActiveAsync(services, tenant, subject, id, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Fail closed without forwarding database or connection details to development challenges.
+            failureType = ex.GetType().Name;
+        }
+        services.GetRequiredService<ILoggerFactory>().CreateLogger("FSH.Identity.JwtAuth")
+            .LogWarning("Session validation unavailable ({FailureType})", failureType);
+        return false;
+    }
+}
+
+// A connected SignalR client keeps its original principal. Recheck before each
+// client invocation. Passive recipients are not proactively removed by this filter.
+internal sealed class SessionHubFilter : IHubFilter
+{
+    public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext invocationContext,
+        Func<HubInvocationContext, ValueTask<object?>> next)
+    {
+        var caller = invocationContext.Context;
+        if (!await SessionAccess.IsAllowedAsync(caller.User, invocationContext.ServiceProvider,
+            caller.ConnectionAborted).ConfigureAwait(false))
+        {
+            caller.Abort();
+            throw new HubException("Session is no longer active.");
+        }
+
+        return await next(invocationContext).ConfigureAwait(false);
     }
 }

@@ -105,7 +105,7 @@
   "security.sessions.title": "Active sessions",
   "security.sessions.activeCount_one": "{{count, number}} active",
   "security.sessions.activeCount_other": "{{count, number}} active",
-  "security.sessions.description": "Browsers and devices currently signed in to your account.",
+  "security.sessions.description": "Signing out clears this browser. Revoking a session blocks renewal and new requests with linked tokens. Older tokens and open connections may still work. If this device is not marked, sign in again before signing out other devices.",
   "security.sessions.signOutOthers": "Sign out everywhere else",
   "security.sessions.emptyTitle": "No sessions tracked",
   "security.sessions.emptyBody": "Session activity will appear here once you sign in from any device.",

@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.IdentityModel.Tokens.Jwt;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using Integration.Tests.Infrastructure;
 using Integration.Tests.Infrastructure.Extensions;
@@ -116,6 +118,46 @@ public sealed class RealtimeEventsTests
     }
 
     // ─── helpers ─────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Open_socket_rejects_the_next_invocation_after_revocation()
+    {
+        var token = await _auth.GetRootAdminTokenAsync();
+        var binding = new JwtSecurityTokenHandler().ReadJwtToken(token.AccessToken).Claims
+            .Single(c => c.Type == ClaimConstants.SessionId).Value;
+        using var client = await _auth.CreateRootAdminClientAsync();
+        var channel = await CreateChannelAsync(client, UniqueName("BoundSocket"));
+        await using var hub = new HubConnectionBuilder()
+            .WithUrl($"http://localhost{HubPath}", options =>
+            {
+                options.SkipNegotiation = true;
+                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+                options.WebSocketFactory = async (context, ct) =>
+                {
+                    var socket = _factory.Server.CreateWebSocketClient();
+                    socket.ConfigureRequest = request =>
+                    {
+                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.AccessToken);
+                        request.Headers.Add("tenant", TestConstants.RootTenantId);
+                    };
+                    return await socket.ConnectAsync(context.Uri, ct);
+                };
+            }).Build();
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.Closed += _ =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await hub.StartAsync();
+        await hub.InvokeAsync("JoinChannel", channel);
+        var revoke = await client.DeleteAsync($"{TestConstants.IdentityBasePath}/sessions/{binding}");
+        revoke.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var failure = await Record.ExceptionAsync(() => hub.InvokeAsync("JoinChannel", channel).WaitAsync(TimeSpan.FromSeconds(15)));
+        failure.ShouldNotBeNull();
+        failure.ShouldNotBeOfType<TimeoutException>();
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
 
     private static string UniqueName(string prefix) =>
         $"chat-rt-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";

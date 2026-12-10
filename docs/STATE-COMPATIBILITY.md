@@ -16,6 +16,16 @@ For an existing installation, keep the effective database schema, object bucket,
 
 These contracts explain why the existing types remain. Before a future rename, decouple stable storage and audit identifiers, account for existing source consumers, compare the EF relational model to the snapshot and test upgrades and rollback on a restored copy. Never rewrite applied migrations to change labels.
 
+## Signing out and revoking sessions
+
+Signing out of a web portal clears that browser’s local session and tells matching tabs to sign out. To invalidate a device on the server, explicitly revoke its session. Mobile logout requests revocation while online. “Sign out everywhere else” keeps the identified current session. If an older server or token cannot identify it, sign in again on the upgraded server. The API still treats a revoke-all request without an exception as all sessions.
+
+New ordinary access tokens carry a signed session identifier. Each new bearer authentication resolves the home tenant and checks the session row, owner, expiration and revocation in the identity database. This adds tenant lookup and an indexed read per authentication. A failed lookup denies access. Rotation keeps the identifier and atomically replaces the refresh credential. The existing per-user refresh slot still means another login can supersede renewal on an earlier device. Returning from impersonation creates a session in the actor’s home tenant. Impersonation itself still uses the separate grant.
+
+Previously issued unbound access tokens remain usable until their own expiry plus validation skew (two minutes by default). A valid older refresh credential gains a binding on successful rotation. Keep refresh credentials opaque. New values have an authenticated version prefix so that a missing modern session fails closed. Upgrade all API replicas before counting down this window from the last old issuer, allowing for the longest configured lifetime. Rolling back to older validators restores the old behavior. For an immediate cutover, plan an explicit credential invalidation and reauthentication window. Signing out locally alone cannot invalidate copies.
+
+Revocation affects subsequent authenticated requests and client calls on the application hub. An already running request can finish. Idle SignalR subscribers and existing event streams can continue receiving data until disconnected. For urgent containment close those connections across replicas and verify fresh authentication. A browser can still display cached content until its next authentication check.
+
 ## Choosing a namespace
 
 For a new deployment sharing Valkey, set a unique `CachingOptions__KeyPrefix` per application and environment before first use, for example `portal:prod`. Use the same value on every replica. Prefer separate infrastructure for unrelated trust domains. A prefix separates names and grants no access rights.
@@ -50,6 +60,16 @@ Restore into fresh volumes. Compare migration history and counts plus membership
 ترتبط الأنواع `FshUser` و`FshRole` و`FshRoleClaim` بمديري الهوية ومخازنها، ويحفظ التدقيق اسم النوع. تبقى جداول المستخدمين والأدوار والمطالبات في مخطط `identity` بمفتاح `Id`، مع مفاتيح العضوية المركّبة وفهارس المستأجرين والمنح. اترك سجل الترحيلات واللقطة كما هما. يتولى DbMigrator ترحيل المخطط.
 
 يشتق نظام التخزين مجلد الصورة من اسم النوع، ويعتمد عليه في التعرّف على الصور السابقة. احفظ المسار `uploads/fshuser/` والبادئة `public/` في S3. تحقّق من قيمة `Storage__S3__Bucket` الفعلية، فالقيمة الافتراضية في Compose هي `ghaylstack-uploads`. احتفظ بالمسارات وسياسات الوصول وعناوين الخدمة وإعدادات التوقيع. اختبر قراءة الصور القديمة واستبدالها ومنع وصول مستأجر آخر إلى الملفات الخاصة وانتهاء صلاحية الروابط.
+
+### تسجيل الخروج وإلغاء الجلسات
+
+يمسح تسجيل الخروج من بوابة الويب الجلسة المحلية ويُبلغ التبويبات المرتبطة بها. لإبطال الجلسة على الخادم، ألغِها صراحةً من قائمة الجلسات. يطلب تطبيق الهاتف الإلغاء عند توفر الاتصال. يحافظ خيار الخروج من الأجهزة الأخرى على الجلسة الحالية إذا أمكن تحديدها. إن تعذّر ذلك، سجّل الدخول من جديد بعد الترقية. طلب إلغاء جميع الجلسات عبر الواجهة البرمجية يشمل الجلسة الحالية ما لم يُحدَّد استثناء.
+
+تحمل رموز الدخول العادية الجديدة معرّف جلسة موقّعًا. يحدّد الخادم المستأجر الأصلي ويقرأ سجل الجلسة عند كل مصادقة، ويتحقق من مالكها وصلاحيتها وعدم إلغائها. يرفض الطلب عند تعذّر التحقق. يبقى المعرّف ثابتًا عند تدوير رمز التجديد. ما زال تسجيل دخول جديد قادرًا على منع التجديد من جهاز سابق لوجود رمز تجديد واحد لكل مستخدم. يخضع انتحال الهوية لتفويض مستقل، وتُنشأ جلسة في المستأجر الأصلي عند العودة.
+
+تظل الرموز القديمة غير المرتبطة بجلسة صالحة حتى انتهاء مدتها ومهلة تفاوت الساعة، وهي دقيقتان افتراضيًا. يربط التجديد الناجح الجلسة بالرمز الجديد. مرّر رمز التجديد كما هو دون تفسيره. تتضمن قيمته الجديدة بادئة إصدار يشملها التحقق، لذلك يرفض الخادم التجديد إذا فُقد سجل الجلسة الجديدة. احسب المهلة وفق أطول مدة مضبوطة بعد ترقية آخر نسخة تصدر رموزًا قديمة. يعيد التراجع إلى خادم أقدم سلوك التحقق السابق. يتطلب الانتقال الفوري خطة لإبطال بيانات الاعتماد وإعادة تسجيل الدخول.
+
+يسري الإلغاء على الطلبات اللاحقة واستدعاءات العميل الجديدة عبر SignalR. قد تكتمل الطلبات الجارية وتستمر الاتصالات الخاملة وتدفّقات الأحداث في تلقّي البيانات حتى قطعها. عند الحاجة إلى احتواء فوري، أغلق هذه الاتصالات على جميع النسخ وتحقق من رفض المصادقة مجددًا. قد يظل المحتوى المخزّن ظاهرًا إلى حين التحقق التالي.
 
 ### الانتقال والتراجع
 
