@@ -32,3 +32,6 @@ clients/admin/public/config.json
 
 release-artifacts/
 upgrade-report/
+
+# Per-project development signing keys
+**/appsettings.Development.local.json
