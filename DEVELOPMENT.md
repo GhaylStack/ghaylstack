@@ -3,7 +3,7 @@
 Aspire builds PostgreSQL locally. Read the [migration guide](deploy/docker/postgres/README.md) before switching volumes.
 
 
-Start with the commands in the README. The web and .NET Playwright versions match. Install their shared Chromium build with the README command. The application targets .NET 11, EF Core 11.0.0, Aspire 17.0.1 and Finbuckle 10.2.0. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
+Start with the commands in the README. The web and .NET Playwright versions match. Install their shared Chromium build with the README command. The application targets .NET 11, EF Core 11, Aspire 17.0.1 and Finbuckle 10.2.0. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets, environment variables, or the ignored development override in the API project.
 
 ## Windows startup and production HTTPS
 
