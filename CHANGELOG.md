@@ -13,7 +13,7 @@
 * Offer Arabic and English in both web portals and the experimental mobile client. Serve web fonts locally and preserve the existing backend locale contract.
 * Update to .NET 11.0.1 and Expo 58.1.2. Keep the PDF renderer sandboxed.
 * Generate development signing material in an ignored local file. Add isolated Windows and Linux package-consumer checks to CI.
-* Bind the existing manual release workflow to an explicit source SHA and package version. Verify package metadata and checksums and reject versions already available from NuGet.
+* Bind the existing manual release workflow to the approved source SHA, version and release asset checksums. Reuse the reviewed package bytes and reject versions already available from NuGet.
 
 ## 1.0.2 — Windows setup and HTTPS deployment
 

@@ -23,6 +23,11 @@ on:
         required: false
         type: string
 
+      approved_checksums_sha256:
+        description: 'SHA-256 of the approved release SHA256SUMS.txt asset'
+        required: false
+        type: string
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -366,7 +371,7 @@ jobs:
 
   publish-release:
     name: Publish Release (NuGet + Containers)
-    needs: [changes, test, integration-test]
+    needs: [backend-ci]
     if: |
       vars.ENABLE_RELEASE_PUBLISH == 'true' &&
       vars.NUGET_OWNER_USERNAME != '' &&
@@ -389,13 +394,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
-          restore-keys: ${{ runner.os }}-nuget-
-
       - name: Determine version
         id: version
         env:
@@ -416,48 +414,58 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Restore and Build with version
+      - name: Download reviewed NuGet release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          APPROVED_CHECKSUMS_SHA256: ${{ inputs.approved_checksums_sha256 }}
         run: |
-          dotnet restore src/GhaylStack.slnx
-          dotnet build src/GhaylStack.slnx -c Release --no-restore -p:Version=${{ steps.version.outputs.version }}
-
-      # Distribution model is source-ownership: consumers get the FULL source via the
-      # `dotnet new ghayl` template (below), NOT per-module/BuildingBlocks NuGet packages.
-      # Only two artifacts publish to NuGet — the `ghayl` global CLI tool and the template.
-      # (The previous per-module packs were incomplete — 4 of 10 modules — and contradicted
-      # the locked source-ownership model, so they were removed.)
-      - name: Pack CLI Tool
-        run: dotnet pack src/Tools/CLI/GhaylStack.CLI.csproj -c Release --no-build -o ./nupkgs -p:PackageVersion=${{ steps.version.outputs.version }}
-
-      # The dotnet new template package — the primary distribution artifact. Packs the
-      # repo (with its root .template.config) so consumers can `dotnet new install` then
-      # `dotnet new ghayl -n MyApp`. Scaffolded output is fully owned, detached source.
-      - name: Pack Template
-        run: dotnet pack templates/GhaylStack.NET.StarterKit.csproj -c Release -o ./nupkgs -p:PackageVersion=${{ steps.version.outputs.version }}
+          if [[ ! "$APPROVED_CHECKSUMS_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo 'Supply the approved SHA-256 of SHA256SUMS.txt.' >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/v$VERSION"
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]]; then
+            echo 'The release tag must point to the approved main commit.' >&2
+            exit 1
+          fi
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir nupkgs \
+            --pattern "GhaylStack.CLI.$VERSION.nupkg" \
+            --pattern "GhaylStack.NET.StarterKit.$VERSION.nupkg" \
+            --pattern SHA256SUMS.txt
+          (cd nupkgs && printf '%s  SHA256SUMS.txt\n' "$APPROVED_CHECKSUMS_SHA256" | sha256sum --check --strict -)
 
       - name: Verify the two packages and reject existing versions
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python3 - "$VERSION" <<'PY'
+          python3 - "$VERSION" "$GITHUB_SHA" <<'PY'
+          import re
           import sys
           from pathlib import Path
           from xml.etree import ElementTree
           from zipfile import ZipFile
 
-          version = sys.argv[1]
+          version, approved_sha = sys.argv[1:]
           ids = ("GhaylStack.CLI", "GhaylStack.NET.StarterKit")
           directory = Path("nupkgs")
           expected = {directory / f"{package_id}.{version}.nupkg" for package_id in ids}
           if set(directory.glob("*.nupkg")) != expected:
               raise SystemExit("Unexpected NuGet package inventory.")
+          entries = [re.fullmatch(r"[a-fA-F0-9]{64} [ *](GhaylStack\.[A-Za-z0-9.-]+\.nupkg)", line)
+                     for line in (directory / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()]
+          if len(entries) != len(expected) or not all(entries) or {directory / match[1] for match in entries} != expected:
+              raise SystemExit("The reviewed checksums must list exactly the two release packages.")
           for package_id in ids:
               with ZipFile(directory / f"{package_id}.{version}.nupkg") as package:
                   metadata = ElementTree.fromstring(package.read(f"{package_id}.nuspec")).find("{*}metadata")
                   if metadata.findtext("{*}id") != package_id or metadata.findtext("{*}version") != version:
                       raise SystemExit(f"Unexpected package metadata: {package_id}.")
+                  repository = metadata.find("{*}repository")
+                  if repository is None or repository.get("commit") != approved_sha:
+                      raise SystemExit(f"Package repository commit does not match the approved source: {package_id}.")
           PY
-          (cd nupkgs && sha256sum -- *.nupkg > SHA256SUMS.txt)
+          (cd nupkgs && sha256sum --check --strict SHA256SUMS.txt)
           api=https://api.nuget.org/v3-flatcontainer
           for id in ghaylstack.cli ghaylstack.net.starterkit; do
             version="${VERSION,,}"
@@ -489,8 +497,11 @@ jobs:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          (cd nupkgs && sha256sum --check SHA256SUMS.txt)
-          for id in GhaylStack.CLI GhaylStack.NET.StarterKit; do
+          (cd nupkgs && sha256sum --check --strict SHA256SUMS.txt)
+          # Consumers installing the CLI also need an available template.
+          # A partial publish requires an owner-reviewed recovery. The freshness check
+          # deliberately blocks rerunning this workflow against a partially used version.
+          for id in GhaylStack.NET.StarterKit GhaylStack.CLI; do
             dotnet nuget push "./nupkgs/$id.$VERSION.nupkg" --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json
           done
