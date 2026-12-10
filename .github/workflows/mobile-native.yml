@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-native-${{ github.event.pull_request.number }}
+  group: mobile-native-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 env:
