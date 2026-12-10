@@ -1,0 +1,146 @@
+"""Exercise a packed CLI and template in a fresh, local-only consumer environment."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import tempfile
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def package(feed, name, version):
+    path = feed / f"{name}.{version}.nupkg"
+    with ZipFile(path) as archive:
+        manifest = ET.fromstring(archive.read(f"{name}.nuspec"))
+        for field, expected in (("id", name), ("version", version)):
+            require(manifest.findtext(f".//{{*}}{field}") == expected, f"Unexpected {field} in {path}")
+    print(f"SHA256 {digest(path)}  {path}", flush=True)
+    return path
+
+
+def test(feed, version, root):
+    cli = package(feed, "GhaylStack.CLI", version)
+    template = package(feed, "GhaylStack.NET.StarterKit", version)
+    config = ET.Element("configuration")
+    sources = ET.SubElement(config, "packageSources")
+    ET.SubElement(sources, "clear")
+    ET.SubElement(sources, "add", key="candidate", value=str(feed))
+    ET.ElementTree(config).write(root / "NuGet.Config", encoding="utf-8")
+    env = dict(os.environ, DOTNET_CLI_HOME=str(root / "home"), NUGET_PACKAGES=str(root / "packages"),
+               NUGET_HTTP_CACHE_PATH=str(root / "http"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
+               DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true", DOTNET_CLI_UI_LANGUAGE="en",
+               DOTNET_GENERATE_ASPNET_CERTIFICATE="false", GHAYL_NO_UPDATE_CHECK="1")
+    g = root / "bin" / ("g.exe" if os.name == "nt" else "g")
+
+    def run(*args, cwd=root, failure=False, contains=None):
+        result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", timeout=600)
+        print(*args, f"-> {result.returncode}", flush=True)
+        require((result.returncode != 0) == failure, result.stdout)
+        if contains:
+            require(contains in result.stdout, result.stdout)
+        require("Installing GhaylStack.NET.StarterKit@" not in result.stdout, "Unexpected template fallback")
+        return result.stdout
+
+    run("dotnet", "tool", "install", "GhaylStack.CLI", "--version", version, "--tool-path", g.parent,
+        "--configfile", root / "NuGet.Config", "--no-cache")
+    run(g, "--version", contains=version)
+    run("dotnet", "new", "install", template)
+    run("dotnet", "new", "uninstall", contains=version)
+    # Verify the package actually copied into each isolated store.
+    for artifact in (cli, template):
+        copies = [p for p in root.rglob("*.nupkg") if p.name.lower() == artifact.name.lower()]
+        require(any(digest(p) == digest(artifact) for p in copies), f"Missing installed bytes for {artifact.name}")
+
+    run(g, "new", "Preview", "--dry-run")
+    require(not (root / "Preview").exists(), "Dry run created output")
+    run(g, "new", "Invalid Name", failure=True)
+    run(g, "run", "missing", "--dry-run", failure=True, contains="does not exist")
+    run(g, "run", "--dry-run", failure=True, contains="Not a generated")
+    keys = []
+    inventories = {}
+    for name, folder, aspire, web, mobile in [
+        ("Trial.One", "Custom folder", True, True, False),
+        ("Trial.Two", "Second", True, True, True),
+        ("Service", "Service", True, False, False),
+        ("Minimal", "Minimal", False, False, False),
+        ("External", "External", False, True, False),
+    ]:
+        app = root / folder
+        flags = ([] if aspire else ["--no-aspire"]) + ([] if web else ["--no-frontend"])
+        if mobile:
+            flags.append("--mobile")
+        run(g, "new", name, "-o", folder, "--skip-install", "--git", "false", *flags)
+        files = {p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file()}
+        inventories[name] = files
+        for required in (f"src/{name}.slnx", "LICENSE", "NOTICE", "START-HERE.md", "deploy/docker/.env"):
+            require(required in files, f"{name} missing {required}")
+        for prefix, expected in [(f"src/Host/{name}.AppHost/", aspire), ("clients/admin/", web),
+                                 ("clients/dashboard/", web), ("clients/mobile/", mobile)]:
+            require(any(p.startswith(prefix) for p in files) == expected, f"{name} unexpected {prefix} inventory")
+        settings = app / f"src/Host/{name}.Api/appsettings.Development.json"
+        # Compare only the generated signing key. Never log the value.
+        match = re.search(r'"SigningKey"\s*:\s*"([^"]+)"', settings.read_text(encoding="utf-8-sig"))
+        require(match and match[1] not in keys and "dev-only" not in match[1], "Expected unique signing key")
+        keys.append(match[1])
+        expected = "run-local.ps1" if aspire and os.name == "nt" else name + (".AppHost.csproj" if aspire else ".Api.csproj")
+        run(g, "run", folder, "--dry-run", contains=expected)
+        run(g, "run", "--dry-run", cwd=app, contains=expected)
+        print(f"{name}: {len(files)} files", flush=True)
+
+    def normalized(name):
+        return {re.sub(r"trial[._-]?(one|two)", "trial", p.lower())
+                for p in inventories[name] if not p.startswith("clients/mobile/")}
+
+    require(normalized("Trial.One") == normalized("Trial.Two"), "Default inventories differ outside mobile")
+    run(g, "new", "Trial.One", "-o", "Custom folder", failure=True, contains="not empty")
+    app = root / "Custom folder"
+    extra = app / "src/Host/Extra.AppHost"
+    extra.mkdir()
+    run(g, "run", app, "--dry-run", failure=True, contains="ambiguous AppHost")
+    extra.rmdir()
+    profile = app / "src/Host/Trial.One.AppHost/Properties/launchSettings.json"
+    settings = json.loads(profile.read_text(encoding="utf-8-sig"))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        settings["profiles"]["https"]["applicationUrl"] = f"https://localhost:{port}"
+        profile.write_text(json.dumps(settings), encoding="utf-8")
+        output = run(g, "run", app, failure=True, contains=f"Port {port} is occupied")
+        require(str(os.getpid()) in output, "Listener PID missing")
+        require(listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN), "Listener interrupted")
+        print(f"Port {port} identified live PID {os.getpid()}", flush=True)
+    if os.name == "nt":
+        # Real launcher, unreachable local Docker endpoint. No certificate or service changes.
+        env.pop("DOCKER_CONTEXT", None)
+        env["DOCKER_HOST"] = "npipe:////./pipe/ghayl-consumer-unavailable"
+        run("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
+            "-CheckOnly", failure=True, contains="Cannot reach Docker")
+        env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        run("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
+            "-CheckOnly", failure=True, contains="dotnet.exe was not found")
+    print("PASS local package installation, scaffold variants, project selection and live port collision")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("feed", type=Path)
+    parser.add_argument("version")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="g-test-") as directory:
+        test(args.feed.resolve(), args.version, Path(directory))

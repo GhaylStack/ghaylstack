@@ -79,7 +79,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         // 2. Check for existing directory
         if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
         {
-            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Directory '{output}' already exists and is not empty.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Directory '{output.EscapeMarkup()}' already exists and is not empty.[/]");
 
             AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Choose a new directory with --output.[/]");
             return 1;
@@ -123,7 +123,8 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         }
 
         // 9. Check for CLI updates (non-blocking, best-effort)
-        await CheckForUpdatesAsync(cancellationToken).ConfigureAwait(false);
+        if (Environment.GetEnvironmentVariable("GHAYL_NO_UPDATE_CHECK") != "1")
+            await CheckForUpdatesAsync(cancellationToken).ConfigureAwait(false);
 
         // 10. Print next steps
         PrintNextSteps(name, output, aspire, frontend, settings.Mobile, settings.SkipInstall, dockerEnvReady);
@@ -191,7 +192,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
     private static async Task<bool> EnsureTemplateInstalledAsync(CancellationToken cancellationToken)
     {
         // Keep newer templates and local folder installations intact.
-        const string minimumTemplate = "1.0.2";
+        string minimumTemplate = CliVersion.Current;
         string? installed = await NuGetClient.GetInstalledTemplateVersionAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -231,7 +232,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             {
                 string aspireFlag = aspire ? "true" : "false";
                 string frontendFlag = frontend ? "true" : "false";
-                string args = $"new {GhaylConstants.TemplateShortName} -n {name} -o \"{output}\" --aspire {aspireFlag} --frontend {frontendFlag}{(mobile ? " --mobile true" : string.Empty)} --skipRestore true";
+                List<string> args = ["new", GhaylConstants.TemplateShortName, "-n", name, "-o", output,
+                    "--aspire", aspireFlag, "--frontend", frontendFlag, "--skipRestore", "true"];
+                if (mobile) args.AddRange(["--mobile", "true"]);
                 var result = await ProcessRunner.RunQuietAsync("dotnet", args, cancellationToken).ConfigureAwait(false);
                 if (result.exitCode != 0) return result;
                 return File.Exists(Path.Combine(output, "src", $"{name}.slnx"))
@@ -426,8 +429,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             : $"src/Host/{name}.Api";
 
         var tree = new Tree($"[bold {GhaylConstants.AccentColor}]Next Steps[/]");
-        tree.AddNode($"[bold]cd[/] \"{output.EscapeMarkup()}\"");
-        tree.AddNode($"[bold]dotnet run[/] --project {runProject.EscapeMarkup()}");
+        tree.AddNode($"[bold]g run[/] \"{output.EscapeMarkup()}\"");
+        tree.AddNode($"[dim]Manual start:[/] [bold]cd[/] \"{output.EscapeMarkup()}\"");
+        tree.AddNode($"[bold]dotnet run[/] --project {runProject.EscapeMarkup()} --launch-profile https");
 
         if (aspire)
         {

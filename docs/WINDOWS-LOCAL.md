@@ -4,6 +4,23 @@
 
 ## Start | التشغيل
 
+If `g --help` lists `run`, preview and start a trusted project from its parent folder. Without Aspire this starts only the API. Configure its services and run DbMigrator first.
+
+إذا ظهر أمر `run` في مساعدة الأداة، يمكنك معاينة مسار المشروع وتشغيله من المجلد الأب. إذا استبعدت Aspire فجهّز الخدمات وقاعدة البيانات أولًا.
+
+```powershell
+cd "$HOME\Projects"
+g run "FMS" --dry-run
+g run "FMS"
+```
+
+With CLI 1.0.2, use the generated Aspire project's Windows launcher:
+
+```powershell
+cd "$HOME\Projects\FMS"
+.\run-local.cmd
+```
+
 Open PowerShell at the source checkout or generated application's root:
 
 ```powershell
@@ -16,7 +33,9 @@ Open PowerShell at the source checkout or generated application's root:
 
 From CMD use `run-local.cmd` or `run-local.cmd -WebHttps -TrustDevCertificate`.
 
-Install **.NET 11 SDK**, Node.js (22.13+ LTS recommended, or 20.19+) with npm, Docker Desktop running **Linux containers**, and PowerShell 5.1+. Allow first-time downloads of npm, NuGet and Docker images.
+Install the **.NET 11 SDK**, PowerShell 5.1+ and a Docker CLI connected to a local Linux container engine. Web clients also need Node.js (22.13+ LTS recommended, or 20.19+) and npm. Allow first-time downloads of npm, NuGet and Docker images. Docker Desktop in Linux mode is optional. Check its [license](https://docs.docker.com/subscription-billing/desktop-license/) for your organization. Government and qualifying large organizations need a subscription for Desktop.
+
+يتطلب التشغيل على ويندوز ‎.NET 11 SDK وPowerShell ومحرك حاويات Linux محليًا. تحتاج واجهات الويب أيضًا إلى Node.js وnpm. تحقّق من ترخيص Docker Desktop لمؤسستك. يمكنك استخدام Docker Engine مباشرة على Linux دون اشتراك Desktop.
 
 The launcher checks tool versions, fixes the Docker CLI PATH for **this process only**, verifies the Docker daemon with `docker info`, and calls `npm ci` only when a frontend's installed dependency lock hash differs or its install is missing. It then runs:
 
@@ -36,7 +55,7 @@ The certificate trust prompt is **opt-in**, using `-TrustDevCertificate` (equiva
 | Admin | http://localhost:5173 | Platform operators and tenant management |
 | Dashboard | http://localhost:5174 | Organization workspace and workflows |
 | API | Usually https://localhost:7030 | Check the actual URL in Aspire |
-| Aspire HTTP profile | http://localhost:15036 | Alternate profile only |
+| Aspire HTTP | http://localhost:15036 | Also bound by the default HTTPS profile |
 
 The `-WebHttps` switch changes the two Vite URLs to `https://localhost:5173` and `https://localhost:5174`. Aspire may ask for the local dashboard token shown in its terminal. RustFS and Mailpit receive dynamic local URLs shown in Aspire.
 
@@ -46,11 +65,11 @@ The `-WebHttps` switch changes the two Vite URLs to `https://localhost:5173` and
 
 | Error / المشكلة | Fix / الحل |
 | --- | --- |
-| `docker executable file not found in %PATH%` | Run `run-local.ps1`; it searches standard Docker Desktop Program Files and user-local CLI paths. Install Docker Desktop if absent. |
+| `docker executable file not found in %PATH%` | Check your Docker CLI installation and PATH. The launcher also searches standard Docker Desktop installation paths. |
 | `failed to start Docker command 'Version'` | Docker may be installed but its daemon stopped. Start Docker Desktop, select Linux containers, verify `docker info`. |
 | `npm ci` failure | Check npm/network/Node and retry `.\run-local.ps1 -ForceNpmInstall`. |
 | Certificate warning | `dotnet dev-certs https --check --trust`, then `.\run-local.ps1 -TrustDevCertificate`. Restart browser if required. |
-| Port 5173, 5174 or 15888 busy | Close the conflicting application. Check via `Get-NetTCPConnection -State Listen -LocalPort 5173,5174,15888`. |
+| Port occupied | The launcher checks the API, AppHost and included web ports. Inspect the reported PID with `Get-Process -Id 1234`. Stop only a confirmed conflicting application, then retry. |
 | Page won't load | The default Vite pages are **HTTP**, Aspire/API **HTTPS**. `-WebHttps` makes Vite HTTPS. Check logs and real API link in Aspire. |
 | API waits for dependencies | Inspect PostgreSQL, DbMigrator and demo-seeder resources and Docker storage/network. |
 | Browser blocks file upload in HTTPS dev mode | RustFS URL may be HTTP (mixed content); run the full Caddy HTTPS deployment for end-to-end TLS. |
@@ -69,4 +88,21 @@ npm.cmd run build --prefix clients/dashboard
 dotnet test src/GhaylStack.slnx -c Release
 ```
 
-For frontend browser tests, mobile and PDF dependencies see [DEVELOPMENT.md](../DEVELOPMENT.md). Stop the AppHost with Ctrl+C. Do not delete Docker volumes without a backup.
+Stop the AppHost with Ctrl+C. Back up Docker volumes before removing them.
+
+## Native Linux Docker Engine | التشغيل على Linux
+
+Use the .NET 11 SDK and a local Docker Engine with Linux containers. Install the Compose plugin for Compose deployments. From an Aspire project root, use the commands below. Skip both npm commands for a backend-only project. Check your browser's development certificate trust before signing in. Trust a certificate only after reviewing it under your local policy.
+
+على Linux شغّل الأوامر التالية من مجلد مشروع Aspire بعد تثبيت أدوات التطوير والمحرك المحلي. تجاوز أمري npm إذا استبعدت الواجهات. راجع شهادة التطوير قبل تسجيل الدخول. لم نتحقق بعد من تشغيل محرك مستقل داخل WSL2.
+
+```sh
+docker info --format '{{.OSType}}'
+docker compose version
+dotnet dev-certs https --check
+npm ci --prefix clients/admin
+npm ci --prefix clients/dashboard
+dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
+```
+
+Use the actual AppHost folder name in a generated project. A CLI build with `g run` can select the same AppHost automatically. Install `ss` (iproute2) to see listener details when permitted. Stop with Ctrl+C. A standalone Engine inside WSL2 still needs separate end-to-end verification.
