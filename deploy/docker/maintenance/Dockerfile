@@ -14,9 +14,12 @@ FROM amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b98483
 # Keep the AWS CLI version fixed while servicing all installed RPMs.
 RUN yum clean all && yum -y --refresh --releasever=2023.12.20261210 upgrade && yum clean all
 
-FROM dpage/pgadmin4:9.19.0 AS pgadmin
+FROM dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077 AS pgadmin
 USER root
-RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client krb5-libs
+RUN apk add --no-cache --upgrade busybox busybox-binsh libcrypto3 libssl3 ssl_client krb5-libs sqlite-libs=3.54.1-r0 zlib=1.4-r0
+# pgAdmin runs in its prebuilt virtual environment. The global installer
+# and its vendored packages are unnecessary in this runtime image.
+RUN /usr/local/bin/python3 -m pip --isolated --disable-pip-version-check uninstall --yes pip
 USER 5050
 
 FROM redis/redisinsight:3.10.2@sha256:2c4684628233e6f3aee1d8279b54cd19f420afb64b8ce6d9cc477919c234373d AS redis-insight
