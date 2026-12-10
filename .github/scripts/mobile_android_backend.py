@@ -1,5 +1,6 @@
 """Run the Android emulator smoke against a disposable generated backend."""
 
+from contextlib import suppress
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -109,18 +110,23 @@ def android_journey(app, tls):
         completed = False
         try:
             reverse(adb, "--no-rebind", port, port)
+            reverse_installed = True
             mappings = reverse(adb, "--list").splitlines()
             native_linux.need(
                 any(mapping.split()[-2:] == [port, port] for mapping in mappings),
                 "Android reverse mapping could not be verified",
             )
-            reverse_installed = True
             try:
                 subprocess.run(
                     [sys.executable, "-u", smoke], env=env,
                     capture_output=True, check=True, timeout=360,
                 )
             except subprocess.TimeoutExpired:
+                with suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(
+                        ["adb", "-s", serial, "shell", "rm", "-f", "/sdcard/mobile-acceptance.xml"],
+                        capture_output=True, check=False, timeout=15,
+                    )
                 raise RuntimeError("Android backend smoke timed out") from None
             except (OSError, subprocess.CalledProcessError):
                 raise RuntimeError("Android backend smoke failed") from None
