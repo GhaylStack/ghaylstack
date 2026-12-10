@@ -129,10 +129,11 @@ def test(feed, version, root):
         # Real launcher, unreachable local Docker endpoint. No certificate or service changes.
         env.pop("DOCKER_CONTEXT", None)
         env["DOCKER_HOST"] = "npipe:////./pipe/ghayl-consumer-unavailable"
-        run("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
+        powershell = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        run(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
             "-CheckOnly", failure=True, contains="Cannot reach Docker")
         env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
-        run("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
+        run(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", app / "run-local.ps1",
             "-CheckOnly", failure=True, contains="dotnet.exe was not found")
     print("PASS local package installation, scaffold variants, project selection and live port collision")
 

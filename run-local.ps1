@@ -10,6 +10,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# When a native tool starts Windows PowerShell from pwsh, the inherited module
+# path can point at incompatible Core modules. Prefer this host's built-ins.
+$env:PSModulePath = (Join-Path $PSHOME 'Modules') + ';' + $env:PSModulePath
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Stop-Startup([string]$english, [string]$arabic) {

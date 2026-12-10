@@ -99,8 +99,9 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings>
         foreach (string argument in arguments) start.ArgumentList.Add(argument);
         string command = start.FileName + " " + string.Join(" ", arguments.Select(a => a.Contains(' ', StringComparison.Ordinal) ? $"\"{a}\"" : a));
 
-        AnsiConsole.WriteLine($"Project: {root}");
-        AnsiConsole.WriteLine($"Start: {command}");
+        // Keep redirected paths and the copyable command intact at narrow console widths.
+        Console.WriteLine($"Project: {root}");
+        Console.WriteLine($"Start: {command}");
         if (dryRun) return 0;
 
         if (!aspire)
@@ -157,7 +158,8 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings>
         // Only the numeric port enters the diagnostic command. Never print process command lines.
         var unix = OperatingSystem.IsLinux() ? ("ss", $"-Hltnp sport = :{port}") : ("lsof", $"-nP -iTCP:{port} -sTCP:LISTEN");
         (string tool, string arguments) = OperatingSystem.IsWindows()
-            ? ("powershell.exe", $"-NoProfile -Command \"Get-NetTCPConnection -State Listen -LocalPort {port} | ForEach-Object {{ Get-Process -Id $_.OwningProcess }} | Select-Object Id,ProcessName\"")
+            ? ("powershell.exe", "-NoProfile -Command \"$env:PSModulePath = (Join-Path $PSHOME 'Modules') + ';' + $env:PSModulePath; " +
+                $"Get-NetTCPConnection -State Listen -LocalPort {port} | ForEach-Object {{ Get-Process -Id $_.OwningProcess }} | Select-Object Id,ProcessName\"")
             : unix;
         var (ok, owners) = await ProcessRunner.CaptureAsync(tool, arguments, cancellationToken).ConfigureAwait(false);
         AnsiConsole.WriteLine(ok && owners.Length > 0 ? owners : $"Check permissions and inspect the listener with {tool}.");
