@@ -43,7 +43,7 @@ const config: ExpoConfig = {
         dark: { backgroundColor: "#0F172A" },
       },
     ],
-    ["expo-localization", { supportedLocales: ["ar", "en", "pt"] }],
+    ["expo-localization", { supportedLocales: ["ar", "en"] }],
     [
       "expo-image-picker",
       { cameraPermission: false, microphonePermission: false },
