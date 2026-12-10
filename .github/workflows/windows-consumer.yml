@@ -44,7 +44,7 @@ jobs:
       - name: Set up supported Node.js LTS
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.23.5'
+          node-version: '22.24.0'
 
       - name: Install g CLI from PUBLIC NuGet.org, not from this checkout
         shell: pwsh
