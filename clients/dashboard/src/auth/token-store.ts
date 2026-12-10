@@ -23,10 +23,19 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
+function readTokenValue(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    // A browser policy can disable storage. Treat the session as signed out.
+    return null;
+  }
+}
+
 export const tokenStore = {
-  getAccessToken: () => localStorage.getItem(ACCESS_KEY),
-  getRefreshToken: () => localStorage.getItem(REFRESH_KEY),
-  getTenant: () => localStorage.getItem(TENANT_KEY),
+  getAccessToken: () => readTokenValue(ACCESS_KEY),
+  getRefreshToken: () => readTokenValue(REFRESH_KEY),
+  getTenant: () => readTokenValue(TENANT_KEY),
 
   /**
    * Permissions are fetched separately from the JWT (the token only carries
@@ -135,7 +144,7 @@ export const tokenStore = {
     return true;
   },
 
-  hasImpersonationStash: () => localStorage.getItem(STASH_ACCESS_KEY) !== null,
+  hasImpersonationStash: () => readTokenValue(STASH_ACCESS_KEY) !== null,
 
   subscribe(listener: Listener) {
     listeners.add(listener);
