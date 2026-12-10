@@ -24,7 +24,7 @@ New ordinary access tokens carry a signed session identifier. Each new bearer au
 
 Previously issued unbound access tokens remain usable until their own expiry plus validation skew (two minutes by default). A valid older refresh credential gains a binding on successful rotation. Keep refresh credentials opaque. New values have an authenticated version prefix so that a missing modern session fails closed. Upgrade all API replicas before counting down this window from the last old issuer, allowing for the longest configured lifetime. Rolling back to older validators restores the old behavior. For an immediate cutover, plan an explicit credential invalidation and reauthentication window. Signing out locally alone cannot invalidate copies.
 
-Revocation affects subsequent authenticated requests and client calls on the application hub. An already running request can finish. Idle SignalR subscribers and existing event streams can continue receiving data until disconnected. For urgent containment close those connections across replicas and verify fresh authentication. A browser can still display cached content until its next authentication check.
+Revocation affects subsequent authenticated requests and client calls on the application hub. An already running request can finish. The application hub closes a connection at authentication expiry, subject to the server check interval. An idle subscriber can still receive data between revocation and disconnect. Existing event streams can continue until disconnected. For urgent containment close those connections across replicas and verify fresh authentication. A browser can still display cached content until its next authentication check.
 
 ## Choosing a namespace
 
@@ -69,7 +69,7 @@ Restore into fresh volumes. Compare migration history and counts plus membership
 
 تظل الرموز القديمة غير المرتبطة بجلسة صالحة حتى انتهاء مدتها ومهلة تفاوت الساعة، وهي دقيقتان افتراضيًا. يربط التجديد الناجح الجلسة بالرمز الجديد. مرّر رمز التجديد كما هو دون تفسيره. تتضمن قيمته الجديدة بادئة إصدار يشملها التحقق، لذلك يرفض الخادم التجديد إذا فُقد سجل الجلسة الجديدة. احسب المهلة وفق أطول مدة مضبوطة بعد ترقية آخر نسخة تصدر رموزًا قديمة. يعيد التراجع إلى خادم أقدم سلوك التحقق السابق. يتطلب الانتقال الفوري خطة لإبطال بيانات الاعتماد وإعادة تسجيل الدخول.
 
-يسري الإلغاء على الطلبات اللاحقة واستدعاءات العميل الجديدة عبر SignalR. قد تكتمل الطلبات الجارية وتستمر الاتصالات الخاملة وتدفّقات الأحداث في تلقّي البيانات حتى قطعها. عند الحاجة إلى احتواء فوري، أغلق هذه الاتصالات على جميع النسخ وتحقق من رفض المصادقة مجددًا. قد يظل المحتوى المخزّن ظاهرًا إلى حين التحقق التالي.
+يسري الإلغاء على الطلبات اللاحقة واستدعاءات العميل الجديدة عبر SignalR. قد تكتمل الطلبات الجارية. يغلق خادم SignalR الاتصال عند انتهاء صلاحية المصادقة وفق دورية الفحص. قد يظل المشترك الخامل يتلقّى البيانات بين الإلغاء وقطع الاتصال. وقد تستمر تدفّقات الأحداث القائمة حتى قطعها. عند الحاجة إلى احتواء فوري، أغلق هذه الاتصالات على جميع النسخ وتحقق من رفض المصادقة مجددًا. قد يظل المحتوى المخزّن ظاهرًا إلى حين التحقق التالي.
 
 ### الانتقال والتراجع
 

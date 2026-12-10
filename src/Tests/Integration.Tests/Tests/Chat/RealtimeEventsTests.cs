@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.IdentityModel.Tokens.Jwt;
 using GhaylStack.Framework.Shared.Constants;
+using GhaylStack.Modules.Identity.Contracts.Services;
+using Microsoft.Extensions.DependencyInjection;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using Integration.Tests.Infrastructure;
 using Integration.Tests.Infrastructure.Extensions;
@@ -127,22 +129,7 @@ public sealed class RealtimeEventsTests
             .Single(c => c.Type == ClaimConstants.SessionId).Value;
         using var client = await _auth.CreateRootAdminClientAsync();
         var channel = await CreateChannelAsync(client, UniqueName("BoundSocket"));
-        await using var hub = new HubConnectionBuilder()
-            .WithUrl($"http://localhost{HubPath}", options =>
-            {
-                options.SkipNegotiation = true;
-                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
-                options.WebSocketFactory = async (context, ct) =>
-                {
-                    var socket = _factory.Server.CreateWebSocketClient();
-                    socket.ConfigureRequest = request =>
-                    {
-                        request.Headers.Authorization = $"Bearer {token.AccessToken}";
-                        request.Headers["tenant"] = TestConstants.RootTenantId;
-                    };
-                    return await socket.ConnectAsync(context.Uri, ct);
-                };
-            }).Build();
+        await using var hub = CreateSocket(token.AccessToken);
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         hub.Closed += _ =>
         {
@@ -158,6 +145,50 @@ public sealed class RealtimeEventsTests
         failure.ShouldNotBeOfType<TimeoutException>();
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
+
+    [Fact]
+    public async Task Idle_socket_closes_when_its_authentication_ticket_expires()
+    {
+        var login = await _auth.GetRootAdminTokenAsync();
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken);
+        var claims = jwt.Claims.Where(c => c.Type is not ("exp" or "iss" or "aud"));
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issued = await scope.ServiceProvider.GetRequiredService<ITokenService>()
+            .IssueAccessOnlyAsync(jwt.Subject, claims, TimeSpan.FromSeconds(15));
+        await using var hub = CreateSocket(issued.AccessToken);
+        var closed = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.Closed += _ =>
+        {
+            closed.TrySetResult(DateTime.UtcNow);
+            return Task.CompletedTask;
+        };
+        await hub.StartAsync();
+        hub.State.ShouldBe(HubConnectionState.Connected);
+        var expiry = new JwtSecurityTokenHandler().ReadJwtToken(issued.AccessToken).ValidTo;
+        DateTime.UtcNow.ShouldBeLessThan(expiry);
+
+        // No client method or explicit disconnect triggers the close.
+        var disconnected = await closed.Task.WaitAsync(TimeSpan.FromSeconds(45));
+        disconnected.ShouldBeGreaterThanOrEqualTo(expiry);
+    }
+
+    private HubConnection CreateSocket(string accessToken) =>
+        new HubConnectionBuilder()
+            .WithUrl($"http://localhost{HubPath}", options =>
+            {
+                options.SkipNegotiation = true;
+                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+                options.WebSocketFactory = async (context, ct) =>
+                {
+                    var socket = _factory.Server.CreateWebSocketClient();
+                    socket.ConfigureRequest = request =>
+                    {
+                        request.Headers.Authorization = $"Bearer {accessToken}";
+                        request.Headers["tenant"] = TestConstants.RootTenantId;
+                    };
+                    return await socket.ConnectAsync(context.Uri, ct);
+                };
+            }).Build();
 
     private static string UniqueName(string prefix) =>
         $"chat-rt-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
