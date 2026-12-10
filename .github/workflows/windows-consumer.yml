@@ -1,8 +1,7 @@
 name: Windows consumer acceptance
 
-# Independent, real Windows validation of the packages published on NuGet.org.
-# This job checks out NO repository code: it recreates the consumer experience
-# using only the public GhaylStack.CLI and StarterKit version 1.0.2.
+# First verify the immutable public packages before checking out the candidate.
+# Then compile the exact starter generated from the separate local candidate feed.
 on:
   pull_request:
     branches: [main]
@@ -10,6 +9,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/windows-consumer.yml'
+      - '.github/scripts/pack-candidate.ps1'
       - '.github/workflows/template-smoke.yml'
       - 'templates/**'
       - '.template.config/**'
@@ -84,13 +84,24 @@ jobs:
           }
           Write-Host 'Windows consumer project created from NuGet in a spaced path.'
 
-      - name: Compile the fresh Windows .NET 11 project
+      - name: Compile the public v1.0.2 project and report its known advisories
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $solution = Join-Path $env:GHAYL_CONSUMER_PROJECT 'src/WindowsSmoke.slnx'
-          dotnet build "$solution" -c Release -warnaserror
-          if ($LASTEXITCODE -ne 0) { throw 'Windows generated backend did not compile.' }
+          # Keep historical audit findings visible. Treat only the two advisories
+          # already known in the immutable v1.0.2 dependency graph as expected.
+          $build = @(& dotnet build "$solution" -c Release -warnaserror '-warnnotaserror:NU1902,NU1903' `
+            '-p:WarningsNotAsErrors=NU1902%3BNU1903' 2>&1)
+          $code = $LASTEXITCODE
+          $build | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) { throw 'Public v1.0.2 backend did not compile.' }
+          $unexpected = $build | Where-Object {
+            $_ -match '\bwarning NU190[23]\b' -and
+            $_ -notmatch '\bNU1902\b.*\b(?:Microsoft\.AspNetCore\.Identity\.EntityFrameworkCore|Microsoft\.Extensions\.Identity\.Core)\b.*11\.0\.0.*GHSA-47j5-f64q-w7xc' -and
+            $_ -notmatch '\bNU1903\b.*\bMicrosoft\.Bcl\.Cryptography\b.*11\.0\.0.*GHSA-jhxf-6qff-p2jg'
+          }
+          if ($unexpected) { throw 'The public build reported a new audit finding.' }
 
       - name: Install and build both generated React apps on Windows
         shell: pwsh
@@ -145,3 +156,22 @@ jobs:
           # A deliberately rejected Docker preflight was already asserted above;
           # clear only that EXPECTED nonzero status after recording the result.
           $global:LASTEXITCODE = 0
+
+      - name: Checkout the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up the candidate SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Generate and audit-build from the isolated Windows candidate feed
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'candidate-windows-feed'
+          & .github/scripts/pack-candidate.ps1 -Feed $feed -Version 1.1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python src/Tools/CLI/consumer.py $feed 1.1.0 --build-generated

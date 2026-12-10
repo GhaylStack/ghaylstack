@@ -158,7 +158,7 @@ jobs:
             jq -e '.defaultLanguage == "en-US"' config.json
           }
           check
-          if curl -fsS http://localhost:8080/config.json.template | grep -qF '${FSH_API_URL}'; then
+          if docker exec smoke test -e /usr/share/nginx/html/config.json.template; then
             echo "::error::config.json.template is served from the web root"
             exit 1
           fi
@@ -171,8 +171,8 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name tuned -p 8081:80 \
-            -e FSH_API_URL=http://api.example.test -e FSH_DASHBOARD_URL=http://app.example.test \
-            -e FSH_INACTIVITY_IDLE_MS=300000 -e FSH_INACTIVITY_WARNING_MS=30000 "$IMAGE"
+            -e GHAYL_API_URL=http://api.example.test -e GHAYL_DASHBOARD_URL=http://app.example.test \
+            -e GHAYL_INACTIVITY_IDLE_MS=300000 -e GHAYL_INACTIVITY_WARNING_MS=30000 "$IMAGE"
           for _ in $(seq 1 20); do
             curl -fsS http://localhost:8081/config.json -o tuned.json && break
             sleep 1
@@ -186,7 +186,10 @@ jobs:
               echo "::error::FSH_INACTIVITY_IDLE_MS='$bad' was accepted"
               exit 1
             fi
-            grep -q "FSH_INACTIVITY_IDLE_MS must be a positive integer" bad.err
+            if ! grep -qF 'GHAYL_INACTIVITY_IDLE_MS must be a positive integer' bad.err; then
+              cat bad.err >&2
+              exit 1
+            fi
           done
 
       - name: Container logs

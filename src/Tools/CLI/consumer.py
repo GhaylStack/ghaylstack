@@ -32,7 +32,7 @@ def package(feed, name, version):
     return path
 
 
-def test(feed, version, root):
+def test(feed, version, root, build_generated=False):
     cli = package(feed, "GhaylStack.CLI", version)
     template = package(feed, "GhaylStack.NET.StarterKit", version)
     config = ET.Element("configuration")
@@ -128,6 +128,13 @@ def test(feed, version, root):
                 for p in inventories[name] if not p.startswith("clients/mobile/")}
 
     require(normalized("Trial.One") == normalized("Trial.Two"), "Default inventories differ outside mobile")
+
+    if build_generated:
+        app = root / "Custom folder"
+        solution = app / "src/Trial.One.slnx"
+        run("dotnet", "restore", solution, "--source", "https://api.nuget.org/v3/index.json",
+            "-warnaserror", cwd=app)
+        run("dotnet", "build", solution, "-c", "Release", "--no-restore", "-warnaserror", cwd=app)
     run(g, "new", "Trial.One", "-o", "Custom folder", failure=True, contains="not empty")
     app = root / "Custom folder"
     extra = app / "src/Host/Extra.AppHost"
@@ -167,6 +174,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("feed", type=Path)
     parser.add_argument("version")
+    parser.add_argument("--build-generated", action="store_true",
+                        help="Audit restore and compile the default generated solution")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="g-test-") as directory:
-        test(args.feed.resolve(), args.version, Path(directory))
+        test(args.feed.resolve(), args.version, Path(directory), args.build_generated)

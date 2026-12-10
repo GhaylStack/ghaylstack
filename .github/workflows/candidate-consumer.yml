@@ -9,20 +9,17 @@ permissions:
 
 jobs:
   candidate:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
-      CANDIDATE: 1.1.0-local.${{ github.run_id }}
+      CANDIDATE: '1.1.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -34,11 +31,6 @@ jobs:
         shell: pwsh
         run: |
           $feed = Join-Path $env:RUNNER_TEMP candidate
-          git rev-parse HEAD
-          python templates/manifest.py --check
+          & .github/scripts/pack-candidate.ps1 -Feed $feed -Version $env:CANDIDATE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($project in @('src/Tools/CLI/GhaylStack.CLI.csproj', 'templates/GhaylStack.NET.StarterKit.csproj')) {
-            dotnet pack $project -c Release -warnaserror -p:Version=$env:CANDIDATE -p:PackageVersion=$env:CANDIDATE -o $feed
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
           python src/Tools/CLI/consumer.py $feed $env:CANDIDATE
