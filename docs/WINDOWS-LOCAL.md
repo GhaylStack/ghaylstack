@@ -100,7 +100,12 @@ Use the .NET 11 SDK and a local Docker Engine with Linux containers. Install the
 
 على Linux شغّل الأوامر التالية من مجلد مشروع Aspire بعد تثبيت أدوات التطوير والمحرك المحلي. تجاوز أمري npm إذا استبعدت الواجهات. راجع شهادة التطوير قبل تسجيل الدخول. لم نتحقق بعد من تشغيل محرك مستقل داخل WSL2.
 
+Select Docker for this shell, especially on hosts that also have rootless Podman installed. Automatic runtime discovery can start a persistent Podman namespace helper that outlives the AppHost. Leave an existing shared helper alone.
+
+حدّد Docker في جلسة الطرفية الحالية، خصوصًا عند وجود Podman أيضًا. قد يبدأ الاكتشاف التلقائي عملية تابعة لـ Podman تستمر بعد إغلاق التطبيق. اترك أي عملية مشتركة قائمة دون تغيير.
+
 ```sh
+export ASPIRE_CONTAINER_RUNTIME=docker
 docker info --format '{{.OSType}}'
 docker compose version
 dotnet dev-certs https --check
