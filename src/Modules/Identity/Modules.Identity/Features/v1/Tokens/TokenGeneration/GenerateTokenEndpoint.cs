@@ -73,7 +73,7 @@ public static class GenerateTokenEndpoint
     internal static bool HasAmbiguousApp(string? modern, string? legacy)
     {
         // ASP.NET joins repeated header fields with commas when binding a string.
-        if (modern?.Contains(',') == true || legacy?.Contains(',') == true)
+        if (modern?.Contains(',', StringComparison.Ordinal) == true || legacy?.Contains(',', StringComparison.Ordinal) == true)
         {
             return true;
         }
