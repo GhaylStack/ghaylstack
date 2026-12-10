@@ -15,7 +15,7 @@ jobs:
   native-engine:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'r3/v1.1.0-integration' &&
+      (github.head_ref == 'r3/v1.1.0-integration' || github.head_ref == 'r3/v1.1.0-integrated-review') &&
       github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 75
