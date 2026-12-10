@@ -72,6 +72,7 @@ def test(feed, version, root):
     run(g, "run", "missing", "--dry-run", failure=True, contains="does not exist")
     run(g, "run", "--dry-run", failure=True, contains="Not a generated")
     keys = []
+    apphost_ids = set()
     inventories = {}
     for name, folder, aspire, web, mobile in [
         ("Trial.One", "Custom folder", True, True, False),
@@ -97,6 +98,11 @@ def test(feed, version, root):
         match = re.search(r'"SigningKey"\s*:\s*"([^"]+)"', settings.read_text(encoding="utf-8-sig"))
         require(match and match[1] not in keys and "dev-only" not in match[1], "Expected unique signing key")
         keys.append(match[1])
+        if aspire:
+            project = app / f"src/Host/{name}.AppHost/{name}.AppHost.csproj"
+            secrets_id = ET.parse(project).findtext(".//UserSecretsId", "").strip().casefold()
+            require(secrets_id and secrets_id not in apphost_ids, "Expected a distinct AppHost UserSecretsId")
+            apphost_ids.add(secrets_id)
         expected = "run-local.ps1" if aspire and os.name == "nt" else name + (".AppHost.csproj" if aspire else ".Api.csproj")
         run(g, "run", folder, "--dry-run", contains=expected)
         run(g, "run", "--dry-run", cwd=app, contains=expected)
