@@ -20,7 +20,7 @@ The first run installs the project template from NuGet if needed. After `g new F
 | `g new MyApp --dry-run` | Preview the options |
 | `g update` | Update the tool and template |
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified.
+An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. At revision `e964163`, the [iOS Simulator check](https://github.com/GhaylStack/ghaylstack/actions/runs/48620265445/job/149441579681) reached the English sign-in screen. Authenticated iOS workflows and physical devices still need verification.
 
 Run only trusted projects. Quote paths with spaces. On Linux, install Docker Engine and prepare the web clients with npm before starting Aspire. Projects generated without Aspire require separately configured services and migrations. See `docs/WINDOWS-LOCAL.md` in the source for both launch paths.
 

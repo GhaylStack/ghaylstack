@@ -25,7 +25,7 @@
 
 <p align="center"><a href="branding/showcase/operator-ar.webp">لوحة الإدارة بالعربية</a> · <a href="branding/showcase/brand-light.webp">المظهر الفاتح</a> · <a href="branding/showcase/brand-dark.webp">المظهر الداكن</a> · <a href="branding/showcase/android.gif">تسجيل محاكي Android</a></p>
 
-تُستخدم واجهة **Admin** لإدارة المنصة والمؤسسات، بينما تمثّل **Dashboard** مساحة عمل كل مؤسسة. تطبيق الهاتف الاختياري المبني على React Native وExpo **تجريبي**. التسجيل المعروض من نسخة سابقة على محاكي Android، ولم يُتحقّق من التشغيل على جهاز iOS أو محاكيه. [دليل الهاتف والقيود](clients/mobile/README.md).
+تُستخدم واجهة **Admin** لإدارة المنصة والمؤسسات، بينما تمثّل **Dashboard** مساحة عمل كل مؤسسة. تطبيق الهاتف الاختياري المبني على React Native وExpo **تجريبي**. التسجيل المعروض من نسخة سابقة على محاكي Android، ووصل محاكي iOS في المراجعة `e964163` إلى شاشة الدخول بالإنجليزية. تبقى تجربة الأجهزة الفعلية ومسارات iOS بعد الدخول قيد التحقق. [دليل الهاتف والقيود](clients/mobile/README.md).
 
 ## ماذا يمكنك بناءه؟
 
@@ -58,14 +58,24 @@
 
 يستخدم التشغيل السريع على Windows حزمة ‎.NET 11 SDK وNode.js بإصدار 22.13 أو أحدث مع npm، وDocker Desktop بحاويات Linux عندما يسمح ترخيصه بالاستخدام. أنشئ مشروعًا باستخدام [أداة غَيْل المنشورة على NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2).
 
+نفّذ هذه الخطوات في ملف مستخدم جديد لتثبيت النسخة المحددة. قد تستخدم الأداة قالبًا محليًا أو أحدث إذا كان مثبتًا مسبقًا. تحقّق قبل إنشاء المشروع من أن القالب الوحيد لغيل في القائمة هو GhaylStack.NET.StarterKit بالإصدار 1.0.2.
+
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.0.2
+if ($LASTEXITCODE) { throw "GhaylStack.CLI 1.0.2" }
+dotnet new install GhaylStack.NET.StarterKit@1.0.2
+if ($LASTEXITCODE) { throw "GhaylStack.NET.StarterKit 1.0.2" }
+dotnet new uninstall
+~~~
+
+~~~powershell
 g new MyCompany
+if ($LASTEXITCODE) { throw "MyCompany" }
 cd MyCompany
 .\run-local.cmd
 ~~~
 
-لإيقاف Aspire، اضغط **Ctrl+C** في نافذة المشغّل. يثبّت الأمر `g` قالب المشاريع المطابق عند الحاجة. يفحص مشغّل Windows المتطلبات، ويثبّت تبعيات الويب الناقصة، ثم يشغّل Aspire. للاطلاع على الأخطاء الشائعة افتح [دليل Windows](docs/WINDOWS-LOCAL.md)، أو اتبع [دليل البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/).
+لإيقاف Aspire، اضغط **Ctrl+C** في نافذة المشغّل. يفحص مشغّل Windows المتطلبات، ويثبّت تبعيات الويب الناقصة، ثم يشغّل Aspire. للاطلاع على الأخطاء الشائعة افتح [دليل Windows](docs/WINDOWS-LOCAL.md)، أو اتبع [دليل البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/).
 
 <details>
 <summary>خيارات أخرى: تثبيت القالب فقط أو التحديث أو التثبيت دون اتصال مباشر</summary>

@@ -25,7 +25,7 @@ GhaylStack is a free, open-source .NET 11 platform with modular services, organi
 
 <p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/operator-ar.webp">Arabic admin preview</a> · <a href="branding/showcase/android.gif">Android emulator recording</a></p>
 
-**Admin** manages the platform and tenants; **Dashboard** is each organization's workspace. The optional React Native / Expo mobile client is **experimental**. The Android recording is from an earlier emulator build; iOS device and simulator acceptance has not been verified. [Mobile setup and limitations](clients/mobile/README.md).
+**Admin** manages the platform and tenants; **Dashboard** is each organization's workspace. The optional React Native / Expo mobile client is **experimental**. The Android recording is from an earlier emulator build. At revision `e964163`, the iOS Simulator reached the English sign-in screen. Physical devices and authenticated iOS workflows still need verification. [Mobile setup and limitations](clients/mobile/README.md).
 
 ## What you can build
 
@@ -58,14 +58,24 @@ Admin and Dashboard use the shared ASP.NET Core 11 API with tenant isolation and
 
 The Windows quick start uses the .NET 11 SDK, Node.js 22.13+ with npm and Docker Desktop in Linux-container mode where its license permits use. Create a project with the [published Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2).
 
+Use a fresh user profile for this pinned installation. The public CLI can reuse a newer or local template already installed in an existing profile. Confirm that the inventory lists only GhaylStack.NET.StarterKit 1.0.2 for GhaylStack before creating the project.
+
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.0.2
+if ($LASTEXITCODE) { throw "GhaylStack.CLI 1.0.2" }
+dotnet new install GhaylStack.NET.StarterKit@1.0.2
+if ($LASTEXITCODE) { throw "GhaylStack.NET.StarterKit 1.0.2" }
+dotnet new uninstall
+~~~
+
+~~~powershell
 g new MyCompany
+if ($LASTEXITCODE) { throw "MyCompany" }
 cd MyCompany
 .\run-local.cmd
 ~~~
 
-Press **Ctrl+C** in the launcher terminal to stop Aspire. The `g` command installs the matching starter template if needed. The Windows launcher checks prerequisites, installs missing web dependencies and starts Aspire. Follow the [Windows setup guide](docs/WINDOWS-LOCAL.md) for troubleshooting, or use the [online quick start](https://ghaylstack.github.io/docs/en/quickstart/).
+Press **Ctrl+C** in the launcher terminal to stop Aspire. The Windows launcher checks prerequisites, installs missing web dependencies and starts Aspire. Follow the [Windows setup guide](docs/WINDOWS-LOCAL.md) for troubleshooting, or use the [online quick start](https://ghaylstack.github.io/docs/en/quickstart/).
 
 <details>
 <summary>Other installation options: template only, update, or offline</summary>
