@@ -1,5 +1,5 @@
 import { tokenStore } from "@/auth/token-store";
-import i18n, { changeLanguage, SUPPORTED } from "@/i18n";
+import i18n, { changeLanguage, supportedLanguage } from "@/i18n";
 
 /**
  * Cross-app impersonation handoff. The admin app issues an impersonation
@@ -27,7 +27,7 @@ export async function installImpersonationFromHash(): Promise<void> {
   const params = new URLSearchParams(hash.slice("#impersonate?".length));
   const token = params.get("token");
   const tenant = params.get("tenant");
-  const locale = params.get("locale");
+  const locale = supportedLanguage(params.get("locale"));
   if (!token) {
     // Malformed handoff — strip the hash and let the normal sign-in flow
     // take over rather than getting stuck.
@@ -52,7 +52,7 @@ export async function installImpersonationFromHash(): Promise<void> {
   // Unsupported or absent tags are ignored, leaving normal detection in place.
   // main.tsx awaits this before the first render, so a catalog that fails to load must not throw
   // out of it: the session still starts, in the language normal detection picked.
-  if (locale && (SUPPORTED as readonly string[]).includes(locale) && i18n.resolvedLanguage !== locale) {
+  if (locale && i18n.resolvedLanguage !== locale) {
     try {
       await changeLanguage(locale);
     } catch (error) {

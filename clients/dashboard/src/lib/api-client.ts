@@ -1,5 +1,5 @@
 import { env } from "@/env";
-import i18n from "@/i18n";
+import { activeLanguage, supportedLanguage } from "@/i18n";
 import { tokenStore } from "@/auth/token-store";
 import { decodeJwt } from "@/auth/jwt";
 
@@ -147,6 +147,7 @@ async function runRefresh() {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "Accept-Language": activeLanguage(),
       ...(tenant ? { tenant } : {}),
     },
     body: JSON.stringify({ token: accessToken, refreshToken }),
@@ -226,9 +227,7 @@ export async function apiFetch<T = unknown>(
   // Tell the backend which culture to localize responses in. The active UI
   // locale drives it; the backend resolution chain still falls through to its
   // own default for anything unsupported.
-  if (!mergedHeaders.has("Accept-Language")) {
-    mergedHeaders.set("Accept-Language", i18n.resolvedLanguage || "en-US");
-  }
+  mergedHeaders.set("Accept-Language", supportedLanguage(mergedHeaders.get("Accept-Language")) ?? activeLanguage());
 
   const url = path.startsWith("http") ? path : `${env.apiBase}${path}`;
   const initialTimer = withTimeout({ ...rest, headers: mergedHeaders }, timeoutMs, signal);

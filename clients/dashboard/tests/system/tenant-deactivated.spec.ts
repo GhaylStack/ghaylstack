@@ -7,7 +7,7 @@
 // error banner under a half-loaded dashboard.
 //
 // The detector keys off the ProblemDetails `code`: `detail` is localized under the
-// request's Accept-Language, so a pt-BR reader would otherwise stay stuck on failing
+// request's Accept-Language, so an ar-OM reader would otherwise stay stuck on failing
 // screens. The English detail is still accepted as a fallback, because `code` only
 // reaches the wire once the localized-errors slice ships on the API.
 
@@ -38,22 +38,22 @@ test.describe("tenant deactivated mid-session", () => {
   });
 
   // The regression this guards: the detector used to match the English detail
-  // text. Under pt-BR the server localizes that prose, so a text match fails and
+  // text. Under ar-OM the server localizes that prose, so a text match fails and
   // the user is left on a dead screen. The code is culture-independent.
   test("routes on a localized 403 — detection does not depend on the detail prose", async ({
     page,
   }) => {
     await mockProblemDetails(page, "**/api/v1/catalog/products**", 403, {
       title: "Proibido",
-      detail: "Esta organização foi desativada. Entre em contato com o administrador.",
+      detail: "تم تعطيل هذه المؤسسة. تواصل مع مسؤول النظام.",
       code: TENANT_DEACTIVATED_CODE,
     });
 
-    await page.goto("/?culture=pt-BR");
-    await page.goto("/catalog/products?culture=pt-BR");
+    await page.goto("/?culture=ar-OM");
+    await page.goto("/catalog/products?culture=ar-OM");
 
     await expect(page).toHaveURL(/\/tenant-deactivated/);
-    await expect(page.getByRole("heading", { name: /organização desativada/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /تم تعطيل المؤسسة/i })).toBeVisible();
   });
 
   // An unrelated 403 (a permission denial) must NOT hijack the app into the

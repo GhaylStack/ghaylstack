@@ -7,7 +7,19 @@ import enAuth from "@/locales/en-US/auth.json";
 import enNotifications from "@/locales/en-US/notifications.json";
 
 // Canonical tags: specific (what the switcher offers, User.Locale persists, the claim carries).
-export const SUPPORTED = ["en-US", "pt-BR", "ar-OM"] as const;
+export const SUPPORTED = ["ar-OM", "en-US"] as const;
+
+export function supportedLanguage(tag?: string | null): (typeof SUPPORTED)[number] | undefined {
+  if (typeof tag !== "string") return undefined;
+  const language = tag.trim().toLowerCase().match(/^(ar|en)(?:-[a-z0-9]{1,8})*$/)?.[1];
+  if (language === "ar") return "ar-OM";
+  if (language === "en") return "en-US";
+  return undefined;
+}
+
+export function activeLanguage() {
+  return supportedLanguage(i18n.resolvedLanguage) ?? "en-US";
+}
 
 type Catalog = Record<string, string>;
 
@@ -25,8 +37,7 @@ const eagerCatalogs = {
 //
 // To add a namespace: add its en-US JSON here (or to eagerCatalogs when the shell uses it) and
 // list it on the routes that use it. `resources`, the namespace list and the t() key types all
-// derive from these two maps. Its pt-BR file (optional) is picked up by src/locales/pt-BR.ts; a
-// namespace or key pt-BR lacks renders in English through fallbackChain.
+// derive from these two maps. Keep the matching Arabic catalog in src/locales/ar-OM.
 const lazyCatalogs = {
   settings: () => import("@/locales/en-US/settings.json"),
   identity: () => import("@/locales/en-US/identity.json"),
@@ -87,7 +98,6 @@ export function loadNamespaces(namespaces: readonly LazyNamespace[]): Promise<vo
 const LAZY_LANGUAGES: Partial<
   Record<(typeof SUPPORTED)[number], () => Promise<{ default: Record<string, Catalog> }>>
 > = {
-  "pt-BR": () => import("@/locales/pt-BR"),
   "ar-OM": () => import("@/locales/ar-OM"),
 };
 const loadedLanguages = new Set<string>(["en-US"]);
@@ -111,7 +121,9 @@ let latestSwitch = 0;
 // detector's persisted choice moves. Resolves false when a later switch landed while this
 // catalog was loading: applying it now would undo the newer choice, and reporting its failure
 // would contradict the language the user now sees.
-export async function changeLanguage(lng: string): Promise<boolean> {
+export async function changeLanguage(tag: string): Promise<boolean> {
+  const lng = supportedLanguage(tag);
+  if (!lng) return false;
   const thisSwitch = ++latestSwitch;
   try {
     await loadLanguage(lng);
@@ -124,12 +136,6 @@ export async function changeLanguage(lng: string): Promise<boolean> {
   return true;
 }
 
-// i18next's nonExplicitSupportedLngs does NOT rewrite pt-PT->pt-BR. Normalize explicitly via
-// convertDetectedLanguage: map any variant onto a canonical tag by its language part.
-const CANON: Record<string, string> = { pt: "pt-BR", en: "en-US", ar: "ar-OM" };
-const toCanonical = (lng: string) =>
-  (SUPPORTED as readonly string[]).includes(lng) ? lng : (CANON[lng.split("-")[0]] ?? lng);
-
 // Keep the document's language and direction in step with the active locale. index.html ships a
 // static lang="en"; without this, a localized UI still declares itself English to screen
 // readers, browser translation and hyphenation. Registered once, before init, so it also fires
@@ -137,7 +143,7 @@ const toCanonical = (lng: string) =>
 // when a catalog failed to load, `lng` is still the requested one while the UI shows English.
 if (typeof document !== "undefined") {
   i18n.on("languageChanged", () => {
-    const resolved = i18n.resolvedLanguage ?? "en-US";
+    const resolved = activeLanguage();
     document.documentElement.lang = resolved;
     document.documentElement.dir = i18n.dir(resolved);
   });
@@ -152,7 +158,7 @@ export async function initI18n(deploymentDefault: string) {
     .init({
       // Route catalogs are added later through loadNamespaces().
       resources: { "en-US": eagerCatalogs },
-      fallbackLng: fallbackChain(deploymentDefault, SUPPORTED),
+      fallbackLng: fallbackChain(supportedLanguage(deploymentDefault) ?? "en-US", SUPPORTED),
       supportedLngs: [...SUPPORTED],
       ns: NAMESPACES,
       defaultNS: "common",
@@ -170,12 +176,13 @@ export async function initI18n(deploymentDefault: string) {
         // NO cookie — localStorage only, under this app's own key. The detector's default is the
         // bare "i18nextLng", which both apps would claim on a shared origin and which collides with
         // any other i18next app deployed beside them; every other persisted value here is already
-        // namespaced the same way (fsh.<app>.*).
+        // scoped to this project and portal.
         order: ["querystring", "localStorage", "navigator"],
         caches: ["localStorage"],
         lookupLocalStorage: "GhaylStack.dashboard.lng",
         lookupQuerystring: "culture",
-        convertDetectedLanguage: toCanonical, // pt/pt-PT->pt-BR, en/en-GB->en-US
+        // Skip unsupported candidates so later detectors and the deployment default still apply.
+        convertDetectedLanguage: (tag) => supportedLanguage(tag) ?? "und",
       },
     });
 
@@ -186,7 +193,7 @@ export async function initI18n(deploymentDefault: string) {
   });
 
   // The detected (or deployment-default) language may be a lazy one: fetch it before the first
-  // render so a pt-BR user never sees English first. If the chunk fails, the app still boots and
+  // render so an Arabic reader never sees English first. If the chunk fails, the app still boots and
   // renders English through the fallback chain. i18next has already set (and the detector saved)
   // `language` to the requested tag; switching to en-US here would overwrite that saved choice,
   // so code that needs the language on screen reads resolvedLanguage, which stays en-US.
@@ -196,7 +203,7 @@ export async function initI18n(deploymentDefault: string) {
     console.warn(`[i18n] could not load the ${i18n.language} catalog; showing English.`, error);
   }
   if (typeof document !== "undefined") {
-    const resolved = i18n.resolvedLanguage ?? "en-US";
+    const resolved = activeLanguage();
     document.documentElement.lang = resolved;
     document.documentElement.dir = i18n.dir(resolved);
   }

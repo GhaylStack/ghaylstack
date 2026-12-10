@@ -10,7 +10,7 @@ async function configure(page: import("@playwright/test").Page) {
   await page.addInitScript(() => localStorage.setItem("fsh.font", "outfit"));
 }
 
-for (const locale of ["ar-OM", "en-US", "pt-BR"] as const) {
+for (const locale of ["ar-OM", "en-US"] as const) {
   test(`${locale}: centered login uses the shared type scale without a language picker`, async ({ page }) => {
     await configure(page);
     await page.setViewportSize({ width: 1440, height: 720 });

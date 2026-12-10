@@ -43,8 +43,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { getMyProfileWithETag, updateMyProfile } from "@/api/identity";
 import { refreshAccessToken } from "@/lib/api-client";
 import { formatNumber } from "@/lib/list-helpers";
-import i18n, { changeLanguage, SUPPORTED } from "@/i18n";
-import { env } from "@/env";
+import i18n, { changeLanguage, supportedLanguage, SUPPORTED } from "@/i18n";
 import { useAuth } from "@/auth/use-auth";
 import { useSseStatus } from "@/sse/sse-context";
 import { useTheme } from "@/components/theme/theme-provider";
@@ -128,12 +127,9 @@ function ThemeMenuItem({
   );
 }
 
-// Menu visibility is independent of supported catalogs and stored user locales.
-const MENU_LANGUAGES = ["ar-OM", "en-US", "pt-BR"] as const satisfies readonly (typeof SUPPORTED)[number][];
-
+// The switcher uses the same language list as detection and profile hydration.
 const LANGUAGE_LABEL_KEYS = {
   "en-US": "language.enUS",
-  "pt-BR": "language.ptBR",
   "ar-OM": "language.arOM",
 } as const satisfies Record<(typeof SUPPORTED)[number], ParseKeys<"common">>;
 
@@ -226,7 +222,7 @@ export function Topbar() {
   // before the new locale does, and re-hydrating from it would yank the language out from
   // under an explicit in-session choice, with no error and nothing for the user to act on.
   const languageChosenThisSession = useRef(false);
-  const persistedLocale = isImpersonating ? undefined : profile?.profile.locale;
+  const persistedLocale = isImpersonating ? undefined : supportedLanguage(profile?.profile.locale);
   useEffect(() => {
     if (languageChosenThisSession.current) return;
     if (persistedLocale && persistedLocale !== i18n.resolvedLanguage) {
@@ -489,7 +485,7 @@ export function Topbar() {
             {t("language")}
           </DropdownMenuLabel>
           <div className="px-1 pb-1">
-            {MENU_LANGUAGES.filter((tag) => tag !== "pt-BR" || env.showPortugueseLanguage).map((tag) => (
+            {SUPPORTED.map((tag) => (
               <LanguageMenuItem
                 key={tag}
                 label={t(LANGUAGE_LABEL_KEYS[tag])}

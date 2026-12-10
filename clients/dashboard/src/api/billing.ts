@@ -1,3 +1,4 @@
+import { activeLanguage } from "@/i18n";
 import type { ParseKeys } from "i18next";
 import { apiFetch, ApiRequestError } from "@/lib/api-client";
 import { INVOICE_STATUS_KEYS, statusKey } from "@/lib/status-keys";
@@ -157,7 +158,7 @@ export async function downloadInvoicePdf(id: string, invoiceNumber: string): Pro
     throw new ApiRequestError(401, "Not signed in");
   }
 
-  const headers = new Headers({ Authorization: `Bearer ${accessToken}` });
+  const headers = new Headers({ "Accept-Language": activeLanguage(), Authorization: `Bearer ${accessToken}` });
   const tenant = tokenStore.getTenant() ?? env.defaultTenant;
   if (tenant) headers.set("tenant", tenant);
 
