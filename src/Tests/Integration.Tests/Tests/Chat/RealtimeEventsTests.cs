@@ -137,8 +137,8 @@ public sealed class RealtimeEventsTests
                     var socket = _factory.Server.CreateWebSocketClient();
                     socket.ConfigureRequest = request =>
                     {
-                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.AccessToken);
-                        request.Headers.Add("tenant", TestConstants.RootTenantId);
+                        request.Headers.Authorization = $"Bearer {token.AccessToken}";
+                        request.Headers["tenant"] = TestConstants.RootTenantId;
                     };
                     return await socket.ConnectAsync(context.Uri, ct);
                 };
