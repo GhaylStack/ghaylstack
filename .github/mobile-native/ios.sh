@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+printf 'Host architecture: %s\n' "$(uname -m)"
 xcodebuild -version
 pod --version
 node node_modules/expo/bin/cli prebuild --no-install --platform ios
@@ -23,7 +24,8 @@ xcrun simctl bootstatus "$device" -b
 
 xcodebuild -workspace ios/GhaylStack.xcworkspace -scheme GhaylStack -configuration Release \
   -sdk iphonesimulator -destination "platform=iOS Simulator,id=$device" \
-  -derivedDataPath "$work/build" -jobs 2 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+  -derivedDataPath "$work/build" -jobs 2 ONLY_ACTIVE_ARCH=YES \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 
 app="$work/build/Build/Products/Release-iphonesimulator/GhaylStack.app"
 python3 - "$app/Info.plist" "$MOBILE_BUNDLE_ID" <<'PY'
