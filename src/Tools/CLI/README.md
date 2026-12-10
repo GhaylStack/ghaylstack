@@ -26,6 +26,10 @@ Run only trusted projects. Quote paths with spaces. On Linux, install Docker Eng
 
 Set `GHAYL_NO_UPDATE_CHECK=1` to skip the optional version lookup after creation. Template installation still uses configured NuGet sources when needed.
 
+Each new project keeps its development signing key in the API's ignored `appsettings.Development.local.json`. Keep that file and `deploy/docker/.env` private. When cloning a generated repository, provision fresh development credentials locally. Rotate any real keys that entered an older repository's history.
+
+يحفظ كل مشروع جديد مفتاح توقيع التطوير في ملف محلي تستثنيه Git. احمِ هذا الملف وملف `.env`، وأنشئ مفاتيح محلية عند استنساخ المشروع. استبدل أي مفتاح سبق إدراجه في سجل المستودع.
+
 لتشغيل مشروع موثوق من المجلد الأب، استخدم `g run MyCompany`. أضف `--dry-run` لمعاينة أمر التشغيل. راجع دليل التشغيل في المشروع لإعداد المحرك المحلي وواجهات الويب.
 
 If your shell already assigns `g` to another command, invoke the installed executable by its full path. The installer does not change shell aliases.

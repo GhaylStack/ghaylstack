@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Security.Cryptography;
+using System.Text.Json;
 using GhaylStack.CLI.Infrastructure;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -107,7 +108,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         }
 
         // 6. Generate per-project dev secrets + a ready-to-run docker-compose .env
-        GenerateDevSecrets(name, output);
+        if (!GenerateDevSecrets(name, output)) return 1;
         bool dockerEnvReady = GenerateDockerEnv(output);
 
         // 7. Install frontend dependencies (npm ci in both React apps)
@@ -268,7 +269,8 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
                 // unborn HEAD, regardless of the user's configured default-branch setting.
                 await ProcessRunner.RunAsync("git", "symbolic-ref HEAD refs/heads/main", output, showOutput: false, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
-                await ProcessRunner.RunAsync("git", "add -A", output, showOutput: false, cancellationToken: cancellationToken)
+                // Explicit exclusions protect the initial index even if local Git ignore rules differ.
+                await ProcessRunner.RunAsync("git", "add -A -- . :(exclude)deploy/docker/.env :(exclude)**/appsettings.Development.local.json", output, showOutput: false, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
                 await ProcessRunner.RunAsync("git", "commit -m \"Initial project from GhaylStack .NET Starter Kit\"", output, showOutput: false, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -311,19 +313,32 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             : ProcessRunner.RunAsync("npm", args, workingDirectory, showOutput: false, cancellationToken: cancellationToken);
     }
 
-    // Replace the shared dev signing-key placeholder with a unique per-project key so two
-    // freshly scaffolded projects never mint interchangeable tokens in development.
-    private static void GenerateDevSecrets(string name, string output)
+    // Keep per-project material out of tracked settings and the Docker build context.
+    private static bool GenerateDevSecrets(string name, string output)
     {
-        string appsettingsDev = Path.Combine(output, "src", "Host", $"{name}.Api", "appsettings.Development.json");
-        if (!File.Exists(appsettingsDev)) return;
-
-        const string placeholder = "ghayl-dev-only-do-not-use-in-prod-32+chars-min";
-        string content = File.ReadAllText(appsettingsDev);
-        if (!content.Contains(placeholder, StringComparison.Ordinal)) return;
+        const string localSettings = "appsettings.Development.local.json";
+        foreach (string ignoreFile in new[] { ".gitignore", ".dockerignore" })
+        {
+            string path = Path.Combine(output, ignoreFile);
+            if (File.Exists(path) && File.ReadLines(path).Any(line =>
+                line.Trim() == localSettings || line.Trim() == "**/" + localSettings)) continue;
+            AnsiConsole.MarkupLine($"[red]This template lacks the local signing-key exclusion in {ignoreFile}. Install the matching template and regenerate in an empty directory.[/]");
+            return false;
+        }
 
         string key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
-        File.WriteAllText(appsettingsDev, content.Replace(placeholder, key, StringComparison.Ordinal));
+        string file = Path.Combine(output, "src", "Host", $"{name}.Api", localSettings);
+        using FileStream stream = CreatePrivateFile(file);
+        JsonSerializer.Serialize(stream, new { JwtOptions = new { SigningKey = key } });
+        return true;
+    }
+
+    private static FileStream CreatePrivateFile(string path)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
     }
 
     // Generate deploy/docker/.env from .env.example with strong random secrets so compose
@@ -364,7 +379,8 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
                 lines[i] = $"{key}={value}";
         }
 
-        File.WriteAllLines(envPath, lines);
+        using var writer = new StreamWriter(CreatePrivateFile(envPath));
+        foreach (string line in lines) writer.WriteLine(line);
         return true;
     }
 

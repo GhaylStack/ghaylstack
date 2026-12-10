@@ -44,6 +44,9 @@ def test(feed, version, root):
                NUGET_HTTP_CACHE_PATH=str(root / "http"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true", DOTNET_CLI_UI_LANGUAGE="en",
                DOTNET_GENERATE_ASPNET_CERTIFICATE="false", GHAYL_NO_UPDATE_CHECK="1")
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+               GIT_AUTHOR_NAME="Consumer", GIT_AUTHOR_EMAIL="consumer@example.invalid",
+               GIT_COMMITTER_NAME="Consumer", GIT_COMMITTER_EMAIL="consumer@example.invalid")
     g = root / "bin" / ("g.exe" if os.name == "nt" else "g")
 
     def run(*args, cwd=root, failure=False, contains=None):
@@ -85,19 +88,31 @@ def test(feed, version, root):
         flags = ([] if aspire else ["--no-aspire"]) + ([] if web else ["--no-frontend"])
         if mobile:
             flags.append("--mobile")
-        run(g, "new", name, "-o", folder, "--skip-install", "--git", "false", *flags)
-        files = {p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file()}
+        if name != "Trial.One":
+            flags.extend(["--git", "false"])
+        run(g, "new", name, "-o", folder, "--skip-install", *flags)
+        files = {p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file() and ".git" not in p.parts}
         inventories[name] = files
         for required in (f"src/{name}.slnx", "LICENSE", "NOTICE", "START-HERE.md", "deploy/docker/.env"):
             require(required in files, f"{name} missing {required}")
         for prefix, expected in [(f"src/Host/{name}.AppHost/", aspire), ("clients/admin/", web),
                                  ("clients/dashboard/", web), ("clients/mobile/", mobile)]:
             require(any(p.startswith(prefix) for p in files) == expected, f"{name} unexpected {prefix} inventory")
-        settings = app / f"src/Host/{name}.Api/appsettings.Development.json"
-        # Compare only the generated signing key. Never log the value.
-        match = re.search(r'"SigningKey"\s*:\s*"([^"]+)"', settings.read_text(encoding="utf-8-sig"))
-        require(match and match[1] not in keys and "dev-only" not in match[1], "Expected unique signing key")
-        keys.append(match[1])
+        settings = f"src/Host/{name}.Api/appsettings.Development.json"
+        local = f"src/Host/{name}.Api/appsettings.Development.local.json"
+        key = json.loads((app / local).read_text(encoding="utf-8"))["JwtOptions"]["SigningKey"]
+        require(len(key) >= 48 and key not in keys and key not in (app / settings).read_text(encoding="utf-8-sig"),
+                "Expected unique signing key outside tracked settings")
+        keys.append(key)
+        private = {local, "deploy/docker/.env"}
+        if os.name != "nt":
+            require(all((app / p).stat().st_mode & 0o077 == 0 for p in private), "Private file permissions")
+        if name == "Trial.One":
+            ignored = set(run("git", "check-ignore", *sorted(private), cwd=app).splitlines())
+            require(ignored == private, "Generated materials must stay ignored")
+            for command in (["ls-files"], ["ls-tree", "-r", "--name-only", "HEAD"]):
+                tracked = set(run("git", *command, cwd=app).splitlines())
+                require(settings in tracked and tracked.isdisjoint(private), "Unsafe generated Git index or commit")
         if aspire:
             project = app / f"src/Host/{name}.AppHost/{name}.AppHost.csproj"
             secrets_id = ET.parse(project).findtext(".//UserSecretsId", "").strip().casefold()
