@@ -80,7 +80,7 @@ export function AuthShell({
               {BRAND_WORDMARK.lead}<span className="text-teal-600 dark:text-teal-400">{BRAND_WORDMARK.accent}</span>
             </span>
           </div>
-          <div className="ghayl-auth-brand-caption mt-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-[oklch(from_var(--color-muted-foreground)_l_c_h_/_0.7)]">
+          <div className="ghayl-auth-brand-caption mt-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--color-muted-foreground)]">
             <span aria-hidden className="h-px w-6 bg-[var(--color-border)]" />
             <span>{t("shell.tagline")}</span>
             <span aria-hidden className="h-px w-6 bg-[var(--color-border)]" />
@@ -102,7 +102,7 @@ export function AuthShell({
           <ShieldCheck className="size-3" />
           <span>{t("shell.encrypted")}</span>
         </div>
-        <p className="ghayl-auth-build-label mt-4 text-center text-[10px] font-medium uppercase tracking-wider text-[oklch(from_var(--color-muted-foreground)_l_c_h_/_0.5)]">
+        <p className="ghayl-auth-build-label mt-4 text-center text-[10px] font-medium uppercase tracking-wider text-[var(--color-muted-foreground)]">
           {t("shell.footer")}
         </p>
       </div>
