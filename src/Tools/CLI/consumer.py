@@ -132,9 +132,11 @@ def test(feed, version, root, build_generated=False):
     if build_generated:
         app = root / "Custom folder"
         solution = app / "src/Trial.One.slnx"
+        # A build server can keep task DLLs open after the isolated Windows consumer exits.
         run("dotnet", "restore", solution, "--source", "https://api.nuget.org/v3/index.json",
-            "-warnaserror", cwd=app)
-        run("dotnet", "build", solution, "-c", "Release", "--no-restore", "-warnaserror", cwd=app)
+            "--disable-build-servers", "-warnaserror", cwd=app)
+        run("dotnet", "build", solution, "-c", "Release", "--no-restore", "--disable-build-servers",
+            "-p:UseSharedCompilation=false", "-warnaserror", cwd=app)
     run(g, "new", "Trial.One", "-o", "Custom folder", failure=True, contains="not empty")
     app = root / "Custom folder"
     extra = app / "src/Host/Extra.AppHost"
