@@ -81,6 +81,15 @@ class BackendRelay(ThreadingHTTPServer):
         self.fixture_sign_in = Event()
 
 
+def reverse(adb, *args):
+    try:
+        return subprocess.run(
+            [*adb, *args], capture_output=True, text=True, check=True, timeout=15,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("Android reverse operation failed") from None
+
+
 def android_journey(app, tls):
     serial = os.environ["ANDROID_SERIAL"]
     port = "tcp:15099"
@@ -96,14 +105,37 @@ def android_journey(app, tls):
     with BackendRelay(tls) as relay:
         worker = Thread(target=relay.serve_forever, daemon=True)
         worker.start()
+        reverse_installed = False
+        completed = False
         try:
-            subprocess.run([*adb, port, port], check=True, timeout=15)
-            subprocess.run([sys.executable, "-u", smoke], env=env, check=True, timeout=360)
+            reverse(adb, "--no-rebind", port, port)
+            mappings = reverse(adb, "--list").splitlines()
+            native_linux.need(
+                any(mapping.split()[-2:] == [port, port] for mapping in mappings),
+                "Android reverse mapping could not be verified",
+            )
+            reverse_installed = True
+            try:
+                subprocess.run(
+                    [sys.executable, "-u", smoke], env=env,
+                    capture_output=True, check=True, timeout=360,
+                )
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Android backend smoke timed out") from None
+            except (OSError, subprocess.CalledProcessError):
+                raise RuntimeError("Android backend smoke failed") from None
             native_linux.need(relay.fixture_sign_in.is_set(), "Android sign-in did not reach the disposable backend")
+            completed = True
         finally:
-            relay.shutdown()
-            subprocess.run([*adb, "--remove", port], capture_output=True, check=False, timeout=15)
-            worker.join()
+            try:
+                if reverse_installed:
+                    reverse(adb, "--remove", port)
+            except RuntimeError:
+                if completed:
+                    raise
+            finally:
+                relay.shutdown()
+                worker.join()
     native_linux.need(not native_linux.listening(15099), "Loopback relay still listening")
 
 
