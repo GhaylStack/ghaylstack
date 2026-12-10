@@ -20,6 +20,15 @@ Android requires the SDK, a JDK, and an emulator or device. Run `npm run android
 
 The in-app inbox is authoritative. To enable Expo delivery configure the server's `MobilePush:Provider` to `Expo`, set `EXPO_PUBLIC_PUSH_PROJECT_ID`, and provide deployment-owned credentials. Android native builds also need `MOBILE_GOOGLE_SERVICES_FILE` pointing outside the repository. Apple's push entitlement, signing identity and APNs credentials are required for iOS. Build a native client after changing credentials or plugins. Registration is opt-in in Account. Sessions store protected Expo tokens. Delivery checks tenant, user, session expiration and revocation. The provider sends a generic alert. Foreground SignalR and inbox synchronization work independently. Offline sign-out deletes local credentials immediately. Server-side revocation requires connectivity or expiry.
 
+### Check notification taps on a signed device
+
+With push enabled, a default tap opens only the signed-in account's inbox after session restoration and the inbox permission check. The client ignores payload URLs and identifiers. A signed-out or unauthorized tap is discarded. Foreground alerts are visible without sound. Test permission denial, opt-in, foreground and background delivery, then close the app normally and open it from a newly delivered alert. Repeat after switching organizations and revoking the session. Verify that no previous account content appears. Record the app revision, signed build digest, device OS, timestamps and redacted outcomes. Keep provider credentials, notification tokens and signing material outside the repository. A provider receipt alone cannot establish delivery or navigation.
+
+### اختبار فتح الإشعار على جهاز فعلي
+
+بعد تفعيل الإشعارات، يفتح الضغط العادي صندوق الحساب الحالي بعد استعادة الجلسة والتحقق من صلاحية العرض. يتجاهل التطبيق الروابط والمعرّفات المرسلة ويستبعد الطلب عند غياب الجلسة أو الصلاحية. يظهر التنبيه في المقدمة دون صوت. اختبر رفض الإذن ثم تفعيله، والاستقبال في المقدمة والخلفية، ثم أغلق التطبيق إغلاقًا عاديًا وافتحه من إشعار جديد. أعد التجربة بعد تبديل المؤسسة وإبطال الجلسة وتحقق من غياب محتوى الحساب السابق. سجّل نسخة المصدر وبصمة البناء الموقّع والنظام والتوقيت والنتيجة المنقحة. احتفظ بالمفاتيح والرموز خارج المستودع وتحقق من الوصول والفتح على الجهاز نفسه.
+
+
 ## Verification
 
 `npm test` exercises the session boundary. `npm run typecheck` checks the native screens and contracts. Open the project acceptance report for platform-specific evidence and outstanding release gates. Workflows and reporting actions on mobile require separate approval.

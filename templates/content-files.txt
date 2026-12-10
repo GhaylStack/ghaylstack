@@ -759,11 +759,14 @@ clients/mobile/src/features/shared.tsx
 clients/mobile/src/features/tickets.tsx
 clients/mobile/src/labels.ts
 clients/mobile/src/native.ts
+clients/mobile/src/push-navigation.tsx
+clients/mobile/src/push.ts
 clients/mobile/src/session.ts
 clients/mobile/src/ui.tsx
 clients/mobile/tests/android-smoke.py
 clients/mobile/tests/language-contract.test.mjs
 clients/mobile/tests/live.mjs
+clients/mobile/tests/push.test.mjs
 clients/mobile/tests/session.test.mjs
 clients/mobile/tsconfig.json
 coverage.runsettings
