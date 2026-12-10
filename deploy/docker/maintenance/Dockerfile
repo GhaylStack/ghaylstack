@@ -9,10 +9,10 @@ USER rustfs
 FROM axllent/mailpit:v1.34.1 AS mailpit
 RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
 
-FROM amazon/aws-cli:2.43.2 AS aws-cli
-# AL2023 images are locked to the snapshot used to build the parent.
-# Resolve the named security fixes within the same AL2023 release family.
-RUN yum -y --releasever=latest update glibc glibc-common glibc-minimal-langpack python3-rpm rpm rpm-build-libs rpm-libs rpm-sign-libs sqlite-libs && yum clean all
+FROM amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49 AS aws-cli
+# Use the tested AL2023 repository snapshot for a repeatable OS upgrade.
+# Keep the AWS CLI version fixed while servicing all installed RPMs.
+RUN yum clean all && yum -y --refresh --releasever=2023.12.20261210 upgrade && yum clean all
 
 FROM dpage/pgadmin4:9.19.0 AS pgadmin
 USER root
