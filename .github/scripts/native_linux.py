@@ -136,22 +136,91 @@ def stop(proc):
     need(code in (0, 130, -signal.SIGINT), "unexpected launcher exit")
 
 
-def live_children(session, app):
-    # Aspire can create a separate process group. Check both the original session
-    # and processes still working inside this unique generated tree.
+def processes(session, app):
+    """Report only process metadata. Never emit arguments, environment or raw paths."""
+    found = []
     for entry in Path("/proc").glob("[0-9]*"):
         try:
             if entry.stat().st_uid != os.getuid():
                 continue
             fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
-            if fields[0] != "Z" and (
-                int(fields[3]) == session
-                or (entry / "cwd").resolve().is_relative_to(app)
-            ):
-                return True
-        except (OSError, ProcessLookupError):
+            same_session = int(fields[3]) == session
+            in_tree = (entry / "cwd").resolve().is_relative_to(app)
+            if not (same_session or in_tree):
+                continue
+            executable = (entry / "exe").resolve()
+            name = (entry / "comm").read_text().strip()
+            children = set()
+            for task in (entry / "task").glob("*/children"):
+                children.update(task.read_text().split())
+            found.append(
+                {
+                    "pid": int(entry.name),
+                    "parent": int(fields[1]),
+                    "state": fields[0],
+                    "session": int(fields[3]),
+                    "same_session": same_session,
+                    "generated_cwd": in_tree,
+                    "name": name
+                    if re.fullmatch(r"[a-zA-Z0-9._-]{1,16}", name)
+                    else "other",
+                    "nuget_tool": ".nuget" in executable.parts,
+                    "system_tool": executable.is_relative_to("/usr"),
+                    "children": len(children),
+                }
+            )
+        except OSError:
             continue
-    return False
+    return sorted(found, key=lambda p: p["pid"])
+
+
+def resources(session, app, baseline):
+    current = lines(
+        "ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}} {{.Names}}"
+    )
+    containers = []
+    for row in current:
+        cid, state, name = row.split()
+        if cid not in baseline:
+            kind = name.split("-", 1)[0]
+            containers.append(
+                (
+                    cid[:12],
+                    state,
+                    kind
+                    if kind
+                    in {"postgres", "redis", "rustfs", "mailpit", "buildx_buildkit"}
+                    else "other",
+                )
+            )
+    return {
+        "processes": processes(session, app),
+        "containers": sorted(containers),
+        "listeners": [
+            p for p in (*PORTS, 5030, 15888, 15036, 4317, 23045, 22203) if listening(p)
+        ],
+    }
+
+
+def verify_shutdown(session, app, baseline):
+    deadline = time.monotonic() + 120
+    previous = None
+    while True:
+        current = resources(session, app, baseline)
+        if current != previous:
+            print("Shutdown inventory", current)
+            previous = current
+        if (
+            not current["containers"]
+            and not current["listeners"]
+            and all(p["state"] == "Z" for p in current["processes"])
+        ):
+            return
+        need(
+            time.monotonic() < deadline,
+            "session processes, containers or listeners remain",
+        )
+        time.sleep(2)
 
 
 def exercise(root, app, g, env, tls):
@@ -185,20 +254,11 @@ def exercise(root, app, g, env, tls):
                 ready(proc, tls)
                 sign_in(app, tls)
                 verify_restore(prefix)
+                print("Before SIGINT", resources(session, app, baseline))
             finally:
                 stop(proc)
     finally:
-        deadline = time.monotonic() + 120
-        while (
-            set(lines("ps", "-aq", "--no-trunc")) - baseline
-            or any(map(listening, PORTS))
-            or live_children(session, app)
-        ):
-            need(
-                time.monotonic() < deadline,
-                "session processes, containers or listeners remain",
-            )
-            time.sleep(2)
+        verify_shutdown(session, app, baseline)
         owned = set(lines("volume", "ls", "-q", "--filter", "label=" + label))
         for volume in volumes & owned:
             docker("volume", "rm", volume)

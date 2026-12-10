@@ -25,6 +25,9 @@ jobs:
       DOTNET_NOLOGO: '1'
       DOTNET_PROCESSOR_COUNT: '3'
       GHAYL_NO_UPDATE_CHECK: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      UseSharedCompilation: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
