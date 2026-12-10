@@ -298,7 +298,6 @@ clients/admin/tests/dashboard/dashboard.spec.ts
 clients/admin/tests/health/health.spec.ts
 clients/admin/tests/helpers/api-mocks.ts
 clients/admin/tests/helpers/auth-seed.ts
-clients/admin/tests/helpers/legacy-language.ts
 clients/admin/tests/helpers/shell-mocks.ts
 clients/admin/tests/i18n/ar-completeness.spec.ts
 clients/admin/tests/i18n/ar-plurals.spec.ts
@@ -679,7 +678,6 @@ clients/dashboard/tests/chat/chat.spec.ts
 clients/dashboard/tests/files/files.spec.ts
 clients/dashboard/tests/helpers/api-mocks.ts
 clients/dashboard/tests/helpers/auth-seed.ts
-clients/dashboard/tests/helpers/legacy-language.ts
 clients/dashboard/tests/helpers/shell-mocks.ts
 clients/dashboard/tests/helpers/tenant-theme.ts
 clients/dashboard/tests/i18n/ar-completeness.spec.ts
@@ -1140,6 +1138,7 @@ src/BuildingBlocks/Web/Web.csproj
 src/Directory.Build.props
 src/Directory.Packages.props
 src/GhaylStack.slnx
+src/Host/GhaylStack.Api/DevelopmentSettings.cs
 src/Host/GhaylStack.Api/Dockerfile
 src/Host/GhaylStack.Api/GhaylStack.Api.csproj
 src/Host/GhaylStack.Api/GhaylStack.Api.http
@@ -2723,6 +2722,7 @@ src/Tests/Framework.Tests/Web/CorsConfigurationTests.cs
 src/Tests/Framework.Tests/Web/CorsHeaderConfigurationTests.cs
 src/Tests/Framework.Tests/Web/CorsPolicyTests.cs
 src/Tests/Framework.Tests/Web/DataCommandTracingTests.cs
+src/Tests/Framework.Tests/Web/DevelopmentSettingsTests.cs
 src/Tests/Framework.Tests/Web/ExceptionLocalizationPipelineTests.cs
 src/Tests/Framework.Tests/Web/ForwardedHeadersHostDefaultsTests.cs
 src/Tests/Framework.Tests/Web/FrontendOriginResolverTests.cs
