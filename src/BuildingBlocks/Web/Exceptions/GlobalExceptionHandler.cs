@@ -246,7 +246,7 @@ public class GlobalExceptionHandler(
         // or exception messages, which can contain sensitive data from a request.
         var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? httpContext.GetEndpoint();
         var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText;
-        var traceId = httpContext.TraceIdentifier;
+        var serverTraceId = httpContext.TraceIdentifier;
         var exceptionType = exception.GetType().Name;
         using (LogContext.PushProperty("exception_type", exceptionType))
         using (LogContext.PushProperty("exception_statusCode", statusCode))
@@ -254,11 +254,11 @@ public class GlobalExceptionHandler(
             if (statusCode >= StatusCodes.Status500InternalServerError)
             {
                 using (LogContext.PushProperty("exception_stackTrace", new StackTrace(exception, false).ToString()))
-                    logger.LogError("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, traceId);
+                    logger.LogError("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, serverTraceId);
             }
             else
             {
-                logger.LogWarning("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, traceId);
+                logger.LogWarning("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, serverTraceId);
             }
         }
 
