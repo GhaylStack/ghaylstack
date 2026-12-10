@@ -88,7 +88,9 @@ npm.cmd run build --prefix clients/dashboard
 dotnet test src/GhaylStack.slnx -c Release
 ```
 
-Stop the AppHost with Ctrl+C. Back up Docker volumes before removing them.
+Stop the AppHost with Ctrl+C. When using `g run`, allow up to 30 seconds for the launcher to exit. If it is still running, the CLI stops that launcher and its attached process tree. Check Aspire and Docker for persistent resources. Back up volumes before removing them.
+
+للإيقاف اضغط Ctrl+C. يمنح `g run` المشغّل 30 ثانية للخروج، ثم يوقفه والعمليات التابعة له إن بقي قيد التشغيل. تحقّق من الموارد الدائمة في Docker واحتفظ بنسخة احتياطية قبل إزالة أي وحدة تخزين.
 
 ## Native Linux Docker Engine | التشغيل على Linux
 

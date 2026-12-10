@@ -122,11 +122,51 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings>
             await ReportListenerAsync(port, cancellationToken).ConfigureAwait(false);
         if (busy.Length != 0) return 1;
 
-        // Inherit the terminal so Ctrl+C reaches Aspire and it can shut down its resources.
+        return await StartAsync(start, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<int> StartAsync(ProcessStartInfo start, CancellationToken cancellationToken)
+    {
+        // The launcher inherits Ctrl+C. Stay attached while npm or Aspire shuts down.
         cancellationToken.ThrowIfCancellationRequested();
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Launcher failed to start.");
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        return process.ExitCode;
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        void OnCancel(object? sender, ConsoleCancelEventArgs args)
+        {
+            args.Cancel = true;
+            stopping.Cancel();
+        }
+
+        Console.CancelKeyPress += OnCancel;
+        try
+        {
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Launcher failed to start.");
+            try
+            {
+                await process.WaitForExitAsync(stopping.Token).ConfigureAwait(false);
+                return process.ExitCode;
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                AnsiConsole.WriteLine("Waiting for the local launcher to stop...");
+                try
+                {
+                    await process.WaitForExitAsync(CancellationToken.None)
+                        .WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    AnsiConsole.WriteLine("The launcher is still running. Stopping its process tree.");
+                    try { process.Kill(entireProcessTree: true); }
+                    catch (InvalidOperationException) when (process.HasExited) { return 130; }
+                    await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                return 130;
+            }
+        }
+        finally
+        {
+            Console.CancelKeyPress -= OnCancel;
+        }
     }
 
     private static void AddPorts(string project, HashSet<int> ports)
