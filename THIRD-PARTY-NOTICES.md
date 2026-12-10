@@ -27,6 +27,8 @@ Docker configuration references third-party images. They are downloaded separate
 
 The RedisInsight 3.10.2 source license includes the Server Side Public License. Review RedisInsight's terms separately for hosted services and redistribution. The GhaylStack source kit contains the development sidecar reference, not a RedisInsight image. [Versioned RedisInsight license](https://github.com/redis/RedisInsight/blob/3.10.2/LICENSE).
 
+The optional Redis Insight image build updates its bundled cross-spawn module to 7.1.2. It verifies the npm archive SHA-512 before installation and retains the upstream MIT license in the module directory. [cross-spawn package and license](https://www.npmjs.com/package/cross-spawn/v/7.1.2).
+
 The PostgreSQL image build recompiles the upstream gosu 1.20 privilege-drop helper with a patched Go toolchain. Source code and module dependencies are fetched at build time. The resulting image retains their license texts under /usr/share/doc/ghaylstack-gosu/. [gosu source and license](https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565).
 
 ## Dependency choices

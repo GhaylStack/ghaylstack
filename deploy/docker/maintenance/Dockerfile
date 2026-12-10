@@ -19,7 +19,22 @@ USER root
 RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client krb5-libs
 USER 5050
 
-FROM redis/redisinsight:3.10.2 AS redis-insight
+FROM redis/redisinsight:3.10.2@sha256:2c4684628233e6f3aee1d8279b54cd19f420afb64b8ce6d9cc477919c234373d AS redis-insight
 USER root
 RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
+# Patch the bundled MIT dependency within its existing major version and dependency ranges.
+RUN set -eu; \
+    module=/usr/src/app/redisinsight/api/node_modules/cross-spawn; \
+    test "$(node -p "require('$module/package.json').version")" = 7.0.6; \
+    scratch="$(mktemp -d)"; \
+    wget -q -O "$scratch/package.tgz" https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz; \
+    printf '%s  %s\n' f013cadabfac2960bcb038a74702f0ac532ada55d3041c33618101f4b882ce77ccbab3a2e053af41f96add738b186f873dd3125697be93fb3debe02d0c43a03e "$scratch/package.tgz" | sha512sum -c -; \
+    mkdir "$scratch/module"; \
+    tar -xzf "$scratch/package.tgz" -C "$scratch/module" --strip-components=1; \
+    test -s "$scratch/module/LICENSE"; \
+    rm -rf "$module"; \
+    mv "$scratch/module" "$module"; \
+    rm -rf "$scratch"; \
+    test "$(node -p "require('$module/package.json').version")" = 7.1.2; \
+    node -e "if (require('$module').sync(process.execPath, ['-e', 'process.exit(0)']).status !== 0) process.exit(1)"
 USER node
