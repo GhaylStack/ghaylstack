@@ -289,7 +289,7 @@ export function describeUploadError(e: unknown, t: TFunction<"common">, fallback
 
   // Anything else is a runtime Error whose message the platform wrote in English -- a presign step
   // that never reached the server throws TypeError("Failed to fetch"), and returning e.message put
-  // that on screen under a Portuguese UI. The message still reaches the console for diagnosis; the
+  // that on screen in the localized UI. The message still reaches the console for diagnosis; the
   // user gets the catalog string.
   if (e instanceof Error) {
     console.error("[upload] unhandled failure", e);

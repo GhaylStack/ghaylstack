@@ -126,11 +126,10 @@ function ThemeMenuItem({
 }
 
 // Menu visibility is independent of supported catalogs and stored user locales.
-const MENU_LANGUAGES = ["ar-OM", "en-US", "pt-BR"] as const satisfies readonly (typeof SUPPORTED)[number][];
+const MENU_LANGUAGES = ["ar-OM", "en-US"] as const satisfies readonly (typeof SUPPORTED)[number][];
 
 const LANGUAGE_LABEL_KEYS = {
   "en-US": "language.enUS",
-  "pt-BR": "language.ptBR",
   "ar-OM": "language.arOM",
 } as const satisfies Record<(typeof SUPPORTED)[number], ParseKeys<"common">>;
 
@@ -399,7 +398,7 @@ export function Topbar() {
             {t("language")}
           </DropdownMenuLabel>
           <div className="px-1 pb-1">
-            {MENU_LANGUAGES.filter((tag) => tag !== "pt-BR" || env.showPortugueseLanguage).map((tag) => (
+            {MENU_LANGUAGES.map((tag) => (
               <LanguageMenuItem
                 key={tag}
                 label={t(LANGUAGE_LABEL_KEYS[tag])}

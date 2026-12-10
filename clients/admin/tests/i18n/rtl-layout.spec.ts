@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { showPortugueseLanguage } from "../helpers/legacy-language";
 import { fakeJwt, seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
 import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
 import { mockJsonResponse } from "../helpers/api-mocks";
@@ -17,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await mockJsonResponse(page, "**/api/v1/billing/invoices**", paged([], { totalCount: 0 }));
 });
 
-for (const [locale, dir] of [["ar-OM", "rtl"], ["en-US", "ltr"], ["pt-BR", "ltr"]] as const) {
+for (const [locale, dir] of [["ar-OM", "rtl"], ["en-US", "ltr"]] as const) {
   test(`${locale}: document, desktop navigation and portal menu use the same direction`, async ({ page }) => {
     const l = labels(locale);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -35,7 +34,7 @@ for (const [locale, dir] of [["ar-OM", "rtl"], ["en-US", "ltr"], ["pt-BR", "ltr"
     const dropdown = page.locator('[data-slot="dropdown-menu-content"]');
     await expect(dropdown).toBeVisible();
     await expect(dropdown).toHaveCSS("direction", dir);
-    // Default Oman deployment: Arabic first, English second; Portuguese hidden, not removed.
+    // The menu offers Arabic and English.
     const languageItems = dropdown.getByRole("menuitem", { name: /^(العربية \(عُمان\)|English \(US\)|Português \(BR\))$/ });
     await expect(languageItems).toHaveText([l["language.arOM"], l["language.enUS"]]);
     await expect(dropdown.getByRole("menuitem", { name: l["language.ptBR"], exact: true })).toHaveCount(0);
@@ -68,8 +67,7 @@ for (const [locale, dir] of [["ar-OM", "rtl"], ["en-US", "ltr"], ["pt-BR", "ltr"
 }
 
 // Switching language in an already-mounted app must update Radix's portal context too.
-test("live switch: English -> Arabic -> Portuguese -> English", async ({ page }) => {
-  await showPortugueseLanguage(page);
+test("live switch: English -> Arabic -> English", async ({ page }) => {
   let locale = "en-US";
   await page.route("**/api/v1/identity/profile", async (route) => {
     if (route.request().method() === "PUT") {
@@ -99,7 +97,7 @@ test("live switch: English -> Arabic -> Portuguese -> English", async ({ page })
   await page.goto("/?culture=en-US");
   await page.getByRole("button", { name: labels("en-US")["shell.openProfileMenu"] }).click();
   const dropdown = page.locator('[data-slot="dropdown-menu-content"]');
-  for (const [tag, key, dir] of [["ar-OM", "language.arOM", "rtl"], ["pt-BR", "language.ptBR", "ltr"], ["en-US", "language.enUS", "ltr"]] as const) {
+  for (const [tag, key, dir] of [["ar-OM", "language.arOM", "rtl"], ["en-US", "language.enUS", "ltr"]] as const) {
     const label = labels(locale)[key];
     await dropdown.getByRole("menuitem", { name: label, exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", tag);

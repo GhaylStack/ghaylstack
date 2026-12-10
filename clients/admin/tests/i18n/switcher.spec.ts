@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { showPortugueseLanguage } from "../helpers/legacy-language";
 import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
 import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
 import { mockJsonResponse } from "../helpers/api-mocks";
 
-// Task 10 — the topbar language switcher. Switching to Português must:
-//  (a) localize the UI in place (the "Language" section label becomes "Idioma"),
+// Task 10 — the topbar language switcher. Switching to Arabic must:
+//  (a) localize the UI in place (the "Language" section label becomes "اللغة"),
 //  (b) PUT the chosen locale to /identity/profile, and
 //  (c) trigger a token refresh so the new `locale` JWT claim is minted.
 
@@ -17,7 +16,6 @@ function fakeJwt(payload: Record<string, unknown>): string {
 }
 
 test.beforeEach(async ({ page }) => {
-  await showPortugueseLanguage(page);
   await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
   await installAdminShellMocks(page);
 
@@ -27,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("language switcher", () => {
-  test("switching to Português localizes the UI, persists the locale and refreshes the token", async ({
+  test("switching to Arabic localizes the UI, persists the locale and refreshes the token", async ({
     page,
   }) => {
     let refreshCalled = false;
@@ -69,7 +67,7 @@ test.describe("language switcher", () => {
         email: TEST_USER.email,
         name: "Root Admin",
         tenant: "root",
-        locale: "pt-BR",
+        locale: "ar-OM",
         permissions: [...ADMIN_PERMS],
         exp: Math.floor(Date.now() / 1000) + 3600,
         iat: Math.floor(Date.now() / 1000),
@@ -90,7 +88,7 @@ test.describe("language switcher", () => {
     const putRequest = page.waitForRequest(
       (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "PUT",
     );
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
     // Read the body straight off the resolved request — waitForRequest fires on
     // dispatch, before the route handler could capture it into a shared variable.
     const putBody = (await putRequest).postDataJSON() as {
@@ -100,12 +98,12 @@ test.describe("language switcher", () => {
     };
 
     // (b) the chosen locale was persisted, name preserved (no data loss).
-    expect(putBody.locale).toBe("pt-BR");
+    expect(putBody.locale).toBe("ar-OM");
     expect(putBody.firstName).toBe("Root");
     expect(putBody.lastName).toBe("Admin");
 
     // (a) the section label localized in place (menu kept open on select).
-    await expect(page.getByText("Idioma", { exact: true })).toBeVisible();
+    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
 
     // (c) the token refresh fired to re-mint the locale claim.
     await expect.poll(() => refreshCalled).toBe(true);
@@ -160,7 +158,7 @@ test.describe("language switcher", () => {
         email: TEST_USER.email,
         name: "Root Admin",
         tenant: "root",
-        locale: "pt-BR",
+        locale: "ar-OM",
         permissions: [...ADMIN_PERMS],
         exp: Math.floor(Date.now() / 1000) + 3600,
         iat: Math.floor(Date.now() / 1000),
@@ -182,7 +180,7 @@ test.describe("language switcher", () => {
     const putRequest = page.waitForRequest(
       (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "PUT",
     );
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
 
     // Only now let the profile reads resolve: updateMyProfile's own GET feeds the PUT.
     releaseGet();
@@ -194,7 +192,7 @@ test.describe("language switcher", () => {
       lastName?: string;
     };
 
-    expect(putBody.locale).toBe("pt-BR");
+    expect(putBody.locale).toBe("ar-OM");
     expect(putBody.firstName).toBe("Root");
     expect(putBody.lastName).toBe("Admin");
   });
@@ -258,8 +256,8 @@ test.describe("language switcher", () => {
     await page.getByRole("button", { name: /open profile menu/i }).click();
     await expect(page.getByText("Language", { exact: true })).toBeVisible();
 
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
-    await expect(page.getByText("Idioma", { exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
+    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
     await page.getByRole("menuitem", { name: "English (US)" }).click();
     await expect(page.getByText("Language", { exact: true })).toBeVisible();
 
@@ -307,7 +305,7 @@ test.describe("language switcher", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
 
     await expect.poll(() => refreshCalled).toBe(true);
     // The redirect this guards against is a client-side route change with no network of its own,
@@ -315,7 +313,7 @@ test.describe("language switcher", () => {
     await page.waitForLoadState("networkidle");
 
     expect(new URL(page.url()).pathname).not.toBe("/login");
-    await expect(page.getByText("Idioma", { exact: true })).toBeVisible();
+    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
     expect(
       await page.evaluate(() => window.localStorage.getItem("GhaylStack.admin.accessToken")),
     ).not.toBeNull();
@@ -360,7 +358,7 @@ test.describe("language switcher", () => {
       const putRequest = page.waitForRequest(
         (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "PUT",
       );
-      await page.getByRole("menuitem", { name: "Português (BR)" }).click();
+      await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
       const putBody = (await putRequest).postDataJSON() as { phoneNumber?: string | null };
 
       expect(putBody.phoneNumber).toBe(stored);
@@ -397,10 +395,10 @@ test.describe("language switcher when the save fails", () => {
     });
     await page.goto("/");
     await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
     // The switch still applies locally…
-    await expect(page.getByText("Idioma", { exact: true })).toBeVisible();
+    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
     // …and the user is told it did not stick.
-    await expect(page.getByText("Idioma não salvo")).toBeVisible();
+    await expect(page.getByText("لم يتم حفظ اللغة")).toBeVisible();
   });
 });

@@ -6,7 +6,7 @@ import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
 // Upload failures are raised deep in the hook, where no translator is in scope, so they travel as
 // catalog keys on an UploadError and are resolved at the toast by describeUploadError. Nothing in
 // the suite walked that path end to end: the keys could be missing, namespaced wrong, or carry the
-// wrong interpolation params and every spec stayed green while a Portuguese operator read English.
+// wrong interpolation params and every spec stayed green while a Arabic operator read English.
 //
 // The avatar editor on /settings/profile is the admin mount of ImageInput, and its picker is an
 // input created in JS and clicked programmatically — reachable through the filechooser event, not
@@ -41,11 +41,11 @@ const PNG_BYTES = Buffer.from(
 );
 
 async function pickAvatar(page: import("@playwright/test").Page) {
-  await page.goto("/settings/profile?culture=pt-BR");
-  await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+  await page.goto("/settings/profile?culture=ar-OM");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
 
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Escolher imagem" }).click();
+  await page.getByRole("button", { name: "اختيار صورة" }).click();
   await (await chooser).setFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG_BYTES });
 }
 
@@ -56,7 +56,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("upload failures are localized", () => {
-  test("a storage PUT that never connects reports a network error in Portuguese", async ({
+  test("a storage PUT that never connects reports a network error in Arabic", async ({
     page,
   }) => {
     await mockJsonResponse(page, "**/api/v1/files/upload-url", PRESIGNED);
@@ -65,7 +65,7 @@ test.describe("upload failures are localized", () => {
 
     await pickAvatar(page);
 
-    await expect(page.getByText("Erro de rede durante o envio.")).toBeVisible();
+    await expect(page.getByText("حدث خطأ في الشبكة أثناء الرفع.")).toBeVisible();
   });
 
   test("a storage PUT the bucket rejects reports the status it came back with", async ({ page }) => {
@@ -76,7 +76,7 @@ test.describe("upload failures are localized", () => {
 
     await pickAvatar(page);
 
-    await expect(page.getByText(/^Envio recusado pelo armazenamento \(403/)).toBeVisible();
+    await expect(page.getByText(/^رفض التخزين عملية الرفع \(403/)).toBeVisible();
   });
 
   test("a presign request that never reaches the API falls back to the catalog, not to the platform", async ({
@@ -89,7 +89,7 @@ test.describe("upload failures are localized", () => {
 
     await pickAvatar(page);
 
-    await expect(page.getByText("Falha no envio")).toBeVisible();
+    await expect(page.getByText("فشل الرفع")).toBeVisible();
     await expect(page.getByText(/Failed to fetch/)).toHaveCount(0);
   });
 });

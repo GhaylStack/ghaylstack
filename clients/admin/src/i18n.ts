@@ -9,7 +9,7 @@ import enNotifications from "@/locales/en-US/notifications.json";
 import enDashboard from "@/locales/en-US/dashboard.json";
 
 // Canonical tags: specific (what the switcher offers, User.Locale persists, the claim carries).
-export const SUPPORTED = ["en-US", "pt-BR", "ar-OM"] as const;
+export const SUPPORTED = ["en-US", "ar-OM"] as const;
 
 type Catalog = Record<string, string>;
 
@@ -29,8 +29,7 @@ const EAGER_CATALOGS = {
 //
 // To add a namespace: add its en-US JSON here (or to EAGER_CATALOGS when the shell uses it) and
 // list it on the routes that use it. `resources`, `ns` and the t() key types all derive from
-// these two maps. Its pt-BR file (optional) is picked up by src/locales/pt-BR.ts; a namespace or
-// key pt-BR lacks renders in English through fallbackChain.
+// these two maps. Register the Arabic catalog in src/locales/ar-OM.ts.
 const LAZY_CATALOGS = {
   settings: () => import("@/locales/en-US/settings.json"),
   sessions: () => import("@/locales/en-US/sessions.json"),
@@ -85,7 +84,6 @@ export function loadNamespaces(namespaces: readonly LazyNamespace[]): Promise<vo
 const LAZY_LANGUAGES: Partial<
   Record<(typeof SUPPORTED)[number], () => Promise<{ default: Record<string, Catalog> }>>
 > = {
-  "pt-BR": () => import("@/locales/pt-BR"),
   "ar-OM": () => import("@/locales/ar-OM"),
 };
 const loadedLanguages = new Set<string>(["en-US"]);
@@ -110,6 +108,8 @@ let latestSwitch = 0;
 // catalog was loading: applying it now would undo the newer choice, and reporting its failure
 // would contradict the language the user now sees.
 export async function changeLanguage(lng: string): Promise<boolean> {
+  lng = toCanonical(lng);
+  if (!(SUPPORTED as readonly string[]).includes(lng)) return false;
   const thisSwitch = ++latestSwitch;
   try {
     await loadLanguage(lng);
@@ -122,11 +122,10 @@ export async function changeLanguage(lng: string): Promise<boolean> {
   return true;
 }
 
-// i18next's nonExplicitSupportedLngs does NOT rewrite pt-PT->pt-BR. Normalize explicitly via
-// convertDetectedLanguage: map any variant onto a canonical tag by its language part.
-const CANON: Record<string, string> = { pt: "pt-BR", en: "en-US", ar: "ar-OM" };
+// Normalize regional variants of the supported languages to the portal tags.
+const CANON: Record<string, string> = { en: "en-US", ar: "ar-OM" };
 const toCanonical = (lng: string) =>
-  (SUPPORTED as readonly string[]).includes(lng) ? lng : (CANON[lng.split("-")[0]] ?? lng);
+  (SUPPORTED as readonly string[]).includes(lng) ? lng : (CANON[lng.split("-")[0].toLowerCase()] ?? lng);
 
 // Keep the document's language and direction in step with the active locale. index.html ships a
 // static lang="en"; without this, a localized UI still declares itself English to screen
@@ -151,7 +150,7 @@ export async function initI18n(deploymentDefault: string) {
       // Route catalogs are added later through loadNamespaces().
       resources: { "en-US": EAGER_CATALOGS },
       ns: NAMESPACES,
-      fallbackLng: fallbackChain(deploymentDefault, SUPPORTED),
+      fallbackLng: fallbackChain(toCanonical(deploymentDefault), SUPPORTED),
       supportedLngs: [...SUPPORTED],
       defaultNS: "common",
       interpolation: { escapeValue: false },
@@ -173,7 +172,7 @@ export async function initI18n(deploymentDefault: string) {
         caches: ["localStorage"],
         lookupLocalStorage: "GhaylStack.admin.lng",
         lookupQuerystring: "culture",
-        convertDetectedLanguage: toCanonical, // pt/pt-PT->pt-BR, en/en-GB->en-US
+        convertDetectedLanguage: toCanonical,
       },
     });
 
@@ -184,7 +183,7 @@ export async function initI18n(deploymentDefault: string) {
   });
 
   // The detected (or deployment-default) language may be a lazy one: fetch it before the first
-  // render so a pt-BR user never sees English first. If the chunk fails, the app still boots and
+  // render so an Arabic user never sees English first. If the chunk fails, the app still boots and
   // renders English through the fallback chain. i18next has already set (and the detector saved)
   // `language` to the requested tag; switching to en-US here would overwrite that saved choice,
   // so code that needs the language on screen reads resolvedLanguage, which stays en-US.
