@@ -58,22 +58,22 @@ Wait until you see something like `[migrator] DbMigrator completed` and the `mig
 ```bash
 curl -fsS http://localhost:8080/health/live   # API liveness
 curl -fsSI http://localhost:8081/ | head -1   # admin SPA — HTTP/1.1 200 OK
-curl -fsS  http://localhost:8081/config.json  # admin runtime config — shows FSH_API_URL
+curl -fsS  http://localhost:8081/config.json  # admin runtime config — shows GHAYL_API_URL
 curl -fsSI http://localhost:8082/ | head -1   # dashboard SPA
 curl -fsS  http://localhost:9000/health       # RustFS S3 API
 ```
 
 ## Reading e-mail
 
-By default (`COMPOSE_PROFILES=mail-catcher` and `FSH_SMTP_HOST=mailpit` in `.env`) the API sends every e-mail (confirmation, password reset, welcome) to the bundled `mailpit` service, so nothing leaves the host and no SMTP account is needed. Open **http://localhost:8025** on the Docker host to read them and follow the links. A user an operator registers must confirm the e-mail before signing in, and the confirmation link is in that inbox.
+By default (`COMPOSE_PROFILES=mail-catcher` and `GHAYL_SMTP_HOST=mailpit` in `.env`) the API sends every e-mail (confirmation, password reset, welcome) to the bundled `mailpit` service, so nothing leaves the host and no SMTP account is needed. Open **http://localhost:8025** on the Docker host to read them and follow the links. A user an operator registers must confirm the e-mail before signing in, and the confirmation link is in that inbox.
 
 The inbox UI is published on the host loopback only, because it holds live password-reset and confirmation links. From another machine, use an SSH tunnel (`ssh -L 8025:127.0.0.1:8025 <host>`).
 
-To deliver real mail, edit `.env` only: set `FSH_SMTP_HOST`, `FSH_SMTP_PORT`, `FSH_SMTP_USERNAME`, `FSH_SMTP_PASSWORD` and `FSH_SMTP_SECURITY` to your provider's values (`StartTls` for port 587, `SslOnConnect` for 465), set `FSH_MAIL_FROM` to a sender your provider accepts, delete the `COMPOSE_PROFILES=mail-catcher` line, then `docker compose up -d` and `docker compose rm -sf mailpit` to drop the running catcher.
+To deliver real mail, edit `.env` only: set `GHAYL_SMTP_HOST`, `GHAYL_SMTP_PORT`, `GHAYL_SMTP_USERNAME`, `GHAYL_SMTP_PASSWORD` and `GHAYL_SMTP_SECURITY` to your provider's values (`StartTls` for port 587, `SslOnConnect` for 465), set `GHAYL_MAIL_FROM` to a sender your provider accepts, delete the `COMPOSE_PROFILES=mail-catcher` line, then `docker compose up -d` and `docker compose rm -sf mailpit` to drop the running catcher.
 
 ## Tune the inactivity timeout
 
-Both frontends sign an idle session out: the admin after 10 minutes and the dashboard after 20, each preceded by a 60-second warning countdown. Set `FSH_ADMIN_INACTIVITY_IDLE_MS`, `FSH_DASHBOARD_INACTIVITY_IDLE_MS` and `FSH_INACTIVITY_WARNING_MS` (positive integers, milliseconds) in `.env` to change them. Unset or empty keeps the default; anything else that is not a positive integer stops the container at start with an error. The frontend containers read them as `FSH_INACTIVITY_IDLE_MS` and `FSH_INACTIVITY_WARNING_MS`.
+Both frontends sign an idle session out: the admin after 10 minutes and the dashboard after 20, each preceded by a 60-second warning countdown. Set `GHAYL_ADMIN_INACTIVITY_IDLE_MS`, `GHAYL_DASHBOARD_INACTIVITY_IDLE_MS` and `GHAYL_INACTIVITY_WARNING_MS` (positive integers, milliseconds) in `.env` to change them. Unset or empty keeps the default; anything else that is not a positive integer stops the container at start with an error. The frontend containers read them as `GHAYL_INACTIVITY_IDLE_MS` and `GHAYL_INACTIVITY_WARNING_MS`.
 
 ## Wire up your external proxy
 
@@ -86,11 +86,11 @@ For a proxy on this Docker host, or the included Caddy container on its private 
 | `app.example.com` | `8082` |
 | `s3.example.com` | `9000` |
 
-Make sure the URLs you serve match the `FSH_API_URL` / `FSH_ADMIN_URL` / `FSH_DASHBOARD_URL` you set in `.env` — those values are baked into the frontends' runtime `/config.json` (CORS will fail loudly otherwise). They also drive the origins the API is allowed to put inside password-reset and e-mail-confirmation links, with `FSH_DASHBOARD_URL` as the default target for links the API sends on an operator's behalf.
+Make sure the URLs you serve match the `GHAYL_API_URL` / `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` you set in `.env` — those values are baked into the frontends' runtime `/config.json` (CORS will fail loudly otherwise). They also drive the origins the API is allowed to put inside password-reset and e-mail-confirmation links, with `GHAYL_DASHBOARD_URL` as the default target for links the API sends on an operator's behalf.
 
-Presigned uploads and downloads skip the API: the browser talks to RustFS through presigned URLs, which the API signs for `FSH_S3_PUBLIC_URL` (it reaches RustFS itself on the internal `http://rustfs:9000`). Set `FSH_S3_PUBLIC_URL` to the URL your proxy serves the S3 port on, and make the proxy forward the original `Host` header: the signature covers it, so a rewritten host fails with `SignatureDoesNotMatch`. RustFS only grants CORS to `FSH_ADMIN_URL` and `FSH_DASHBOARD_URL`, so a browser on any other origin blocks the PUT.
+Presigned uploads and downloads skip the API: the browser talks to RustFS through presigned URLs, which the API signs for `GHAYL_S3_PUBLIC_URL` (it reaches RustFS itself on the internal `http://rustfs:9000`). Set `GHAYL_S3_PUBLIC_URL` to the URL your proxy serves the S3 port on, and make the proxy forward the original `Host` header: the signature covers it, so a rewritten host fails with `SignatureDoesNotMatch`. RustFS only grants CORS to `GHAYL_ADMIN_URL` and `GHAYL_DASHBOARD_URL`, so a browser on any other origin blocks the PUT.
 
-Public files (avatars, product images) are served without a signature: the API keeps them under the `public/` prefix, hands out `FSH_S3_PUBLIC_URL/ghaylstack-uploads/public/...` URLs, and `rustfs-init` grants anonymous read on `public/*` of the `fsh` bucket only. Private files live under `private/` and are only reachable through presigned URLs.
+Public files (avatars, product images) are served without a signature: the API keeps them under the `public/` prefix, hands out `GHAYL_S3_PUBLIC_URL/ghaylstack-uploads/public/...` URLs, and `rustfs-init` grants anonymous read on `public/*` of the `fsh` bucket only. Private files live under `private/` and are only reachable through presigned URLs.
 
 **S3 port security.** Compose binds API, Admin, Dashboard and RustFS host ports to `127.0.0.1`. Use the [Caddy overlay](../../docs/DEPLOY-HTTPS.md) for public HTTPS; do not expose the HTTP backend ports.
 
@@ -135,7 +135,7 @@ Single-host compose is the default story; production deployments often point at 
 1. Comment out the `postgres` / `redis` / `rustfs` service blocks (and `rustfs-init`) AND remove them from the `depends_on:` of `api` and `migrator`.
 2. Swap the matching env vars on `api` and `migrator`:
    - `DatabaseOptions__ConnectionString` → your managed Postgres connection string (keep `GSS Encryption Mode=Disable` unless your server uses Kerberos: the chiseled images have no `libgssapi_krb5`)
-   - `CachingOptions__Redis` → your managed Redis connection string (`host:port,password=...,ssl=True` etc.). If that Redis is shared with another app or environment, also set `FSH_REDIS_KEY_PREFIX` (see [Sharing a Redis server](#sharing-a-redis-server)).
+   - `CachingOptions__Redis` → your managed Redis connection string (`host:port,password=...,ssl=True` etc.). If that Redis is shared with another app or environment, also set `GHAYL_REDIS_KEY_PREFIX` (see [Sharing a Redis server](#sharing-a-redis-server)).
    - `Storage__Provider`, `Storage__S3__*` → your S3-compatible store (drop `Storage__S3__PresignServiceUrl` when the store's own endpoint is reachable from browsers, as with AWS S3)
 3. `docker compose up -d`.
 
@@ -143,7 +143,7 @@ The data-plane volumes (`pg_data`, `redis_data`, `rustfs_data`) can be deleted o
 
 ## Sharing a Redis server
 
-Every key the API writes to Redis (cache entries, the Data Protection key ring, idempotency locks, quota counters) is unprefixed by default, and the SignalR backplane uses the `fsh-signalr` channel. When two applications, or the QA and production deployments of one, point at the same Redis server, set `FSH_REDIS_KEY_PREFIX` (→ `CachingOptions__KeyPrefix` on `api` **and** `migrator`) to a distinct value per app and environment, e.g. `MyApp:prod`. A `defaultDatabase=N` index is not enough: Redis pub/sub ignores the database, so the SignalR backplanes would still cross.
+Every key the API writes to Redis (cache entries, the Data Protection key ring, idempotency locks, quota counters) is unprefixed by default, and the SignalR backplane uses the `fsh-signalr` channel. When two applications, or the QA and production deployments of one, point at the same Redis server, set `GHAYL_REDIS_KEY_PREFIX` (→ `CachingOptions__KeyPrefix` on `api` **and** `migrator`) to a distinct value per app and environment, e.g. `MyApp:prod`. A `defaultDatabase=N` index is not enough: Redis pub/sub ignores the database, so the SignalR backplanes would still cross.
 
 Turning the prefix on for a deployment that already has data:
 
@@ -159,13 +159,13 @@ Turning the prefix on for a deployment that already has data:
 | Symptom | Likely cause |
 |---|---|
 | `xxx_PASSWORD is required` at `docker compose up` | A required env var is empty in `.env`. The error names the var. |
-| Migrator exits non-zero with `Failed to fetch dynamically imported module` | A frontend bundle baked the wrong API URL. Check `FSH_API_URL` in `.env` and re-run with `--build`. |
+| Migrator exits non-zero with `Failed to fetch dynamically imported module` | A frontend bundle baked the wrong API URL. Check `GHAYL_API_URL` in `.env` and re-run with `--build`. |
 | `OptionsValidationException: SigningKey looks like a sample placeholder` | `JWT_SIGNING_KEY` contains `replace-with` (the framework's placeholder detector). Generate a real key: `openssl rand -base64 48`. |
-| API up but admin shows a CORS error | `FSH_ADMIN_URL` / `FSH_DASHBOARD_URL` in `.env` doesn't match what your external proxy serves. Both go on the CORS allow-list. |
-| A reset or confirmation e-mail links to the API instead of the app | Same cause: `FSH_ADMIN_URL` / `FSH_DASHBOARD_URL` don't match the origins the browser actually uses. Both also feed `FrontendOptions__AllowedOrigins`, and `FSH_DASHBOARD_URL` feeds `FrontendOptions__DefaultOrigin`. |
+| API up but admin shows a CORS error | `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` in `.env` doesn't match what your external proxy serves. Both go on the CORS allow-list. |
+| A reset or confirmation e-mail links to the API instead of the app | Same cause: `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` don't match the origins the browser actually uses. Both also feed `FrontendOptions__AllowedOrigins`, and `GHAYL_DASHBOARD_URL` feeds `FrontendOptions__DefaultOrigin`. |
 | An avatar or product image doesn't render (`403 AccessDenied` on the image URL) | The URL's key doesn't start with `public/`, or the bucket policy is missing. Check `docker compose logs rustfs-init` (it must exit 0) and the API log for the legacy-file migration. |
-| File upload fails in the browser (network error, CORS error, or `403 SignatureDoesNotMatch`) | `FSH_S3_PUBLIC_URL` doesn't match what your proxy serves on the S3 port, the proxy rewrites the `Host` header, or the page's origin isn't `FSH_ADMIN_URL` / `FSH_DASHBOARD_URL` (the RustFS CORS allow-list). |
-| No e-mail arrives, or the API logs `The SMTP server does not support the STARTTLS extension` | `FSH_SMTP_SECURITY` does not match the server. The bundled Mailpit needs `None`; a provider on port 587 needs `StartTls`, on 465 `SslOnConnect`. |
+| File upload fails in the browser (network error, CORS error, or `403 SignatureDoesNotMatch`) | `GHAYL_S3_PUBLIC_URL` doesn't match what your proxy serves on the S3 port, the proxy rewrites the `Host` header, or the page's origin isn't `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` (the RustFS CORS allow-list). |
+| No e-mail arrives, or the API logs `The SMTP server does not support the STARTTLS extension` | `GHAYL_SMTP_SECURITY` does not match the server. The bundled Mailpit needs `None`; a provider on port 587 needs `StartTls`, on 465 `SslOnConnect`. |
 | `Cannot load library libgssapi_krb5.so.2` in the API or migrator log | A connection string without `GSS Encryption Mode=Disable`. Npgsql tries GSS encryption by default and the chiseled images do not ship the Kerberos library. Harmless, but append the setting to silence it. |
 | `migrator` retries Postgres for 2 minutes then fails | Postgres didn't come up — check `docker compose logs postgres`. Most often a `POSTGRES_PASSWORD` change against an existing `pg_data` volume; delete the volume with `docker compose down -v` (destructive) and start over. |
 

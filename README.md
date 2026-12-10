@@ -86,6 +86,8 @@ Updating a template does not automatically update an already generated applicati
 
 </details>
 
+For a source checkout, see the [startup guide](docs/WINDOWS-LOCAL.md) for Windows and native Linux Docker Engine. Docker Desktop is one option on Windows where its license permits use.
+
 ## Release quality
 
 **Current stable release: [v1.0.2](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)** — backend, Admin, Dashboard, CLI and starter template. Mobile remains optional and **experimental**; device-level iOS acceptance has not been verified.

@@ -86,6 +86,8 @@ dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
 
 </details>
 
+لتشغيل نسخة من المستودع، راجع [دليل التشغيل](docs/WINDOWS-LOCAL.md) على Windows أو بمحرك Docker Engine الأصلي على Linux. يتوفر Docker Desktop كخيار على Windows عندما يسمح ترخيصه بالاستخدام.
+
 ## جودة الإصدار والتحقق
 
 **أحدث إصدار مستقر: [1.0.2](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)**، ويشمل الخادم ولوحتَي الويب وأداة الأوامر وقالب المشاريع. يبقى الهاتف اختياريًا و**تجريبيًا**، ولم يُتحقق من قبول تشغيله على أجهزة iOS.

@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased — AI-assisted development kit (proposed next release)
+## Unreleased
 
 * Add Ghayl-specific AGENTS.md, engineering rules, reusable skills and multi-agent review workflows; no paid AI service or automatic agent execution required.
 * Add Claude/Gemini/Copilot guidance pointers and an optional --agents false parameter to generated project templates (agents are included by default in newly packed templates).
 * Guard generated default/opt-out behavior in Template Smoke Test and update the explicit source package manifest. **Already published NuGet.org v1.0.2 artifacts are unchanged**.
+
+* Add `g run` on Windows to start a generated application and report Aspire port conflicts before launch.
+* Accept the new login application header on compatible servers alongside the existing header. Current clients continue to send the existing header during the server rollout.
+* Isolate browser inactivity settings by generated project and portal. Keep raw exception and request values out of exception logs.
+* Introduce `GHAYL_*` aliases for Docker deployments while retaining existing variables and settings. Stop startup when aliases conflict.
+* Limit the experimental mobile client to Arabic and English.
 
 ## 1.0.2 — Windows setup and HTTPS deployment
 
