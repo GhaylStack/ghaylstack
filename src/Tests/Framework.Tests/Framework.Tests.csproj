@@ -34,6 +34,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<Compile Include="..\..\Host\GhaylStack.Api\DevelopmentSettings.cs" Link="HostConfiguration\DevelopmentSettings.cs" />
 		<None Include="..\..\Host\GhaylStack.Api\appsettings.json"
 			  Link="HostConfiguration\appsettings.json"
 			  CopyToOutputDirectory="PreserveNewest" />

@@ -1,3 +1,4 @@
+using GhaylStack.Api;
 using GhaylStack.Framework.Eventing;
 using GhaylStack.Framework.Web;
 using GhaylStack.Framework.Web.Modules;
@@ -19,6 +20,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
+DevelopmentSettings.AddLocalOverride(builder);
 
 // Serialize enums as string names (reads still accept names or integers). [Flags] enums (AuditTag, BodyCapture)
 // opt back to numeric via their own NumericEnumConverter since comma-joined flag strings break bitwise consumers. Frontends mirror this as string unions.
