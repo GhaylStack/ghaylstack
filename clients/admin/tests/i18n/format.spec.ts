@@ -92,7 +92,7 @@ test.describe("format.ts", () => {
     await page.goto("/tenants?culture=ar-OM");
     await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
 
-    await expect(page.getByText("1,234 مؤسسة مسجلة", { exact: true })).toBeVisible();
+    await expect(page.getByText("1,234 مؤسسة", { exact: true })).toBeVisible();
     await expect(page.getByText("1,234 مؤسسة مسجلة على هذه المنصة.")).toBeVisible();
   });
 

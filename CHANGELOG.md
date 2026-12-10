@@ -10,7 +10,7 @@
 * Accept the new login application header on compatible servers alongside the existing header. Current clients continue to send the existing header during the server rollout.
 * Isolate browser inactivity settings by generated project and portal. Keep raw exception and request values out of exception logs.
 * Introduce `GHAYL_*` aliases for Docker deployments while retaining existing variables and settings. Stop startup when aliases conflict.
-* Limit the experimental mobile client to Arabic and English.
+* Offer Arabic and English in both web portals and the experimental mobile client.
 
 ## 1.0.2 — Windows setup and HTTPS deployment
 
