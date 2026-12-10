@@ -60,6 +60,13 @@ function readStoredSession(): { claims: JwtClaims | null; usable: boolean } {
   return { claims, usable: claims !== null && !isTokenExpired(claims) };
 }
 
+// Query keys can be identical across users and tenants. Invalidate before
+// exposing the next identity, including when another tab changed the session.
+// Routine token rotation for the same identity must keep active queries.
+function sessionScope(claims: JwtClaims | null): string | null {
+  return claims?.sub ? JSON.stringify([claims.tenant, claims.sub]) : null;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(() => {
@@ -82,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Signed out → nothing to hydrate, so guards may render immediately.
   // Derived rather than set from the hydration effect.
   const permissionsHydrated = user === null || permissionsFetched;
-  const lastHydratedSubject = useRef<string | null>(user?.id ?? null);
+  const lastHydratedSubject = useRef<string | null>(user ? sessionScope({ sub: user.id, tenant: user.tenant }) : null);
 
   useEffect(() => {
     if (!isInitializing) return;
@@ -107,20 +114,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Hydrate (or re-hydrate) the permissions list from the server whenever the
   // signed-in subject changes — covers cold-start, login, and account swap.
+  const subject = sessionScope(user ? { sub: user.id, tenant: user.tenant } : null);
   useEffect(() => {
-    if (!user) {
+    if (!subject) {
       lastHydratedSubject.current = null;
       return;
     }
-    if (lastHydratedSubject.current === user.id && permissionsHydrated) {
+    if (lastHydratedSubject.current === subject && permissionsHydrated) {
       return;
     }
-    lastHydratedSubject.current = user.id;
+    lastHydratedSubject.current = subject;
     let cancelled = false;
     void (async () => {
       try {
         const perms = await getMyPermissions();
-        if (cancelled) return;
+        if (cancelled || sessionScope(decodeJwt(tokenStore.getAccessToken())) !== subject) return;
         tokenStore.setPermissions(perms);
         // setPermissions emits, the subscribe listener will rebuild `user`
         // with the new list.
@@ -128,40 +136,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // Permissions fetch failure shouldn't sign the user out — the route
         // guards will treat them as zero-permission until the next refresh.
-        if (!cancelled) setPermissionsFetched(true);
+        if (!cancelled && sessionScope(decodeJwt(tokenStore.getAccessToken())) === subject) setPermissionsFetched(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [user, permissionsHydrated]);
+  }, [subject, permissionsHydrated]);
 
+  const [sessionEpoch, setSessionEpoch] = useState(0);
   useEffect(() => {
-    return tokenStore.subscribe(() => {
-      const next = claimsToUser(decodeJwt(tokenStore.getAccessToken()), tokenStore.getPermissions());
-      setUser(next);
-    });
-  }, []);
-
-  // Cross-tab auth sync. tokenStore.subscribe only fires for in-app mutations;
-  // a `storage` event fires when ANOTHER tab logs in/out (e.g. inactivity
-  // sign-out). Rebuild from the (now changed) tokens so a logout in one tab
-  // drops every tab to /login. Scoped to the token keys so the inactivity
-  // heartbeat doesn't trigger a rebuild every second.
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (
-        e.key !== null &&
-        e.key !== "GhaylStack.admin.accessToken" &&
-        e.key !== "GhaylStack.admin.refreshToken"
-      ) {
-        return;
+    let scope = sessionScope(decodeJwt(tokenStore.getAccessToken()));
+    const refresh = () => {
+      const claims = decodeJwt(tokenStore.getAccessToken());
+      const nextScope = sessionScope(claims);
+      if (scope !== nextScope) {
+        scope = nextScope;
+        queryClient.clear();
+        // Discard mounted observers and editable forms that retain the prior profile.
+        setSessionEpoch((epoch) => epoch + 1);
+        setPermissionsFetched(nextScope === null);
       }
-      setUser(claimsToUser(decodeJwt(tokenStore.getAccessToken()), tokenStore.getPermissions()));
+      setUser(claimsToUser(claims, tokenStore.getPermissions()));
+    };
+    const unsubscribe = tokenStore.subscribe(refresh);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key.startsWith("GhaylStack.admin.")) refresh();
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [queryClient]);
 
   const login = useCallback(
     async (input: { email: string; password: string; tenant: string; twoFactorCode?: string }) => {
@@ -183,8 +190,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const refreshPermissions = useCallback(async () => {
+    const scope = sessionScope(decodeJwt(tokenStore.getAccessToken()));
+    if (!scope) return;
     try {
       const perms = await getMyPermissions();
+      if (sessionScope(decodeJwt(tokenStore.getAccessToken())) !== scope) return;
       tokenStore.setPermissions(perms);
     } catch {
       /* swallow — see hydration effect */
@@ -204,5 +214,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, isInitializing, permissionsHydrated, login, logout, refreshPermissions],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider key={sessionEpoch} value={value}>{children}</AuthContext.Provider>;
 }

@@ -287,6 +287,7 @@ clients/admin/tests/auth/forgot-password.spec.ts
 clients/admin/tests/auth/inactivity.spec.ts
 clients/admin/tests/auth/jwt-utf8.spec.ts
 clients/admin/tests/auth/login.spec.ts
+clients/admin/tests/auth/peer-cache.spec.ts
 clients/admin/tests/auth/reset-password.spec.ts
 clients/admin/tests/auth/session-restore.spec.ts
 clients/admin/tests/auth/two-factor-login.spec.ts
@@ -668,6 +669,7 @@ clients/dashboard/tests/auth/forgot-password.spec.ts
 clients/dashboard/tests/auth/inactivity.spec.ts
 clients/dashboard/tests/auth/jwt-utf8.spec.ts
 clients/dashboard/tests/auth/login.spec.ts
+clients/dashboard/tests/auth/peer-cache.spec.ts
 clients/dashboard/tests/auth/reset-password.spec.ts
 clients/dashboard/tests/auth/session-restore.spec.ts
 clients/dashboard/tests/auth/two-factor-login.spec.ts

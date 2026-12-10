@@ -108,6 +108,13 @@ function readStoredSession(): { claims: JwtClaims | null; usable: boolean } {
   return { claims, usable: claims !== null && !isTokenExpired(claims) };
 }
 
+// Query keys can be identical across users and tenants. Invalidate before
+// exposing the next identity, including when another tab changed the session.
+// Routine token rotation for the same identity must keep active queries.
+function sessionScope(claims: JwtClaims | null): string | null {
+  return claims?.sub ? JSON.stringify([claims.tenant, claims.sub, claims.act_tenant, claims.act_sub]) : null;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(() => {
@@ -164,12 +171,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPermissionsHydrated(true);
   }
 
+  const subject = sessionScope(
+    user
+      ? { sub: user.id, tenant: user.tenant, act_tenant: impersonation?.actorTenant, act_sub: impersonation?.actorUserId }
+      : null,
+  );
   useEffect(() => {
-    if (!user) {
+    if (!subject) {
       lastHydratedSubject.current = null;
       return;
     }
-    const subject = JSON.stringify([user.tenant, user.id, impersonation?.actorTenant, impersonation?.actorUserId]);
     if (lastHydratedSubject.current === subject && permissionsHydrated) {
       return;
     }
@@ -178,24 +189,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const perms = await getMyPermissions();
-        if (cancelled) return;
+        if (cancelled || sessionScope(decodeJwt(tokenStore.getAccessToken())) !== subject) return;
         // setPermissions emits → the subscribe listener rebuilds `user` with the list.
         tokenStore.setPermissions(perms);
         setPermissionsHydrated(true);
       } catch {
         // A fetch failure must not sign the user out — gated UI just stays
         // hidden until the next successful hydration.
-        if (!cancelled) setPermissionsHydrated(true);
+        if (!cancelled && sessionScope(decodeJwt(tokenStore.getAccessToken())) === subject) setPermissionsHydrated(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [user, permissionsHydrated, impersonation?.actorTenant, impersonation?.actorUserId]);
+  }, [subject, permissionsHydrated]);
 
+  const [sessionEpoch, setSessionEpoch] = useState(0);
   useEffect(() => {
+    let scope = sessionScope(decodeJwt(tokenStore.getAccessToken()));
     const refresh = () => {
       const claims = decodeJwt(tokenStore.getAccessToken());
+      const nextScope = sessionScope(claims);
+      if (scope !== nextScope) {
+        scope = nextScope;
+        queryClient.clear();
+        // Discard mounted observers and editable forms that retain the prior profile.
+        setSessionEpoch((epoch) => epoch + 1);
+        setPermissionsHydrated(nextScope === null);
+      }
       setUser(claimsToUser(claims, tokenStore.getPermissions()));
       setImpersonation(claimsToImpersonation(claims));
     };
@@ -220,7 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [queryClient]);
 
   const login = useCallback(
     async (input: { email: string; password: string; tenant: string; twoFactorCode?: string }) => {
@@ -318,8 +339,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient, logout]);
 
   const refreshPermissions = useCallback(async () => {
+    const scope = sessionScope(decodeJwt(tokenStore.getAccessToken()));
+    if (!scope) return;
     try {
       const perms = await getMyPermissions();
+      if (sessionScope(decodeJwt(tokenStore.getAccessToken())) !== scope) return;
       tokenStore.setPermissions(perms);
     } catch {
       /* swallow — see hydration effect */
@@ -342,5 +366,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, isInitializing, permissionsHydrated, impersonation, login, logout, beginImpersonation, stopImpersonation, refreshPermissions],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider key={sessionEpoch} value={value}>{children}</AuthContext.Provider>;
 }
