@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Web.Exceptions;
@@ -78,7 +79,7 @@ public sealed class GlobalExceptionHandlerLogLevelTests
         var entry = sink.Events.Single();
         entry.Level.ShouldBe(LogEventLevel.Error);
         entry.Exception.ShouldBeNull();
-        var recorded = entry.RenderMessage() + string.Join(' ', entry.Properties.Values);
+        var recorded = entry.RenderMessage(CultureInfo.InvariantCulture) + string.Join(' ', entry.Properties.Values);
         recorded.ShouldContain("/test/{value}");
         recorded.ShouldNotContain("synthetic-path-value");
         recorded.ShouldNotContain("synthetic-exception-value");
