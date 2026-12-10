@@ -20,8 +20,6 @@ work=$(mktemp -d "$RUNNER_TEMP/mobile-ios.XXXXXX")
 trap 'xcrun simctl shutdown "$device" || true; rm -f "$work/login.png"' EXIT
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
-xcrun simctl status_bar "$device" override --time '09:41' --dataNetwork wifi \
-  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
 
 xcodebuild -workspace ios/GhaylStack.xcworkspace -scheme GhaylStack -configuration Release \
   -sdk iphonesimulator -destination "platform=iOS Simulator,id=$device" \
