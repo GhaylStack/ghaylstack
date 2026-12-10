@@ -59,7 +59,9 @@ The certificate trust prompt is **opt-in**, using `-TrustDevCertificate` (equiva
 
 The `-WebHttps` switch changes the two Vite URLs to `https://localhost:5173` and `https://localhost:5174`. Aspire may ask for the local dashboard token shown in its terminal. RustFS and Mailpit receive dynamic local URLs shown in Aspire.
 
-**Demo credentials are for isolated development only.** The root Admin account is `admin@root.com` with seed password `123Pa$$word!`. The development account picker provides Acme and Globex examples. Production uses a distinct `SEED_ADMIN_PASSWORD` and must not retain demo credentials.
+**Demo credentials are for isolated development only.** Wait for the demo seeder to finish. In Admin, select tenant `root` and sign in as `admin@root.com`. In Dashboard, use tenant `acme` and `admin@acme.com`. Both use the development password assigned to `Seed__DemoPassword` in the generated `AppHost.cs`. The demo seeder replaces the initial root password from the migration step. You can also use the development account picker. Keep demo accounts and credentials out of production.
+
+بعد اكتمال إعداد البيانات التجريبية، استخدم حساب الجهة `root` في لوحة الإدارة أو حساب الجهة `acme` في لوحة المؤسسة. يضبط مُهيّئ البيانات كلمة المرور التجريبية للحسابين وفق قيمة `Seed__DemoPassword` في ملف `AppHost.cs`، ويستبدل بذلك كلمة المرور الأولية لحساب الإدارة. هذه الحسابات مخصصة للتطوير المحلي المعزول فقط.
 
 ## Troubleshooting | حل المشكلات
 
