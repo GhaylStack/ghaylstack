@@ -209,6 +209,31 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Copied_KeyRing_Should_Read_Existing_Data_And_Preserve_Rollback_Before_Rotation()
+    {
+        const string purpose = "namespace-transition";
+        const string newRing = "app-a:prod:DataProtection-Keys";
+        await using var original = CreateCache().provider;
+        var oldProtector = original.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        var before = oldProtector.Protect("before");
+
+        using var redis = await ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString());
+        var db = redis.GetDatabase();
+        (await db.KeyCopyAsync("DataProtection-Keys", newRing)).ShouldBeTrue();
+        // A repeat must leave an existing destination intact.
+        (await db.KeyCopyAsync("DataProtection-Keys", newRing)).ShouldBeFalse();
+
+        await using var migrated = CreateCache("app-a:prod").provider;
+        var newProtector = migrated.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        newProtector.Unprotect(before).ShouldBe("before");
+        var after = newProtector.Protect("after");
+
+        await using var rollback = CreateCache().provider;
+        var restored = rollback.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose);
+        restored.Unprotect(after).ShouldBe("after");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
