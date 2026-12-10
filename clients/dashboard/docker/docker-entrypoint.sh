@@ -39,7 +39,14 @@ require_positive_ms GHAYL_INACTIVITY_WARNING_MS "$GHAYL_INACTIVITY_WARNING_MS"
 
 export GHAYL_API_URL GHAYL_DEFAULT_TENANT GHAYL_INACTIVITY_IDLE_MS GHAYL_INACTIVITY_WARNING_MS GHAYL_DEFAULT_LANGUAGE
 
-envsubst < /etc/ghayl/config.json.template \
+# Keep existing mounted config templates working with their original placeholders.
+export FSH_API_URL="$GHAYL_API_URL"
+export FSH_DEFAULT_TENANT="$GHAYL_DEFAULT_TENANT"
+export FSH_INACTIVITY_IDLE_MS="$GHAYL_INACTIVITY_IDLE_MS"
+export FSH_INACTIVITY_WARNING_MS="$GHAYL_INACTIVITY_WARNING_MS"
+export FSH_DEFAULT_LANGUAGE="$GHAYL_DEFAULT_LANGUAGE"
+
+envsubst < /etc/fsh/config.json.template \
        > /usr/share/nginx/html/config.json
 
 exec nginx -g 'daemon off;'

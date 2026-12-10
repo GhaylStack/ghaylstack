@@ -27,6 +27,7 @@ variable names. Unset and empty values use the corresponding fallback. The
 same rule applies to direct Admin and Dashboard container deployments.
 Preserve the values of your Redis namespace, endpoint URLs, credentials, Compose
 project name and storage locations when replacing an old variable name.
+See the [state compatibility guide](../../docs/STATE-COMPATIBILITY.md) before changing the Redis namespace.
 
 ## Prerequisites
 
