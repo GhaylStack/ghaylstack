@@ -57,7 +57,13 @@ RUN go-licenses report ./... --template .github/third-party-licenses.tpl --ignor
 RUN git fetch --depth=1 origin refs/tags/v1.34.1:refs/tags/v1.34.1 && git describe --tags --exact-match HEAD | grep -Fx v1.34.1
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/axllent/mailpit/config.Version=v1.34.1-ghaylstack.1" -o /mailpit
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS mailpit
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS mailpit-serviced
+COPY --from=mailpit-builder /mailpit /mailpit
+COPY --from=mailpit-builder /app/LICENSE /app/internal/licenses/third-party.txt /usr/share/doc/mailpit/
+RUN apk upgrade --no-cache && apk add --no-cache tzdata && ln -sf /mailpit /usr/sbin/sendmail && ln -sf /mailpit /usr/local/bin/sendmail
+FROM scratch AS mailpit
+COPY --from=mailpit-serviced / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 LABEL org.opencontainers.image.source="https://github.com/GhaylStack/ghaylstack" io.ghaylstack.upstream="https://github.com/axllent/mailpit/commit/6d9f86af4c85ff65a144f76d8d724e83fd1a723e" \
       org.opencontainers.image.title="GhaylStack Mailpit" \
       org.opencontainers.image.description="An email and SMTP testing tool with API for developers" \
@@ -65,9 +71,6 @@ LABEL org.opencontainers.image.source="https://github.com/GhaylStack/ghaylstack"
       org.opencontainers.image.url="https://mailpit.axllent.org" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="v1.34.1-ghaylstack.1"
-COPY --from=mailpit-builder /mailpit /mailpit
-COPY --from=mailpit-builder /app/LICENSE /app/internal/licenses/third-party.txt /usr/share/doc/mailpit/
-RUN apk upgrade --no-cache && apk add --no-cache tzdata && ln -sf /mailpit /usr/sbin/sendmail && ln -sf /mailpit /usr/local/bin/sendmail
 EXPOSE 1025/tcp 1110/tcp 8025/tcp
 HEALTHCHECK --interval=15s --start-period=10s --start-interval=1s CMD ["/mailpit", "readyz"]
 ENTRYPOINT ["/mailpit"]
@@ -177,7 +180,7 @@ RUN cp "$(go env GOMODCACHE)/github.com/caddyserver/caddy/v2@v2.11.9/LICENSE" /o
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy-assets
 # Match the upstream image's Alpine release and configuration. Copy only
 # the default assets so the published layers omit the upstream Caddy binary.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS caddy
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS caddy-serviced
 RUN apk add --no-cache --upgrade ca-certificates curl libcap mailcap \
     busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
     libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
@@ -189,7 +192,11 @@ COPY --from=caddy-assets /usr/share/caddy/index.html /usr/share/caddy/index.html
 COPY --chown=1001:1001 --from=caddy-builder /out/caddy /usr/bin/caddy
 COPY --from=caddy-builder /out/caddy-LICENSE /out/go-LICENSE /usr/share/doc/caddy/
 RUN setcap cap_net_bind_service=p /usr/bin/caddy && caddy version
-ENV CADDY_VERSION=v2.11.9 XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data
+FROM scratch AS caddy
+COPY --from=caddy-serviced / /
+RUN test "$(getcap /usr/bin/caddy)" = "/usr/bin/caddy cap_net_bind_service=p"
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    CADDY_VERSION=v2.11.9 XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data
 LABEL org.opencontainers.image.title="GhaylStack Caddy" \
       org.opencontainers.image.description="GhaylStack build of Caddy with Smallstep JOSE and networking fixes" \
       org.opencontainers.image.documentation="https://caddyserver.com/docs" \
