@@ -27,3 +27,6 @@ src/Host/GhaylStack.Migrations.PostgreSQL/**/*ModelSnapshot.cs linguist-generate
 src/ThirdParty/Finbuckle/** -text
 *.sh text eol=lf
 *.ps1 text eol=crlf
+
+# Keep the third-party font license files byte-for-byte as distributed upstream.
+clients/*/public/fonts/licenses/*.txt -text -whitespace

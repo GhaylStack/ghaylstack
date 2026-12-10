@@ -7,7 +7,7 @@ The root LICENSE applies to the original starter and to GhaylStack contributions
 - The original starter code and contributions are covered by the notices in [LICENSE](LICENSE).
 - Tajawal font, the Tajawal Project Authors. Keep the SIL Open Font License with the mobile font files and embedded report fonts. See [Tajawal font license](licenses/Tajawal-OFL.txt).
 - Mobile navigation icons retain the upstream notices included with the assets. See [navigation icon license](licenses/mobile-navigation-LICENSE).
-- The web clients bundle Tajawal and use Lucide icons from the npm lockfiles. The default HTML requests Figtree, Outfit and JetBrains Mono from Google Fonts. Keep the Lucide notices alongside distributed builds.
+- The web clients bundle Tajawal and use Lucide icons from the npm lockfiles. Figtree, Outfit, JetBrains Mono and the optional Dashboard fonts are served locally. Their SIL Open Font Licenses and asset provenance accompany each portal in [Admin fonts](clients/admin/public/fonts/) and [Dashboard fonts](clients/dashboard/public/fonts/). Keep the Lucide notices alongside distributed builds.
 - The geometric G and its supplied application variants identify GhaylStack. The code license grants no separate trademark rights. Monetary values in Omani rial use the ISO code OMR.
 
 ## Dependencies installed by developers
