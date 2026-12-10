@@ -1,18 +1,31 @@
 #!/bin/sh
 set -eu
 
-aliases="ADMIN_INACTIVITY_IDLE_MS ADMIN_PORT ADMIN_URL API_PORT API_URL
-DASHBOARD_INACTIVITY_IDLE_MS DASHBOARD_PORT DASHBOARD_URL DEFAULT_LANGUAGE DEFAULT_TENANT
-INACTIVITY_WARNING_MS MAILPIT_PORT MAIL_FROM REDIS_KEY_PREFIX S3_PORT
-S3_PUBLIC_URL SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_SECURITY
-SMTP_USERNAME"
-for suffix in $aliases; do
-  canonical="GHAYL_$suffix"
-  legacy="FSH_$suffix"
-  current="$(printenv "$canonical" || true)"
-  previous="$(printenv "$legacy" || true)"
-  if [ -n "$current" ] && [ -n "$previous" ] && [ "$current" != "$previous" ]; then
-    printf 'Conflicting settings: %s and %s\n' "$canonical" "$legacy" >&2
+check_alias() {
+  if [ -n "$2" ] && [ -n "$3" ] && [ "$2" != "$3" ]; then
+    printf 'Conflicting settings: GHAYL_%s and FSH_%s\n' "$1" "$1" >&2
     exit 1
   fi
-done
+}
+
+check_alias ADMIN_INACTIVITY_IDLE_MS "${GHAYL_ADMIN_INACTIVITY_IDLE_MS:-}" "${FSH_ADMIN_INACTIVITY_IDLE_MS:-}"
+check_alias ADMIN_PORT "${GHAYL_ADMIN_PORT:-}" "${FSH_ADMIN_PORT:-}"
+check_alias ADMIN_URL "${GHAYL_ADMIN_URL:-}" "${FSH_ADMIN_URL:-}"
+check_alias API_PORT "${GHAYL_API_PORT:-}" "${FSH_API_PORT:-}"
+check_alias API_URL "${GHAYL_API_URL:-}" "${FSH_API_URL:-}"
+check_alias DASHBOARD_INACTIVITY_IDLE_MS "${GHAYL_DASHBOARD_INACTIVITY_IDLE_MS:-}" "${FSH_DASHBOARD_INACTIVITY_IDLE_MS:-}"
+check_alias DASHBOARD_PORT "${GHAYL_DASHBOARD_PORT:-}" "${FSH_DASHBOARD_PORT:-}"
+check_alias DASHBOARD_URL "${GHAYL_DASHBOARD_URL:-}" "${FSH_DASHBOARD_URL:-}"
+check_alias DEFAULT_LANGUAGE "${GHAYL_DEFAULT_LANGUAGE:-}" "${FSH_DEFAULT_LANGUAGE:-}"
+check_alias DEFAULT_TENANT "${GHAYL_DEFAULT_TENANT:-}" "${FSH_DEFAULT_TENANT:-}"
+check_alias INACTIVITY_WARNING_MS "${GHAYL_INACTIVITY_WARNING_MS:-}" "${FSH_INACTIVITY_WARNING_MS:-}"
+check_alias MAILPIT_PORT "${GHAYL_MAILPIT_PORT:-}" "${FSH_MAILPIT_PORT:-}"
+check_alias MAIL_FROM "${GHAYL_MAIL_FROM:-}" "${FSH_MAIL_FROM:-}"
+check_alias REDIS_KEY_PREFIX "${GHAYL_REDIS_KEY_PREFIX:-}" "${FSH_REDIS_KEY_PREFIX:-}"
+check_alias S3_PORT "${GHAYL_S3_PORT:-}" "${FSH_S3_PORT:-}"
+check_alias S3_PUBLIC_URL "${GHAYL_S3_PUBLIC_URL:-}" "${FSH_S3_PUBLIC_URL:-}"
+check_alias SMTP_HOST "${GHAYL_SMTP_HOST:-}" "${FSH_SMTP_HOST:-}"
+check_alias SMTP_PASSWORD "${GHAYL_SMTP_PASSWORD:-}" "${FSH_SMTP_PASSWORD:-}"
+check_alias SMTP_PORT "${GHAYL_SMTP_PORT:-}" "${FSH_SMTP_PORT:-}"
+check_alias SMTP_SECURITY "${GHAYL_SMTP_SECURITY:-}" "${FSH_SMTP_SECURITY:-}"
+check_alias SMTP_USERNAME "${GHAYL_SMTP_USERNAME:-}" "${FSH_SMTP_USERNAME:-}"
