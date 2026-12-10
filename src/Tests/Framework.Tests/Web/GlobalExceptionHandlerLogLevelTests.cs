@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Logging;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace Framework.Tests.Web;
 
@@ -52,7 +55,10 @@ public sealed class GlobalExceptionHandlerLogLevelTests
     [Fact]
     public async Task Logs_route_template_without_request_values_or_exception_message()
     {
-        var logger = new RecordingLogger();
+        var sink = new RecordingSink();
+        using var serilog = new LoggerConfiguration().Enrich.FromLogContext().WriteTo.Sink(sink).CreateLogger();
+        using var factory = LoggerFactory.Create(builder => builder.AddSerilog(serilog));
+        var logger = factory.CreateLogger<GlobalExceptionHandler>();
         var context = NewContext();
         using var responseBody = context.Response.Body;
         context.Request.Path = "/test/synthetic-path-value";
@@ -69,12 +75,15 @@ public sealed class GlobalExceptionHandlerLogLevelTests
 
         await NewHandler(logger).TryHandleAsync(context, exception, CancellationToken.None);
 
-        logger.Messages.Count.ShouldBe(1);
-        logger.Messages[0].ShouldContain("/test/{value}");
-        logger.Messages[0].ShouldNotContain("synthetic-path-value");
-        logger.Messages[0].ShouldNotContain("synthetic-exception-value");
-        logger.Messages[0].ShouldNotContain("synthetic-correlation-value");
-        logger.Messages[0].ShouldContain("server-trace-id");
+        var entry = sink.Events.Single();
+        entry.Level.ShouldBe(LogEventLevel.Error);
+        entry.Exception.ShouldBeNull();
+        var recorded = entry.RenderMessage() + string.Join(' ', entry.Properties.Values);
+        recorded.ShouldContain("/test/{value}");
+        recorded.ShouldNotContain("synthetic-path-value");
+        recorded.ShouldNotContain("synthetic-exception-value");
+        recorded.ShouldNotContain("synthetic-correlation-value");
+        recorded.ShouldContain("server-trace-id");
     }
 
     private static DefaultHttpContext NewContext()
@@ -92,10 +101,16 @@ public sealed class GlobalExceptionHandlerLogLevelTests
             SharedResourcesLocalizerFactory.CreateFactory());
     }
 
+    private sealed class RecordingSink : ILogEventSink
+    {
+        public List<LogEvent> Events { get; } = [];
+
+        public void Emit(LogEvent logEvent) => Events.Add(logEvent);
+    }
+
     private sealed class RecordingLogger : ILogger<GlobalExceptionHandler>
     {
         public List<LogLevel> Levels { get; } = [];
-        public List<string> Messages { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -106,7 +121,6 @@ public sealed class GlobalExceptionHandlerLogLevelTests
             Exception? exception, Func<TState, Exception?, string> formatter)
         {
             Levels.Add(logLevel);
-            Messages.Add(formatter(state, exception));
         }
     }
 }
