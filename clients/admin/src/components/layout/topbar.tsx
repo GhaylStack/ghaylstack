@@ -37,7 +37,6 @@ import {
 import { Avatar } from "@/components/ui/avatar";
 import { useAuth } from "@/auth/use-auth";
 import i18n, { changeLanguage, SUPPORTED } from "@/i18n";
-import { env } from "@/env";
 import { getMyProfile, updateMyProfile } from "@/api/users";
 import { refreshAccessToken } from "@/lib/api-client";
 import { useTheme } from "@/components/theme/theme-provider";
