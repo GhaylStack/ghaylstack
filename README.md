@@ -58,6 +58,8 @@ Admin and Dashboard use the shared ASP.NET Core 11 API with tenant isolation and
 
 The Windows quick start uses the .NET 11 SDK, Node.js 22.13+ with npm and Docker Desktop in Linux-container mode where its license permits use. Create a project with the [published Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2).
 
+**Build advisory for 1.0.2.** The published template generates the project, but a clean restore currently fails with NU1902 and NU1903 for Identity and cryptography packages. Keep NuGet auditing enabled. Review the affected dependencies before running a generated project. [Identity advisory](https://github.com/advisories/GHSA-47j5-f64q-w7xc) · [Cryptography advisory](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)
+
 Use a fresh user profile for this pinned installation. The public CLI can reuse a newer or local template already installed in an existing profile. Confirm that the inventory lists only GhaylStack.NET.StarterKit 1.0.2 for GhaylStack before creating the project.
 
 ~~~powershell
