@@ -2,7 +2,9 @@
 
 ## Mobile verification
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified. The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test.
+At revision `e964163`, the [iOS Simulator check](https://github.com/GhaylStack/ghaylstack/actions/runs/48620265445/job/149416289129) built and installed the unsigned app, launched it and verified the English sign-in screen. Authenticated iOS workflows, physical devices and delivery of remote notifications after the app closes still need separate tests.
+
+The [Android emulator check](https://github.com/GhaylStack/ghaylstack/actions/runs/48620265605/job/149416288711) exercised sign-in against a test backend, background and foreground transitions, and the return to organization selection. An earlier x86_64 emulator run also covered two-factor authentication, tickets, attachments, notifications, chat, reconnecting and signing out. Repeat those flows on each release candidate and target device.
 
 ## Run locally
 
