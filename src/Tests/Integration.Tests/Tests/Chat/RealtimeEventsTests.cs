@@ -129,7 +129,10 @@ public sealed class RealtimeEventsTests
             .Single(c => c.Type == ClaimConstants.SessionId).Value;
         using var client = await _auth.CreateRootAdminClientAsync();
         var channel = await CreateChannelAsync(client, UniqueName("BoundSocket"));
-        await using var hub = CreateSocket(token.AccessToken);
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var origin = host.CreateClient();
+        await using var hub = CreateSocket(origin.BaseAddress!, token.AccessToken);
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         hub.Closed += _ =>
         {
@@ -149,13 +152,16 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task Idle_socket_closes_when_its_authentication_ticket_expires()
     {
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var origin = host.CreateClient();
         var login = await _auth.GetRootAdminTokenAsync();
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken);
         var claims = jwt.Claims.Where(c => c.Type is not ("exp" or "iss" or "aud"));
         await using var scope = _factory.Services.CreateAsyncScope();
         var issued = await scope.ServiceProvider.GetRequiredService<ITokenService>()
             .IssueAccessOnlyAsync(jwt.Subject, claims, TimeSpan.FromSeconds(15));
-        await using var hub = CreateSocket(issued.AccessToken);
+        await using var hub = CreateSocket(origin.BaseAddress!, issued.AccessToken);
         var closed = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
         hub.Closed += _ =>
         {
@@ -172,23 +178,20 @@ public sealed class RealtimeEventsTests
         disconnected.ShouldBeGreaterThanOrEqualTo(expiry);
     }
 
-    private HubConnection CreateSocket(string accessToken) =>
-        new HubConnectionBuilder()
-            .WithUrl($"http://localhost{HubPath}", options =>
+    // Use the real loopback transport. TestServer's in-memory socket disconnects
+    // during the SignalR handshake and long polling reauthenticates each request.
+    private static HubConnection CreateSocket(Uri origin, string accessToken)
+    {
+        origin.IsLoopback.ShouldBeTrue();
+        return new HubConnectionBuilder()
+            .WithUrl(new Uri(origin, HubPath), options =>
             {
                 options.SkipNegotiation = true;
                 options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
-                options.WebSocketFactory = async (context, ct) =>
-                {
-                    var socket = _factory.Server.CreateWebSocketClient();
-                    socket.ConfigureRequest = request =>
-                    {
-                        request.Headers.Authorization = $"Bearer {accessToken}";
-                        request.Headers["tenant"] = TestConstants.RootTenantId;
-                    };
-                    return await socket.ConnectAsync(context.Uri, ct);
-                };
+                options.AccessTokenProvider = () => Task.FromResult<string?>(accessToken);
+                options.Headers["tenant"] = TestConstants.RootTenantId;
             }).Build();
+    }
 
     private static string UniqueName(string prefix) =>
         $"chat-rt-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
