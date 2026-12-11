@@ -189,7 +189,7 @@ async function run() {
   });
   await step('acme-provision-scoped-second-reviewer-api-fixture',async()=>{
     const email='alice@acme.com';
-    const users=await (await call(tenant,'GET','identity/users?search=alice')).json();
+    const users=await (await call(tenant,'GET','identity/users/search?search=alice')).json();
     const userId=users.items?.find(x=>x.email===email)?.id; ok(userId,'seeded-reviewer');
     const roleName='Service Approver';
     await call(tenant,'POST','identity/roles',{id:'',name:roleName,description:'Approves only service requests within the assigned unit.'});
