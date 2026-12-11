@@ -1,0 +1,38 @@
+name: Release recovery rehearsal
+on:
+  push:
+    branches: [r3/release-recovery]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_PROCESSOR_COUNT: '3'
+      MSBUILDDISABLENODEREUSE: '1'
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Verify separate QA branch and product revision
+        run: |
+          set -eu
+          changes=$(git diff --name-only f46ca14700a1e87a8edc99824a01825b878041b1 HEAD)
+          test -n "$changes"
+          test -z "$(echo "$changes" | grep -Ev '^\.github/(r3-recovery/|workflows/release-recovery-qa\.yml$)' || true)"
+      - name: Upgrade, interrupt, restore, reopen and verify synthetic stores
+        run: python3 -u .github/r3-recovery/hosted.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-recovery
+          path: ${{ runner.temp }}/ghayl-recovery/verified.json
+          if-no-files-found: error
+          retention-days: 7
