@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 * Add Ghayl-specific AGENTS.md, engineering rules, reusable skills and multi-agent review workflows; no paid AI service or automatic agent execution required.
 * Add Claude/Gemini/Copilot guidance pointers and an optional --agents false parameter to generated project templates (agents are included by default in newly packed templates).
@@ -10,10 +10,13 @@
 * Accept the new login application header on compatible servers alongside the existing header. Current clients continue to send the existing header during the server rollout.
 * Isolate browser inactivity settings by generated project and portal. Keep raw exception and request values out of exception logs.
 * Introduce `GHAYL_*` aliases for Docker deployments while retaining existing variables, volumes and persisted identity keys. Stop startup when aliases conflict.
-* Offer Arabic and English in both web portals and the experimental mobile client. Serve web fonts locally and preserve the existing backend locale contract.
+* Offer Arabic and English in both web portals and the optional mobile client. Serve web fonts locally and preserve the existing backend locale contract.
 * Update to .NET 11.0.1 and Expo 58.1.2. Keep the PDF renderer sandboxed.
 * Generate development signing material in an ignored local file. Add isolated Windows and Linux package-consumer checks to CI.
 * Bind the existing manual release workflow to the approved source SHA, version and release asset checksums. Reuse the reviewed package bytes and reject versions already available from NuGet.
+
+* Bind new credentials to durable tenant sessions. Preserve refresh rotation and revoke bound credentials on subsequent authenticated requests.
+* Verify Linux Engine, multi-store recovery and native mobile launch. See [platform coverage and upgrade notes](RELEASE-NOTES-v1.1.0.md).
 
 ## 1.0.2 — Windows setup and HTTPS deployment
 

@@ -27,6 +27,15 @@ on:
         description: 'SHA-256 of the approved release SHA256SUMS.txt asset'
         required: false
         type: string
+      approved_api_digest:
+        description: 'Optional reviewed ghaylstack-api manifest digest for GHCR promotion'
+        required: false
+        type: string
+      approved_migrator_digest:
+        description: 'Optional reviewed ghaylstack-db-migrator manifest digest for GHCR promotion'
+        required: false
+        type: string
+
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -370,7 +379,7 @@ jobs:
             -p:ContainerImageTags='"dev-${{ github.sha }};dev-latest"'
 
   publish-release:
-    name: Publish Release (NuGet + Containers)
+    name: Publish reviewed NuGet packages
     needs: [backend-ci]
     if: |
       vars.ENABLE_RELEASE_PUBLISH == 'true' &&
@@ -383,7 +392,6 @@ jobs:
     environment: nuget
     permissions:
       contents: read
-      packages: write   # GHCR container push below
       id-token: write   # GitHub OIDC token that NuGet/login exchanges for a short-lived key
     steps:
       - name: Checkout
@@ -399,10 +407,18 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
+          API_DIGEST: ${{ inputs.approved_api_digest }}
+          MIGRATOR_DIGEST: ${{ inputs.approved_migrator_digest }}
         run: |
           if [[ ! "$APPROVED_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || "$APPROVED_SOURCE_SHA" != "$GITHUB_SHA" ]]; then
             echo 'Publication requires the full approved source SHA to match this workflow run.' >&2
             exit 1
+          fi
+          if [[ -n "$API_DIGEST$MIGRATOR_DIGEST" ]]; then
+            [[ "$API_DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$MIGRATOR_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || {
+              echo 'Container distribution requires both reviewed manifest digests.' >&2
+              exit 1
+            }
           fi
           # Canonical SemVer supported by NuGet and OCI tags, with no build metadata.
           numeric='(0|[1-9][0-9]*)'
@@ -506,32 +522,55 @@ jobs:
               --source https://api.nuget.org/v3/index.json
           done
 
+  promote-release-containers:
+    name: Promote reviewed GHCR images
+    needs: publish-release
+    if: inputs.approved_api_digest != '' && inputs.approved_migrator_digest != ''
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      packages: write
+      contents: read
+    steps:
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push API container
+      - name: Verify both manifests before promoting the reviewed images
         env:
-          IMAGE_VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ inputs.version }}
+          API_DIGEST: ${{ inputs.approved_api_digest }}
+          MIGRATOR_DIGEST: ${{ inputs.approved_migrator_digest }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ghaylstack-api"
-          docker buildx build --platform linux/amd64 \
-            --file src/Host/GhaylStack.Api/Dockerfile \
-            --tag "$image:$IMAGE_VERSION" \
-            --tag "$image:latest" \
-            --push .
-
-      - name: Build and push DbMigrator container
-        run: |
-          dotnet publish src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj \
-            -c Release -r linux-x64 \
-            /t:PublishContainer \
-            -p:ContainerRegistry=ghcr.io \
-            -p:ContainerRepository=${{ github.repository_owner }}/ghaylstack-db-migrator \
-            -p:ContainerImageTags='"${{ steps.version.outputs.version }};latest"'
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          names=(ghaylstack-api ghaylstack-db-migrator)
+          digests=("$API_DIGEST" "$MIGRATOR_DIGEST")
+          for i in 0 1; do
+            [[ "${digests[$i]}" =~ ^sha256:[a-f0-9]{64}$ ]]
+            image="$repo/${names[$i]}"
+            docker buildx imagetools inspect "$image@${digests[$i]}" >/dev/null
+            if existing=$(docker buildx imagetools inspect "$image:$VERSION" 2>lookup-error.txt); then
+              test "$(awk '$1 == "Digest:" {print $2; exit}' <<< "$existing")" = "${digests[$i]}" || {
+                echo "Refusing to replace an existing version tag" >&2
+                exit 1
+              }
+            else
+              grep -Eiq 'manifest unknown|not found' lookup-error.txt
+            fi
+          done
+          for i in 0 1; do
+            image="$repo/${names[$i]}"
+            docker buildx imagetools create --prefer-index=false -t "$image:$VERSION" "$image@${digests[$i]}"
+            actual=$(docker buildx imagetools inspect "$image:$VERSION" | awk '$1 == "Digest:" {print $2; exit}')
+            test "$actual" = "${digests[$i]}"
+          done
+          for i in 0 1; do
+            image="$repo/${names[$i]}"
+            docker buildx imagetools create --prefer-index=false -t "$image:latest" "$image@${digests[$i]}"
+          done
 
   # Single required status check. Always runs (even when the heavy jobs are
   # skipped on a client-only PR) so branch protection resolves. Fails only if a

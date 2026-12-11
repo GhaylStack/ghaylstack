@@ -17,7 +17,15 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.head_ref == 'r3/v1.1.0-integration' || github.head_ref == 'r3/v1.1.0-integrated-review') &&
       github.event.repository.private == false
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -51,6 +59,7 @@ jobs:
           echo "GitHub hosted runner $RUNNER_OS $RUNNER_ARCH, source $CANDIDATE_SHA"
           date -u
           uname -srm
+          test "$(uname -m)" = "${{ matrix.machine }}"
           cat /etc/os-release
           test "$(uname -s)" = Linux
           ! grep -qi microsoft /proc/sys/kernel/osrelease || exit 1

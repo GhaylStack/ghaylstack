@@ -3,11 +3,12 @@
 Create an enterprise application with **g**. Install the .NET 11 SDK first. For the default web project, install Node.js with npm, Git and Docker.
 
 ```sh
-dotnet tool install --global GhaylStack.CLI
+dotnet tool install --global GhaylStack.CLI --version 1.1.0
+dotnet new install GhaylStack.NET.StarterKit@1.1.0
 g new MyCompany
 ```
 
-The first run installs the project template from NuGet if needed. After `g new FMS`, launch it from the same directory with `g run FMS`. On Windows, this invokes the generated launcher, including Docker and port checks. Existing v1.0.2 installations do not yet have `g run`; use the generated `run-local.cmd` until a CLI update is published. The default project includes Aspire and both React web applications. Run `g new` without a name for interactive choices.
+The first run installs the project template from NuGet if needed. After `g new FMS`, launch it from the same directory with `g run FMS`. On Windows, this invokes the generated launcher, including Docker and port checks. Existing v1.0.2 installations do not yet have `g run`; use the generated `run-local.cmd` with that version. The default project includes Aspire and both React web applications. Run `g new` without a name for interactive choices.
 
 | Command | Purpose |
 | --- | --- |
@@ -16,7 +17,7 @@ The first run installs the project template from NuGet if needed. After `g new F
 | `g doctor` | Check local tools |
 | `g info` | Show versions |
 | `g new MyApi --no-frontend --no-aspire` | Generate a backend project |
-| `g new MyApp --mobile` | Include the experimental mobile client |
+| `g new MyApp --mobile` | Include the optional mobile client |
 | `g new MyApp --dry-run` | Preview the options |
 | `g update` | Update the tool and template |
 
