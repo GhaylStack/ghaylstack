@@ -22,7 +22,7 @@ defaults:
 
 jobs:
   ios:
-    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' }}
+    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' && !contains(github.event.head_commit.message, '[android only]') }}
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -44,6 +44,12 @@ jobs:
       - run: npm ci
       - name: Build and launch iOS Simulator app
         run: bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh"
+      - name: Ensure video metadata inspector is available
+        run: |
+          if ! command -v ffprobe >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+          fi
+          ffprobe -version | sed -n '1p'
       - name: Encrypt privately reviewable ios media
         run: bash "$GITHUB_WORKSPACE/.github/mobile-capture/seal.sh" ios
         working-directory: .
@@ -55,7 +61,7 @@ jobs:
           retention-days: 2
           compression-level: 0
   android:
-    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' }}
+    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' && !contains(github.event.head_commit.message, '[ios only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -115,6 +121,13 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/mobile-native/android.sh" \
             python3 -u "$GITHUB_WORKSPACE/.github/scripts/mobile_android_backend.py" \
             "$RUNNER_TEMP/mobile-backend-feed" "$CANDIDATE_SHA"
+      - name: Ensure video metadata inspector is available
+        run: |
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffprobe -version | sed -n '1p'
       - name: Encrypt privately reviewable android media
         run: bash "$GITHUB_WORKSPACE/.github/mobile-capture/seal.sh" android
         working-directory: .
