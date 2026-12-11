@@ -122,12 +122,18 @@ def interrupt():
         else:raise RuntimeError('no candidate waiting on isolated history')
         rec['candidate_waiting_on_isolated_history']=True
         need(proc.poll() is None,'not running')
-        proc.terminate();rec['forced_exit']=proc.wait(timeout=35)
+        # The fixture intentionally simulates a process crash while this child waits for its database lock.
+        proc.kill()
+        rec['forced_exit']=proc.wait(timeout=35)
         need(rec['forced_exit']!=0,'expected interruption')
     finally:
-        if proc and proc.poll() is None:proc.terminate();proc.wait(timeout=35)
-        psql.communicate(b'ROLLBACK;\n',timeout=40)
-        rec['lock_session_exit']=psql.returncode
+        try:
+            if proc and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=35)
+        finally:
+            psql.communicate(b'ROLLBACK;\n',timeout=40)
+            rec['lock_session_exit']=psql.returncode
     need(psql.returncode==0,'lock release')
 def later(action,phase):
     cid=state['cid'];port=state['port']
