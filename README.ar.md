@@ -56,11 +56,11 @@
 
 ## ابدأ مشروعك · الإصدار 1.1.0
 
-يستخدم التشغيل السريع على Windows حزمة ‎.NET 11 SDK وNode.js بإصدار 22.13 أو أحدث مع npm، وDocker Desktop بحاويات Linux عندما يسمح ترخيصه بالاستخدام. أنشئ مشروعًا باستخدام [أداة غَيْل المنشورة على NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.1.0).
+يستخدم التشغيل السريع على Windows حزمة ‎.NET 11 SDK وNode.js بإصدار 22.13 أو أحدث مع npm، وDocker Desktop بحاويات Linux عندما يسمح ترخيصه بالاستخدام. أنشئ مشروعًا باستخدام [أداة غَيْل](https://www.nuget.org/packages/GhaylStack.CLI).
 
 لترقية مشروع مولّد من الإصدار السابق، احتفظ بنسخة احتياطية من البيانات والمفاتيح وراجع [خطوات الترقية](RELEASE-NOTES-v1.1.0.md).
 
-نفّذ هذه الخطوات في ملف مستخدم جديد لتثبيت النسخة المحددة. قد تستخدم الأداة قالبًا محليًا أو أحدث إذا كان مثبتًا مسبقًا. تحقّق قبل إنشاء المشروع من أن القالب الوحيد لغيل في القائمة هو GhaylStack.NET.StarterKit بالإصدار 1.1.0.
+نفّذ أوامر NuGet التالية بعد ظهور النسخة 1.1.0 في صفحتي الحزمتين. إذا أتاح إصدار GitHub ملفَي الحزم، يمكنك استخدام طريقة التثبيت المحلي أدناه. ابدأ بملف مستخدم جديد. قد تستخدم الأداة قالبًا محليًا أو أحدث إذا كان مثبتًا مسبقًا. تحقّق قبل إنشاء المشروع من أن القالب الوحيد لغيل في القائمة هو GhaylStack.NET.StarterKit بالإصدار 1.1.0.
 
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.1.0
@@ -82,7 +82,7 @@ cd MyCompany
 <details>
 <summary>خيارات أخرى: تثبيت القالب فقط أو التحديث أو التثبيت دون اتصال مباشر</summary>
 
-لتثبيت [قالب StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.1.0) وحده:
+لتثبيت [قالب StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit) وحده بعد ظهور النسخة 1.1.0:
 
 ~~~powershell
 dotnet new install GhaylStack.NET.StarterKit@1.1.0

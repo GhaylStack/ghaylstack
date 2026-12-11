@@ -56,11 +56,11 @@ Both web applications use the ASP.NET Core 11 API with tenant isolation and perm
 
 ## Get started · v1.1.0
 
-The Windows quick start uses the .NET 11 SDK, Node.js 22.13+ with npm and Docker Desktop in Linux-container mode where its license permits use. Create a project with the [Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.1.0).
+The Windows quick start uses the .NET 11 SDK, Node.js 22.13+ with npm and Docker Desktop in Linux-container mode where its license permits use. Create a project with the [Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI).
 
 For an existing project generated with the previous template, back up persistent data and keys and follow the [upgrade notes](RELEASE-NOTES-v1.1.0.md).
 
-Use a fresh user profile for this pinned installation. The public CLI can reuse a newer or local template already installed in an existing profile. Confirm that the inventory lists only GhaylStack.NET.StarterKit 1.1.0 for GhaylStack before creating the project.
+Use these public-feed commands once both package listings show 1.1.0. If the GitHub Release provides downloadable packages, you can use the local-feed instructions below. Start with a fresh user profile. The CLI can reuse a newer or local template in an existing profile. Confirm that the inventory lists only GhaylStack.NET.StarterKit 1.1.0 for GhaylStack before creating the project.
 
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.1.0
@@ -82,7 +82,7 @@ Press **Ctrl+C** in the launcher terminal to stop Aspire. The Windows launcher c
 <details>
 <summary>Other installation options: template only, update, or offline</summary>
 
-Install just the [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.1.0):
+Install just the [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit) once 1.1.0 appears in the listing:
 
 ~~~powershell
 dotnet new install GhaylStack.NET.StarterKit@1.1.0
