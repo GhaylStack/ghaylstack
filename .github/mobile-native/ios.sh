@@ -44,6 +44,9 @@ xcrun swiftc "$GITHUB_WORKSPACE/.github/mobile-native/assert-ios-login.swift" -o
 for attempt in {1..25}; do
   xcrun simctl io "$device" screenshot "$work/login.png"
   if "$work/assert-login" "$work/login.png"; then
+    if [[ -n ${MOBILE_CAPTURE_DIR:-} ]]; then
+      bash "$GITHUB_WORKSPACE/.github/mobile-capture/record-ios.sh" "$device" "$work/login.png" "$work/assert-login"
+    fi
     {
       echo '### iOS Simulator'
       printf 'Source `%s`. iPhone 17 on iOS 26.4.\n\n' "$(git rev-parse HEAD)"

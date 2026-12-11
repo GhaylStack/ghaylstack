@@ -1,0 +1,127 @@
+name: Private mobile capture QA
+
+on:
+  push:
+    branches: ['r3/mobile-capture-qa']
+
+permissions:
+  contents: read
+
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_NO_GIT_STATUS: '1'
+  MOBILE_BUNDLE_ID: com.example.ghaylstack
+  MOBILE_ANDROID_ID: com.example.ghaylstack
+  PRODUCT_SOURCE: f46ca14700a1e87a8edc99824a01825b878041b1
+
+defaults:
+  run:
+    shell: bash
+    working-directory: clients/mobile
+
+jobs:
+  ios:
+    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify the exact product source and initialize private scratch
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/mobile-capture/source.sh"
+          echo "MOBILE_CAPTURE_DIR=$RUNNER_TEMP/ghayl-mobile-ios-private" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Build and launch iOS Simulator app
+        run: bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh"
+      - name: Encrypt privately reviewable ios media
+        run: bash "$GITHUB_WORKSPACE/.github/mobile-capture/seal.sh" ios
+        working-directory: .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-ios-private-cms
+          path: ${{ runner.temp }}/ghayl-mobile-ios.cms
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+  android:
+    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CANDIDATE_SHA: ${{ github.sha }}
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_GIT_STATUS: '1'
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:15099
+      MOBILE_ANDROID_ID: com.example.ghaylstack
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_PROCESSOR_COUNT: '2'
+      GHAYL_NO_UPDATE_CHECK: '1'
+      ASPIRE_CONTAINER_RUNTIME: docker
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      UseSharedCompilation: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify the exact product source and initialize private scratch
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/mobile-capture/source.sh"
+          echo "MOBILE_CAPTURE_DIR=$RUNNER_TEMP/ghayl-mobile-android-private" >> "$GITHUB_ENV"
+        working-directory: .
+      - name: Pack the QA runtime into a local feed
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "${DOCKER_HOST:-}"
+          test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          python3 templates/manifest.py --check
+          mkdir "$RUNNER_TEMP/mobile-backend-feed"
+          for project in src/Tools/CLI/GhaylStack.CLI.csproj templates/GhaylStack.NET.StarterKit.csproj; do
+            dotnet pack "$project" -c Release -warnaserror -m:2 \
+              -p:Version=1.1.0 -p:PackageVersion=1.1.0 \
+              -p:AssemblyVersion=1.1.0.0 -p:FileVersion=1.1.0.0 \
+              -p:RepositoryCommit="$CANDIDATE_SHA" -o "$RUNNER_TEMP/mobile-backend-feed"
+          done
+      - run: npm ci
+        working-directory: clients/mobile
+      - name: Run the signed-out launch check and the real-backend Android smoke
+        shell: bash
+        working-directory: clients/mobile
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/mobile-native/android.sh" \
+            python3 -u "$GITHUB_WORKSPACE/.github/scripts/mobile_android_backend.py" \
+            "$RUNNER_TEMP/mobile-backend-feed" "$CANDIDATE_SHA"
+      - name: Encrypt privately reviewable android media
+        run: bash "$GITHUB_WORKSPACE/.github/mobile-capture/seal.sh" android
+        working-directory: .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android-private-cms
+          path: ${{ runner.temp }}/ghayl-mobile-android.cms
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0

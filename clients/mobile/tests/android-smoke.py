@@ -3,7 +3,10 @@
 Set ANDROID_SERIAL, MOBILE_TEST_PACKAGE, MOBILE_FIXTURE_TENANT, MOBILE_FIXTURE_EMAIL
 and MOBILE_FIXTURE_PASSWORD. Launch the app at its signed-out screen in English.
 """
+from contextlib import contextmanager
 import os
+from pathlib import Path
+import runpy
 import re
 import shlex
 import subprocess
@@ -61,6 +64,18 @@ def field(label, value):
     shell("input", "keyevent", "4")
 
 
+@contextmanager
+def capture_after_sign_in():
+    capture = os.getenv("MOBILE_CAPTURE_DIR")
+    if not capture:
+        yield lambda _stage: None
+        return
+    recorder = Path(os.environ["GITHUB_WORKSPACE"]) / ".github/mobile-capture/record-android.py"
+    implementation = runpy.run_path(str(recorder))
+    with implementation["capture_after_sign_in"](shell, serial, Path(capture)) as mark:
+        yield mark
+
+
 def main():
     completed = False
     try:
@@ -69,17 +84,22 @@ def main():
         field("Password", os.environ["MOBILE_FIXTURE_PASSWORD"])
         tap("Sign in")
         control("Workspace")
-        tap("Account")
-        tap("Dark")
-        tap("العربية")
-        control("المظهر")
-        tap("English")
-        tap("Light")
-        shell("input", "keyevent", "3")
-        shell("monkey", "-p", package, "1")
-        control("Appearance")
-        tap("Switch organization", scroll=True)
-        control("Organization", "EditText")
+        with capture_after_sign_in() as mark:
+            mark("workspace")
+            tap("Account")
+            tap("Dark")
+            tap("العربية")
+            control("المظهر")
+            mark("arabic-dark-preferences")
+            tap("English")
+            tap("Light")
+            shell("input", "keyevent", "3")
+            shell("monkey", "-p", package, "1")
+            control("Appearance")
+            mark("foreground-session-restored")
+            tap("Switch organization", scroll=True)
+            control("Organization", "EditText")
+            mark("signed-out-organization-picker")
         completed = True
     finally:
         try:

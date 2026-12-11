@@ -62,6 +62,10 @@ adb shell am start -W -n "$MOBILE_ANDROID_ID/.MainActivity"
 python3 "$GITHUB_WORKSPACE/.github/mobile-native/assert-android.py" login "$MOBILE_ANDROID_ID"
 adb exec-out screencap -p > "$work/login.png"
 test -s "$work/login.png"
+if [[ -n ${MOBILE_CAPTURE_DIR:-} ]]; then
+  install -d -m 700 "$MOBILE_CAPTURE_DIR"
+  install -m 600 "$work/login.png" "$MOBILE_CAPTURE_DIR/login.png"
+fi
 
 {
   echo '### Android Emulator'
