@@ -1,0 +1,18 @@
+[
+  {
+    "name": "GhaylStack.CLI",
+    "source": "c8b4c31e7d06aa97d5cd678dcf9ffc72e8ff6918",
+    "version": "1.0.2",
+    "sha256": "faa75c5f1fcea588a37effc2352b4235838a06920789374b1489d2750ede1817",
+    "url": "https://api.nuget.org/v3-flatcontainer/ghaylstack.cli/1.0.2/ghaylstack.cli.1.0.2.nupkg",
+    "size": 877684
+  },
+  {
+    "name": "GhaylStack.NET.StarterKit",
+    "source": "c8b4c31e7d06aa97d5cd678dcf9ffc72e8ff6918",
+    "version": "1.0.2",
+    "sha256": "3e8e1635678809cb90e8c4bfa2858bd0791b1f8f5a69ef42fc04f57875e5bfa5",
+    "url": "https://api.nuget.org/v3-flatcontainer/ghaylstack.net.starterkit/1.0.2/ghaylstack.net.starterkit.1.0.2.nupkg",
+    "size": 5055608
+  }
+]

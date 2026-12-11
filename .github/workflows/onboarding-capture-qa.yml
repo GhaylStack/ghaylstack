@@ -1,0 +1,82 @@
+name: Private matched CLI capture QA
+
+on:
+  push:
+    branches: ['r3/onboarding-capture-qa']
+
+permissions:
+  contents: read
+
+jobs:
+  matched-cli:
+    if: ${{ !github.event.repository.private && github.repository == 'GhaylStack/ghaylstack' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PRODUCT_SOURCE: f46ca14700a1e87a8edc99824a01825b878041b1
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_PROCESSOR_COUNT: '3'
+      GHAYL_NO_UPDATE_CHECK: '1'
+      ASPIRE_CONTAINER_RUNTIME: docker
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      UseSharedCompilation: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Bind release bytes and prepare native Linux and Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REF" = refs/heads/r3/onboarding-capture-qa
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags --depth=1 origin "$PRODUCT_SOURCE"
+          git diff --exit-code --quiet "$PRODUCT_SOURCE" HEAD -- . \
+            ':(exclude).github/capture-c01/**' ':(exclude).github/workflows/onboarding-capture-qa.yml'
+          git worktree add --detach "$RUNNER_TEMP/product" "$PRODUCT_SOURCE"
+          test -z "${DOCKER_HOST:-}"
+          test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          test "$(docker info --format '{{.KernelVersion}}')" = "$(uname -r)"
+          mkdir -m 700 "$RUNNER_TEMP/c01-browser"
+          npm install --prefix "$RUNNER_TEMP/c01-browser" --no-save --no-audit --no-fund playwright@1.65.2
+          node "$RUNNER_TEMP/c01-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Pack the exact release into its isolated local feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/product"
+          pwsh -NoProfile -File .github/scripts/pack-candidate.ps1 -Feed "$RUNNER_TEMP/c01-release-feed"
+      - name: Run both onboarding versions and seal their private media
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          private="$RUNNER_TEMP/ghayl-c01-private"
+          mkdir -m 700 "$private"
+          archive="$private/matched.tar.gz"
+          trap 'rm -f "$archive" "$private/baseline/capture.webm" "$private/final/capture.webm" "$private/baseline/ready.png" "$private/final/ready.png"' EXIT
+          python3 -u .github/capture-c01/compare.py "$private" "$RUNNER_TEMP/c01-release-feed" \
+            "$RUNNER_TEMP/c01-browser/node_modules/playwright"
+          python3 .github/capture-c01/package.py "$private" "$archive"
+          openssl cms -encrypt -binary -aes-256-gcm -in "$archive" -outform DER \
+            -out "$RUNNER_TEMP/ghayl-c01-matched.cms" -recip .github/capture-c01/recipient.pem \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s "$RUNNER_TEMP/ghayl-c01-matched.cms"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c01-matched-private-cms
+          path: ${{ runner.temp }}/ghayl-c01-matched.cms
+          retention-days: 2
+          if-no-files-found: error
+          compression-level: 0
