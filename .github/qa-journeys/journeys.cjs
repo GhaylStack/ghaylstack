@@ -102,14 +102,44 @@ async function login(client, name, port, email='admin@'+name+'.com', secret=pass
   const ctx=await browser.newContext({locale:'en-US',viewport:{width:1366,height:900},serviceWorkers:'block',
     acceptDownloads:false, ignoreHTTPSErrors:false});
   await ctx.route('**/*',r=>local(r.request().url())?r.continue():r.abort());
-  const page=await ctx.newPage(); page.setDefaultTimeout(100000);
-  await page.goto(origin+'/login?culture=en-US');
-  stage.at='login-tenant'; await page.locator('input#tenant').fill(name);
-  stage.at='login-email'; await page.locator('input[type=email]').fill(email);
-  stage.at='login-password'; await page.locator('input[type=password]').fill(secret);
+  const page=await ctx.newPage(); page.setDefaultTimeout(60000);
+  const loginStatus={attempts:[],apiRequests:0,apiResponses:[],errors:[]}; stage.login=loginStatus;
+  page.on('pageerror',err=>{if(loginStatus.errors.length<4)loginStatus.errors.push(
+    ['NetworkError','TypeError','ReferenceError','SyntaxError'].includes(err.name)?err.name:'other')});
+  page.on('request',r=>{if(requestRoute(r,'/identity/token/issue'))loginStatus.apiRequests++});
+  page.on('response',r=>{if(requestRoute(r,'/identity/token/issue'))loginStatus.apiResponses.push(r.status())});
   const p={client, tenant:name, origin, ctx, page};
-  const response=await observed(p,'POST','/identity/token/issue',()=>page.locator('form button[type=submit]').click());
-  p.token=(await response.json()).accessToken; ok(p.token,'missing-token');
+  for(const inputMode of ['click','enter']){
+    await page.goto(origin+'/login?culture=en-US',{waitUntil:'load'});
+    await page.locator('input#tenant').waitFor(); await page.waitForTimeout(1250);
+    await page.locator('input#tenant').fill(name);
+    await page.locator('input[type=email]').fill(email);
+    await page.locator('input[type=password]').fill(secret);
+    const button=page.locator('form button[type=submit]'), evidence={inputMode};
+    loginStatus.attempts.push(evidence);
+    evidence.enabled=await button.isEnabled(); evidence.valid=await page.locator('form').evaluate(f=>f.checkValidity());
+    evidence.match=await page.evaluate(x=>['tenant','email','password'].every(k=>document.getElementById(k).value===x[k]),{tenant:name,email,password:secret});
+    const pending=page.waitForResponse(r=>r.request().method()==='POST' && requestRoute(r,'/identity/token/issue'),{timeout:18000}).catch(()=>null);
+    try { if(inputMode==='click') await button.click({timeout:8000}); else await page.locator('input[type=password]').press('Enter'); evidence.dispatched=true; }
+    catch { evidence.dispatched=false; }
+    const res=await pending;
+    if(res?.ok()){p.token=(await res.json()).accessToken;stage.http.push(['POST','/identity/token/issue',res.status()]);break;}
+  }
+  if(!p.token && client==='dashboard'){
+    // Isolate downstream feature coverage when the browser login form fails. Use the real
+    // token endpoint and the generated dashboard's own storage adapter. Report this
+    // separately; it never counts as a successful login-form check.
+    const tokenRes=await ctx.request.post(api+'identity/token/issue',{data:{email,password:secret},
+      headers:{tenant:name,'x-fsh-app':client},maxRedirects:0});
+    stage.http.push(['POST','/identity/token/issue (fixture)',tokenRes.status()]); ok(tokenRes.ok(),'real-auth-fixture-failed');
+    const issued=await tokenRes.json();p.token=issued.accessToken;
+    await page.evaluate(async x=>{
+      const {tokenStore}=await import('/src/auth/token-store.ts');
+      tokenStore.setTenant(x.name);tokenStore.setTokens(x.access,x.refresh);
+    },{name,access:issued.accessToken,refresh:issued.refreshToken});
+    await page.goto(origin+'/'); loginStatus.mode='real-api-fixture';
+  }else loginStatus.mode='login-form';
+  ok(p.token,'missing-token');
   await page.waitForURL(u=>!u.pathname.includes('/login')); await visible(page.locator('main')); page.setDefaultTimeout(20000);
   return p;
 }
@@ -139,6 +169,7 @@ async function run() {
   result.browser=browser.version(); save();
   await step('root-browser-login',async()=>{root=await login('admin','root',5173);});
   await step('tenant-browser-login',async()=>{tenant=await login('dashboard','acme',5174);});
+  await step('verify-acme-login-form',async()=>{ok(result.steps.find(x=>x.name==='tenant-browser-login')?.login?.mode==='login-form','form-not-demonstrated');});
   await step('admin-provision-tenant',async()=>{
     await goto(root,'/tenants'); const p=root.page;
     await btn(p,'New tenant').click(); await p.locator('#ct-name').fill('Harbor Service');
