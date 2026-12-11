@@ -59,11 +59,8 @@ export function LoginPage() {
   }
 
   const errorMessage = (err: unknown) =>
-    err instanceof ApiRequestError
-      ? err.problem?.detail ?? err.problem?.title ?? err.message
-      : err instanceof Error
-        ? err.message
-        : t("login.errorFallback");
+    (err instanceof ApiRequestError ? err.problem?.detail || err.problem?.title : undefined) ||
+    t("login.errorFallback");
 
   const performLogin = async (creds: Credentials) => {
     setError(null);
