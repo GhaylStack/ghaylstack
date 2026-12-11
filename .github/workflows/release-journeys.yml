@@ -1,0 +1,67 @@
+name: Synthetic portal journeys
+on:
+  pull_request:
+    branches: [r3/v1.1.0-integrated-review]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: qa-journeys-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  journeys:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'r3/release-journeys'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CANDIDATE_SHA: f46ca14700a1e87a8edc99824a01825b878041b1
+      QA_SHA: ${{ github.event.pull_request.head.sha }}
+      ASPIRE_CONTAINER_RUNTIME: docker
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_PROCESSOR_COUNT: '3'
+      GHAYL_NO_UPDATE_CHECK: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      UseSharedCompilation: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: product
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.QA_SHA }}
+          path: qa
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: product/global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Verify inputs and pack exact product
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C ../qa rev-parse HEAD)" = "$QA_SHA"
+          test "$(docker info --format '{{.KernelVersion}}')" = "$(uname -r)"
+          python3 -c 'import cryptography'
+          google-chrome --version
+          pwsh -NoProfile -File .github/scripts/pack-candidate.ps1 -Feed "$RUNNER_TEMP/feed"
+      - name: Exercise generated portals on local synthetic runtime
+        working-directory: product
+        run: python3 -u ../qa/.github/qa-journeys/host.py
+      - name: Seal allowlisted evidence for local review
+        if: always()
+        run: python3 qa/.github/qa-journeys/seal.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: "${{ !cancelled() && hashFiles('journey-upload/evidence.enc') != '' }}"
+        with:
+          name: synthetic-journeys-encrypted
+          path: journey-upload/evidence.enc
+          retention-days: 2
+          if-no-files-found: error
