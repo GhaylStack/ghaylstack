@@ -76,6 +76,34 @@ The `-WebHttps` switch changes the two Vite URLs to `https://localhost:5173` and
 | API waits for dependencies | Inspect PostgreSQL, DbMigrator and demo-seeder resources and Docker storage/network. |
 | Browser blocks file upload in HTTPS dev mode | RustFS URL may be HTTP (mixed content); run the full Caddy HTTPS deployment for end-to-end TLS. |
 
+### When both web clients fail to find Vite | تعذّر العثور على Vite
+
+If both installs succeeded, compare `npm.cmd run dev -- --version` in each client before and after the change below. npm prepends tool directories. On Windows this can take a long inherited PATH beyond the 8,191-character command processor limit. In the observed case 8,024 characters became 8,261. A fresh PowerShell session with a short PATH resolved both clients. Keep any extra directories required by your own providers. Close the shell to restore the previous environment.
+
+إذا نجح تثبيت التبعيات وتعذّر تشغيل الواجهتين، قارن نتيجة أمر التحقق أعلاه داخل مجلد كل واجهة قبل تقصير المسار وبعده. يضيف npm مجلدات قد تتجاوز حد مفسّر أوامر Windows. افتح جلسة PowerShell جديدة واحتفظ بمجلدات الأدوات الإضافية اللازمة لمشروعك. أغلق الجلسة لاستعادة البيئة السابقة.
+
+```powershell
+$tools = 'dotnet.exe','node.exe','npm.cmd','docker.exe','git.exe','powershell.exe'
+$dirs = @($tools | ForEach-Object { Split-Path (Get-Command $_ -ErrorAction Stop).Source })
+$aspire = Get-Command aspire -CommandType Application -ErrorAction SilentlyContinue
+if ($aspire) { $dirs += Split-Path $aspire.Source }
+$dirs += $env:SystemRoot,"$env:SystemRoot\System32","$env:SystemRoot\System32\Wbem"
+$env:Path = ($dirs | Select-Object -Unique) -join ';'
+```
+
+If the DCP dependency check itself times out under load, verify Docker and available ports first. For the same shell, try the bounded settings below and repeat the normal start command from the project root. Check the migrator, seed, API and both web clients individually in Aspire. Keep TLS and dependency checks enabled.
+
+إذا انتهت مهلة فحص تبعيات DCP تحت الحمل، تحقّق أولًا من Docker والمنافذ. جرّب الإعدادات المحدودة التالية في الجلسة نفسها وأعد التشغيل المعتاد من جذر المشروع. راجع الترحيل والبيانات الأولية والخادم والواجهتين في Aspire. أبقِ فحوص الشهادات والتبعيات مفعّلة.
+
+```powershell
+$env:DOTNET_PROCESSOR_COUNT = '2'
+$env:MSBUILDDISABLENODEREUSE = '1'
+$env:ASPIRE_CONTAINER_RUNTIME = 'docker'
+$env:ASPIRE_DEPENDENCY_CHECK_TIMEOUT = '240'
+$env:Dcp__DependencyCheckTimeout = '240'
+```
+
+
 ## Verification commands | أوامر الاختبار
 
 ```powershell
