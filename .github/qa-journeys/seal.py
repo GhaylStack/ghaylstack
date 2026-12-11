@@ -15,7 +15,7 @@ buffer = io.BytesIO()
 with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
     for entry in sorted(raw.iterdir()):
         if entry.is_symlink() or not entry.is_file() or not re.fullmatch(
-            r"(browser|runtime)\.json|C0[23]-[a-z0-9-]+\.png", entry.name
+            r"(browser|runtime)\.json|C0[23]-[a-z0-9-]+\.(?:png|jpg)", entry.name
         ):
             raise ValueError("Unexpected capture member")
         archive.write(entry, entry.name)

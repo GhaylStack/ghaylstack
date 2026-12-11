@@ -10,16 +10,60 @@ const result = { source: process.env.CANDIDATE_SHA, steps: [], frames: [] };
 const save = () => fs.writeFileSync(path.join(out, 'browser.json'), JSON.stringify(result, null, 2));
 const local = url => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
 const btn = (page, name) => page.getByRole('button', {name, exact: typeof name === 'string'}).first();
-const visible = loc => loc.first().waitFor({state:'visible'});
+const visible = loc => loc.filter({visible:true}).first().waitFor({state:'visible'});
 const ok = (condition, code) => { if (!condition) throw Object.assign(new Error(), {codeSafe:code}); };
 const api = 'https://localhost:7030/api/v1/';
-let stage, browser, root, tenant, unit, invoice, definition, requestId, ticketId;
+let stage, browser, root, tenant, reviewer, reviewerRole, unit, invoice, definition, requestId, ticketId;
 const title = 'Service desk rehearsal', flow = 'Service desk review', subject = 'Review service request', category = 'Service desk';
 const requestRoute = (r, suffix) => new URL(r.url()).pathname.replace(/\/$/, '').endsWith(suffix);
+const motions={
+  'admin-provision-tenant':['C02-tenant',/^\/tenants(?:\/harbor)?$/],
+  'admin-create-role':['C02-role',/^\/roles(?:\/[\da-f-]{36})?$/],
+  'acme-create-category':['C03-category',/^\/catalog\/categories$/],
+  'acme-create-sla-policy':['C03-sla',/^\/tickets$/],
+  'acme-create-ticket':['C03-ticket',/^\/tickets(?:\/[\da-f-]{36})?$/],
+  'acme-create-approval-path':['C03-path',/^\/workflows\/definitions$/],
+  'acme-submit-draft-and-deny-author-approval':['C03-submit',/^\/workflows\/requests\/[\da-f-]{36}$/],
+  'acme-second-reviewer-approves-in-scope':['C03-approve',/^\/workflows\/(?:tasks|requests\/[\da-f-]{36})$/]
+};
+async function safePixels(p) {
+  if(!p || !local(p.page.url()) || new URL(p.page.url()).pathname.includes('login')) return false;
+  return p.page.evaluate(secret => {
+    const text=document.body.innerText;
+    return !!document.querySelector('main') && !text.includes(secret) && !/\beyJ[A-Za-z0-9_-]{20,}\./.test(text) &&
+      !/BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY|[?&](?:X-Amz-Signature|access_token|refresh_token)=/i.test(text) &&
+      !Array.from(document.querySelectorAll('input[type=password],input[autocomplete=new-password]')).some(x=>x.getClientRects().length);
+  },password);
+}
+function masks(page) {
+  return [page.getByText(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),page.locator('input[type=email]'),page.locator('[data-sonner-toaster]'),
+    page.locator('input[type=password],input[autocomplete=new-password]')];
+}
 async function step(name, action) {
   stage = {name, http:[]}; result.steps.push(stage); save();
+  const motion=motions[name], actor=name.startsWith('admin-')?root:name.includes('second-reviewer-approves')?reviewer:tenant;
+  let live=true;
+  const sampling=(async()=>{
+    if(!motion || !actor) return;
+    stage.samples=[];
+    const started=Date.now();
+    while(live && Date.now()-started<60000 && stage.samples.length<70){
+      try {
+        const url=actor.page.url();
+        if(motion[1].test(new URL(url).pathname) && await safePixels(actor)){
+          const bytes=await actor.page.screenshot({type:'jpeg',quality:76,mask:masks(actor.page),timeout:2500});
+          if(url===actor.page.url() && await safePixels(actor)){
+            const file=motion[0]+'-motion-'+String(stage.samples.length).padStart(3,'0')+'.jpg';
+            fs.writeFileSync(path.join(out,file),bytes); stage.samples.push({file,ms:Date.now()-started});
+          }
+        }
+      } catch { /* Navigation can invalidate a frame. */ }
+      await new Promise(resolve=>setTimeout(resolve,180));
+    }
+  })();
   try { await action(); stage.status = 'pass'; }
   catch (e) { stage.status = 'hold'; stage.reason = e.codeSafe || (e.name === 'TimeoutError' ? 'element-or-response-timeout' : 'check-failed'); }
+  live=false; await sampling;
   save();
 }
 async function goto(p, route) {
@@ -28,6 +72,7 @@ async function goto(p, route) {
   ok(!new URL(p.page.url()).pathname.includes('/login'), 'auth-redirect');
 }
 async function observed(p, method, suffix, action) {
+  stage.at = 'wait-for-' + method + '-' + suffix.replace(/[a-f0-9-]{36}/ig,'{id}');
   const [response] = await Promise.all([p.page.waitForResponse(r => r.request().method() === method && requestRoute(r, suffix)), action()]);
   stage.http.push([method, suffix.replace(/[a-f0-9-]{36}/ig,'{id}'), response.status()]); save();
   ok(response.ok(),'unexpected-http-status'); return response;
@@ -45,34 +90,27 @@ async function frame(p, name) {
   const main = page.locator('main').first();
   await visible(main); await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(450);
-  const clean = await page.evaluate((pw) => {
-    const text=document.body.innerText;
-    return !text.includes(pw) && !/\beyJ[A-Za-z0-9_-]{20,}\./.test(text) &&
-      !/BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY|[?&](?:X-Amz-Signature|access_token|refresh_token)=/i.test(text) &&
-      !Array.from(document.querySelectorAll('input[type=password]')).some(x=>x.getClientRects().length);
-  },password);
+  const clean = await safePixels(p);
   ok(clean,'frame-privacy-check');
   const filename = (p.client === 'admin'?'C02-':'C03-') + name + '.png';
-  await page.screenshot({path:path.join(out,filename), animations:'disabled', mask:[
-    page.getByText(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), page.locator('input[type=email]'),
-    page.locator('[data-sonner-toaster]'), page.locator('input[type=password]')]});
+  await page.screenshot({path:path.join(out,filename), animations:'disabled', mask:masks(page)});
   result.frames.push({file:filename, ...await page.evaluate(()=>({lang:document.documentElement.lang,
     dir:document.documentElement.dir, dark:document.documentElement.classList.contains('dark')}))}); save();
 }
-async function login(client, name, port) {
+async function login(client, name, port, email='admin@'+name+'.com', secret=password) {
   const origin='http://localhost:'+port;
   const ctx=await browser.newContext({locale:'en-US',viewport:{width:1366,height:900},serviceWorkers:'block',
     acceptDownloads:false, ignoreHTTPSErrors:false});
   await ctx.route('**/*',r=>local(r.request().url())?r.continue():r.abort());
-  const page=await ctx.newPage(); page.setDefaultTimeout(15000);
+  const page=await ctx.newPage(); page.setDefaultTimeout(100000);
   await page.goto(origin+'/login?culture=en-US');
-  await page.getByLabel('Tenant').fill(name);
-  await page.getByLabel('Email').fill('admin@'+name+'.com');
-  await page.getByLabel('Password',{exact:true}).fill(password);
+  stage.at='login-tenant'; await page.locator('input#tenant').fill(name);
+  stage.at='login-email'; await page.locator('input[type=email]').fill(email);
+  stage.at='login-password'; await page.locator('input[type=password]').fill(secret);
   const p={client, tenant:name, origin, ctx, page};
   const response=await observed(p,'POST','/identity/token/issue',()=>page.locator('form button[type=submit]').click());
   p.token=(await response.json()).accessToken; ok(p.token,'missing-token');
-  await page.waitForURL(u=>!u.pathname.includes('/login')); await visible(page.locator('main'));
+  await page.waitForURL(u=>!u.pathname.includes('/login')); await visible(page.locator('main')); page.setDefaultTimeout(20000);
   return p;
 }
 async function postForm(p, suffix, selector='form button[type=submit]') {
@@ -104,9 +142,10 @@ async function run() {
   await step('admin-provision-tenant',async()=>{
     await goto(root,'/tenants'); const p=root.page;
     await btn(p,'New tenant').click(); await p.locator('#ct-name').fill('Harbor Service');
-    await p.locator('#ct-id').fill('harbor'); await p.locator('#ct-adminEmail').fill('owner@harbor.example');
+    const slug=await p.locator('#ct-id').inputValue(); ok(slug==='harbor-service','generated-tenant-slug');
+    await p.locator('#ct-adminEmail').fill('owner@harbor.example');
     await p.locator('#ct-adminPassword').fill(crypto.randomBytes(20).toString('base64url')+'!aA1');
-    await postForm(root,'/tenants'); await p.waitForURL(u=>u.pathname.endsWith('/harbor'));
+    await postForm(root,'/tenants'); await p.waitForURL(u=>u.pathname.endsWith('/'+slug));
     await visible(p.getByText('Harbor Service',{exact:true})); await frame(root,'tenant-detail-en');
   });
   await step('admin-create-role',async()=>{
@@ -117,10 +156,13 @@ async function run() {
   });
   await step('admin-register-webhook',async()=>{
     const p=root.page; await goto(root,'/webhooks'); await btn(p,'New subscription').click();
-    await p.locator('#webhook-url').fill('https://localhost:7030/qa-unsubscribed');
+    // Reserved, non-resolving documentation domain. The custom event is never emitted;
+    // this check exercises only subscription configuration and never sends a webhook.
+    const endpoint='https://service.example.invalid/receive';
+    await p.locator('#webhook-url').fill(endpoint);
     const event=p.getByRole('dialog').locator('input').last(); await event.fill('QualityFixture.NeverDispatched'); await event.press('Enter');
     await postForm(root,'/webhooks/subscriptions');
-    await goto(root,'/webhooks'); await visible(p.getByText('https://localhost:7030/qa-unsubscribed',{exact:true}));
+    await goto(root,'/webhooks'); await visible(p.getByText(endpoint,{exact:true}));
     await frame(root,'webhook-en');
   });
   await step('admin-read-audit',async()=>{
@@ -128,7 +170,9 @@ async function run() {
     await frame(root,'audit-en');
   });
   await step('invoice-synthetic-topup-and-approval-api-fixture',async()=>{
-    const id=await getId(await call(tenant,'POST','billing/wallet/topup-requests',{amount:25,currency:'USD',note:'Service rehearsal'}));
+    const wallet=await (await call(tenant,'GET','billing/wallet/me')).json();
+    ok(/^[A-Z]{3}$/.test(wallet.currency),'wallet-currency');
+    const id=await getId(await call(tenant,'POST','billing/wallet/topup-requests',{amount:25,currency:wallet.currency,note:'Service rehearsal'}));
     invoice=await getId(await call(root,'POST','billing/wallet/topup-requests/'+id+'/approve',{note:'Synthetic service credit'}));
   });
   await step('admin-invoice-detail-and-pdf',()=>invoicePage(root,'/billing/invoices','invoice-en'));
@@ -137,6 +181,30 @@ async function run() {
     const type=await getId(await call(tenant,'POST','organizations/types',{name:'Service group',arabicName:'مجموعة الخدمة'}));
     unit=await getId(await call(tenant,'POST','organizations/units',{name:'Service operations',arabicName:'عمليات الخدمة',
       typeId:type,code:'SVC',sortOrder:0,parentId:null}));
+    const claims=JSON.parse(Buffer.from(tenant.token.split('.')[1],'base64url'));
+    const userId=claims.sub || claims['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'] || claims.uid;
+    ok(userId,'missing-synthetic-actor');
+    await call(tenant,'POST','organizations/units/'+unit+'/memberships',{id:unit,userId,isPrimary:true,
+      validFromUtc:new Date(Date.now()-60000).toISOString(),validUntilUtc:null});
+  });
+  await step('acme-provision-scoped-second-reviewer-api-fixture',async()=>{
+    const email='alice@acme.com';
+    const users=await (await call(tenant,'GET','identity/users?search=alice')).json();
+    const userId=users.items?.find(x=>x.email===email)?.id; ok(userId,'seeded-reviewer');
+    const roleName='Service Approver';
+    await call(tenant,'POST','identity/roles',{id:'',name:roleName,description:'Approves only service requests within the assigned unit.'});
+    const roleData=await (await call(tenant,'GET','identity/roles')).json();
+    reviewerRole=(Array.isArray(roleData)?roleData:roleData.items).find(x=>x.name===roleName)?.id;
+    ok(reviewerRole,'missing-approver-role');
+    const permission='Permissions.Workflows.Approve';
+    await call(tenant,'PUT','identity/'+reviewerRole+'/permissions',{roleId:reviewerRole,permissions:[permission]});
+    const roles=await (await call(tenant,'GET','identity/users/'+userId+'/roles')).json();
+    ok(roles.some(x=>x.roleId===reviewerRole),'available-reviewer-role');
+    await call(tenant,'POST','identity/users/'+userId+'/roles',{userId,userRoles:roles.map(r=>r.roleId===reviewerRole?{...r,enabled:true}:r)});
+    const scope={id:unit,userId,validFromUtc:new Date(Date.now()-60000).toISOString(),validUntilUtc:null};
+    await call(tenant,'POST','organizations/units/'+unit+'/memberships',{...scope,isPrimary:true});
+    await call(tenant,'POST','organizations/units/'+unit+'/grants',{...scope,permission,includeDescendants:false});
+    reviewer=await login('dashboard','acme',5174,email);
   });
   await step('acme-create-category',async()=>{
     const p=tenant.page; await goto(tenant,'/catalog/categories'); await btn(p,'New category').click();
@@ -169,7 +237,7 @@ async function run() {
     await p.locator('#workflow-step-name-0').fill('Service review'); await p.locator('fieldset select').first().selectOption('Role');
     const role=p.locator('fieldset select').nth(1); await role.locator('option').nth(1).waitFor({state:'attached'});
     const roleId=await role.locator('option').evaluateAll(os=>os.find(o=>/^admin(istrator)?$/i.test(o.label))?.value);
-    await selectAvailable(role,roleId); // Leave self-approval protection at its product default.
+    await selectAvailable(role,reviewerRole || roleId); // Retain the product's self-approval protection.
     const res=await observed(tenant,'POST','/workflows/definitions',()=>btn(p,/^save/i).click());
     definition=await getId(res); const heading=p.getByRole('heading',{name:/Service desk review/}); await visible(heading);
     const activate=heading.locator('..').getByRole('button',{name:'Activate'});
@@ -182,11 +250,39 @@ async function run() {
     const p=tenant.page; await goto(tenant,'/workflows/requests'); await btn(p,/new request/i).click();
     await selectAvailable(p.locator('form select'),definition); await p.locator('#workflow-subject').fill(subject);
     const res=await observed(tenant,'POST','/workflows/requests',()=>btn(p,/^create/i).click()); requestId=await getId(res);
+  });
+  await step('acme-attach-private-synthetic-pdf',async()=>{
+    ok(requestId,'workflow-draft-needed');
+    await goto(tenant,'/workflows/requests/'+requestId);
+    const doc=await tenant.ctx.newPage(); await doc.setContent('<h1>Service note</h1><p>Synthetic service request.</p>');
+    const bytes=await doc.pdf(); await doc.close();
+    await observed(tenant,'POST','/requests/attachments',()=>tenant.page.locator('input[type=file]').setInputFiles({
+      name:'service-note.pdf',mimeType:'application/pdf',buffer:bytes}));
+    const record=await (await call(tenant,'GET','workflows/requests/'+requestId)).json();
+    ok(record.attachments?.length===1,'attachment-readback');
+    const meta=await (await call(tenant,'GET','files/'+record.attachments[0])).json();
+    ok(meta.originalFileName==='service-note.pdf' && meta.visibility==='Private' && meta.sizeBytes===bytes.length,'private-pdf-readback');
+    await call(root,'GET','files/'+record.attachments[0],undefined,[404]);
+    await visible(tenant.page.getByText('service-note.pdf',{exact:true})); await frame(tenant,'workflow-file-en');
+  });
+  await step('acme-submit-draft-and-deny-author-approval',async()=>{
+    const p=tenant.page; ok(requestId,'workflow-draft-needed'); await goto(tenant,'/workflows/requests/'+requestId);
     await observed(tenant,'POST','/requests/act',()=>btn(p,'Submit').click());
     const record=await (await call(tenant,'GET','workflows/requests/'+requestId)).json();
     const row=record.request; ok(row && row.status==='Pending','pending-readback');
     await call(tenant,'POST','workflows/requests/act',{id:requestId,expectedRevision:row.revision,action:'Approve',comment:'Self-approval check'},[403,409,422]);
     await visible(p.getByText(subject,{exact:true})); await frame(tenant,'request-en');
+  });
+  await step('acme-second-reviewer-approves-in-scope',async()=>{
+    ok(reviewer && requestId, 'scoped-reviewer-and-request-needed');
+    await goto(reviewer,'/workflows/tasks');
+    await reviewer.page.getByRole('link',{name:new RegExp(subject)}).click();
+    await reviewer.page.locator('#workflow-comment').fill('Checked by the service reviewer.');
+    await observed(reviewer,'POST','/requests/act',()=>btn(reviewer.page,'Approve').click());
+    const record=await (await call(tenant,'GET','workflows/requests/'+requestId)).json();
+    ok(record.request.status==='Approved' && record.history.some(h=>h.action==='Approve'),'approved-history-readback');
+    await goto(tenant,'/workflows/requests/'+requestId);
+    await visible(tenant.page.getByText('Checked by the service reviewer.',{exact:true})); await frame(tenant,'approval-en');
   });
   for(const [p,route,name] of [[root,'/tenants','tenants'],[tenant,'/catalog/categories','catalog']]){
     await step((p?.client||name)+'-arabic-dark',async()=>{
