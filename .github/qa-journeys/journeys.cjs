@@ -103,7 +103,14 @@ async function login(client, name, port, email='admin@'+name+'.com', secret=pass
     acceptDownloads:false, ignoreHTTPSErrors:false});
   await ctx.route('**/*',r=>local(r.request().url())?r.continue():r.abort());
   const page=await ctx.newPage(); page.setDefaultTimeout(60000);
-  const loginStatus={attempts:[],apiRequests:0,apiResponses:[],errors:[]}; stage.login=loginStatus;
+  const loginStatus={attempts:[],apiRequests:0,apiResponses:[],errors:[],failedRequests:[]}; stage.login=loginStatus;
+  page.on('requestfailed',r=>{
+    if(loginStatus.failedRequests.length>=12) return;
+    const u=new URL(r.url()), err=r.failure()?.errorText||'unknown';
+    loginStatus.failedRequests.push({origin:local(r.url())?u.origin:'blocked-external-origin',
+      kind:requestRoute(r,'/identity/token/issue')?'token':r.resourceType(),
+      error:/^net::ERR_[A-Z_]+$/.test(err)?err:'other'});
+  });
   page.on('pageerror',err=>{if(loginStatus.errors.length<4)loginStatus.errors.push(
     ['NetworkError','TypeError','ReferenceError','SyntaxError'].includes(err.name)?err.name:'other')});
   page.on('request',r=>{if(requestRoute(r,'/identity/token/issue'))loginStatus.apiRequests++});
@@ -165,7 +172,11 @@ async function invoicePage(p, prefix, filename) {
   ok((await response.body()).subarray(0,5).toString()==='%PDF-', 'invalid-pdf');
 }
 async function run() {
-  browser=await chromium.launch({channel:'chrome',headless:true});
+  const cert=new crypto.X509Certificate(fs.readFileSync(path.join(path.dirname(app),'localhost.crt')));
+  ok(cert.checkHost('localhost'),'invalid-loopback-certificate');
+  const spki=crypto.createHash('sha256').update(cert.publicKey.export({type:'spki',format:'der'})).digest('base64');
+  browser=await chromium.launch({channel:'chrome',headless:true,args:['--ignore-certificate-errors-spki-list='+spki]});
+  result.trust='Only the generated localhost development certificate public key was added to this isolated browser launch.';
   result.browser=browser.version(); save();
   await step('root-browser-login',async()=>{root=await login('admin','root',5173);});
   await step('tenant-browser-login',async()=>{tenant=await login('dashboard','acme',5174);});
