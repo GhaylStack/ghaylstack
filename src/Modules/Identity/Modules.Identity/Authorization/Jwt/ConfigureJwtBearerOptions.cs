@@ -83,7 +83,7 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
                 // Server-side log so we can also see the rejection reason in the API console.
                 var failedLogger = context.HttpContext.RequestServices
                     .GetRequiredService<ILoggerFactory>()
-                    .CreateLogger("FSH.Identity.JwtAuth");
+                    .CreateLogger("Ghayl.Identity.JwtAuth");
                 failedLogger.LogWarning(context.Exception,
                     "JwtBearer authentication FAILED for {Method} {Path}: {Reason}",
                     SanitizeForLog(context.HttpContext.Request.Method),
@@ -141,7 +141,7 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
 
                         var challengeLogger = context.HttpContext.RequestServices
                             .GetRequiredService<ILoggerFactory>()
-                            .CreateLogger("FSH.Identity.JwtAuth");
+                            .CreateLogger("Ghayl.Identity.JwtAuth");
                         challengeLogger.LogWarning(
                             "JwtBearer challenge for {Method} {Path}: hadAuthHeader={HadHeader} reason={Reason}",
                             SanitizeForLog(context.HttpContext.Request.Method),
@@ -242,7 +242,7 @@ internal static class SessionAccess
             // Fail closed without forwarding database or connection details to development challenges.
             failureType = ex.GetType().Name;
         }
-        services.GetRequiredService<ILoggerFactory>().CreateLogger("FSH.Identity.JwtAuth")
+        services.GetRequiredService<ILoggerFactory>().CreateLogger("Ghayl.Identity.JwtAuth")
             .LogWarning("Session validation unavailable ({FailureType})", failureType);
         return false;
     }

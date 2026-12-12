@@ -2,6 +2,25 @@
 
 **Development only / للتطوير فقط**. Never expose demo users or developer certificates publicly.
 
+## First launch | التشغيل لأول مرة
+
+من المجلد الذي يحتوي على `run-local.cmd`، افتح PowerShell وشغّل محرك Docker بوضع حاويات Linux. نفّذ الأمر التالي مرة واحدة. يفحص المشغّل الأدوات، وينتظر المحرّك حتى دقيقتين، ويثبّت تبعيات الواجهات عند الحاجة ثم يشغّل المشروع.
+
+Start Docker in Linux container mode. Open PowerShell in the directory containing `run-local.cmd` and run this command from a trusted project with Aspire.
+
+```powershell
+.\run-local.cmd -Recover
+```
+
+1. انتظر اكتمال تهيئة قاعدة البيانات والبيانات التجريبية في Aspire. افتح [لوحة الإدارة](http://localhost:5173) لإدارة الجهات أو [لوحة المؤسسة](http://localhost:5174) لتجربة العمل اليومي.
+2. من قائمة الحسابات التجريبية اختر `root` للإدارة أو `acme` للمؤسسة. أوقف التشغيل بالضغط على `Ctrl+C` في نافذة المشغّل.
+
+Wait for database migration and demo seeding in Aspire. Open [Admin](http://localhost:5173) for the `root` operator or [Dashboard](http://localhost:5174) for the `acme` workspace and use the development account picker. Press `Ctrl+C` in the launcher to stop.
+
+Use `.\run-local.cmd -Recover -CheckOnly` to check prerequisites without installing packages or starting services. The normal Docker probe times out after 15 seconds. Recovery retries for up to two minutes and leaves Docker startup and context selection to you. With web clients and a PATH of at least 7,500 characters, recovery uses a short tool search path for this launch. If you need custom tools, use a shorter shell PATH that includes them and omit `-Recover`.
+
+للفحص فقط دون تثبيت أو تشغيل، أضف `-CheckOnly`. ينتظر الفحص العادي ١٥ ثانية، ويعيد وضع الاستعادة المحاولة حتى دقيقتين. لا يُشغّل Docker تلقائيًا ولا يغيّر إعداداته. عند طول مسار الأدوات يختصره مؤقتًا لهذا التشغيل دون تعديل إعدادات ويندوز. إذا احتجت أدوات إضافية فاستعمل مسارًا مختصرًا من اختيارك وشغّل المشروع دون `-Recover`.
+
 ## Start | التشغيل
 
 If `g --help` lists `run`, preview and start a trusted project from its parent folder. Without Aspire this starts only the API. Configure its services and run DbMigrator first.

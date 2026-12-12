@@ -62,7 +62,7 @@ public static class GenerateTokenEndpoint
             })
             .WithName("IssueJwtTokens")
             .WithSummary("Issue JWT access and refresh tokens")
-            .WithDescription("Submit credentials and the tenant header. X-Ghayl-App and the legacy X-FSH-App are optional app hints (admin or dashboard). Conflicting hints return 400. Dashboard requests for root return 403. Use X-FSH-App until all servers support the new header.")
+            .WithDescription("Submit credentials and the tenant header. Use X-Ghayl-App for the optional app hint (admin or dashboard). Conflicting client hints return 400. Dashboard requests for root return 403.")
             .Produces<TokenResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)

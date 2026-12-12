@@ -74,7 +74,7 @@ test("direct branding URL without permissions sends no theme request", async ({ 
 });
 
 test("logo-only branding preserves personal color, defaults and configured origins", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("fsh.accent", "violet"));
+  await page.addInitScript(() => localStorage.setItem("GhaylStack.accent", "violet"));
   await mockJsonResponse(page, "**/api/v1/identity/permissions", [view]);
   await mockJsonResponse(page, "**/api/v1/tenants/theme", {
     ...defaults, darkPalette: THEME.lightPalette,
@@ -92,9 +92,9 @@ test("logo-only branding preserves personal color, defaults and configured origi
 
 test("save overrides a personal accent, reset restores it, and ordinary logout removes branding", async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem("fsh.accent", "custom");
-    localStorage.setItem("fsh.accent.custom", JSON.stringify({ h: 270, c: 0.8 }));
-    localStorage.setItem("fsh.theme", "light");
+    localStorage.setItem("GhaylStack.accent", "custom");
+    localStorage.setItem("GhaylStack.accent.custom", JSON.stringify({ h: 270, c: 0.8 }));
+    localStorage.setItem("GhaylStack.theme", "light");
   });
   await mockJsonResponse(page, "**/api/v1/identity/permissions", [view, "Permissions.Tenants.UpdateTheme"]);
   let saved = { ...defaults };
@@ -122,7 +122,7 @@ test("save overrides a personal accent, reset restores it, and ordinary logout r
   await expect.poll(primary).toBe("#774488");
   await page.getByRole("button", { name: "Reset branding to defaults" }).click();
   await expect.poll(primary).toBe(personal);
-  expect(await page.evaluate(() => localStorage.getItem("fsh.accent"))).toBe("custom");
+  expect(await page.evaluate(() => localStorage.getItem("GhaylStack.accent"))).toBe("custom");
   await editor.fill("#115599");
   await save.click();
   await expect.poll(primary).toBe("#115599");

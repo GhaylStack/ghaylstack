@@ -46,7 +46,7 @@ export FSH_INACTIVITY_IDLE_MS="$GHAYL_INACTIVITY_IDLE_MS"
 export FSH_INACTIVITY_WARNING_MS="$GHAYL_INACTIVITY_WARNING_MS"
 export FSH_DEFAULT_LANGUAGE="$GHAYL_DEFAULT_LANGUAGE"
 
-envsubst < /etc/fsh/config.json.template \
+envsubst < /etc/ghayl/config.json.template \
        > /usr/share/nginx/html/config.json
 
 exec nginx -g 'daemon off;'

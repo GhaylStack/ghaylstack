@@ -7,27 +7,28 @@ This brings up the full stack on a single host:
 
 | Service | Image | Host port | What it is |
 |---|---|---|---|
-| `api` | `ghaylstack-local/api:local` (built locally) | `FSH_API_PORT` (default 8080) | ASP.NET Core API |
-| `admin` | `ghaylstack-local/admin:local` | `FSH_ADMIN_PORT` (default 8081) | Operator console (nginx + React) |
-| `dashboard` | `ghaylstack-local/dashboard:local` | `FSH_DASHBOARD_PORT` (default 8082) | Tenant dashboard (nginx + React) |
+| `api` | `ghaylstack-local/api:local` (built locally) | `GHAYL_API_PORT` (default 8080) | ASP.NET Core API |
+| `admin` | `ghaylstack-local/admin:local` | `GHAYL_ADMIN_PORT` (default 8081) | Operator console (nginx + React) |
+| `dashboard` | `ghaylstack-local/dashboard:local` | `GHAYL_DASHBOARD_PORT` (default 8082) | Tenant dashboard (nginx + React) |
 | `migrator` | `ghaylstack-local/dbmigrator:local` | — | One-shot: applies EF migrations + seeds the root tenant + creates the default admin user |
 | `postgres` | `${COMPOSE_PROJECT_NAME}-postgres:18.7-local` | (internal) | Identity, tenant catalog, module schemas |
 | `redis` | `${COMPOSE_PROJECT_NAME}-valkey-alpine:9.2.1-local` | (internal) | HybridCache L2, Data Protection keys, idempotency store |
-| `rustfs` | `${COMPOSE_PROJECT_NAME}-rustfs:1.0.7-local` | `FSH_S3_PORT` (default 9000), S3 API only | S3-compatible blob store for the Files module ([RustFS](https://rustfs.com)); published because browsers upload to it through presigned URLs |
-| `mailpit` | `${COMPOSE_PROJECT_NAME}-mailpit:v1.34.1-local` | `127.0.0.1:FSH_MAILPIT_PORT` (default 8025), SMTP 1025 internal | Local mail catcher ([Mailpit](https://mailpit.axllent.org)), only with the `mail-catcher` profile, which `.env.example` enables |
+| `rustfs` | `${COMPOSE_PROJECT_NAME}-rustfs:1.0.7-local` | `GHAYL_S3_PORT` (default 9000), S3 API only | S3-compatible blob store for the Files module ([RustFS](https://rustfs.com)); published because browsers upload to it through presigned URLs |
+| `mailpit` | `${COMPOSE_PROJECT_NAME}-mailpit:v1.34.1-local` | `127.0.0.1:GHAYL_MAILPIT_PORT` (default 8025), SMTP 1025 internal | Local mail catcher ([Mailpit](https://mailpit.axllent.org)), only with the `mail-catcher` profile, which `.env.example` enables |
 
 The base compose file does **not** include a reverse proxy or TLS terminator. For an included production-ready starting configuration, use [the Caddy HTTPS overlay](../../docs/DEPLOY-HTTPS.md) and `docker-compose.https.yml`. You bring your own edge — Cloudflare Tunnel, AWS ALB, Tailscale Funnel, your existing nginx, anything that can route a TLS subdomain to a host:port on this machine.
 
 ## Environment names on upgrade
 
-New installations use the `GHAYL_*` names in `.env.example`. Existing `FSH_*`
-settings still work. If both names are set, their nonempty values must match.
+New installations use the `GHAYL_*` names in `.env.example`. Existing compatibility aliases remain supported. If both names are set, their nonempty values must match.
 The Compose configuration check stops a conflicting startup and reports only the
 variable names. Unset and empty values use the corresponding fallback. The
 same rule applies to direct Admin and Dashboard container deployments.
 Preserve the values of your Redis namespace, endpoint URLs, credentials, Compose
 project name and storage locations when replacing an old variable name.
 See the [state compatibility guide](../../docs/STATE-COMPATIBILITY.md) before changing the Redis namespace.
+
+للتثبيت الجديد، استخدم أسماء `GHAYL_*` الواردة في `.env.example`. عند الترقية، احتفظ بقيم التخزين والعناوين واسم المشروع. إذا عُرّف المتغيّر بالاسمين القديم والجديد بقيمتين مختلفتين، يتوقّف التشغيل حتى توحيدهما.
 
 ## Prerequisites
 
@@ -91,7 +92,7 @@ Make sure the URLs you serve match the `GHAYL_API_URL` / `GHAYL_ADMIN_URL` / `GH
 
 Presigned uploads and downloads skip the API: the browser talks to RustFS through presigned URLs, which the API signs for `GHAYL_S3_PUBLIC_URL` (it reaches RustFS itself on the internal `http://rustfs:9000`). Set `GHAYL_S3_PUBLIC_URL` to the URL your proxy serves the S3 port on, and make the proxy forward the original `Host` header: the signature covers it, so a rewritten host fails with `SignatureDoesNotMatch`. RustFS only grants CORS to `GHAYL_ADMIN_URL` and `GHAYL_DASHBOARD_URL`, so a browser on any other origin blocks the PUT.
 
-Public files (avatars, product images) are served without a signature: the API keeps them under the `public/` prefix, hands out `GHAYL_S3_PUBLIC_URL/ghaylstack-uploads/public/...` URLs, and `rustfs-init` grants anonymous read on `public/*` of the `fsh` bucket only. Private files live under `private/` and are only reachable through presigned URLs.
+Public files (avatars, product images) are served without a signature: the API keeps them under the `public/` prefix, hands out `GHAYL_S3_PUBLIC_URL/ghaylstack-uploads/public/...` URLs, and `rustfs-init` grants anonymous read on `public/*` of the `ghaylstack-uploads` bucket only. Private files live under `private/` and are only reachable through presigned URLs.
 
 **S3 port security.** Compose binds API, Admin, Dashboard and RustFS host ports to `127.0.0.1`. Use the [Caddy overlay](../../docs/DEPLOY-HTTPS.md) for public HTTPS; do not expose the HTTP backend ports.
 
@@ -144,7 +145,7 @@ The data-plane volumes (`pg_data`, `redis_data`, `rustfs_data`) can be deleted o
 
 ## Sharing a Redis server
 
-Every key the API writes to Redis (cache entries, the Data Protection key ring, idempotency locks, quota counters) is unprefixed by default, and the SignalR backplane uses the `fsh-signalr` channel. When two applications, or the QA and production deployments of one, point at the same Redis server, set `GHAYL_REDIS_KEY_PREFIX` (→ `CachingOptions__KeyPrefix` on `api` **and** `migrator`) to a distinct value per app and environment, e.g. `MyApp:prod`. A `defaultDatabase=N` index is not enough: Redis pub/sub ignores the database, so the SignalR backplanes would still cross.
+Every key the API writes to Redis (cache entries, the Data Protection key ring, idempotency locks, quota counters) is unprefixed by default, and the SignalR backplane uses the historical default channel. When two applications, or the QA and production deployments of one, point at the same Redis server, set `GHAYL_REDIS_KEY_PREFIX` (→ `CachingOptions__KeyPrefix` on `api` **and** `migrator`) to a distinct value per app and environment, e.g. `MyApp:prod`. A `defaultDatabase=N` index is not enough: Redis pub/sub ignores the database, so the SignalR backplanes would still cross.
 
 Turning the prefix on for a deployment that already has data:
 

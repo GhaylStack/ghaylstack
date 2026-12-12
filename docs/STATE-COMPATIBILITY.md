@@ -8,13 +8,13 @@ For an existing installation, keep the effective database schema, object bucket,
 
 | Surface | Contract to preserve |
 | --- | --- |
-| CLR and dependency injection | `FshUser`, `FshRole` and `FshRoleClaim` are public types used by the Identity stores, managers and Finbuckle context. A new type changes those generic registrations. `IFshCore` and `IFshWeb` are public assembly markers. |
+| CLR and dependency injection | `GhaylUser`, `GhaylRole` and `GhaylRoleClaim` are public types used by the Identity stores, managers and Finbuckle context. A new type changes those generic registrations. `IGhaylCore` and `IGhaylWeb` are public assembly markers. |
 | PostgreSQL | `IdentityConfigurations` maps the three types to `identity.Users`, `identity.Roles` and `identity.RoleClaims`. Each key is `Id`. There is no discriminator on these mappings. Keep tenant columns, indexes, foreign keys and the unique grant index. |
 | Membership | `GroupRole.Role` points to the existing role. Keep the ordered keys `GroupId,RoleId` and `UserId,GroupId` on the two join tables. Preserve migration history and the model snapshot. DbMigrator owns schema updates. |
-| Audit | `EntityDiffBuilder` writes the CLR name into the entity diff. A rename can split an entity's audit history across labels. |
-| Avatars | `StorageUploadKeys.FolderFor<T>()` derives the folder from the CLR name. Both new keys and the profile service's recognition of previous uploads depend on `uploads/fshuser/`. The S3 provider adds `public/`. Keep the exact spelling, including case. |
+| Audit | `EntityDiffBuilder` uses the stable stored identifier for the three identity types and the CLR name for other types. |
+| Avatars | `StorageUploadKeys.FolderFor<T>()` uses the stored identifier when present. Both new keys and the profile service's recognition of previous uploads depend on `uploads/fshuser/`. The S3 provider adds `public/`. Keep the exact spelling, including case. |
 
-These contracts explain why the existing types remain. Before a future rename, decouple stable storage and audit identifiers, account for existing source consumers, compare the EF relational model to the snapshot and test upgrades and rollback on a restored copy. Never rewrite applied migrations to change labels.
+Rebuild extensions against the new type names. The stored identifiers remain stable through `StoredNameAttribute`. Rehearse upgrade and rollback on a restored copy. Upgrade API replicas before web clients. Users may need to reselect display preferences. Never rewrite applied migrations to change labels.
 
 ## Signing out and revoking sessions
 
@@ -57,9 +57,9 @@ Restore into fresh volumes. Compare migration history and counts plus membership
 
 ### الهوية والملفات
 
-ترتبط الأنواع `FshUser` و`FshRole` و`FshRoleClaim` بمديري الهوية ومخازنها، ويحفظ التدقيق اسم النوع. تبقى جداول المستخدمين والأدوار والمطالبات في مخطط `identity` بمفتاح `Id`، مع مفاتيح العضوية المركّبة وفهارس المستأجرين والمنح. اترك سجل الترحيلات واللقطة كما هما. يتولى DbMigrator ترحيل المخطط.
+ترتبط الأنواع `GhaylUser` و`GhaylRole` و`GhaylRoleClaim` بمديري الهوية ومخازنها، ويحفظ التدقيق المعرّف الثابت للأنواع الثلاثة. تبقى جداول المستخدمين والأدوار والمطالبات في مخطط `identity` بمفتاح `Id`، مع مفاتيح العضوية المركّبة وفهارس المستأجرين والمنح. لا تعدّل سجل الترحيلات. أعد بناء الإضافات بالأسماء الجديدة وحدّث الخادم قبل الواجهات. يتولى DbMigrator ترحيل المخطط.
 
-يشتق نظام التخزين مجلد الصورة من اسم النوع، ويعتمد عليه في التعرّف على الصور السابقة. احفظ المسار `uploads/fshuser/` والبادئة `public/` في S3. تحقّق من قيمة `Storage__S3__Bucket` الفعلية، فالقيمة الافتراضية في Compose هي `ghaylstack-uploads`. احتفظ بالمسارات وسياسات الوصول وعناوين الخدمة وإعدادات التوقيع. اختبر قراءة الصور القديمة واستبدالها ومنع وصول مستأجر آخر إلى الملفات الخاصة وانتهاء صلاحية الروابط.
+يحدد نظام التخزين مجلد الصورة من المعرّف الثابت، ويعتمد عليه في التعرّف على الصور السابقة. احفظ المسار `uploads/fshuser/` والبادئة `public/` في S3. تحقّق من قيمة `Storage__S3__Bucket` الفعلية، فالقيمة الافتراضية في Compose هي `ghaylstack-uploads`. احتفظ بالمسارات وسياسات الوصول وعناوين الخدمة وإعدادات التوقيع. اختبر قراءة الصور القديمة واستبدالها ومنع وصول مستأجر آخر إلى الملفات الخاصة وانتهاء صلاحية الروابط.
 
 ### تسجيل الخروج وإلغاء الجلسات
 

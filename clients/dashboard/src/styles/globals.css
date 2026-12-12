@@ -698,7 +698,7 @@
       transparent
     );
     transform: translateX(-100%);
-    animation: fsh-shimmer 2.4s var(--ease-in-out-cubic) infinite;
+    animation: ghayl-shimmer 2.4s var(--ease-in-out-cubic) infinite;
   }
   .dark .skeleton {
     background: oklch(from var(--color-muted) l c h / 0.45);
@@ -725,7 +725,7 @@
     border-radius: 9999px;
     background: currentColor;
     opacity: 0.35;
-    animation: fsh-pulse 2.2s var(--ease-out-cubic) infinite;
+    animation: ghayl-pulse 2.2s var(--ease-out-cubic) infinite;
   }
 
   /* (Removed dead classes: glow-frame, text-gradient-brand, btn-shimmer,
@@ -966,7 +966,7 @@
   /* ── CHAT TOASTS — opt out of the console-card treatment.
         Sonner appends per-toast `className` to the toaster's global
         classNames.toast, so the wrapper li carries BOTH .ghayl-toast (from
-        FshToaster) AND .ghayl-chat-toast-wrapper (per-toast). The rules
+        GhaylToaster) AND .ghayl-chat-toast-wrapper (per-toast). The rules
         below neutralise every piece of console-card chrome — the
         gradient border, the frosted surface, the atmospheric glow, the
         icon disc, the drain bar, the close button — so the chat card
@@ -1043,10 +1043,10 @@
 .ghayl-enter-5 { animation-delay: 260ms; }
 
 /* Modern micro-animations referenced by .brand-mark, .skeleton, .pulse-dot */
-@keyframes fsh-spin    { to { transform: rotate(360deg); } }
-@keyframes fsh-shimmer { to { transform: translateX(100%); } }
+@keyframes ghayl-spin    { to { transform: rotate(360deg); } }
+@keyframes ghayl-shimmer { to { transform: translateX(100%); } }
 
-@keyframes fsh-pulse {
+@keyframes ghayl-pulse {
   0%   { transform: scale(1);   opacity: 0.40; }
   70%  { transform: scale(1.7); opacity: 0.00; }
   100% { transform: scale(1.7); opacity: 0.00; }
@@ -1065,22 +1065,22 @@
 
 /* Sheet (Radix Dialog with side variant) — slides in from the four
    edges. Consumed by mobile drawer + side sheets. */
-@keyframes fsh-sheet-in-right   { from { transform: translateX( 100%); } to { transform: translateX(0); } }
-@keyframes fsh-sheet-out-right  { from { transform: translateX(0); }     to { transform: translateX( 100%); } }
-@keyframes fsh-sheet-in-left    { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-@keyframes fsh-sheet-out-left   { from { transform: translateX(0); }     to { transform: translateX(-100%); } }
-@keyframes fsh-sheet-in-top     { from { transform: translateY(-100%); } to { transform: translateY(0); } }
-@keyframes fsh-sheet-out-top    { from { transform: translateY(0); }     to { transform: translateY(-100%); } }
-@keyframes fsh-sheet-in-bottom  { from { transform: translateY( 100%); } to { transform: translateY(0); } }
-@keyframes fsh-sheet-out-bottom { from { transform: translateY(0); }     to { transform: translateY( 100%); } }
-.animate-fsh-sheet-in-right   { animation: fsh-sheet-in-right   var(--duration-slow) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-out-right  { animation: fsh-sheet-out-right  var(--duration-fast) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-in-left    { animation: fsh-sheet-in-left    var(--duration-slow) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-out-left   { animation: fsh-sheet-out-left   var(--duration-fast) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-in-top     { animation: fsh-sheet-in-top     var(--duration-slow) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-out-top    { animation: fsh-sheet-out-top    var(--duration-fast) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-in-bottom  { animation: fsh-sheet-in-bottom  var(--duration-slow) var(--ease-out-cubic) both; }
-.animate-fsh-sheet-out-bottom { animation: fsh-sheet-out-bottom var(--duration-fast) var(--ease-out-cubic) both; }
+@keyframes ghayl-sheet-in-right   { from { transform: translateX( 100%); } to { transform: translateX(0); } }
+@keyframes ghayl-sheet-out-right  { from { transform: translateX(0); }     to { transform: translateX( 100%); } }
+@keyframes ghayl-sheet-in-left    { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes ghayl-sheet-out-left   { from { transform: translateX(0); }     to { transform: translateX(-100%); } }
+@keyframes ghayl-sheet-in-top     { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+@keyframes ghayl-sheet-out-top    { from { transform: translateY(0); }     to { transform: translateY(-100%); } }
+@keyframes ghayl-sheet-in-bottom  { from { transform: translateY( 100%); } to { transform: translateY(0); } }
+@keyframes ghayl-sheet-out-bottom { from { transform: translateY(0); }     to { transform: translateY( 100%); } }
+.animate-ghayl-sheet-in-right   { animation: ghayl-sheet-in-right   var(--duration-slow) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-out-right  { animation: ghayl-sheet-out-right  var(--duration-fast) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-in-left    { animation: ghayl-sheet-in-left    var(--duration-slow) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-out-left   { animation: ghayl-sheet-out-left   var(--duration-fast) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-in-top     { animation: ghayl-sheet-in-top     var(--duration-slow) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-out-top    { animation: ghayl-sheet-out-top    var(--duration-fast) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-in-bottom  { animation: ghayl-sheet-in-bottom  var(--duration-slow) var(--ease-out-cubic) both; }
+.animate-ghayl-sheet-out-bottom { animation: ghayl-sheet-out-bottom var(--duration-fast) var(--ease-out-cubic) both; }
 
 /* The rose + saffron upper-corner glows are static. They used to drift via an
    infinite background-position animation on body, which can't be composited:

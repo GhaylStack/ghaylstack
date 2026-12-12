@@ -22,7 +22,7 @@ npm install --prefix clients/dashboard   # one-time
 dotnet run --project src/Host/GhaylStack.AppHost
 ```
 
-Aspire dashboard exposes `fsh-dashboard` on <http://localhost:5174>.
+Aspire dashboard exposes `ghaylstack-dashboard` on <http://localhost:5174>.
 
 ### Option B — run the frontend standalone
 

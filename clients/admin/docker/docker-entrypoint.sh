@@ -55,6 +55,6 @@ export FSH_DEFAULT_LANGUAGE="$GHAYL_DEFAULT_LANGUAGE"
 
 # Render the runtime config into nginx's web root on every start. The template
 # lives outside the web root, so it is never served and survives a restart.
-envsubst < /etc/fsh/config.json.template > /usr/share/nginx/html/config.json
+envsubst < /etc/ghayl/config.json.template > /usr/share/nginx/html/config.json
 
 exec nginx -g 'daemon off;'

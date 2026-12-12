@@ -5,6 +5,7 @@ param(
     [switch]$TrustDevCertificate,
     [switch]$WebHttps,
     [switch]$ForceNpmInstall,
+    [switch]$Recover,
     [switch]$CheckOnly
 )
 
@@ -32,6 +33,7 @@ if ($env:OS -ne 'Windows_NT') {
 }
 
 Set-Location -LiteralPath $root
+. (Join-Path $root 'run-local.tools.ps1')
 $hostParent = Join-Path $root 'src\Host'
 if (-not (Test-Path -LiteralPath $hostParent -PathType Container)) {
     Stop-Startup 'No src/Host folder. Run from the GhaylStack source or a generated Aspire project.' 'لم يُعثر على src/Host؛ شغّل السكربت من المشروع الصحيح.'
@@ -67,6 +69,9 @@ if ($clients.Count -gt 0) {
     Write-Host "[OK] Node.js $nodeVersion / npm"
 }
 
+# Restore this shell's PATH even when a check fails or the launcher exits early.
+$originalPath = $env:PATH
+try {
 # Docker Desktop's CLI is sometimes installed but absent from the user's PATH.
 if (-not (Get-Command 'docker.exe' -ErrorAction SilentlyContinue)) {
     $candidates = @(
@@ -86,21 +91,21 @@ if (-not (Get-Command 'docker.exe' -ErrorAction SilentlyContinue)) {
     Stop-Startup 'Docker CLI not found. Configure a Linux container engine. See docs/WINDOWS-LOCAL.md.' 'لم يُعثر على Docker؛ راجع دليل التشغيل المحلي.'
 }
 
-# A discovered docker.exe does not mean the daemon is running.
-$dockerInfoFailed = $false
-$dockerOs = ''
-try {
-    # Query the server directly. Docker info also enumerates client plugins.
-    $dockerOs = & docker.exe version --format '{{.Server.Os}}' 2>$null
-    if ($LASTEXITCODE -ne 0) { $dockerInfoFailed = $true }
-} catch {
-    # Windows PowerShell 5.1 can treat native command stderr as a terminating error.
-    $dockerInfoFailed = $true
+# npm adds several project-specific .bin directories before invoking cmd.exe.
+if ($clients.Count -gt 0 -and $env:PATH.Length -ge 7500) {
+    if ($Recover) {
+        $env:PATH = Get-LocalToolPath
+        Write-Host "[OK] Short PATH for this launch only / اختُصر مسار الأدوات لهذا التشغيل فقط."
+    } else {
+        Write-Warning 'Long PATH may hide Vite or tsc from npm. Try .\run-local.cmd -Recover / مسار الأدوات طويل. جرّب أمر الاستعادة.'
+    }
 }
-if ($dockerInfoFailed) {
-    Stop-Startup 'Cannot reach Docker. Check docker info and the active Linux engine.' 'تعذّر الاتصال بمحرك Docker. تحقق من تشغيل حاويات Linux.'
+$dockerPath = (Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source
+$dockerOs = Wait-LocalDockerEngine -DockerPath $dockerPath -Recover:$Recover
+if (-not $dockerOs) {
+    Stop-Startup 'Docker is unavailable. Start the Linux engine, then try .\run-local.cmd -Recover. Check docker version and docker context show.' 'تعذّر الاتصال بمحرك Docker. شغّل حاويات Linux ثم نفّذ أمر الاستعادة من مجلد المشروع.'
 }
-if (($dockerOs | Out-String).Trim() -ne 'linux') {
+if ($dockerOs -ne 'linux') {
     Stop-Startup 'Switch Docker Desktop to Linux containers (not Windows containers).' 'غيّر Docker Desktop إلى وضع حاويات Linux بدل Windows.'
 }
 
@@ -210,15 +215,17 @@ foreach ($client in $clients) {
     $lock = Join-Path $dir 'package-lock.json'
     $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
     $marker = Join-Path $dir 'node_modules\.ghaylstack-lock-sha256'
-    $viteShim = Join-Path $dir 'node_modules\.bin\vite.cmd'
-    $installedHash = if (Test-Path -LiteralPath $marker) {
-        (Get-Content -LiteralPath $marker -Raw).Trim()
+    $installedHash = if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        ([string](Get-Content -LiteralPath $marker -Raw)).Trim()
     } else { '' }
-    if ($ForceNpmInstall -or -not (Test-Path -LiteralPath $viteShim) -or $installedHash -ne $lockHash) {
+    if ($ForceNpmInstall -or -not (Test-LocalClientInstall $dir) -or $installedHash -ne $lockHash) {
         Write-Host "Installing locked npm dependencies for $client (npm ci) ..."
         & npm.cmd ci --prefix $dir
         if ($LASTEXITCODE -ne 0) {
             Stop-Startup "npm ci failed for $client." "فشل تثبيت حزم npm لواجهة $client."
+        }
+        if (-not (Test-LocalClientInstall $dir)) {
+            Stop-Startup "Missing Vite or TypeScript in $client. Check npm config get omit and include dev dependencies." "تحقّق من تثبيت تبعيات التطوير في واجهة $client."
         }
         [System.IO.File]::WriteAllText($marker, $lockHash)
     } else {
@@ -233,6 +240,12 @@ Write-Host "  Aspire   $dashboardUrl  (may request dashboard token)"
 if ($clients -contains 'admin') { Write-Host "  Admin    $($scheme)://localhost:5173" }
 if ($clients -contains 'dashboard') { Write-Host "  Dashboard $($scheme)://localhost:5174" }
 Write-Host '  API      Open the HTTPS endpoint shown inside Aspire (usually https://localhost:7030)'
+if ($clients.Count -gt 0) {
+    Write-Host '  First sign-in: wait for demo seeding, then use the development account picker.'
+    Write-Host '  للدخول أول مرة، انتظر اكتمال تهيئة البيانات التجريبية ثم اختر الحساب من شاشة الدخول.'
+    if ($clients -contains 'admin') { Write-Host '  Admin: root / إدارة المنصة' }
+    if ($clients -contains 'dashboard') { Write-Host '  Dashboard: acme / مساحة المؤسسة التجريبية' }
+}
 Write-Host '  Ctrl+C   Stop the local AppHost and its managed services'
 Write-Host ''
 if ($WebHttps) {
@@ -240,3 +253,6 @@ if ($WebHttps) {
 }
 & dotnet run --project $appHostPath --launch-profile https
 exit $LASTEXITCODE
+} finally {
+    $env:PATH = $originalPath
+}

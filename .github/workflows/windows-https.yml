@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'run-local.*'
+      - '.github/scripts/test-windows-recovery.ps1'
       - 'clients/*/vite.config.ts'
       - 'src/Host/GhaylStack.AppHost/AppHost.cs'
       - 'deploy/docker/**'
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'run-local.*'
+      - '.github/scripts/test-windows-recovery.ps1'
       - 'deploy/docker/**'
       - '.github/workflows/windows-https.yml'
 
@@ -36,6 +38,10 @@ jobs:
             $parseErrors | ForEach-Object { Write-Host ($_.Extent.StartLineNumber.ToString() + ':' + $_.Extent.StartColumnNumber + ' ' + $_.ErrorId + ': ' + $_.Message) }
             throw "run-local.ps1 contains PowerShell syntax errors."
           }
+
+      - name: Verify launcher recovery without changing Docker
+        shell: powershell
+        run: .\.github\scripts\test-windows-recovery.ps1
 
   production-compose:
     runs-on: ubuntu-latest

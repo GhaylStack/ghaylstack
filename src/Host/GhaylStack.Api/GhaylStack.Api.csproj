@@ -11,7 +11,7 @@
 		<ContainerPort>8080</ContainerPort>
 		<ContainerUser>1654</ContainerUser>
 		<ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30</ContainerBaseImage>
-		<ContainerRepository>fsh-api</ContainerRepository>
+		<ContainerRepository>ghaylstack-api</ContainerRepository>
 
 		<!-- The chiseled runtime image ships without ICU and sets DOTNET_SYSTEM_GLOBALIZATION_INVARIANT,
 		     where only predefined cultures may be created, so request localization's new CultureInfo("pt-BR")

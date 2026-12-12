@@ -33,6 +33,10 @@ The generated app names its browser-storage keys after the project (for example,
 
 Run `g run` on Windows from the generated project root if your installed CLI lists the command in `g --help`.
 
+For a first local start on Windows with Aspire, start Docker in Linux container mode and run `.\run-local.cmd -Recover`. After demo seeding, select `root` in Admin or `acme` in Dashboard.
+
+للتشغيل الأول على ويندوز مع Aspire، شغّل Docker بوضع حاويات Linux ثم نفّذ `.\run-local.cmd -Recover`. بعد تهيئة البيانات التجريبية اختر `root` في الإدارة أو `acme` في لوحة المؤسسة.
+
 On Windows, use the included `run-local.cmd` or `.\\run-local.ps1` from the project root to check .NET 11/Node/npm/a running Docker engine with Linux containers, install dependencies when needed and start Aspire. Use `-TrustDevCertificate` to explicitly trust the development cert, `-CheckOnly` for a preflight check, or `-WebHttps` for optional Vite HTTPS. See [Windows quick start](docs/WINDOWS-LOCAL.md) and [Caddy production HTTPS](docs/DEPLOY-HTTPS.md). Do not use dev credentials/certificates in production.
 
 

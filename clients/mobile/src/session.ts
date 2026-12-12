@@ -155,7 +155,7 @@ export class Session {
     this.tenant = tenant.trim();
     const tokens = await this.send<Tokens>("/api/v1/identity/token/issue", {
       method: "POST",
-      headers: { "x-fsh-app": "dashboard" },
+      headers: { "x-ghayl-app": "dashboard" },
       body: JSON.stringify({
         email: email.trim(),
         password,

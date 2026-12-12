@@ -1,5 +1,5 @@
 namespace GhaylStack.Framework.Web;
 
-public interface IFshWeb
+public interface IGhaylWeb
 {
 }

@@ -4,7 +4,8 @@ using Microsoft.AspNetCore.Identity;
 
 namespace GhaylStack.Modules.Identity.Domain;
 
-public class FshUser : IdentityUser, IHasDomainEvents
+[GhaylStack.Framework.Core.StoredName("FshUser")]
+public class GhaylUser : IdentityUser, IHasDomainEvents
 {
     private readonly List<IDomainEvent> _domainEvents = [];
 
