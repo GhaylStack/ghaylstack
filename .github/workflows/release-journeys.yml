@@ -52,6 +52,13 @@ jobs:
           python3 -c 'import cryptography'
           google-chrome --version
           pwsh -NoProfile -File .github/scripts/pack-candidate.ps1 -Feed "$RUNNER_TEMP/feed"
+      - name: Provision the API's sandboxed Chromium for the invoice checks
+        working-directory: product
+        run: |
+          set -euo pipefail
+          dotnet build src/Host/GhaylStack.Api -c Release
+          pwsh src/Host/GhaylStack.Api/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+          bash .github/scripts/pdf-browser.sh
       - name: Exercise generated portals on local synthetic runtime
         working-directory: product
         run: python3 -u ../qa/.github/qa-journeys/host.py
