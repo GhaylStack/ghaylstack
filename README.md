@@ -2,13 +2,19 @@
   <a href="https://ghaylstack.github.io/?lang=en"><img src="branding/showcase/cover.svg" width="100%" alt="GhaylStack — Open source. Built for enterprise."></a>
 </p>
 
-<p align="center"><strong>Build enterprise applications without rebuilding the foundation.</strong><br>
-GhaylStack is a free, open-source .NET 11 platform with modular services, organization-specific workspaces, approvals, tickets and service levels. Web interfaces support English, Arabic and right-to-left layouts.</p>
+<p align="center"><strong>Build enterprise apps on .NET 11.</strong><br>
+Give each organization its own workspace. Route requests by department, delegate approvals and track service deadlines in English and Arabic. GhaylStack is free and open source.</p>
 
 <p align="center">
-  <a href="https://ghaylstack.github.io/demo/?lang=en"><strong>Try the interactive demo</strong></a> ·
-  <a href="https://ghaylstack.github.io/docs/en/quickstart/"><strong>Quick start</strong></a> ·
-  <a href="https://ghaylstack.github.io/docs/en/"><strong>Developer handbook</strong></a>
+  <a href="https://ghaylstack.github.io/demo/?lang=en"><strong>Try the interactive demo →</strong></a> ·
+  <a href="https://ghaylstack.github.io/docs/en/quickstart/"><strong>Run locally →</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://ghaylstack.github.io/start/?lang=en">Watch setup in one minute</a> ·
+  <a href="https://ghaylstack.github.io/?lang=en#tour">Product tour</a> ·
+  <a href="https://ghaylstack.github.io/docs/en/">Developer handbook</a> ·
+  <a href="https://ghaylstack.github.io/downloads/">Download packages</a>
 </p>
 
 <p align="center">
@@ -17,7 +23,7 @@ GhaylStack is a free, open-source .NET 11 platform with modular services, organi
   <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="Template Smoke Test" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="README.ar.md">العربية</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.1.0">Release v1.1.0</a> · <a href="https://ghaylstack.github.io/start/?lang=en">Watch the illustrated setup guide</a></p>
+<p align="center"><strong>English</strong> · <a href="README.ar.md">العربية</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.1.0">Release v1.1.0</a></p>
 
 ## Explore GhaylStack
 
@@ -25,7 +31,11 @@ GhaylStack is a free, open-source .NET 11 platform with modular services, organi
 
 <p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/operator-ar.webp">Arabic admin preview</a> · <a href="branding/showcase/android.gif">Android emulator recording</a></p>
 
-Admin manages the platform and tenants. Dashboard is each organization’s workspace. The optional Expo app built and launched on Android and iOS simulators. The Android recording shows an emulator. [Mobile verification](clients/mobile/README.md).
+Use **Admin** to manage tenants and **Dashboard** for each organization’s daily work. The optional Expo client was built and launched on an Android emulator and an iOS simulator. [Mobile setup and device coverage](clients/mobile/README.md).
+
+### Try it in your browser
+
+Choose a sample service in the [catalog](https://ghaylstack.github.io/demo/?lang=en#catalog), create a [ticket](https://ghaylstack.github.io/demo/?lang=en#tickets) and change its status. You can also [review an approval](https://ghaylstack.github.io/demo/?lang=en#approvals) or [customize the workspace](https://ghaylstack.github.io/demo/?lang=en#branding). No sign-in or installation is required. The demo keeps sample changes in your browser. **Reset demo** restores the original data.
 
 ## What you can build
 
@@ -37,13 +47,11 @@ Admin manages the platform and tenants. Dashboard is each organization’s works
 | Business and integrations | Catalog, billing, webhooks and audit history |
 | Developer experience | `g` project creation, Aspire, Docker, caching, background jobs and automated tests |
 
-For a preview with sample data, open the [interactive demo](https://ghaylstack.github.io/demo/?lang=en).
-
-Explore the [platform modules](https://ghaylstack.github.io/?lang=en#modules) and [real workflows](https://ghaylstack.github.io/?lang=en#tour).
+[Explore the modules](https://ghaylstack.github.io/?lang=en#modules) · [Compare web and mobile](https://ghaylstack.github.io/?lang=en#platforms) · [Browse the technologies](https://ghaylstack.github.io/?lang=en#technology)
 
 ### From request to resolution
 
-Start with a service request, route it for approval, assign work, monitor service levels and close with an audit trail. The steps are an example—not a prescribed workflow.
+In this example, a team routes a service request for approval, assigns the work, monitors its deadline and records the outcome in the audit trail.
 
 ![Illustrative five-stage GhaylStack workflow: request, approval, delivery, SLA tracking, resolution](branding/showcase/request.svg)
 
@@ -53,36 +61,49 @@ Start with a service request, route it for approval, assign work, monitor servic
 
 Both web applications use the ASP.NET Core 11 API with tenant isolation and permission checks. PostgreSQL stores application data, Valkey provides caching, and RustFS stores files. Aspire coordinates local development.
 
+[Trace a request through the architecture](https://ghaylstack.github.io/?lang=en#architecture)
 
 ## Get started · v1.1.0
 
-The Windows quick start uses the .NET 11 SDK, Node.js 22.13+ with npm and Docker Desktop in Linux-container mode where its license permits use. Create a project with the [Ghayl CLI](https://www.nuget.org/packages/GhaylStack.CLI).
+### 1. Prepare your workspace
 
-For an existing project generated with the previous template, back up persistent data and keys and follow the [upgrade notes](RELEASE-NOTES-v1.1.0.md).
+On Windows, install the .NET 11 SDK, PowerShell, Node.js 22.13+ with npm and a Docker engine running Linux containers. Start Docker before launching the project. See [prerequisites](https://ghaylstack.github.io/docs/en/prerequisites/) for supported configurations and [upgrade notes](RELEASE-NOTES-v1.1.0.md) for existing projects. Back up persistent data and keys before upgrading.
 
-Use these public-feed commands once both package listings show 1.1.0. If the GitHub Release provides downloadable packages, you can use the local-feed instructions below. Start with a fresh user profile. The CLI can reuse a newer or local template in an existing profile. Confirm that the inventory lists only GhaylStack.NET.StarterKit 1.1.0 for GhaylStack before creating the project.
+### 2. Install the tools
+
+Use a clean .NET profile. Install the [CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.1.0) and [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.1.0) from NuGet in PowerShell. For a local package feed, see the alternative installation steps below.
 
 ~~~powershell
 dotnet tool install --global GhaylStack.CLI --version 1.1.0
 if ($LASTEXITCODE) { throw "GhaylStack.CLI 1.1.0" }
 dotnet new install GhaylStack.NET.StarterKit@1.1.0
 if ($LASTEXITCODE) { throw "GhaylStack.NET.StarterKit 1.1.0" }
+g --version
 dotnet new uninstall
 ~~~
+
+With no arguments, `dotnet new uninstall` lists installed templates. Check that both the CLI and the only installed GhaylStack template report version `1.1.0`.
+
+### 3. Create and run the project
+
+Run these commands from the parent directory. The dry run previews which project the CLI will start.
 
 ~~~powershell
 g new MyCompany
 if ($LASTEXITCODE) { throw "MyCompany" }
-cd MyCompany
-.\run-local.cmd
+g run MyCompany --dry-run
+if ($LASTEXITCODE) { throw "MyCompany preflight" }
+g run MyCompany
 ~~~
 
-Press **Ctrl+C** in the launcher terminal to stop Aspire. The Windows launcher checks prerequisites, installs missing web dependencies and starts Aspire. Follow the [Windows setup guide](docs/WINDOWS-LOCAL.md) for troubleshooting, or use the [online quick start](https://ghaylstack.github.io/docs/en/quickstart/).
+The launcher checks prerequisites, installs missing web dependencies and starts Aspire. Check the actual URLs in Aspire. By default, Admin opens at `http://localhost:5173` and Dashboard at `http://localhost:5174`. Stop the launcher with **Ctrl+C**.
+
+You can also run `.\run-local.cmd` from inside the generated project. See the [Windows troubleshooting guide](docs/WINDOWS-LOCAL.md) or [full quick start](https://ghaylstack.github.io/docs/en/quickstart/).
 
 <details>
 <summary>Other installation options: template only, update, or offline</summary>
 
-Install just the [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit) once 1.1.0 appears in the listing:
+To create a project with only the [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit), run the following commands.
 
 ~~~powershell
 dotnet new install GhaylStack.NET.StarterKit@1.1.0
@@ -100,14 +121,14 @@ Update an existing CLI with `dotnet tool update --global GhaylStack.CLI --versio
 </configuration>
 ~~~
 
-Run these commands in the download directory.
+Check both files against [the release checksums](https://ghaylstack.github.io/downloads/), then run these commands in the download directory.
 
 ~~~powershell
 dotnet new install ./GhaylStack.NET.StarterKit.1.1.0.nupkg
 dotnet tool install --global GhaylStack.CLI --version 1.1.0 --configfile ./NuGet.Config
 ~~~
 
-Updating a template does not automatically update an already generated application.
+Before creating a project, check the installed versions and move to a workspace outside the download folder so the local feed settings do not block dependency downloads. Updating the template only affects new projects.
 
 </details>
 
@@ -124,6 +145,7 @@ For a source checkout, see the [startup guide](docs/WINDOWS-LOCAL.md) for Window
 | I want to… | Go to |
 | --- | --- |
 | Start or troubleshoot | [Quick start](https://ghaylstack.github.io/docs/en/quickstart/) · [Windows guide](docs/WINDOWS-LOCAL.md) |
+| Build my first feature | [Add a feature](https://ghaylstack.github.io/docs/en/add-feature/) · [Release guide](https://ghaylstack.github.io/docs/en/releases/) |
 | Understand or deploy the platform | [Developer handbook](https://ghaylstack.github.io/docs/en/) · [Deployment docs](docs/README.md) |
 | Ask a question or propose a feature | [Discussions](https://github.com/GhaylStack/ghaylstack/discussions) · [Issues](https://github.com/GhaylStack/ghaylstack/issues) |
 | Contribute or report a vulnerability | [Contributing](.github/CONTRIBUTING.md) · [Security](SECURITY.md) |
