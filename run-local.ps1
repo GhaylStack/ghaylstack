@@ -103,7 +103,7 @@ if ($clients.Count -gt 0 -and $env:PATH.Length -ge 7500) {
 $dockerPath = (Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source
 $dockerOs = Wait-LocalDockerEngine -DockerPath $dockerPath -Recover:$Recover
 if (-not $dockerOs) {
-    Stop-Startup 'Docker is unavailable. Start the Linux engine, then try .\run-local.cmd -Recover. Check docker version and docker context show.' 'تعذّر الاتصال بمحرك Docker. شغّل حاويات Linux ثم نفّذ أمر الاستعادة من مجلد المشروع.'
+    Stop-Startup 'Cannot reach Docker Engine. Start the Linux engine, then try .\run-local.cmd -Recover. Check docker version and docker context show.' 'تعذّر الاتصال بمحرك Docker. شغّل حاويات Linux ثم نفّذ أمر الاستعادة من مجلد المشروع.'
 }
 if ($dockerOs -ne 'linux') {
     Stop-Startup 'Switch Docker Desktop to Linux containers (not Windows containers).' 'غيّر Docker Desktop إلى وضع حاويات Linux بدل Windows.'
