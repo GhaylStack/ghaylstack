@@ -60,13 +60,13 @@ public sealed class RealtimeBackplaneTests
     private static WebApplication BuildReplica(string redis, string? prefix)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["CachingOptions:Redis"] = redis,
             ["CachingOptions:KeyPrefix"] = prefix,
         });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddHeroRealtime(builder.Configuration);
         var app = builder.Build();
         app.MapHub<ProbeHub>("/probe");
