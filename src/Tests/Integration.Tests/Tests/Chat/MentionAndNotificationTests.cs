@@ -16,7 +16,6 @@ public sealed class MentionAndNotificationTests
 {
     private const string ChatBasePath = "/api/v1/chat";
     private const string NotificationsBasePath = "/api/v1/notifications";
-    private const string HubPath = "/api/v1/realtime/hub";
     private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(5);
 
     private readonly GhaylWebApplicationFactory _factory;
@@ -58,13 +57,16 @@ public sealed class MentionAndNotificationTests
     [Fact]
     public async Task SendingMessage_With_AtMention_Should_Push_NotificationCreated_Over_SignalR()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        var adminToken = await _auth.GetRootAdminTokenAsync();
+        using var adminClient = server.CreateClient(adminToken.AccessToken);
         var (bob, bobToken, _) = await RegisterUserAsync(adminClient, "bob");
 
         var channelId = await CreateChannelAsync(adminClient, $"chan-{Guid.NewGuid().ToString("N")[..8]}");
         await AddMemberAsync(adminClient, channelId, bob.Id);
 
-        await using var bobHub = await ConnectAsync(bobToken);
+        await using var bobSocket = await server.ConnectAsync(bobToken);
+        var bobHub = bobSocket.Connection;
         using var inbox = new EventInbox<NotificationPayload>(bobHub, "NotificationCreated");
 
         await SendMessageAsync(adminClient, channelId, $"@{bob.UserName} you up?");
@@ -94,24 +96,6 @@ public sealed class MentionAndNotificationTests
     }
 
     // ─── helpers ─────────────────────────────────────────────────────
-
-    private async Task<HubConnection> ConnectAsync(string accessToken)
-    {
-        var connection = new HubConnectionBuilder()
-            .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
-                    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
-                    options.Headers["tenant"] = TestConstants.RootTenantId;
-                })
-            .Build();
-        await connection.StartAndWaitForServerAsync();
-        return connection;
-    }
 
     private static async Task<Guid> CreateChannelAsync(HttpClient client, string name)
     {

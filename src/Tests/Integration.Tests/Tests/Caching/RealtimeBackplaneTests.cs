@@ -1,11 +1,10 @@
 using System.Collections.Concurrent;
 using GhaylStack.Framework.Web.Realtime;
+using Integration.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Testcontainers.Redis;
 
@@ -32,13 +31,9 @@ public sealed class RealtimeBackplaneTests
 
         var source = sender.Services.GetRequiredService<IHubContext<ProbeHub>>();
         var other = otherApp.Services.GetRequiredService<IHubContext<ProbeHub>>();
-        await using var client = new HubConnectionBuilder()
-            .WithUrl(new Uri(receiver.GetTestServer().BaseAddress, "/probe"), options =>
-            {
-                options.Transports = HttpTransportType.LongPolling;
-                options.HttpMessageHandlerFactory = _ => receiver.GetTestServer().CreateHandler();
-            })
-            .Build();
+        var endpoint = new Uri(new Uri(receiver.Urls.Single()), "/probe");
+        await using var socket = RealtimeTestSocket.Create(endpoint);
+        var client = socket.Connection;
 
         var received = new ConcurrentQueue<string>();
         using var delivered = new SemaphoreSlim(0);
@@ -50,13 +45,13 @@ public sealed class RealtimeBackplaneTests
 
         foreach (var message in new[] { "connected", "reconnected" })
         {
-            await client.StartAsync();
-            await client.InvokeAsync("Join");
+            await socket.StartAsync();
+            await client.InvokeAsync("Join").WaitAsync(TimeSpan.FromSeconds(30));
             await other.Clients.Group("tenant:a").SendAsync("notice", "other application");
             await source.Clients.Group("tenant:b").SendAsync("notice", "other tenant group");
             await source.Clients.Group("tenant:a").SendAsync("notice", message);
             (await delivered.WaitAsync(TimeSpan.FromSeconds(15))).ShouldBeTrue();
-            await client.StopAsync();
+            await socket.StopAsync();
         }
 
         received.ToArray().ShouldBe(new[] { "connected", "reconnected" });
@@ -65,7 +60,7 @@ public sealed class RealtimeBackplaneTests
     private static WebApplication BuildReplica(string redis, string? prefix)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {

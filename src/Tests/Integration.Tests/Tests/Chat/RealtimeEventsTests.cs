@@ -30,10 +30,12 @@ public sealed class RealtimeEventsTests
     public async Task SendingMessage_Should_Fire_ChatMessageCreated_To_Channel_Members()
     {
         var token = await _auth.GetRootAdminTokenAsync();
-        using var client = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var client = server.CreateClient(token.AccessToken);
         var channelId = await CreateChannelAsync(client, UniqueName("Realtime"));
 
-        await using var hub = await ConnectAsync(token.AccessToken);
+        await using var socket = await server.ConnectAsync(token.AccessToken);
+        var hub = socket.Connection;
         using var inbox = new EventInbox<MessageDto>(hub, "ChatMessageCreated");
 
         await SendMessageAsync(client, channelId, "live!");
@@ -47,11 +49,13 @@ public sealed class RealtimeEventsTests
     public async Task EditingMessage_Should_Fire_ChatMessageEdited()
     {
         var token = await _auth.GetRootAdminTokenAsync();
-        using var client = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var client = server.CreateClient(token.AccessToken);
         var channelId = await CreateChannelAsync(client, UniqueName("Edit"));
         var messageId = await SendMessageAsync(client, channelId, "before");
 
-        await using var hub = await ConnectAsync(token.AccessToken);
+        await using var socket = await server.ConnectAsync(token.AccessToken);
+        var hub = socket.Connection;
         using var inbox = new EventInbox<MessageDto>(hub, "ChatMessageEdited");
 
         using var edit = await client.PutAsJsonAsync($"{ChatBasePath}/messages/{messageId}", new { body = "after" });
@@ -66,11 +70,13 @@ public sealed class RealtimeEventsTests
     public async Task DeletingMessage_Should_Fire_ChatMessageDeleted()
     {
         var token = await _auth.GetRootAdminTokenAsync();
-        using var client = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var client = server.CreateClient(token.AccessToken);
         var channelId = await CreateChannelAsync(client, UniqueName("Del"));
         var messageId = await SendMessageAsync(client, channelId, "delete me");
 
-        await using var hub = await ConnectAsync(token.AccessToken);
+        await using var socket = await server.ConnectAsync(token.AccessToken);
+        var hub = socket.Connection;
         using var inbox = new EventInbox<DeletedPayload>(hub, "ChatMessageDeleted");
 
         using var del = await client.DeleteAsync($"{ChatBasePath}/messages/{messageId}");
@@ -85,11 +91,13 @@ public sealed class RealtimeEventsTests
     public async Task MarkChannelRead_Should_Fire_ChatChannelRead_To_Self()
     {
         var token = await _auth.GetRootAdminTokenAsync();
-        using var client = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var client = server.CreateClient(token.AccessToken);
         var channelId = await CreateChannelAsync(client, UniqueName("Read"));
         var messageId = await SendMessageAsync(client, channelId, "ping");
 
-        await using var hub = await ConnectAsync(token.AccessToken);
+        await using var socket = await server.ConnectAsync(token.AccessToken);
+        var hub = socket.Connection;
         using var inbox = new EventInbox<ReadPayload>(hub, "ChatChannelRead");
 
         using var mark = await client.PostAsJsonAsync($"{ChatBasePath}/channels/{channelId}/read", new { messageId });
@@ -103,23 +111,14 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task Hub_Should_Reject_Unauthenticated_Connections()
     {
-        var connection = new HubConnectionBuilder()
-            .WithUrl(
-                "http://localhost" + HubPath,
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
-                    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
-                })
-            .Build();
-        await using var _ = connection;
+        await using var server = new RealtimeTestHost(_factory);
+        using var client = server.CreateClient(null);
+        using var response = await client.PostAsync(HubPath + "/negotiate?negotiateVersion=1", null);
+        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.Unauthorized);
 
-        await Should.ThrowAsync<Exception>(async () => await connection.StartAsync());
+        await using var socket = server.CreateSocket(null);
+        await Should.ThrowAsync<System.Net.WebSockets.WebSocketException>(() => socket.StartAsync());
     }
-
-    // ─── helpers ─────────────────────────────────────────────────────
 
     [Fact]
     public async Task Open_socket_rejects_the_next_invocation_after_revocation()
@@ -129,18 +128,17 @@ public sealed class RealtimeEventsTests
             .Single(c => c.Type == ClaimConstants.SessionId).Value;
         using var client = await _auth.CreateRootAdminClientAsync();
         var channel = await CreateChannelAsync(client, UniqueName("BoundSocket"));
-        await using var host = _factory.WithWebHostBuilder(_ => { });
-        host.UseKestrel(0);
-        using var origin = host.CreateClient();
-        await using var hub = CreateSocket(origin.BaseAddress!, token.AccessToken);
+        await using var server = new RealtimeTestHost(_factory);
+        await using var socket = server.CreateSocket(token.AccessToken);
+        var hub = socket.Connection;
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         hub.Closed += _ =>
         {
             closed.TrySetResult();
             return Task.CompletedTask;
         };
-        await hub.StartAsync();
-        await hub.InvokeAsync("JoinChannel", channel);
+        await socket.StartAsync();
+        await hub.InvokeAsync("JoinChannel", channel).WaitAsync(TimeSpan.FromSeconds(15));
         var revoke = await client.DeleteAsync($"{TestConstants.IdentityBasePath}/sessions/{binding}");
         revoke.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         var failure = await Record.ExceptionAsync(() => hub.InvokeAsync("JoinChannel", channel).WaitAsync(TimeSpan.FromSeconds(15)));
@@ -152,23 +150,22 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task Idle_socket_closes_when_its_authentication_ticket_expires()
     {
-        await using var host = _factory.WithWebHostBuilder(_ => { });
-        host.UseKestrel(0);
-        using var origin = host.CreateClient();
+        await using var server = new RealtimeTestHost(_factory);
         var login = await _auth.GetRootAdminTokenAsync();
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken);
         var claims = jwt.Claims.Where(c => c.Type is not ("exp" or "iss" or "aud"));
         await using var scope = _factory.Services.CreateAsyncScope();
         var issued = await scope.ServiceProvider.GetRequiredService<ITokenService>()
             .IssueAccessOnlyAsync(jwt.Subject, claims, TimeSpan.FromSeconds(15));
-        await using var hub = CreateSocket(origin.BaseAddress!, issued.AccessToken);
+        await using var socket = server.CreateSocket(issued.AccessToken);
+        var hub = socket.Connection;
         var closed = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
         hub.Closed += _ =>
         {
             closed.TrySetResult(DateTime.UtcNow);
             return Task.CompletedTask;
         };
-        await hub.StartAsync();
+        await socket.StartAsync();
         hub.State.ShouldBe(HubConnectionState.Connected);
         var expiry = new JwtSecurityTokenHandler().ReadJwtToken(issued.AccessToken).ValidTo;
         DateTime.UtcNow.ShouldBeLessThan(expiry);
@@ -176,21 +173,6 @@ public sealed class RealtimeEventsTests
         // No client method or explicit disconnect triggers the close.
         var disconnected = await closed.Task.WaitAsync(TimeSpan.FromSeconds(45));
         disconnected.ShouldBeGreaterThanOrEqualTo(expiry);
-    }
-
-    // Use the real loopback transport. TestServer's in-memory socket disconnects
-    // during the SignalR handshake and long polling reauthenticates each request.
-    private static HubConnection CreateSocket(Uri origin, string accessToken)
-    {
-        origin.IsLoopback.ShouldBeTrue();
-        return new HubConnectionBuilder()
-            .WithUrl(new Uri(origin, HubPath), options =>
-            {
-                options.SkipNegotiation = true;
-                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
-                options.AccessTokenProvider = () => Task.FromResult<string?>(accessToken);
-                options.Headers["tenant"] = TestConstants.RootTenantId;
-            }).Build();
     }
 
     private static string UniqueName(string prefix) =>
@@ -214,25 +196,6 @@ public sealed class RealtimeEventsTests
             new { body, parentMessageId = (Guid?)null, attachments = Array.Empty<object>() });
         var message = await response.DeserializeAsync<MessageDto>();
         return message.Id;
-    }
-
-    private async Task<HubConnection> ConnectAsync(string accessToken)
-    {
-        var connection = new HubConnectionBuilder()
-            .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    // TestServer has no WebSocket transport — force long-polling.
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
-                    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
-                    options.Headers["tenant"] = TestConstants.RootTenantId;
-                })
-            .Build();
-        await connection.StartAndWaitForServerAsync();
-        return connection;
     }
 
     private sealed class EventInbox<T> : IDisposable

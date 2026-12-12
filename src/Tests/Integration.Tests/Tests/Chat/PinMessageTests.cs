@@ -7,7 +7,6 @@ using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using GhaylStack.Modules.Identity.Domain;
 using Integration.Tests.Infrastructure;
 using Integration.Tests.Infrastructure.Extensions;
-using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR.Client;
 
@@ -17,7 +16,6 @@ namespace Integration.Tests.Tests.Chat;
 public sealed class PinMessageTests
 {
     private const string ChatBasePath = "/api/v1/chat";
-    private const string HubPath = "/api/v1/realtime/hub";
     private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(5);
 
     private readonly GhaylWebApplicationFactory _factory;
@@ -182,15 +180,17 @@ public sealed class PinMessageTests
     [Fact]
     public async Task PinMessage_Should_Broadcast_ChatMessagePinned_On_Channel_Group()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        var adminToken = await _auth.GetRootAdminTokenAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var adminClient = server.CreateClient(adminToken.AccessToken);
         var (bob, bobToken, _) = await RegisterUserAsync(adminClient, "bob");
 
         var channelId = await CreateChannelAsync(adminClient, Unique("PinHub"));
         await AddMemberAsync(adminClient, channelId, bob.Id);
         var messageId = await SendMessageAsync(adminClient, channelId, "broadcast on pin");
 
-        await using var bobHub = await ConnectHubAsync(bobToken);
-        using var inbox = new EventInbox<MessageDto>(bobHub, "ChatMessagePinned");
+        await using var bobSocket = await server.ConnectAsync(bobToken);
+        using var inbox = new EventInbox<MessageDto>(bobSocket.Connection, "ChatMessagePinned");
 
         using var pin = await adminClient.PostAsync($"{ChatBasePath}/messages/{messageId}/pin", null);
         pin.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -204,7 +204,9 @@ public sealed class PinMessageTests
     [Fact]
     public async Task UnpinMessage_Should_Broadcast_ChatMessageUnpinned_On_Channel_Group()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        var adminToken = await _auth.GetRootAdminTokenAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var adminClient = server.CreateClient(adminToken.AccessToken);
         var (carol, carolToken, _) = await RegisterUserAsync(adminClient, "carol");
 
         var channelId = await CreateChannelAsync(adminClient, Unique("UnpinHub"));
@@ -212,8 +214,8 @@ public sealed class PinMessageTests
         var messageId = await SendMessageAsync(adminClient, channelId, "broadcast on unpin");
         await adminClient.PostAsync($"{ChatBasePath}/messages/{messageId}/pin", null);
 
-        await using var carolHub = await ConnectHubAsync(carolToken);
-        using var inbox = new EventInbox<MessageDto>(carolHub, "ChatMessageUnpinned");
+        await using var carolSocket = await server.ConnectAsync(carolToken);
+        using var inbox = new EventInbox<MessageDto>(carolSocket.Connection, "ChatMessageUnpinned");
 
         using var unpin = await adminClient.DeleteAsync($"{ChatBasePath}/messages/{messageId}/pin");
         unpin.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -226,24 +228,6 @@ public sealed class PinMessageTests
     // ─── helpers (lifted from MentionAndNotificationTests pattern) ───
 
     private static string Unique(string prefix) => $"pin-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
-
-    private async Task<HubConnection> ConnectHubAsync(string accessToken)
-    {
-        var connection = new HubConnectionBuilder()
-            .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
-                    options.Transports = HttpTransportType.LongPolling;
-                    options.Headers["tenant"] = TestConstants.RootTenantId;
-                })
-            .Build();
-        await connection.StartAndWaitForServerAsync();
-        return connection;
-    }
 
     private static async Task<Guid> CreateChannelAsync(HttpClient client, string name)
     {
