@@ -35,37 +35,43 @@ jobs:
       - name: Restore
         run: dotnet restore src/GhaylStack.slnx
 
-      # Integration tests build a host with WebApplicationFactory + Testcontainers.
-      # Middleware tests live in a separate assembly (own process) because a 2nd
-      # production-middleware host resets the static ModuleLoader.
-      - name: Prepare Chromium for integration PDF tests
-        run: |
-          dotnet build src/Tests/Integration.Tests -c Release --no-restore
-          pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
-
-      - name: Enable the Chromium sandbox on hosted Ubuntu
-        run: bash .github/scripts/pdf-browser.sh
-
-      - name: Run integration tests with coverage
-        run: |
-          set -eo pipefail
-          for suite in Integration.Tests Integration.Middleware.Tests; do
-            dotnet test "src/Tests/$suite" -c Release \
-              --collect:"XPlat Code Coverage" --settings coverage.runsettings \
-              --results-directory ./TestResults --logger "trx;LogFileName=$suite.trx" \
-              --blame-hang-timeout 150s --blame-hang-dump-type none \
-              --logger "console;verbosity=normal" 2>&1 | \
-              grep --line-buffered -oE '^ *([PF]assed|Failed|Skipped) [A-Za-z0-9_.+]+|^Total tests: [0-9]+|^Test Run [A-Za-z]+'
-          done
-
-      - name: Report incomplete test names only
-        if: failure()
+      - name: Trace only unpin broadcast stages on the runner
         run: |
           python3 - <<'PY'
-          import re,xml.etree.ElementTree as ET
           from pathlib import Path
-          for path in Path("TestResults").rglob("Sequence*.xml"):
-              for test in ET.parse(path).iter():
-                  if test.attrib.get("Completed","").lower()=="false":
-                      print(re.sub(r"[^a-zA-Z0-9_.+]","",test.attrib["Name"].split("(")[0]))
+          f=Path('src/Tests/Integration.Tests/Tests/Chat/PinMessageTests.cs')
+          s=f.read_text()
+          method="UnpinMessage_Should_Broadcast_ChatMessageUnpinned_On_Channel_Group"
+          first=s.index('    [Fact]\n    public async Task '+method)
+          last=s.index('    }',first)
+          part=s[first:last]
+          for match,step in [('using var adminClient','admin'),('var (carol,','register'),('var channelId','channel'),('await AddMemberAsync','member'),('var messageId','message'),('await adminClient.PostAsync','pin'),('await using var carolHub','hub'),('using var unpin','unpin'),('var received','event')]:
+              part=part.replace('        '+match,'        Trace("'+step+'");\n        '+match)
+          s=s[:first]+"""
+              private static void Trace(string name) => System.IO.File.AppendAllText("/tmp/ghayl-pin", name + Environment.NewLine);
+              [Fact]
+              public async Task ExerciseUnpinAsync()
+              {
+                  for (var i=0;i<20;i++)
+                  {
+                      await UnpinMessage_Should_Broadcast_ChatMessageUnpinned_On_Channel_Group();
+                      Trace("disposed");
+                  }
+              }
+          """+part+'        Trace("disposing");\n'+s[last:]
+          f.write_text(s)
           PY
+          set -eo pipefail
+          dotnet test src/Tests/Integration.Tests -c Release --filter FullyQualifiedName~ExerciseUnpinAsync \
+            --collect:"XPlat Code Coverage" --settings coverage.runsettings \
+            --blame-hang-timeout 150s --blame-hang-dump-type none \
+            --logger "console;verbosity=normal" 2>&1 | \
+            grep --line-buffered -oE '^ *(Passed|Failed|Skipped) [A-Za-z0-9_.+]+|^Total tests: [0-9]+|^Test Run [A-Za-z]+|error [A-Z]+[0-9]+'
+
+      - name: Show sanitized stage counts
+        if: always()
+        run: |
+          if test -f /tmp/ghayl-pin; then
+            sort /tmp/ghayl-pin | uniq -c
+            tail -n 12 /tmp/ghayl-pin
+          fi
