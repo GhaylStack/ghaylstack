@@ -151,6 +151,7 @@ jobs:
 
   integration-test:
     name: Integration Tests
+    timeout-minutes: 45
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
@@ -188,9 +189,11 @@ jobs:
       - name: Run integration tests with coverage
         run: |
           dotnet test src/Tests/Integration.Tests -c Release \
+            --blame-hang-timeout 10min --blame-hang-dump-type none \
             --collect:"XPlat Code Coverage" --settings coverage.runsettings \
             --results-directory ./TestResults --logger "trx;LogFileName=Integration.Tests.trx"
           dotnet test src/Tests/Integration.Middleware.Tests -c Release \
+            --blame-hang-timeout 10min --blame-hang-dump-type none \
             --collect:"XPlat Code Coverage" --settings coverage.runsettings \
             --results-directory ./TestResults --logger "trx;LogFileName=Integration.Middleware.Tests.trx"
 
