@@ -2826,6 +2826,7 @@ src/Tests/Integration.Tests/Infrastructure/NoOpMailService.cs
 src/Tests/Integration.Tests/Infrastructure/OrganizationScenario.cs
 src/Tests/Integration.Tests/Infrastructure/OutboxDrain.cs
 src/Tests/Integration.Tests/Infrastructure/PrimaryHostStaticsRestorer.cs
+src/Tests/Integration.Tests/Infrastructure/RealtimeTestHost.cs
 src/Tests/Integration.Tests/Infrastructure/TenantProvisioningWait.cs
 src/Tests/Integration.Tests/Infrastructure/TestConstants.cs
 src/Tests/Integration.Tests/Infrastructure/TestPermissionEndpointStartupFilter.cs
