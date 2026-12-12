@@ -156,6 +156,8 @@ dotnet tool install --global GhaylStack.CLI --version 1.1.0 --configfile ./NuGet
 
 لتشغيل نسخة من المستودع، راجع [دليل التشغيل](docs/WINDOWS-LOCAL.md) على Windows أو بمحرك Docker Engine الأصلي على Linux.
 
+قبل تشغيل [اختبارات المطوّرين](DEVELOPMENT.md#checks)، ثبّت تبعيات واجهتَي الويب ثم شغّل `node src/Tools/check-dev.mjs --install-chromium` لتثبيت المتصفّحات اللازمة لاختبارات الواجهة وتقارير PDF والتحقّق من عملها.
+
 ## جودة الإصدار والتحقق
 
 [ملاحظات الإصدار ونطاق المنصات](RELEASE-NOTES-v1.1.0.md)

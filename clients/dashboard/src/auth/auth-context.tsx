@@ -253,7 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPermissionsHydrated(false);
       const tokens = await issueToken(input);
       // Defence-in-depth: even though the API rejects root-tenant logins
-      // submitted with x-fsh-app=dashboard, double-check the issued token
+      // submitted with x-ghayl-app=dashboard, double-check the issued token
       // so a future API regression can't quietly drop a root token into
       // a tenant-dashboard session.
       const claims = decodeJwt(tokens.accessToken);

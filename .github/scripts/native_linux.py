@@ -118,7 +118,7 @@ def sign_in(app, tls):
             "/api/v1/identity/token/issue",
             tls,
             json.dumps({"email": f"admin@{tenant}.com", "password": password}),
-            {"Content-Type": "application/json", "tenant": tenant, "x-fsh-app": client},
+            {"Content-Type": "application/json", "tenant": tenant, "x-ghayl-app": client},
         )
         need(
             status == 200 and json.loads(body).get("accessToken"),

@@ -38,9 +38,9 @@ public class IdentityDbContextModelTests
     }
 
     [Theory]
-    [InlineData(typeof(FshUser), "Users", "Id")]
-    [InlineData(typeof(FshRole), "Roles", "Id")]
-    [InlineData(typeof(FshRoleClaim), "RoleClaims", "Id")]
+    [InlineData(typeof(GhaylUser), "Users", "Id")]
+    [InlineData(typeof(GhaylRole), "Roles", "Id")]
+    [InlineData(typeof(GhaylRoleClaim), "RoleClaims", "Id")]
     [InlineData(typeof(GroupRole), "GroupRoles", "GroupId,RoleId")]
     [InlineData(typeof(UserGroup), "UserGroups", "UserId,GroupId")]
     public void Existing_Identity_Rows_Keep_Their_Relational_Mapping(Type type, string table, string key)
@@ -61,11 +61,11 @@ public class IdentityDbContextModelTests
     public void Group_Roles_And_Unique_Grants_Still_Reference_The_Same_Role()
     {
         using var context = CreateContext();
-        var role = context.Model.FindEntityType(typeof(FshRole))!;
+        var role = context.Model.FindEntityType(typeof(GhaylRole))!;
         var membership = context.Model.FindEntityType(typeof(GroupRole))!;
         membership.FindNavigation(nameof(GroupRole.Role))!.TargetEntityType.ShouldBeSameAs(role);
 
-        var claims = context.Model.FindEntityType(typeof(FshRoleClaim))!;
+        var claims = context.Model.FindEntityType(typeof(GhaylRoleClaim))!;
         claims.GetForeignKeys().ShouldContain(fk => fk.PrincipalEntityType == role);
         var grant = claims.GetIndexes().Single(index =>
             index.GetDatabaseName() == "IX_RoleClaims_RoleId_ClaimType_ClaimValue");
@@ -82,7 +82,7 @@ public class IdentityDbContextModelTests
     {
         using var context = CreateContext();
 
-        var locale = context.Model.FindEntityType(typeof(FshUser))?.FindProperty(nameof(FshUser.Locale));
+        var locale = context.Model.FindEntityType(typeof(GhaylUser))?.FindProperty(nameof(GhaylUser.Locale));
 
         locale.ShouldNotBeNull();
         locale.GetMaxLength().ShouldBe(

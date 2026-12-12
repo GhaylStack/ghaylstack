@@ -18,6 +18,12 @@ const rows = {
   denied: ["Access denied", "الوصول غير مسموح"],
   error: ["Could not complete the request", "تعذر إكمال الطلب"],
   retry: ["Refresh", "تحديث"],
+  restoreFailed: [
+    "Couldn’t restore your session. Check your connection and try again.",
+    "تعذّر استعادة جلستك. تحقّق من الاتصال وحاول مرة أخرى.",
+  ],
+  retryRestore: ["Retry session restore", "إعادة محاولة استعادة الجلسة"],
+  signInAgain: ["Your session ended. Sign in again.", "انتهت جلستك. سجّل الدخول مجددًا."],
   empty: ["No items", "لا توجد عناصر"],
   open: ["Open", "مفتوحة"],
   add: ["Create ticket", "إنشاء تذكرة"],

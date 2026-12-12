@@ -7,7 +7,7 @@ async function configure(page: import("@playwright/test").Page) {
     json: { apiBase: "", defaultTenant: "root", demoMode: true },
   }));
   // Exercise the historical inline --font-sans override with a non-default selection.
-  await page.addInitScript(() => localStorage.setItem("fsh.font", "outfit"));
+  await page.addInitScript(() => localStorage.setItem("GhaylStack.font", "outfit"));
 }
 
 for (const locale of ["ar-OM", "en-US"] as const) {
@@ -67,7 +67,7 @@ test("Latin appearance selection survives Arabic and remains active in LTR", asy
   await expect(page.locator("html")).toHaveCSS("font-family", /Tajawal.*Outfit/);
   await page.goto("/login?culture=en-US");
   await expect(page.locator("html")).toHaveCSS("font-family", /^Outfit|^"Outfit"/);
-  expect(await page.evaluate(() => localStorage.getItem("fsh.font"))).toBe("outfit");
+  expect(await page.evaluate(() => localStorage.getItem("GhaylStack.font"))).toBe("outfit");
 });
 
 for (const theme of ["light", "dark"] as const) {

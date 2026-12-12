@@ -33,6 +33,12 @@ With push enabled, a default tap opens only the signed-in account's inbox after 
 
 `npm test` exercises the session boundary. `npm run typecheck` checks the native screens and contracts. Open the project acceptance report for platform-specific evidence and outstanding release gates. Workflows and reporting actions on mobile require separate approval.
 
+### Check session recovery on a device
+
+Sign in to a disposable account, close the app and reopen it offline. Restore connectivity and tap **Retry session restore** once. Verify that the original organization opens without re-entering the password. Repeat with a revoked session while online. The app should ask you to sign in again without offering to retry the revoked session.
+
+سجّل الدخول بحساب تجريبي، ثم أغلق التطبيق وافتحه دون اتصال. بعد عودة الاتصال اضغط **إعادة محاولة استعادة الجلسة** مرة واحدة. تأكّد من فتح المؤسسة نفسها دون إدخال كلمة المرور مجددًا. كرّر التجربة مع جلسة أُلغيَت وأنت متصل بالإنترنت. ينبغي أن يطلب التطبيق تسجيل الدخول مجددًا دون عرض خيار استعادة الجلسة الملغاة.
+
 ### Test against a disposable local API
 
 Use Node 22.18+ (or Node 24/26) for the TypeScript-based Node tests. The acceptance API must use a disposable seeded PostgreSQL database and an S3-compatible store with a private bucket. Set `MOBILE_FIXTURE_DISPOSABLE=1`, `MOBILE_FIXTURE_API` (loopback origin) and `MOBILE_FIXTURE_PASSWORD`. Run `node tests/live.mjs` from this client. The test enrolls and removes TOTP, writes synthetic tickets, files and messages, and checks denial from a second tenant. Use `npm run lint` and `npm run typecheck` for static checks.

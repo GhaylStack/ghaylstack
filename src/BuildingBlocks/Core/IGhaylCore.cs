@@ -1,5 +1,5 @@
 namespace GhaylStack.Framework.Core;
 
-public interface IFshCore
+public interface IGhaylCore
 {
 }

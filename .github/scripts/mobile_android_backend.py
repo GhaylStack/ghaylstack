@@ -41,7 +41,7 @@ class BackendRequest(BaseHTTPRequestHandler):
 
         forwarded = {
             name: self.headers[name]
-            for name in ("Accept", "Accept-Language", "Authorization", "Content-Type", "Tenant", "X-Fsh-App")
+            for name in ("Accept", "Accept-Language", "Authorization", "Content-Type", "Tenant", "X-Ghayl-App")
             if name in self.headers
         }
         backend = http.client.HTTPSConnection(

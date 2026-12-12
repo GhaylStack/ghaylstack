@@ -912,6 +912,7 @@ licenses/packages/SonarAnalyzer.CSharp/10.37.0.15768/licenses/LICENSE.txt
 licenses/packages/SonarAnalyzer.CSharp/10.38.0.16364/licenses/LICENSE.txt
 run-local.cmd
 run-local.ps1
+run-local.tools.ps1
 src/.editorconfig
 src/BuildingBlocks/Caching/CacheKeys.cs
 src/BuildingBlocks/Caching/Caching.csproj
@@ -944,12 +945,13 @@ src/BuildingBlocks/Core/Exceptions/LocalizedKeyNotFoundException.cs
 src/BuildingBlocks/Core/Exceptions/LocalizedUnauthorizedAccessException.cs
 src/BuildingBlocks/Core/Exceptions/NotFoundException.cs
 src/BuildingBlocks/Core/Exceptions/UnauthorizedException.cs
-src/BuildingBlocks/Core/IFshCore.cs
+src/BuildingBlocks/Core/IGhaylCore.cs
 src/BuildingBlocks/Core/Localization/SharedResources.ar-OM.resx
 src/BuildingBlocks/Core/Localization/SharedResources.cs
 src/BuildingBlocks/Core/Localization/SharedResources.pt-BR.resx
 src/BuildingBlocks/Core/Localization/SharedResources.resx
 src/BuildingBlocks/Core/Localization/SupportedCultures.cs
+src/BuildingBlocks/Core/StoredNameAttribute.cs
 src/BuildingBlocks/Eventing.Abstractions/Eventing.Abstractions.csproj
 src/BuildingBlocks/Eventing.Abstractions/EventingDrainTarget.cs
 src/BuildingBlocks/Eventing.Abstractions/IEventBus.cs
@@ -984,8 +986,8 @@ src/BuildingBlocks/Eventing/ServiceCollectionExtensions.cs
 src/BuildingBlocks/Eventing/SingleDatabaseDrainTargetProvider.cs
 src/BuildingBlocks/Eventing/Telemetry/EventingTelemetry.cs
 src/BuildingBlocks/Jobs/Extensions.cs
-src/BuildingBlocks/Jobs/FshJobActivator.cs
-src/BuildingBlocks/Jobs/FshJobFilter.cs
+src/BuildingBlocks/Jobs/GhaylJobActivator.cs
+src/BuildingBlocks/Jobs/GhaylJobFilter.cs
 src/BuildingBlocks/Jobs/HangfireCustomBasicAuthenticationFilter.cs
 src/BuildingBlocks/Jobs/HangfireOptions.cs
 src/BuildingBlocks/Jobs/HangfireStaleLockCleanupService.cs
@@ -1094,7 +1096,7 @@ src/BuildingBlocks/Web/Health/HealthEndpoints.cs
 src/BuildingBlocks/Web/Health/RedisHealthCheck.cs
 src/BuildingBlocks/Web/HttpResilience/Extensions.cs
 src/BuildingBlocks/Web/HttpResilience/HttpResilienceOptions.cs
-src/BuildingBlocks/Web/IFshWeb.cs
+src/BuildingBlocks/Web/IGhaylWeb.cs
 src/BuildingBlocks/Web/Idempotency/CachedIdempotentResponse.cs
 src/BuildingBlocks/Web/Idempotency/Extensions.cs
 src/BuildingBlocks/Web/Idempotency/IdempotencyEndpointFilter.cs
@@ -1104,7 +1106,7 @@ src/BuildingBlocks/Web/Localization/LocalizationExtensions.cs
 src/BuildingBlocks/Web/Localization/UserLocaleRequestCultureProvider.cs
 src/BuildingBlocks/Web/Mediator/Behaviors/ValidationBehavior.cs
 src/BuildingBlocks/Web/Mediator/Extensions.cs
-src/BuildingBlocks/Web/Modules/FshModuleAttribute.cs
+src/BuildingBlocks/Web/Modules/GhaylModuleAttribute.cs
 src/BuildingBlocks/Web/Modules/IModule.cs
 src/BuildingBlocks/Web/Modules/IModuleConstants.cs
 src/BuildingBlocks/Web/Modules/ModuleLoader.cs
@@ -1984,9 +1986,9 @@ src/Modules/Identity/Modules.Identity/Domain/Events/UserActivatedEvent.cs
 src/Modules/Identity/Modules.Identity/Domain/Events/UserDeactivatedEvent.cs
 src/Modules/Identity/Modules.Identity/Domain/Events/UserRegisteredEvent.cs
 src/Modules/Identity/Modules.Identity/Domain/Events/UserRoleAssignedEvent.cs
-src/Modules/Identity/Modules.Identity/Domain/FshRole.cs
-src/Modules/Identity/Modules.Identity/Domain/FshRoleClaim.cs
-src/Modules/Identity/Modules.Identity/Domain/FshUser.cs
+src/Modules/Identity/Modules.Identity/Domain/GhaylRole.cs
+src/Modules/Identity/Modules.Identity/Domain/GhaylRoleClaim.cs
+src/Modules/Identity/Modules.Identity/Domain/GhaylUser.cs
 src/Modules/Identity/Modules.Identity/Domain/Group.cs
 src/Modules/Identity/Modules.Identity/Domain/GroupRole.cs
 src/Modules/Identity/Modules.Identity/Domain/ImpersonationGrant.cs
@@ -2785,6 +2787,7 @@ src/Tests/Identity.Tests/Services/StaleProfileLocalizationTests.cs
 src/Tests/Identity.Tests/Services/TokenServiceTests.cs
 src/Tests/Identity.Tests/Services/UserLocaleTests.cs
 src/Tests/Identity.Tests/Services/UserPasswordServiceTests.cs
+src/Tests/Identity.Tests/StoredNameTests.cs
 src/Tests/Identity.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Identity.Tests/Support/TestAsyncQueryable.cs
 src/Tests/Identity.Tests/Support/TestUiCulture.cs
@@ -2817,8 +2820,8 @@ src/Tests/Integration.Tests/Infrastructure/DetailedTestExceptionHandler.cs
 src/Tests/Integration.Tests/Infrastructure/Dtos.cs
 src/Tests/Integration.Tests/Infrastructure/Extensions/HttpResponseExtensions.cs
 src/Tests/Integration.Tests/Infrastructure/Extensions/HubConnectionExtensions.cs
-src/Tests/Integration.Tests/Infrastructure/FshCollectionDefinition.cs
-src/Tests/Integration.Tests/Infrastructure/FshWebApplicationFactory.cs
+src/Tests/Integration.Tests/Infrastructure/GhaylCollectionDefinition.cs
+src/Tests/Integration.Tests/Infrastructure/GhaylWebApplicationFactory.cs
 src/Tests/Integration.Tests/Infrastructure/NoOpMailService.cs
 src/Tests/Integration.Tests/Infrastructure/OrganizationScenario.cs
 src/Tests/Integration.Tests/Infrastructure/OutboxDrain.cs

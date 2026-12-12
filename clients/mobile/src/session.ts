@@ -23,6 +23,10 @@ export class ApiError extends Error {
     this.code = code;
   }
 }
+// A rejected refresh clears the saved session. Offering another restore would do nothing.
+export function refreshRejected(error: unknown) {
+  return error instanceof ApiError && [400, 401, 403].includes(error.status);
+}
 export function apiOrigin(raw: string, development: boolean) {
   const url = new URL(raw);
   if (
@@ -151,7 +155,7 @@ export class Session {
     this.tenant = tenant.trim();
     const tokens = await this.send<Tokens>("/api/v1/identity/token/issue", {
       method: "POST",
-      headers: { "x-fsh-app": "dashboard" },
+      headers: { "x-ghayl-app": "dashboard" },
       body: JSON.stringify({
         email: email.trim(),
         password,
@@ -212,12 +216,7 @@ export class Session {
         );
       })
       .catch(async (error) => {
-        if (
-          epoch === this.epoch &&
-          error instanceof ApiError &&
-          [400, 401, 403].includes(error.status)
-        )
-          await this.clear();
+        if (epoch === this.epoch && refreshRejected(error)) await this.clear();
         throw error;
       })
       .finally(() => {

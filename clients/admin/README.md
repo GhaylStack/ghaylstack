@@ -22,7 +22,7 @@ npm install --prefix clients/admin   # one-time
 dotnet run --project src/Host/GhaylStack.AppHost
 ```
 
-Aspire dashboard will expose `fsh-admin` on <http://localhost:5173>.
+Aspire dashboard will expose `ghaylstack-admin` on <http://localhost:5173>.
 
 ### Option B — run the frontend standalone
 
