@@ -134,6 +134,8 @@ Before creating a project, check the installed versions and move to a workspace 
 
 For a source checkout, see the [startup guide](docs/WINDOWS-LOCAL.md) for Windows and native Linux Docker Engine.
 
+Before running [developer tests](DEVELOPMENT.md#checks), install both web clients’ dependencies. Run `node src/Tools/check-dev.mjs --install-chromium` to install and verify the browsers for UI tests and PDF reports.
+
 ## Release quality
 
 [Release notes and platform coverage](RELEASE-NOTES-v1.1.0.md)

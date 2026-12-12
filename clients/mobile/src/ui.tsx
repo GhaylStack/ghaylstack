@@ -27,7 +27,7 @@ import * as Store from "expo-secure-store";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { router } from "expo-router";
 import { api, call } from "./native";
-import { ApiError } from "./session";
+import { ApiError, refreshRejected } from "./session";
 import { label, type Label, type Language } from "./labels";
 type Mode = "system" | "dark" | "light";
 type Profile = {
@@ -51,7 +51,9 @@ function useStateModel() {
     [mode, setMode] = useState<Mode>("system"),
     [epoch, bump] = useState(0);
   const [ready, setReady] = useState(false),
-    [failure, setFailure] = useState(false),
+    [failure, setFailure] = useState<"restoreFailed" | "signInAgain" | null>(
+      null,
+    ),
     [profile, setProfile] = useState<Profile>({}),
     [permissionsLoaded, setPermissionsLoaded] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
@@ -68,14 +70,16 @@ function useStateModel() {
       api
         .restore()
         .then(
-          () => setFailure(false),
-          () => setFailure(true),
+          () => setFailure(null),
+          (error) =>
+            setFailure(refreshRejected(error) ? "signInAgain" : "restoreFailed"),
         )
         .finally(() => setReady(true)),
     [],
   );
   useEffect(() => {
     api.changed = () => {
+      setFailure(null);
       setPermissionsLoaded(false);
       setPermissions([]);
       setProfile({});
