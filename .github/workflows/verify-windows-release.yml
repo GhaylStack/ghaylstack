@@ -71,10 +71,16 @@ jobs:
           # The CLI should create local, non-committed dev credentials, never publish them.
           $appCfg = Join-Path $p 'src/Host/WindowsSmoke.Api/appsettings.Development.json'
           if (-not (Test-Path -LiteralPath $appCfg)) { throw 'Generated dev config is missing.' }
-          if ((Get-Content -LiteralPath $appCfg -Raw).Contains('ghayl-dev-only-do-not-use-in-prod-32+chars-min')) {
-            throw 'Development signing key was not replaced.'
+          $local = Join-Path $p 'src/Host/WindowsSmoke.Api/appsettings.Development.local.json'
+          $key = (Get-Content -LiteralPath $local -Raw | ConvertFrom-Json).JwtOptions.SigningKey
+          if ($key.Length -lt 48 -or (Get-Content -LiteralPath $appCfg -Raw).Contains($key)) {
+            throw 'Expected a unique development key outside versioned settings'
           }
-          Write-Host 'Windows consumer project created from NuGet in a spaced path.'
+          git -C "$p" check-ignore -q src/Host/WindowsSmoke.Api/appsettings.Development.local.json
+          if ($LASTEXITCODE) { throw 'Local settings must be ignored' }
+          git -C "$p" check-ignore -q deploy/docker/.env
+          if ($LASTEXITCODE) { throw 'Local environment must be ignored' }
+          Write-Host 'Windows consumer project created from the verified packages in a spaced path.'
 
       - name: Build the generated solution with strict NuGet audit
         shell: pwsh
