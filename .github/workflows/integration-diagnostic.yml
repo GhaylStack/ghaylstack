@@ -17,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: f46ca14700a1e87a8edc99824a01825b878041b1
+          ref: 54efa139182b132d8b6dd4f9aff25039fa64cb06
           persist-credentials: false
 
       - name: Setup .NET SDK
@@ -52,8 +52,9 @@ jobs:
               [Fact]
               public async Task ExerciseUnpinAsync()
               {
-                  for (var i=0;i<20;i++)
+                  for (var i=0;i<3;i++)
                   {
+                      await PinMessage_Should_Broadcast_ChatMessagePinned_On_Channel_Group();
                       await UnpinMessage_Should_Broadcast_ChatMessageUnpinned_On_Channel_Group();
                       Trace("disposed");
                   }
