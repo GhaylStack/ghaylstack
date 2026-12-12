@@ -17,6 +17,7 @@ public sealed class PresenceTests
 {
     private const string HubPath = "/api/v1/realtime/hub";
     private const string PresencePath = "/api/v1/realtime/presence";
+    private static readonly TimeSpan TransportTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(5);
 
     private readonly GhaylWebApplicationFactory _factory;
@@ -66,11 +67,10 @@ public sealed class PresenceTests
         using var adminClient = await _auth.CreateRootAdminClientAsync();
         var (carol, carolToken, _) = await RegisterUserAsync(adminClient, "carol");
 
-        var carolHub = await ConnectHubAsync(carolToken);
-        await Eventually(async () => await IsOnline(adminClient, carol.Id));
-
-        await carolHub.StopAsync();
-        await carolHub.DisposeAsync();
+        await using (await ConnectHubAsync(carolToken))
+        {
+            await Eventually(async () => await IsOnline(adminClient, carol.Id));
+        }
 
         await Eventually(async () => !await IsOnline(adminClient, carol.Id));
     }
@@ -104,7 +104,7 @@ public sealed class PresenceTests
         // Admin holds an open hub connection to observe PresenceChanged events.
         var adminToken = (await _auth.GetRootAdminTokenAsync()).AccessToken;
         await using var adminHub = await ConnectHubAsync(adminToken);
-        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub, "PresenceChanged");
+        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub.Connection, "PresenceChanged");
 
         // Frank connects.
         await using var frankHub = await ConnectHubAsync(frankToken);
@@ -119,16 +119,22 @@ public sealed class PresenceTests
         using var adminClient = await _auth.CreateRootAdminClientAsync();
         var (gina, ginaToken, _) = await RegisterUserAsync(adminClient, "gina");
 
+        // Keep the observer and subject on the same loopback server. A real WebSocket
+        // close exercises the disconnect without racing an outstanding TestServer poll.
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var client = host.CreateClient();
+        var origin = client.BaseAddress!;
+        origin.IsLoopback.ShouldBeTrue();
         var adminToken = (await _auth.GetRootAdminTokenAsync()).AccessToken;
-        await using var adminHub = await ConnectHubAsync(adminToken);
-        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub, "PresenceChanged");
+        await using var adminHub = await ConnectHubAsync(adminToken, origin);
+        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub.Connection, "PresenceChanged");
 
-        var ginaHub = await ConnectHubAsync(ginaToken);
-        // Drain any "online" event so the next assertion observes the offline-only transition.
-        _ = await inbox.WaitForFirstAsync(p => p.UserId == gina.Id && p.Online, EventTimeout);
-
-        await ginaHub.StopAsync();
-        await ginaHub.DisposeAsync();
+        await using (await ConnectHubAsync(ginaToken, origin))
+        {
+            var online = await inbox.WaitForFirstAsync(p => p.UserId == gina.Id && p.Online, EventTimeout);
+            online.ShouldNotBeNull("Expected Gina to be online before closing the last connection");
+        }
 
         var received = await inbox.WaitForFirstAsync(p => p.UserId == gina.Id && !p.Online, EventTimeout);
         received.ShouldNotBeNull("Expected PresenceChanged { online: false } when Gina disconnects");
@@ -164,22 +170,47 @@ public sealed class PresenceTests
         return entries.FirstOrDefault(e => e.UserId == userId)?.Online ?? false;
     }
 
-    private async Task<HubConnection> ConnectHubAsync(string accessToken)
+    private async Task<PresenceConnection> ConnectHubAsync(string accessToken, Uri? origin = null)
     {
         var connection = new HubConnectionBuilder()
-            .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
-                options =>
+            .WithUrl(new Uri(origin ?? new Uri("http://localhost"), HubPath), options =>
+            {
+                options.Headers["tenant"] = TestConstants.RootTenantId;
+                options.AccessTokenProvider = () => Task.FromResult<string?>(accessToken);
+                if (origin is not null)
+                {
+                    options.SkipNegotiation = true;
+                    options.Transports = HttpTransportType.WebSockets;
+                }
+                else
                 {
                     options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
                     options.Transports = HttpTransportType.LongPolling;
-                    options.Headers["tenant"] = TestConstants.RootTenantId;
-                })
+                }
+            })
             .Build();
-        await connection.StartAndWaitForServerAsync();
-        return connection;
+        var lease = new PresenceConnection(connection);
+        using var timeout = new CancellationTokenSource(TransportTimeout);
+        try
+        {
+            await connection.StartAndWaitForServerAsync(timeout.Token).WaitAsync(TransportTimeout);
+            return lease;
+        }
+        catch
+        {
+            await lease.DisposeAsync();
+            throw;
+        }
+    }
+
+    private sealed class PresenceConnection(HubConnection connection) : IAsyncDisposable
+    {
+        public HubConnection Connection { get; } = connection;
+
+        // DisposeAsync also stops the connection. A stuck transport must fail this
+        // test, including observer cleanup, rather than hang the entire test host.
+        public async ValueTask DisposeAsync() =>
+            await Connection.DisposeAsync().AsTask().WaitAsync(TransportTimeout);
     }
 
     private async Task<(UserCredentials user, string accessToken, string refreshToken)> RegisterUserAsync(
