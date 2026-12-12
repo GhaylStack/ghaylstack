@@ -1,0 +1,79 @@
+name: Native Linux Engine acceptance
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-engine-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native-engine:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.head_ref == 'r3/v1.1.0-integration' || github.head_ref == 'r3/v1.1.0-integrated-review') &&
+      github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_PROCESSOR_COUNT: '3'
+      GHAYL_NO_UPDATE_CHECK: '1'
+      # This job exercises Docker. Auto-detecting Podman can start its persistent namespace helper.
+      ASPIRE_CONTAINER_RUNTIME: docker
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      UseSharedCompilation: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Verify native Engine and build the local feed from the PR head
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          echo "GitHub hosted runner $RUNNER_OS $RUNNER_ARCH, source $CANDIDATE_SHA"
+          date -u
+          uname -srm
+          test "$(uname -m)" = "${{ matrix.machine }}"
+          cat /etc/os-release
+          test "$(uname -s)" = Linux
+          ! grep -qi microsoft /proc/sys/kernel/osrelease || exit 1
+          test -z "${DOCKER_HOST:-}"
+          test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          test "$(docker info --format '{{.KernelVersion}}')" = "$(uname -r)"
+          docker info --format '{{.OperatingSystem}} {{.OSType}} {{.Architecture}} Engine {{.ServerVersion}}'
+          echo "Aspire container runtime $ASPIRE_CONTAINER_RUNTIME"
+          docker compose version
+          docker buildx version
+          dotnet --version
+          node --version
+          npm --version
+          df -h "$RUNNER_TEMP"
+          pwsh -NoProfile -File .github/scripts/pack-candidate.ps1 -Feed "$RUNNER_TEMP/native-feed"
+      - name: Install both local packages, run the generated app and restore its synthetic database
+        run: python3 -u .github/scripts/native_linux.py "$RUNNER_TEMP/native-feed" "$CANDIDATE_SHA"

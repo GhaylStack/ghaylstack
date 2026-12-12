@@ -2,7 +2,9 @@
 
 ## Mobile verification
 
-An earlier Android APK was tested on an x86_64 emulator. The release checks passed 13 mobile tests, started Expo and exported Android and iOS bundles. Physical devices and the iOS simulator remain unverified. The Android emulator run covered sign-in with two-factor authentication, switching organizations, tickets and attachments, notifications, chat, reconnecting and signing out. It predates the release build. Closed-app push delivery still needs a separate test.
+On source commit `fa7b60f`, the [Android emulator and iOS Simulator jobs](https://github.com/GhaylStack/ghaylstack/actions/runs/48679308301) built and launched both apps. The [Android backend smoke test](https://github.com/GhaylStack/ghaylstack/actions/runs/48679308533) exercised the app against a running API. Physical secure storage, reconnect, logout and push delivery with the app terminated still require signed builds on physical devices.
+
+بُني التطبيق وشُغّل على محاكيي Android وiOS، واختُبر Android مع خادم فعلي. يتطلب التحقق من التخزين الآمن وإعادة الاتصال وتسجيل الخروج وتسليم الإشعارات بعد إغلاق التطبيق تشغيل بناء موقّع على جهاز فعلي.
 
 ## Run locally
 
@@ -18,6 +20,15 @@ Android requires the SDK, a JDK, and an emulator or device. Run `npm run android
 
 The in-app inbox is authoritative. To enable Expo delivery configure the server's `MobilePush:Provider` to `Expo`, set `EXPO_PUBLIC_PUSH_PROJECT_ID`, and provide deployment-owned credentials. Android native builds also need `MOBILE_GOOGLE_SERVICES_FILE` pointing outside the repository. Apple's push entitlement, signing identity and APNs credentials are required for iOS. Build a native client after changing credentials or plugins. Registration is opt-in in Account. Sessions store protected Expo tokens. Delivery checks tenant, user, session expiration and revocation. The provider sends a generic alert. Foreground SignalR and inbox synchronization work independently. Offline sign-out deletes local credentials immediately. Server-side revocation requires connectivity or expiry.
 
+### Check notification taps on a signed device
+
+With push enabled, a default tap opens only the signed-in account's inbox after session restoration and the inbox permission check. The client ignores payload URLs and identifiers. A signed-out or unauthorized tap is discarded. Foreground alerts are visible without sound. Test permission denial, opt-in, foreground and background delivery, then close the app normally and open it from a newly delivered alert. Repeat after switching organizations and revoking the session. Verify that no previous account content appears. Record the app revision, signed build digest, device OS, timestamps and redacted outcomes. Keep provider credentials, notification tokens and signing material outside the repository. A provider receipt alone cannot establish delivery or navigation.
+
+### اختبار فتح الإشعار على جهاز فعلي
+
+بعد تفعيل الإشعارات، يفتح الضغط العادي صندوق الحساب الحالي بعد استعادة الجلسة والتحقق من صلاحية العرض. يتجاهل التطبيق الروابط والمعرّفات المرسلة ويستبعد الطلب عند غياب الجلسة أو الصلاحية. يظهر التنبيه في المقدمة دون صوت. اختبر رفض الإذن ثم تفعيله، والاستقبال في المقدمة والخلفية، ثم أغلق التطبيق إغلاقًا عاديًا وافتحه من إشعار جديد. أعد التجربة بعد تبديل المؤسسة وإبطال الجلسة وتحقق من غياب محتوى الحساب السابق. سجّل نسخة المصدر وبصمة البناء الموقّع والنظام والتوقيت والنتيجة المنقحة. احتفظ بالمفاتيح والرموز خارج المستودع وتحقق من الوصول والفتح على الجهاز نفسه.
+
+
 ## Verification
 
 `npm test` exercises the session boundary. `npm run typecheck` checks the native screens and contracts. Open the project acceptance report for platform-specific evidence and outstanding release gates. Workflows and reporting actions on mobile require separate approval.
@@ -28,10 +39,8 @@ Use Node 22.18+ (or Node 24/26) for the TypeScript-based Node tests. The accepta
 
 For the Android UI smoke test, put the SDK platform tools on PATH, set `ANDROID_SERIAL` and `MOBILE_TEST_PACKAGE` to the fixture's device serial and installed application ID. Set `MOBILE_FIXTURE_TENANT`, `MOBILE_FIXTURE_EMAIL` and `MOBILE_FIXTURE_PASSWORD` for a synthetic tenant user. Start the signed-out app in English, then run `python tests/android-smoke.py`. The smoke test exercises the native UI, including foreground restoration. On Windows, keep both the generated project and `GRADLE_USER_HOME` near the drive root when using the NDK.
 
-## Temporary acceptance for the Expo fingerprint dependency
+## Expo fingerprint dependency
 
-The SDK 58 lockfile uses minimatch 10 through `@expo/fingerprint`. The evaluated release build uses the reviewed repository, its lockfile, and local project paths and ignore patterns. The Metro/Hermes bundles are checked separately from build-tool dependencies. The packaging process does not consume patterns from application users, uploaded files, issues or pull-request parameters. Build a release only from an approved revision on an isolated builder. Do not reuse release credentials or a privileged build workspace for unreviewed contributions.
+Expo SDK 58.1.2 uses `@expo/fingerprint` 0.22.0, which declares a dependency on minimatch 10. The mobile manifest pins minimatch 11.0.12 for that specific dependency. The resolved graph passed npm audit with zero findings on 10 December 2026. This replaces the earlier temporary acceptance of the two moderate advisories. [Expo SDK 58 discussion](https://github.com/expo/expo/issues/52735), [globparts advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249), [escape advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
 
-This limited acceptance covers the two advisories reported by npm for the locked version. Keep audit output visible. Re-evaluate by 2027-01-03, or earlier if the lockfile, Expo SDK, build-input trust, build workflow, runtime module graph or either advisory changes. Release approval does not extend to a downstream pipeline that accepts arbitrary files or glob patterns. See [Expo SDK 58 discussion](https://github.com/expo/expo/issues/52735), [globparts advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [escape advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4).
-
-The 3 December 2026 refresh of Expo from 58.1.0 to 58.1.1 rechecked this exception. The lockfile still resolves `@expo/fingerprint` 0.22.0 to `minimatch` 10.2.6. npm reports two moderate advisories affecting three packages in the dependency chain, with no high or critical finding. Expo Doctor passed all 20 checks. Expo's maintainers retained minimatch 10 for fingerprint compatibility. The exception still expires on 2027-01-03 and still applies only to the controlled build inputs described above.
+Keep audit output visible. When an Expo update provides a fixed supported dependency, verify a clean install, fingerprint compatibility, native prebuild and both Hermes exports before removing the pin. Use an isolated builder for approved releases and keep release credentials outside workspaces that build unreviewed contributions.

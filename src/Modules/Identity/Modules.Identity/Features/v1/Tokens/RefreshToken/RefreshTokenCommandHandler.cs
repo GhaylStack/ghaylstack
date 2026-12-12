@@ -4,6 +4,7 @@ using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.RefreshToken;
 using GhaylStack.Modules.Identity.Localization;
+using GhaylStack.Modules.Identity.Services;
 using Mediator;
 using Microsoft.Extensions.Logging;
 using System.IdentityModel.Tokens.Jwt;
@@ -60,8 +61,11 @@ public sealed class RefreshTokenCommandHandler
 
         // Check if the session associated with this refresh token is still valid
         var refreshTokenHash = Sha256Short(request.RefreshToken);
-        var isSessionValid = await _sessionService.ValidateSessionAsync(refreshTokenHash, cancellationToken);
-        if (!isSessionValid)
+        var (isSessionValid, trackedId) = await _sessionService.ResolveRotationAsync(subject, refreshTokenHash, cancellationToken);
+        // A missing row is eligible for migration only for an authenticated legacy
+        // credential. Losing a modern row must never recreate a revoked session.
+        if (!isSessionValid || (trackedId is null &&
+            request.RefreshToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
         {
             await _securityAudit.TokenRevokedAsync(subject, clientId, "SessionRevoked", cancellationToken);
             throw new UnauthorizedException("Session has been revoked.")
@@ -95,22 +99,13 @@ public sealed class RefreshTokenCommandHandler
             }
         }
 
-        // Audit previous token revocation by rotation (no raw tokens)
+        // Derive the binding from server state, never the access token supplied for refresh.
+        var sessionId = trackedId ?? Guid.NewGuid();
+        var newToken = await _tokenService.IssueAsync(subject, BoundSession.Bind(claims, sessionId), null, cancellationToken);
+        await _sessionService.RotateAsync(subject, request.RefreshToken, newToken, sessionId, trackedId is null,
+            _requestContext.IpAddress ?? "unknown", _requestContext.UserAgent ?? "unknown", cancellationToken);
+
         await _securityAudit.TokenRevokedAsync(subject, clientId, "RefreshTokenRotated", cancellationToken);
-
-        // Issue new tokens
-        var newToken = await _tokenService.IssueAsync(subject, claims, null, cancellationToken);
-
-        // Persist rotated refresh token for this user
-        await _identityService.StoreRefreshTokenAsync(subject, newToken.RefreshToken, newToken.RefreshTokenExpiresAt, cancellationToken);
-
-        // Update the session with the new refresh token hash
-        var newRefreshTokenHash = Sha256Short(newToken.RefreshToken);
-        await _sessionService.UpdateSessionRefreshTokenAsync(
-            refreshTokenHash,
-            newRefreshTokenHash,
-            newToken.RefreshTokenExpiresAt,
-            cancellationToken);
 
         // Audit the newly issued token with a fingerprint
         var fingerprint = Sha256Short(newToken.AccessToken);

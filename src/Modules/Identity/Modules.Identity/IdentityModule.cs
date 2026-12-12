@@ -11,6 +11,7 @@ using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Identity.Authorization;
 using GhaylStack.Modules.Identity.Authorization.Jwt;
+using Microsoft.AspNetCore.SignalR;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
@@ -99,6 +100,7 @@ public class IdentityModule : IModule
         services.AddScoped<ICurrentUserInitializer>(sp => sp.GetRequiredService<ICurrentUserService>());
         services.AddScoped<IRequestContextService, RequestContextService>();
         services.AddScoped<IRequestContext>(sp => sp.GetRequiredService<IRequestContextService>());
+        services.Configure<HubOptions>(options => options.AddFilter<SessionHubFilter>());
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IImpersonationGrantService, ImpersonationGrantService>();
 

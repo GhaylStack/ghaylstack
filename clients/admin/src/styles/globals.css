@@ -1432,8 +1432,12 @@ html[lang^="ar"] .ghayl-auth-card .ghayl-auth-description { font-size: 14px; lin
 html[lang^="ar"] .ghayl-auth-brand-caption,
 html[lang^="ar"] .ghayl-auth-security,
 html[lang^="ar"] .ghayl-auth-build-label { font-size: 11.5px; line-height: 1.4; }
-html[lang^="ar"] .ghayl-auth-brand-caption,
-html[lang^="ar"] .ghayl-auth-build-label { color: var(--color-muted-foreground); }
+/* Preserve the brand hue while keeping the login label readable on bright
+   accents in either theme, including the button's hover brightness. */
+.ghayl-auth-form .ghayl-login-submit {
+  background-color: oklch(from var(--color-primary) min(l, 0.5) c h);
+  color: white;
+}
 /* Retain the 420px card and 44px fields. Only reclaim vertical whitespace
    on short login viewports. Long error/2FA states may still scroll normally. */
 @media (max-height: 850px) {

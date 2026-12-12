@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Security.Cryptography;
+using System.Text.Json;
 using GhaylStack.CLI.Infrastructure;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -79,7 +80,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         // 2. Check for existing directory
         if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
         {
-            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Directory '{output}' already exists and is not empty.[/]");
+            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Directory '{output.EscapeMarkup()}' already exists and is not empty.[/]");
 
             AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Choose a new directory with --output.[/]");
             return 1;
@@ -107,7 +108,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         }
 
         // 6. Generate per-project dev secrets + a ready-to-run docker-compose .env
-        GenerateDevSecrets(name, output);
+        if (!GenerateDevSecrets(name, output)) return 1;
         bool dockerEnvReady = GenerateDockerEnv(output);
 
         // 7. Install frontend dependencies (npm ci in both React apps)
@@ -123,7 +124,8 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         }
 
         // 9. Check for CLI updates (non-blocking, best-effort)
-        await CheckForUpdatesAsync(cancellationToken).ConfigureAwait(false);
+        if (Environment.GetEnvironmentVariable("GHAYL_NO_UPDATE_CHECK") != "1")
+            await CheckForUpdatesAsync(cancellationToken).ConfigureAwait(false);
 
         // 10. Print next steps
         PrintNextSteps(name, output, aspire, frontend, settings.Mobile, settings.SkipInstall, dockerEnvReady);
@@ -191,7 +193,7 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
     private static async Task<bool> EnsureTemplateInstalledAsync(CancellationToken cancellationToken)
     {
         // Keep newer templates and local folder installations intact.
-        const string minimumTemplate = "1.0.2";
+        string minimumTemplate = CliVersion.Current;
         string? installed = await NuGetClient.GetInstalledTemplateVersionAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -231,7 +233,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             {
                 string aspireFlag = aspire ? "true" : "false";
                 string frontendFlag = frontend ? "true" : "false";
-                string args = $"new {GhaylConstants.TemplateShortName} -n {name} -o \"{output}\" --aspire {aspireFlag} --frontend {frontendFlag}{(mobile ? " --mobile true" : string.Empty)} --skipRestore true";
+                List<string> args = ["new", GhaylConstants.TemplateShortName, "-n", name, "-o", output,
+                    "--aspire", aspireFlag, "--frontend", frontendFlag, "--skipRestore", "true"];
+                if (mobile) args.AddRange(["--mobile", "true"]);
                 var result = await ProcessRunner.RunQuietAsync("dotnet", args, cancellationToken).ConfigureAwait(false);
                 if (result.exitCode != 0) return result;
                 return File.Exists(Path.Combine(output, "src", $"{name}.slnx"))
@@ -265,7 +269,8 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
                 // unborn HEAD, regardless of the user's configured default-branch setting.
                 await ProcessRunner.RunAsync("git", "symbolic-ref HEAD refs/heads/main", output, showOutput: false, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
-                await ProcessRunner.RunAsync("git", "add -A", output, showOutput: false, cancellationToken: cancellationToken)
+                // Explicit exclusions protect the initial index even if local Git ignore rules differ.
+                await ProcessRunner.RunAsync("git", "add -A -- . :(exclude)deploy/docker/.env :(exclude)**/appsettings.Development.local.json", output, showOutput: false, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
                 await ProcessRunner.RunAsync("git", "commit -m \"Initial project from GhaylStack .NET Starter Kit\"", output, showOutput: false, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -308,19 +313,32 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             : ProcessRunner.RunAsync("npm", args, workingDirectory, showOutput: false, cancellationToken: cancellationToken);
     }
 
-    // Replace the shared dev signing-key placeholder with a unique per-project key so two
-    // freshly scaffolded projects never mint interchangeable tokens in development.
-    private static void GenerateDevSecrets(string name, string output)
+    // Keep per-project material out of tracked settings and the Docker build context.
+    private static bool GenerateDevSecrets(string name, string output)
     {
-        string appsettingsDev = Path.Combine(output, "src", "Host", $"{name}.Api", "appsettings.Development.json");
-        if (!File.Exists(appsettingsDev)) return;
-
-        const string placeholder = "ghayl-dev-only-do-not-use-in-prod-32+chars-min";
-        string content = File.ReadAllText(appsettingsDev);
-        if (!content.Contains(placeholder, StringComparison.Ordinal)) return;
+        const string localSettings = "appsettings.Development.local.json";
+        foreach (string ignoreFile in new[] { ".gitignore", ".dockerignore" })
+        {
+            string path = Path.Combine(output, ignoreFile);
+            if (File.Exists(path) && File.ReadLines(path).Any(line =>
+                line.Trim() == localSettings || line.Trim() == "**/" + localSettings)) continue;
+            AnsiConsole.MarkupLine($"[red]This template lacks the local signing-key exclusion in {ignoreFile}. Install the matching template and regenerate in an empty directory.[/]");
+            return false;
+        }
 
         string key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
-        File.WriteAllText(appsettingsDev, content.Replace(placeholder, key, StringComparison.Ordinal));
+        string file = Path.Combine(output, "src", "Host", $"{name}.Api", localSettings);
+        using FileStream stream = CreatePrivateFile(file);
+        JsonSerializer.Serialize(stream, new { JwtOptions = new { SigningKey = key } });
+        return true;
+    }
+
+    private static FileStream CreatePrivateFile(string path)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
     }
 
     // Generate deploy/docker/.env from .env.example with strong random secrets so compose
@@ -361,7 +379,8 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
                 lines[i] = $"{key}={value}";
         }
 
-        File.WriteAllLines(envPath, lines);
+        using var writer = new StreamWriter(CreatePrivateFile(envPath));
+        foreach (string line in lines) writer.WriteLine(line);
         return true;
     }
 
@@ -426,8 +445,9 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             : $"src/Host/{name}.Api";
 
         var tree = new Tree($"[bold {GhaylConstants.AccentColor}]Next Steps[/]");
-        tree.AddNode($"[bold]cd[/] \"{output.EscapeMarkup()}\"");
-        tree.AddNode($"[bold]dotnet run[/] --project {runProject.EscapeMarkup()}");
+        tree.AddNode($"[bold]g run[/] \"{output.EscapeMarkup()}\"");
+        tree.AddNode($"[dim]Manual start:[/] [bold]cd[/] \"{output.EscapeMarkup()}\"");
+        tree.AddNode($"[bold]dotnet run[/] --project {runProject.EscapeMarkup()} --launch-profile https");
 
         if (aspire)
         {

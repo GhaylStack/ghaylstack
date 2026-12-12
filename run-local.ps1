@@ -10,6 +10,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# When a native tool starts Windows PowerShell from pwsh, the inherited module
+# path can point at incompatible Core modules. Prefer this host's built-ins.
+$env:PSModulePath = (Join-Path $PSHOME 'Modules') + ';' + $env:PSModulePath
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Stop-Startup([string]$english, [string]$arabic) {
@@ -33,34 +36,35 @@ $hostParent = Join-Path $root 'src\Host'
 if (-not (Test-Path -LiteralPath $hostParent -PathType Container)) {
     Stop-Startup 'No src/Host folder. Run from the GhaylStack source or a generated Aspire project.' 'لم يُعثر على src/Host؛ شغّل السكربت من المشروع الصحيح.'
 }
-$preferred = Join-Path $hostParent 'GhaylStack.AppHost'
-if (Test-Path -LiteralPath $preferred -PathType Container) {
-    $appHostPath = $preferred
-} else {
-    $hosts = @(Get-ChildItem -LiteralPath $hostParent -Filter '*.AppHost' -Directory)
-    if ($hosts.Count -ne 1) {
-        Stop-Startup 'Cannot find one AppHost project (maybe generated without --aspire). Check src/Host.' 'لم يُعثر على مشروع Aspire واحد. راجع src/Host وخيارات توليد المشروع.'
-    }
-    $appHostPath = $hosts[0].FullName
+$hosts = @(Get-ChildItem -LiteralPath $hostParent -Filter '*.AppHost' -Directory)
+if ($hosts.Count -ne 1 -or -not (Test-Path -LiteralPath (Join-Path $hosts[0].FullName ($hosts[0].Name + '.csproj')) -PathType Leaf)) {
+    Stop-Startup 'Expected one AppHost project in src/Host. For a project without Aspire, start the API separately.' 'يلزم مشروع Aspire واحد. شغّل API مباشرة إذا استبعدت Aspire.'
 }
+$appHostPath = $hosts[0].FullName
+$clients = @('admin', 'dashboard' | Where-Object {
+    Test-Path -LiteralPath (Join-Path $root "clients\$_") -PathType Container
+})
 Require-Executable 'dotnet.exe' 'Install the .NET 11 SDK.'
-Require-Executable 'node.exe' 'Install Node.js 22.13+ or 20.19+.'
-Require-Executable 'npm.cmd' 'Install npm with Node.js.'
-
-$sdkList = @(& dotnet --list-sdks)
+$sdkList = @(& dotnet.exe --version)
 if ($LASTEXITCODE -ne 0 -or -not ($sdkList | Where-Object { $_ -match '^11\.' })) {
-    Stop-Startup '.NET 11 SDK is required (run dotnet --list-sdks).' 'يلزم تثبيت .NET 11 SDK؛ افحص dotnet --list-sdks.'
+    Stop-Startup '.NET 11 SDK matching global.json is required (run dotnet --version).' 'يلزم تثبيت .NET 11 SDK؛ افحص dotnet --list-sdks.'
 }
 
-$nodeVersion = (& node --version | Out-String).Trim()
-$nodeMatch = [regex]::Match($nodeVersion, '^v(\d+)\.(\d+)')
-if (-not $nodeMatch.Success) {
-    Stop-Startup "Cannot read Node.js version: $nodeVersion" "تعذّر قراءة إصدار Node.js: $nodeVersion"
-}
-$major = [int]$nodeMatch.Groups[1].Value
-$minor = [int]$nodeMatch.Groups[2].Value
-if (-not (($major -eq 20 -and $minor -ge 19) -or ($major -eq 22 -and $minor -ge 13) -or $major -ge 23)) {
-    Stop-Startup "Unsupported Node.js $nodeVersion. Install 22.13+ (LTS recommended)." "إصدار Node.js $nodeVersion غير مدعوم؛ ثبّت 22.13 أو أحدث من LTS."
+Write-Host '[OK] .NET 11 SDK'
+if ($clients.Count -gt 0) {
+    Require-Executable 'node.exe' 'Install Node.js 22.13+ or 20.19+.'
+    Require-Executable 'npm.cmd' 'Install npm with Node.js.'
+    $nodeVersion = (& node --version | Out-String).Trim()
+    $nodeMatch = [regex]::Match($nodeVersion, '^v(\d+)\.(\d+)')
+    if (-not $nodeMatch.Success) {
+        Stop-Startup "Cannot read Node.js version: $nodeVersion" "تعذّر قراءة إصدار Node.js: $nodeVersion"
+    }
+    $major = [int]$nodeMatch.Groups[1].Value
+    $minor = [int]$nodeMatch.Groups[2].Value
+    if (-not (($major -eq 20 -and $minor -ge 19) -or ($major -eq 22 -and $minor -ge 13) -or $major -ge 23)) {
+        Stop-Startup "Unsupported Node.js $nodeVersion. Install 22.13+ (LTS recommended)." "إصدار Node.js $nodeVersion غير مدعوم؛ ثبّت 22.13 أو أحدث من LTS."
+    }
+    Write-Host "[OK] Node.js $nodeVersion / npm"
 }
 
 # Docker Desktop's CLI is sometimes installed but absent from the user's PATH.
@@ -79,34 +83,75 @@ if (-not (Get-Command 'docker.exe' -ErrorAction SilentlyContinue)) {
     }
 }
 if (-not (Get-Command 'docker.exe' -ErrorAction SilentlyContinue)) {
-    Stop-Startup 'Docker CLI not found. Install Docker Desktop, then restart this terminal.' 'لم يُعثر على Docker؛ ثبّت Docker Desktop ثم افتح نافذة أوامر جديدة.'
+    Stop-Startup 'Docker CLI not found. Configure a Linux container engine. See docs/WINDOWS-LOCAL.md.' 'لم يُعثر على Docker؛ راجع دليل التشغيل المحلي.'
 }
 
 # A discovered docker.exe does not mean the daemon is running.
 $dockerInfoFailed = $false
 $dockerOs = ''
 try {
-    $dockerOs = & docker.exe info --format '{{.OSType}}' 2>$null
+    # Query the server directly. Docker info also enumerates client plugins.
+    $dockerOs = & docker.exe version --format '{{.Server.Os}}' 2>$null
     if ($LASTEXITCODE -ne 0) { $dockerInfoFailed = $true }
 } catch {
     # Windows PowerShell 5.1 can treat native command stderr as a terminating error.
     $dockerInfoFailed = $true
 }
 if ($dockerInfoFailed) {
-    Stop-Startup 'Docker daemon is not running. Start Docker Desktop and enable Linux containers.' 'محرك Docker متوقف؛ افتح Docker Desktop وشغّل حاويات Linux.'
+    Stop-Startup 'Cannot reach Docker. Check docker info and the active Linux engine.' 'تعذّر الاتصال بمحرك Docker. تحقق من تشغيل حاويات Linux.'
 }
 if (($dockerOs | Out-String).Trim() -ne 'linux') {
     Stop-Startup 'Switch Docker Desktop to Linux containers (not Windows containers).' 'غيّر Docker Desktop إلى وضع حاويات Linux بدل Windows.'
 }
 
-Write-Host "[OK] .NET 11 SDK / Node.js $nodeVersion / npm / Docker Linux engine"
-if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
-    foreach ($port in @(5173, 5174, 15888, 15036)) {
-        $inUse = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
-        if ($inUse.Count -gt 0) {
-            Write-Warning "Port $port is already in use / المنفذ $port مستخدم حاليًا"
+Write-Host "[OK] Docker Linux engine"
+
+# Detect occupied Aspire dashboard and frontend ports before any installs or startup.
+$requiredPorts = New-Object 'System.Collections.Generic.HashSet[int]'
+if ($clients -contains 'admin') { [void]$requiredPorts.Add(5173) }
+if ($clients -contains 'dashboard') { [void]$requiredPorts.Add(5174) }
+$apiName = $hosts[0].Name -replace '\.AppHost$', '.Api'
+foreach ($project in @($appHostPath, (Join-Path $hostParent $apiName))) {
+    $launchSettingsPath = Join-Path $project 'Properties\launchSettings.json'
+    try {
+        $profile = (Get-Content -LiteralPath $launchSettingsPath -Raw | ConvertFrom-Json).profiles.https
+        $endpointUrls = @($profile.applicationUrl -split ';')
+        if ($project -eq $appHostPath) {
+            $dashboardUrl = $endpointUrls[0]
+            foreach ($item in $profile.environmentVariables.PSObject.Properties) {
+                if ($item.Name -like 'ASPIRE_*_ENDPOINT_URL') { $endpointUrls += $item.Value -split ';' }
+            }
         }
+        foreach ($address in $endpointUrls) {
+            if ([string]::IsNullOrWhiteSpace($address)) { continue }
+            $uri = [Uri]$address
+            if (-not $uri.IsAbsoluteUri) { throw 'Invalid endpoint' }
+            if ($uri.Port -gt 0) { [void]$requiredPorts.Add($uri.Port) }
+        }
+    } catch {
+        Stop-Startup "Cannot read HTTPS endpoints in $launchSettingsPath." 'تعذّر قراءة منافذ التشغيل.'
     }
+}
+
+$busyPorts = @()
+$listeners = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+foreach ($port in ($listeners | Select-Object -ExpandProperty Port -Unique)) {
+    if (-not $requiredPorts.Contains($port)) { continue }
+    $busyPorts += $port
+    $owners = @()
+    if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+        $owners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty OwningProcess -Unique)
+    }
+    if ($owners.Count -eq 0) { Write-Warning "Port $port is occupied. Inspect netstat -ano / المنفذ مستخدم" }
+    foreach ($ownerPid in $owners) {
+        $ownerProcess = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
+        $ownerName = if ($null -ne $ownerProcess) { $ownerProcess.ProcessName } else { 'unknown' }
+        Write-Warning "Port $port is used by $ownerName (PID $ownerPid) / المنفذ مستخدم"
+    }
+}
+if ($busyPorts.Count -gt 0) {
+    Stop-Startup 'Required ports are occupied. Verify the listed process IDs, stop the conflicting application, then retry.' 'منافذ التشغيل مستخدمة. تحقق من العملية المشغّلة وأوقف المشروع المتعارض ثم أعد المحاولة.'
 }
 
 if ($CheckOnly) {
@@ -156,12 +201,8 @@ if ($WebHttps) {
     Remove-Item Env:\GHAYL_WEB_PFX_PASSWORD -ErrorAction SilentlyContinue
 }
 
-foreach ($client in @('admin', 'dashboard')) {
-    $dir = Join-Path $root "clients\$client"
-    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
-        Write-Host "[SKIP] clients/$client is not present in this generated project."
-        continue
-    }
+foreach ($client in $clients) {
+    $dir = Join-Path $root "clients\\$client"
     if (-not (Test-Path -LiteralPath (Join-Path $dir 'package-lock.json'))) {
         Stop-Startup "Missing clients/$client/package-lock.json." "ملف قفل npm مفقود في clients/$client."
     }
@@ -188,9 +229,9 @@ foreach ($client in @('admin', 'dashboard')) {
 $scheme = if ($WebHttps) { 'https' } else { 'http' }
 Write-Host ''
 Write-Host 'GhaylStack local URLs / روابط غَيْل المحلية:'
-Write-Host '  Aspire   https://localhost:15888  (may request dashboard token)'
-Write-Host "  Admin    $($scheme)://localhost:5173"
-Write-Host "  Dashboard $($scheme)://localhost:5174"
+Write-Host "  Aspire   $dashboardUrl  (may request dashboard token)"
+if ($clients -contains 'admin') { Write-Host "  Admin    $($scheme)://localhost:5173" }
+if ($clients -contains 'dashboard') { Write-Host "  Dashboard $($scheme)://localhost:5174" }
 Write-Host '  API      Open the HTTPS endpoint shown inside Aspire (usually https://localhost:7030)'
 Write-Host '  Ctrl+C   Stop the local AppHost and its managed services'
 Write-Host ''

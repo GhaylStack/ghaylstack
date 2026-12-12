@@ -44,7 +44,7 @@ type Branding = {
 };
 const localLanguage = (): Language => {
   const code = getLocales()[0]?.languageCode;
-  return code === "ar" || code === "pt" ? code : "en";
+  return code === "ar" ? "ar" : "en";
 };
 function useStateModel() {
   const [lang, setLang] = useState<Language>(localLanguage),
@@ -53,6 +53,7 @@ function useStateModel() {
   const [ready, setReady] = useState(false),
     [failure, setFailure] = useState(false),
     [profile, setProfile] = useState<Profile>({}),
+    [permissionsLoaded, setPermissionsLoaded] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
     [brand, setBrand] = useState<Branding>();
   const [revision, tick] = useState(0),
@@ -75,6 +76,7 @@ function useStateModel() {
   );
   useEffect(() => {
     api.changed = () => {
+      setPermissionsLoaded(false);
       setPermissions([]);
       setProfile({});
       setBrand(undefined);
@@ -85,7 +87,7 @@ function useStateModel() {
       .then((v) => {
         if (v) {
           const p = JSON.parse(v);
-          if (["ar", "en", "pt"].includes(p.lang)) setLang(p.lang);
+          if (["ar", "en"].includes(p.lang)) setLang(p.lang);
           if (["system", "light", "dark"].includes(p.mode)) setMode(p.mode);
         }
       })
@@ -109,6 +111,7 @@ function useStateModel() {
         if (signal.aborted) return;
         setProfile(person);
         setPermissions(rights);
+        setPermissionsLoaded(true);
         if (rights.includes("Permissions.Tenants.ViewTheme")) {
           const theme = await call<Branding>("tenants/theme");
           if (!signal.aborted) setBrand(theme);
@@ -117,6 +120,7 @@ function useStateModel() {
         if (!signal.aborted) {
           setBrand(undefined);
           setPermissions([]);
+          setPermissionsLoaded(true);
         }
       }
     }
@@ -243,6 +247,7 @@ function useStateModel() {
     reload,
     profile,
     permissions,
+    permissionsLoaded,
     ready,
     failure,
     startup,
@@ -299,7 +304,9 @@ export function Txt({
   const u = useUI();
   return (
     <Text
-      accessibilityRole={variant === "heading" || variant === "title" ? "header" : undefined}
+      accessibilityRole={
+        variant === "heading" || variant === "title" ? "header" : undefined
+      }
       style={{
         ...textStyles[variant],
         color: muted ? u.muted : u.ink,
@@ -389,7 +396,9 @@ export function Field({ title, ...props }: TextInputProps & { title: string }) {
   const u = useUI();
   return (
     <View style={{ gap: 3 }}>
-      <Txt muted variant="label">{title}</Txt>
+      <Txt muted variant="label">
+        {title}
+      </Txt>
       <TextInput
         {...props}
         accessibilityLabel={title}

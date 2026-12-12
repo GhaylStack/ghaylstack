@@ -1,4 +1,5 @@
 using AutoFixture;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Modules.Auditing.Contracts;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
@@ -20,6 +21,14 @@ namespace Identity.Tests.Handlers;
 /// </summary>
 public sealed class RefreshTokenCommandHandlerTests
 {
+    private static bool HasBinding(IEnumerable<Claim> issued, IEnumerable<Claim> original)
+    {
+        var claims = issued.ToList();
+        return original.All(claims.Contains) &&
+            Guid.TryParse(claims.Single(c => c.Type == ClaimConstants.SessionId).Value, out var id) && id != Guid.Empty;
+    }
+
+    private readonly Guid _sessionId = Guid.NewGuid();
     private readonly IIdentityService _identityService;
     private readonly ITokenService _tokenService;
     private readonly ISecurityAudit _securityAudit;
@@ -75,10 +84,10 @@ public sealed class RefreshTokenCommandHandlerTests
         _identityService.ValidateRefreshTokenAsync(command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _sessionService.ValidateSessionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(true);
+        _sessionService.ResolveRotationAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((true, (Guid?)_sessionId));
 
-        _tokenService.IssueAsync(userId, claims, null, Arg.Any<CancellationToken>())
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims) && issued.Single(c => c.Type == ClaimConstants.SessionId).Value == _sessionId.ToString("D")), null, Arg.Any<CancellationToken>())
             .Returns(newToken);
 
         // Act
@@ -105,10 +114,10 @@ public sealed class RefreshTokenCommandHandlerTests
         _identityService.ValidateRefreshTokenAsync(command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _sessionService.ValidateSessionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(true);
+        _sessionService.ResolveRotationAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((true, (Guid?)_sessionId));
 
-        _tokenService.IssueAsync(userId, claims, null, Arg.Any<CancellationToken>())
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims) && issued.Single(c => c.Type == ClaimConstants.SessionId).Value == _sessionId.ToString("D")), null, Arg.Any<CancellationToken>())
             .Returns(newToken);
 
         // Act
@@ -116,10 +125,10 @@ public sealed class RefreshTokenCommandHandlerTests
 
         // Assert
         await _identityService.Received(1).ValidateRefreshTokenAsync(command.RefreshToken, Arg.Any<CancellationToken>());
-        await _sessionService.Received(1).ValidateSessionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
-        await _tokenService.Received(1).IssueAsync(userId, claims, null, Arg.Any<CancellationToken>());
-        await _identityService.Received(1).StoreRefreshTokenAsync(userId, newToken.RefreshToken, newToken.RefreshTokenExpiresAt, Arg.Any<CancellationToken>());
-        await _sessionService.Received(1).UpdateSessionRefreshTokenAsync(Arg.Any<string>(), Arg.Any<string>(), newToken.RefreshTokenExpiresAt, Arg.Any<CancellationToken>());
+        await _sessionService.Received(1).ResolveRotationAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _tokenService.Received(1).IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims) && issued.Single(c => c.Type == ClaimConstants.SessionId).Value == _sessionId.ToString("D")), null, Arg.Any<CancellationToken>());
+        await _sessionService.Received(1).RotateAsync(userId, command.RefreshToken, newToken, _sessionId, false,
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         await _securityAudit.Received(1).TokenRevokedAsync(userId, "test-client", "RefreshTokenRotated", Arg.Any<CancellationToken>());
         await _securityAudit.Received(1).TokenIssuedAsync(userId, Arg.Any<string>(), "test-client", Arg.Any<string>(), newToken.AccessTokenExpiresAt, Arg.Any<CancellationToken>());
     }
@@ -182,8 +191,8 @@ public sealed class RefreshTokenCommandHandlerTests
         _identityService.ValidateRefreshTokenAsync(command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _sessionService.ValidateSessionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(false);
+        _sessionService.ResolveRotationAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((false, (Guid?)_sessionId));
 
         // Act & Assert
         var exception = await Should.ThrowAsync<UnauthorizedException>(
@@ -205,8 +214,8 @@ public sealed class RefreshTokenCommandHandlerTests
         _identityService.ValidateRefreshTokenAsync(command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _sessionService.ValidateSessionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(false);
+        _sessionService.ResolveRotationAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((false, (Guid?)_sessionId));
 
         // Act
         await Should.ThrowAsync<UnauthorizedException>(
@@ -234,8 +243,8 @@ public sealed class RefreshTokenCommandHandlerTests
         _identityService.ValidateRefreshTokenAsync(command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _sessionService.ValidateSessionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(true);
+        _sessionService.ResolveRotationAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((true, (Guid?)_sessionId));
 
         // Act & Assert
         var exception = await Should.ThrowAsync<UnauthorizedException>(
@@ -276,10 +285,10 @@ public sealed class RefreshTokenCommandHandlerTests
         _identityService.ValidateRefreshTokenAsync(command.RefreshToken, cancellationToken)
             .Returns((userId, claims));
 
-        _sessionService.ValidateSessionAsync(Arg.Any<string>(), cancellationToken)
-            .Returns(true);
+        _sessionService.ResolveRotationAsync(userId, Arg.Any<string>(), cancellationToken)
+            .Returns((true, (Guid?)_sessionId));
 
-        _tokenService.IssueAsync(userId, claims, null, cancellationToken)
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims) && issued.Single(c => c.Type == ClaimConstants.SessionId).Value == _sessionId.ToString("D")), null, cancellationToken)
             .Returns(newToken);
 
         // Act
@@ -287,10 +296,10 @@ public sealed class RefreshTokenCommandHandlerTests
 
         // Assert
         await _identityService.Received(1).ValidateRefreshTokenAsync(command.RefreshToken, cancellationToken);
-        await _sessionService.Received(1).ValidateSessionAsync(Arg.Any<string>(), cancellationToken);
-        await _tokenService.Received(1).IssueAsync(userId, claims, null, cancellationToken);
-        await _identityService.Received(1).StoreRefreshTokenAsync(userId, newToken.RefreshToken, newToken.RefreshTokenExpiresAt, cancellationToken);
-        await _sessionService.Received(1).UpdateSessionRefreshTokenAsync(Arg.Any<string>(), Arg.Any<string>(), newToken.RefreshTokenExpiresAt, cancellationToken);
+        await _sessionService.Received(1).ResolveRotationAsync(userId, Arg.Any<string>(), cancellationToken);
+        await _tokenService.Received(1).IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims) && issued.Single(c => c.Type == ClaimConstants.SessionId).Value == _sessionId.ToString("D")), null, cancellationToken);
+        await _sessionService.Received(1).RotateAsync(userId, command.RefreshToken, newToken, _sessionId, false,
+            Arg.Any<string>(), Arg.Any<string>(), cancellationToken);
     }
 
     #endregion

@@ -1,4 +1,8 @@
 using System.Net.Http.Json;
+using System.IdentityModel.Tokens.Jwt;
+using GhaylStack.Framework.Shared.Constants;
+using GhaylStack.Modules.Identity.Contracts.Services;
+using Microsoft.Extensions.DependencyInjection;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using Integration.Tests.Infrastructure;
 using Integration.Tests.Infrastructure.Extensions;
@@ -116,6 +120,78 @@ public sealed class RealtimeEventsTests
     }
 
     // ─── helpers ─────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Open_socket_rejects_the_next_invocation_after_revocation()
+    {
+        var token = await _auth.GetRootAdminTokenAsync();
+        var binding = new JwtSecurityTokenHandler().ReadJwtToken(token.AccessToken).Claims
+            .Single(c => c.Type == ClaimConstants.SessionId).Value;
+        using var client = await _auth.CreateRootAdminClientAsync();
+        var channel = await CreateChannelAsync(client, UniqueName("BoundSocket"));
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var origin = host.CreateClient();
+        await using var hub = CreateSocket(origin.BaseAddress!, token.AccessToken);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.Closed += _ =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await hub.StartAsync();
+        await hub.InvokeAsync("JoinChannel", channel);
+        var revoke = await client.DeleteAsync($"{TestConstants.IdentityBasePath}/sessions/{binding}");
+        revoke.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var failure = await Record.ExceptionAsync(() => hub.InvokeAsync("JoinChannel", channel).WaitAsync(TimeSpan.FromSeconds(15)));
+        failure.ShouldNotBeNull();
+        failure.ShouldNotBeOfType<TimeoutException>();
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public async Task Idle_socket_closes_when_its_authentication_ticket_expires()
+    {
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var origin = host.CreateClient();
+        var login = await _auth.GetRootAdminTokenAsync();
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken);
+        var claims = jwt.Claims.Where(c => c.Type is not ("exp" or "iss" or "aud"));
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issued = await scope.ServiceProvider.GetRequiredService<ITokenService>()
+            .IssueAccessOnlyAsync(jwt.Subject, claims, TimeSpan.FromSeconds(15));
+        await using var hub = CreateSocket(origin.BaseAddress!, issued.AccessToken);
+        var closed = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.Closed += _ =>
+        {
+            closed.TrySetResult(DateTime.UtcNow);
+            return Task.CompletedTask;
+        };
+        await hub.StartAsync();
+        hub.State.ShouldBe(HubConnectionState.Connected);
+        var expiry = new JwtSecurityTokenHandler().ReadJwtToken(issued.AccessToken).ValidTo;
+        DateTime.UtcNow.ShouldBeLessThan(expiry);
+
+        // No client method or explicit disconnect triggers the close.
+        var disconnected = await closed.Task.WaitAsync(TimeSpan.FromSeconds(45));
+        disconnected.ShouldBeGreaterThanOrEqualTo(expiry);
+    }
+
+    // Use the real loopback transport. TestServer's in-memory socket disconnects
+    // during the SignalR handshake and long polling reauthenticates each request.
+    private static HubConnection CreateSocket(Uri origin, string accessToken)
+    {
+        origin.IsLoopback.ShouldBeTrue();
+        return new HubConnectionBuilder()
+            .WithUrl(new Uri(origin, HubPath), options =>
+            {
+                options.SkipNegotiation = true;
+                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+                options.AccessTokenProvider = () => Task.FromResult<string?>(accessToken);
+                options.Headers["tenant"] = TestConstants.RootTenantId;
+            }).Build();
+    }
 
     private static string UniqueName(string prefix) =>
         $"chat-rt-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";

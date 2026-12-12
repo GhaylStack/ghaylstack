@@ -32,10 +32,10 @@ export function revokeSession(sessionId: string) {
   return apiFetch<void>(`${BASE}/${sessionId}`, { method: "DELETE" });
 }
 
-export function revokeAllOtherSessions() {
+export function revokeAllOtherSessions(exceptSessionId: string) {
   return apiFetch<{ revokedCount: number }>(`${BASE}/revoke-all`, {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify({ exceptSessionId }),
   });
 }
 

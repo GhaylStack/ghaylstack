@@ -10,7 +10,7 @@
 		     ContainerImageTag from $(Version), which collides with ContainerImageTags). -->
 		<ContainerPort>8080</ContainerPort>
 		<ContainerUser>1654</ContainerUser>
-		<ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute</ContainerBaseImage>
+		<ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30</ContainerBaseImage>
 		<ContainerRepository>fsh-api</ContainerRepository>
 
 		<!-- The chiseled runtime image ships without ICU and sets DOTNET_SYSTEM_GLOBALIZATION_INVARIANT,
@@ -59,6 +59,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Read the developer's override from the project content root only. -->
+    <Content Remove="appsettings.Development.local.json" />
+    <None Remove="appsettings.Development.local.json" />
     <Folder Include="wwwroot\uploads\" />
   </ItemGroup>
 

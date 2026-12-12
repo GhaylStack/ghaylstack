@@ -27,7 +27,10 @@ services:
       - edge
 
   caddy:
-    image: caddy:2.11.9-alpine
+    build:
+      context: ./maintenance
+      target: caddy
+    image: ${COMPOSE_PROJECT_NAME}-caddy:2.11.9-local
     restart: unless-stopped
     depends_on:
       - api

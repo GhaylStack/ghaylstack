@@ -13,8 +13,6 @@ type RuntimeConfig = {
   inactivityWarningMs: number;
   /** Per-deployment default UI language (BCP 47); the i18n fallback when nothing is persisted/detected. */
   defaultLanguage: string;
-  /** Optional legacy language picker entry; catalogs remain supported when hidden. */
-  showPortugueseLanguage: boolean;
   brandingAssetOrigins: string[];
   regional?: Partial<RegionalSettings>;
 };
@@ -47,7 +45,6 @@ export async function loadRuntimeConfig(): Promise<void> {
     inactivityIdleMs: positiveOr(cfg.inactivityIdleMs, DEFAULT_INACTIVITY_IDLE_MS),
     inactivityWarningMs: positiveOr(cfg.inactivityWarningMs, DEFAULT_INACTIVITY_WARNING_MS),
     defaultLanguage: cfg.defaultLanguage ?? "en-US",
-    showPortugueseLanguage: cfg.showPortugueseLanguage === true,
     brandingAssetOrigins: Array.isArray(cfg.brandingAssetOrigins) ? cfg.brandingAssetOrigins : [],
   };
 }
@@ -69,5 +66,4 @@ export const env = {
   get inactivityIdleMs(): number { return get().inactivityIdleMs; },
   get inactivityWarningMs(): number { return get().inactivityWarningMs; },
   get defaultLanguage(): string { return get().defaultLanguage; },
-  get showPortugueseLanguage(): boolean { return get().showPortugueseLanguage; },
 };

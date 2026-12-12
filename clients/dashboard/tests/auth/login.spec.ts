@@ -162,3 +162,39 @@ test.describe("login — demo account picker", () => {
     expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({ email: "admin@acme.com" });
   });
 });
+
+test.describe("Arabic sign-in errors", () => {
+  const tokenEndpoint = "**/api/v1/identity/token/issue";
+  const fallback = "فشل تسجيل الدخول";
+  const localizedDetail = "خدمة تسجيل الدخول غير متاحة مؤقتًا.";
+
+  for (const scenario of ["network failure", "plain gateway error", "localized server problem"] as const) {
+    test(`shows a localized alert for ${scenario}`, async ({ page }) => {
+      if (scenario === "localized server problem") {
+        await mockProblemDetails(page, tokenEndpoint, 503, {
+          title: "الخدمة غير متاحة",
+          detail: localizedDetail,
+        });
+      } else {
+        await page.route(tokenEndpoint, (route) =>
+          scenario === "network failure"
+            ? route.abort("failed")
+            : route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" }),
+        );
+      }
+
+      await page.goto("/login?culture=ar-OM");
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await page.locator("#tenant").fill("example");
+      await page.locator("#email").fill("sample@example.invalid");
+      await page.locator("#password").fill("synthetic-password");
+      await page.locator('form button[type="submit"]').click();
+
+      await expect(page.getByRole("alert")).toHaveText(
+        scenario === "localized server problem" ? localizedDetail : fallback,
+      );
+      await expect(page.locator("form")).toHaveAttribute("aria-describedby", "login-error");
+      await expect(page).toHaveURL(/\/login\?culture=ar-OM$/);
+    });
+  }
+});

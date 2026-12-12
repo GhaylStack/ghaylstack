@@ -101,10 +101,10 @@ internal static class ProcessRunner
     /// </summary>
     internal static async Task<(int exitCode, string output)> RunQuietAsync(
         string fileName,
-        string arguments,
+        IEnumerable<string> arguments,
         CancellationToken cancellationToken = default)
     {
-        var psi = new ProcessStartInfo(fileName, arguments)
+        var psi = new ProcessStartInfo(fileName)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -112,6 +112,7 @@ internal static class ProcessRunner
             CreateNoWindow = true
         };
 
+        foreach (string argument in arguments) psi.ArgumentList.Add(argument);
         using var process = Process.Start(psi);
         if (process is null) return (1, $"Could not start '{fileName}'.");
 

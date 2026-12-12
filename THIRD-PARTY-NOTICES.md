@@ -7,7 +7,7 @@ The root LICENSE applies to the original starter and to GhaylStack contributions
 - The original starter code and contributions are covered by the notices in [LICENSE](LICENSE).
 - Tajawal font, the Tajawal Project Authors. Keep the SIL Open Font License with the mobile font files and embedded report fonts. See [Tajawal font license](licenses/Tajawal-OFL.txt).
 - Mobile navigation icons retain the upstream notices included with the assets. See [navigation icon license](licenses/mobile-navigation-LICENSE).
-- The web clients bundle Tajawal and use Lucide icons from the npm lockfiles. The default HTML requests Figtree, Outfit and JetBrains Mono from Google Fonts. Keep the Lucide notices alongside distributed builds.
+- The web clients bundle Tajawal and use Lucide icons from the npm lockfiles. Figtree, Outfit, JetBrains Mono and the optional Dashboard fonts are served locally. Their SIL Open Font Licenses and asset provenance accompany each portal in [Admin fonts](clients/admin/public/fonts/) and [Dashboard fonts](clients/dashboard/public/fonts/). Keep the Lucide notices alongside distributed builds.
 - The geometric G and its supplied application variants identify GhaylStack. The code license grants no separate trademark rights. Monetary values in Omani rial use the ISO code OMR.
 
 ## Dependencies installed by developers
@@ -27,7 +27,17 @@ Docker configuration references third-party images. They are downloaded separate
 
 The RedisInsight 3.10.2 source license includes the Server Side Public License. Review RedisInsight's terms separately for hosted services and redistribution. The GhaylStack source kit contains the development sidecar reference, not a RedisInsight image. [Versioned RedisInsight license](https://github.com/redis/RedisInsight/blob/3.10.2/LICENSE).
 
+The optional RedisInsight 3.10.2 image services cross-spawn 7.1.2, Engine.IO 6.6.13, Socket.IO Adapter 2.5.9, ws 8.23.0 and qs 6.16.1. The build checks each npm archive SHA-512 and retains its license in the installed module directory. The serviced RedisInsight image reuses its packaged Babel Runtime 7.29.7 and file-type 21.3.4 (MIT). The TypeORM dependency tree uses glob 14.0.6, minimatch 11.0.12, path-scurry 3.0.0, lru-cache 11.6.0 and @isaacs/nonrecursive-glob-match 1.1.0 (Blue Oak Model License 1.0.0), plus brace-expansion 5.0.12 and balanced-match 4.0.4 (MIT). The build verifies the added npm archives against pinned SHA-512 digests and retains their licenses.
+
+The RedisInsight runtime stage leaves the analytics write key unset. Operators may supply their own key at runtime if they choose to use analytics. [RedisInsight source and terms](https://github.com/redis/RedisInsight/tree/3.10.2).
+
 The PostgreSQL image build recompiles the upstream gosu 1.20 privilege-drop helper with a patched Go toolchain. Source code and module dependencies are fetched at build time. The resulting image retains their license texts under /usr/share/doc/ghaylstack-gosu/. [gosu source and license](https://github.com/tianon/gosu/tree/29b939aa5bd4dc588af765b8248f6e39150d2565).
+
+## Locally built maintenance images
+
+The Mailpit build compiles the pinned v1.34.1 source with the serviced Go toolchain and networking module. The runtime image includes the Mailpit MIT license and generated Go dependency credits in `/usr/share/doc/mailpit/`. The Caddy build compiles v2.11.9 with the pinned dependency fixes and copies the default site assets from the pinned upstream image. Its runtime image retains the Caddy and Go license texts in `/usr/share/doc/caddy/`. [Mailpit license](https://github.com/axllent/mailpit/blob/v1.34.1/LICENSE) · [Caddy license](https://github.com/caddyserver/caddy/blob/v2.11.9/LICENSE).
+
+The optional pgAdmin 9.20 image uses the upstream PostgreSQL-licensed application and its bundled Python environment. The AWS CLI 2.43.2 image uses the official upstream image and the pinned Amazon Linux 2023 repository snapshot. Run the maintenance builds locally. For binary or registry distribution, review the complete image contents, provide applicable license and attribution texts and fulfill corresponding-source or source-offer obligations. A clean filesystem copy still contains the component code and its respective terms. [pgAdmin licensing](https://www.pgadmin.org/licence/) · [Official AWS CLI container documentation](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-docker.html) · [Versioned Amazon Linux repositories](https://docs.aws.amazon.com/linux/al2023/ug/deterministic-upgrades.html).
 
 ## Dependency choices
 
@@ -35,4 +45,4 @@ Finbuckle.MultiTenant 10.2.0 is Apache-2.0. The two EF Core adapters are compile
 
 The Terraform CLI is optional. HashiCorp distributes its current CLI under BUSL-1.1 with an additional use grant. Review [HashiCorp licensing](https://www.hashicorp.com/en/license) before using it in a competing hosted offering. Running this kit locally requires no paid NuGet or npm subscription. Cloud resources, store distribution and optional hosted services may have separate charges.
 
-The source kit uses Playwright for PDF rendering and does not depend on QuestPDF. Mailpit is a development mail sink. See its [MIT license](https://github.com/axllent/mailpit/blob/develop/LICENSE). Check image-layer notices separately. Keep the attribution and applicable source offers for redistributed MPL components. Review the individual package files flagged in the inventories before shipping binaries. The supplied showcase and brand artwork are separate from third-party library licenses.
+The source kit uses Playwright for PDF rendering. The supplied showcase and brand artwork are separate from third-party library licenses. Keep the attribution and applicable source offers for redistributed MPL components. Review the individual package files flagged in the inventories before shipping binaries.

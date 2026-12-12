@@ -27,6 +27,48 @@ public sealed class TokenGenerationTests
         token.RefreshTokenExpiresAt.ShouldBeGreaterThan(DateTime.UtcNow);
     }
 
+    [Theory]
+    [InlineData(null, "admin", HttpStatusCode.OK)]
+    [InlineData("admin", null, HttpStatusCode.OK)]
+    [InlineData("ADMIN", "admin", HttpStatusCode.OK)]
+    [InlineData(null, "dashboard", HttpStatusCode.Forbidden)]
+    [InlineData("dashboard", null, HttpStatusCode.Forbidden)]
+    [InlineData("DASHBOARD", "dashboard", HttpStatusCode.Forbidden)]
+    [InlineData("dashboard", "admin", HttpStatusCode.BadRequest)]
+    [InlineData("admin", "dashboard", HttpStatusCode.BadRequest)]
+    public async Task RootLogin_HonorsBothAppHeaders(string? modern, string? legacy, HttpStatusCode expected)
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("tenant", TestConstants.RootTenantId);
+        if (modern is not null)
+        {
+            client.DefaultRequestHeaders.Add("X-Ghayl-App", modern);
+        }
+
+        if (legacy is not null)
+        {
+            client.DefaultRequestHeaders.Add("X-FSH-App", legacy);
+        }
+
+        using var response = await client.PostAsJsonAsync($"{TestConstants.IdentityBasePath}/token/issue", new
+        {
+            email = TestConstants.RootAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+        response.StatusCode.ShouldBe(expected);
+        if (expected == HttpStatusCode.OK)
+        {
+            var token = await response.Content.ReadFromJsonAsync<TokenResult>();
+            token.ShouldNotBeNull();
+            token.AccessToken.ShouldNotBeNullOrWhiteSpace();
+            token.RefreshToken.ShouldNotBeNullOrWhiteSpace();
+        }
+        else
+        {
+            response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        }
+    }
+
     [Fact]
     public async Task GenerateToken_Should_Return401_When_PasswordIsIncorrect()
     {

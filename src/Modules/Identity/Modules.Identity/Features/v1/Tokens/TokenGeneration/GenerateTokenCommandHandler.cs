@@ -9,8 +9,8 @@ using GhaylStack.Modules.Identity.Contracts.Events;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Identity.Localization;
+using GhaylStack.Modules.Identity.Services;
 using Mediator;
-using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
@@ -25,7 +25,6 @@ public sealed class GenerateTokenCommandHandler
     private readonly IOutboxStore _outboxStore;
     private readonly IMultiTenantContextAccessor<AppTenantInfo> _multiTenantContextAccessor;
     private readonly ISessionService _sessionService;
-    private readonly ILogger<GenerateTokenCommandHandler> _logger;
 
     public GenerateTokenCommandHandler(
         IIdentityService identityService,
@@ -34,8 +33,7 @@ public sealed class GenerateTokenCommandHandler
         IRequestContext requestContext,
         IOutboxStore outboxStore,
         IMultiTenantContextAccessor<AppTenantInfo> multiTenantContextAccessor,
-        ISessionService sessionService,
-        ILogger<GenerateTokenCommandHandler> logger)
+        ISessionService sessionService)
     {
         _identityService = identityService;
         _tokenService = tokenService;
@@ -44,7 +42,6 @@ public sealed class GenerateTokenCommandHandler
         _outboxStore = outboxStore;
         _multiTenantContextAccessor = multiTenantContextAccessor;
         _sessionService = sessionService;
-        _logger = logger;
     }
 
     public async ValueTask<TokenResponse> Handle(
@@ -91,30 +88,9 @@ public sealed class GenerateTokenCommandHandler
             userAgent: ua,
             ct: cancellationToken);
 
-        // Issue token
-        var token = await _tokenService.IssueAsync(subject, claims, /*extra*/ null, cancellationToken);
-
-        // Persist refresh token (hashed) for this user
-        await _identityService.StoreRefreshTokenAsync(subject, token.RefreshToken, token.RefreshTokenExpiresAt, cancellationToken);
-
-        // Create user session for session management (non-blocking, fail gracefully)
-        try
-        {
-            var refreshTokenHash = Sha256Short(token.RefreshToken);
-            await _sessionService.CreateSessionAsync(
-                subject,
-                refreshTokenHash,
-                ip,
-                ua,
-                token.RefreshTokenExpiresAt,
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            // Session creation is non-critical - don't fail the login
-            // This can happen if migrations haven't been applied yet
-            _logger.LogWarning(ex, "Failed to create user session for user {UserId}. Login will continue without session tracking.", subject);
-        }
+        // Never return a bearer when its durable revocation record could not be written.
+        var token = await BoundSession.IssueAsync(_identityService, _tokenService, _sessionService,
+            subject, claims, null, ip, ua, cancellationToken);
 
         // 3) Audit token issuance with a fingerprint (never raw token)
         var fingerprint = Sha256Short(token.AccessToken);

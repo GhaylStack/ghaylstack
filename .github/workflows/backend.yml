@@ -18,6 +18,24 @@ on:
         description: 'Package version (e.g., 10.0.0-rc.1)'
         required: false
         type: string
+      approved_source_sha:
+        description: 'Full source commit SHA approved for publication'
+        required: false
+        type: string
+
+      approved_checksums_sha256:
+        description: 'SHA-256 of the approved release SHA256SUMS.txt asset'
+        required: false
+        type: string
+      approved_api_digest:
+        description: 'Optional reviewed ghaylstack-api manifest digest for GHCR promotion'
+        required: false
+        type: string
+      approved_migrator_digest:
+        description: 'Optional reviewed ghaylstack-db-migrator manifest digest for GHCR promotion'
+        required: false
+        type: string
+
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -361,8 +379,8 @@ jobs:
             -p:ContainerImageTags='"dev-${{ github.sha }};dev-latest"'
 
   publish-release:
-    name: Publish Release (NuGet + Containers)
-    needs: [changes, test, integration-test]
+    name: Publish reviewed NuGet packages
+    needs: [backend-ci]
     if: |
       vars.ENABLE_RELEASE_PUBLISH == 'true' &&
       vars.NUGET_OWNER_USERNAME != '' &&
@@ -374,7 +392,6 @@ jobs:
     environment: nuget
     permissions:
       contents: read
-      packages: write   # GHCR container push below
       id-token: write   # GitHub OIDC token that NuGet/login exchanges for a short-lived key
     steps:
       - name: Checkout
@@ -385,45 +402,103 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
-          restore-keys: ${{ runner.os }}-nuget-
-
       - name: Determine version
         id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
+          API_DIGEST: ${{ inputs.approved_api_digest }}
+          MIGRATOR_DIGEST: ${{ inputs.approved_migrator_digest }}
         run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ] && [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/v}"
-          else
-            echo "No version specified and not a tag push"
+          if [[ ! "$APPROVED_SOURCE_SHA" =~ ^[a-f0-9]{40}$ || "$APPROVED_SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            echo 'Publication requires the full approved source SHA to match this workflow run.' >&2
             exit 1
           fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Publishing version: $VERSION"
+          if [[ -n "$API_DIGEST$MIGRATOR_DIGEST" ]]; then
+            [[ "$API_DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$MIGRATOR_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || {
+              echo 'Container distribution requires both reviewed manifest digests.' >&2
+              exit 1
+            }
+          fi
+          # Canonical SemVer supported by NuGet and OCI tags, with no build metadata.
+          numeric='(0|[1-9][0-9]*)'
+          identifier="($numeric|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          pattern="^$numeric\.$numeric\.$numeric(-$identifier(\.$identifier)*)?$"
+          if [[ ! "$VERSION" =~ $pattern || ${#VERSION} -gt 128 ]]; then
+            echo 'Supply a canonical package version that is valid as a container tag.' >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Restore and Build with version
+      - name: Download reviewed NuGet release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          APPROVED_CHECKSUMS_SHA256: ${{ inputs.approved_checksums_sha256 }}
         run: |
-          dotnet restore src/GhaylStack.slnx
-          dotnet build src/GhaylStack.slnx -c Release --no-restore -p:Version=${{ steps.version.outputs.version }}
+          if [[ ! "$APPROVED_CHECKSUMS_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo 'Supply the approved SHA-256 of SHA256SUMS.txt.' >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/v$VERSION"
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]]; then
+            echo 'The release tag must point to the approved main commit.' >&2
+            exit 1
+          fi
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir nupkgs \
+            --pattern "GhaylStack.CLI.$VERSION.nupkg" \
+            --pattern "GhaylStack.NET.StarterKit.$VERSION.nupkg" \
+            --pattern SHA256SUMS.txt
+          (cd nupkgs && printf '%s  SHA256SUMS.txt\n' "$APPROVED_CHECKSUMS_SHA256" | sha256sum --check --strict -)
 
-      # Distribution model is source-ownership: consumers get the FULL source via the
-      # `dotnet new ghayl` template (below), NOT per-module/BuildingBlocks NuGet packages.
-      # Only two artifacts publish to NuGet — the `ghayl` global CLI tool and the template.
-      # (The previous per-module packs were incomplete — 4 of 10 modules — and contradicted
-      # the locked source-ownership model, so they were removed.)
-      - name: Pack CLI Tool
-        run: dotnet pack src/Tools/CLI/GhaylStack.CLI.csproj -c Release --no-build -o ./nupkgs -p:PackageVersion=${{ steps.version.outputs.version }}
+      - name: Verify the two packages and reject existing versions
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - "$VERSION" "$GITHUB_SHA" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from zipfile import ZipFile
 
-      # The dotnet new template package — the primary distribution artifact. Packs the
-      # repo (with its root .template.config) so consumers can `dotnet new install` then
-      # `dotnet new ghayl -n MyApp`. Scaffolded output is fully owned, detached source.
-      - name: Pack Template
-        run: dotnet pack templates/GhaylStack.NET.StarterKit.csproj -c Release -o ./nupkgs -p:PackageVersion=${{ steps.version.outputs.version }}
+          version, approved_sha = sys.argv[1:]
+          ids = ("GhaylStack.CLI", "GhaylStack.NET.StarterKit")
+          directory = Path("nupkgs")
+          expected = {directory / f"{package_id}.{version}.nupkg" for package_id in ids}
+          if set(directory.glob("*.nupkg")) != expected:
+              raise SystemExit("Unexpected NuGet package inventory.")
+          entries = [re.fullmatch(r"[a-fA-F0-9]{64} [ *](GhaylStack\.[A-Za-z0-9.-]+\.nupkg)", line)
+                     for line in (directory / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()]
+          if len(entries) != len(expected) or not all(entries) or {directory / match[1] for match in entries} != expected:
+              raise SystemExit("The reviewed checksums must list exactly the two release packages.")
+          for package_id in ids:
+              with ZipFile(directory / f"{package_id}.{version}.nupkg") as package:
+                  metadata = ElementTree.fromstring(package.read(f"{package_id}.nuspec")).find("{*}metadata")
+                  if metadata.findtext("{*}id") != package_id or metadata.findtext("{*}version") != version:
+                      raise SystemExit(f"Unexpected package metadata: {package_id}.")
+                  repository = metadata.find("{*}repository")
+                  if repository is None or repository.get("commit") != approved_sha:
+                      raise SystemExit(f"Package repository commit does not match the approved source: {package_id}.")
+          PY
+          (cd nupkgs && sha256sum --check --strict SHA256SUMS.txt)
+          api=https://api.nuget.org/v3-flatcontainer
+          for id in ghaylstack.cli ghaylstack.net.starterkit; do
+            version="${VERSION,,}"
+            status=$(curl --silent --show-error --retry 2 --max-time 30 --output /dev/null \
+              --write-out '%{http_code}' "$api/$id/$version/$id.$version.nupkg")
+            if [[ "$status" != 404 ]]; then
+              echo "NuGet did not confirm a fresh version for $id (HTTP $status)." >&2
+              exit 1
+            fi
+          done
+
+      - name: Retain release package checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package-checksums-${{ steps.version.outputs.version }}
+          path: nupkgs/SHA256SUMS.txt
+          if-no-files-found: error
 
       # Exchanges the job's GitHub OIDC token for a NuGet API key valid for one hour, so it
       # runs right before the push.
@@ -434,34 +509,68 @@ jobs:
           user: ${{ vars.NUGET_OWNER_USERNAME }}
 
       - name: Push to NuGet.org
-        run: dotnet nuget push "./nupkgs/*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          (cd nupkgs && sha256sum --check --strict SHA256SUMS.txt)
+          # Consumers installing the CLI also need an available template.
+          # A partial publish requires an owner-reviewed recovery. The freshness check
+          # deliberately blocks rerunning this workflow against a partially used version.
+          for id in GhaylStack.NET.StarterKit GhaylStack.CLI; do
+            dotnet nuget push "./nupkgs/$id.$VERSION.nupkg" --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json
+          done
 
+  promote-release-containers:
+    name: Promote reviewed GHCR images
+    needs: publish-release
+    if: inputs.approved_api_digest != '' && inputs.approved_migrator_digest != ''
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      packages: write
+      contents: read
+    steps:
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push API container
+      - name: Verify both manifests before promoting the reviewed images
         env:
-          IMAGE_VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ inputs.version }}
+          API_DIGEST: ${{ inputs.approved_api_digest }}
+          MIGRATOR_DIGEST: ${{ inputs.approved_migrator_digest }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ghaylstack-api"
-          docker buildx build --platform linux/amd64 \
-            --file src/Host/GhaylStack.Api/Dockerfile \
-            --tag "$image:$IMAGE_VERSION" \
-            --tag "$image:latest" \
-            --push .
-
-      - name: Build and push DbMigrator container
-        run: |
-          dotnet publish src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj \
-            -c Release -r linux-x64 \
-            /t:PublishContainer \
-            -p:ContainerRegistry=ghcr.io \
-            -p:ContainerRepository=${{ github.repository_owner }}/ghaylstack-db-migrator \
-            -p:ContainerImageTags='"${{ steps.version.outputs.version }};latest"'
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          names=(ghaylstack-api ghaylstack-db-migrator)
+          digests=("$API_DIGEST" "$MIGRATOR_DIGEST")
+          for i in 0 1; do
+            [[ "${digests[$i]}" =~ ^sha256:[a-f0-9]{64}$ ]]
+            image="$repo/${names[$i]}"
+            docker buildx imagetools inspect "$image@${digests[$i]}" >/dev/null
+            if existing=$(docker buildx imagetools inspect "$image:$VERSION" 2>lookup-error.txt); then
+              test "$(awk '$1 == "Digest:" {print $2; exit}' <<< "$existing")" = "${digests[$i]}" || {
+                echo "Refusing to replace an existing version tag" >&2
+                exit 1
+              }
+            else
+              grep -Eiq 'manifest unknown|not found' lookup-error.txt
+            fi
+          done
+          for i in 0 1; do
+            image="$repo/${names[$i]}"
+            docker buildx imagetools create --prefer-index=false -t "$image:$VERSION" "$image@${digests[$i]}"
+            actual=$(docker buildx imagetools inspect "$image:$VERSION" | awk '$1 == "Digest:" {print $2; exit}')
+            test "$actual" = "${digests[$i]}"
+          done
+          for i in 0 1; do
+            image="$repo/${names[$i]}"
+            docker buildx imagetools create --prefer-index=false -t "$image:latest" "$image@${digests[$i]}"
+          done
 
   # Single required status check. Always runs (even when the heavy jobs are
   # skipped on a client-only PR) so branch protection resolves. Fails only if a

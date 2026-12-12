@@ -542,3 +542,6 @@ clients/**/.env.local
 /nupkgs/
 /upgrade-report/
 /release-artifacts/
+
+# Per-project development signing keys
+**/appsettings.Development.local.json

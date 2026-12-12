@@ -90,20 +90,20 @@ function handoffParams(url: string): URLSearchParams {
 test.describe("impersonation handoff carries the operator locale", () => {
   test("sends the operator's selected language, not the deployment default", async ({ page }) => {
     // `?culture=` is first in the detection order (lookupQuerystring: "culture"), so this
-    // boots the app in Portuguese without touching localStorage.
-    await page.goto("/impersonation?culture=pt-BR");
+    // boots the app in Arabic without touching localStorage.
+    await page.goto("/impersonation?culture=ar-OM");
 
     await startImpersonationViaReopen(page, {
-      reopen: "Reabrir",
-      reason: "Motivo",
-      start: "Iniciar personificação de 15 min",
+      reopen: "إعادة فتح",
+      reason: "السبب",
+      start: "بدء انتحال شخصية لمدة 15 دقيقة",
     });
 
     await expect.poll(() => page.evaluate(() => window.__openedUrls?.length ?? 0)).toBe(1);
     const opened = (await page.evaluate(() => window.__openedUrls![0]))!;
     const params = handoffParams(opened);
 
-    expect(params.get("locale")).toBe("pt-BR");
+    expect(params.get("locale")).toBe("ar-OM");
     // The pre-existing contract must survive the added parameter.
     expect(params.get("token")).toBe("header.payload.sig");
     expect(params.get("tenant")).toBe("acme");

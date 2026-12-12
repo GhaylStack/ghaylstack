@@ -100,12 +100,13 @@ public sealed class DoctorCommand : AsyncCommand
         if (!installed)
             return new("Docker", CheckStatus.Fail, "Not found. Install from https://docker.com");
 
-        (bool running, _) = await ProcessRunner.CaptureAsync("docker", "info", cancellationToken)
+        (bool running, string os) = await ProcessRunner.CaptureAsync("docker", "version --format {{.Server.Os}}", cancellationToken)
             .ConfigureAwait(false);
 
         if (!running)
-            return new("Docker", CheckStatus.Warn, "Installed but not running. Start Docker Desktop.");
+            return new("Docker", CheckStatus.Fail, "Cannot reach Docker Engine. Check docker info and the active context.");
 
+        if (os != "linux") return new("Docker", CheckStatus.Fail, "Select a Linux container engine.");
         return new("Docker", CheckStatus.Pass, version.Split('\n')[0]);
     }
 
@@ -127,18 +128,18 @@ public sealed class DoctorCommand : AsyncCommand
         int[] ports = [GhaylConstants.ApiHttpPort, GhaylConstants.ApiHttpsPort, GhaylConstants.AspireDashboardPort];
         var inUse = new List<int>();
 
-        TcpConnectionInformation[] connections;
+        System.Net.IPEndPoint[] listeners;
         try
         {
-            connections = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections();
+            listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
         }
         catch
         {
-            return new("Ports", CheckStatus.Pass, "Could not check (assuming available)");
+            return new("Ports", CheckStatus.Warn, "Could not inspect TCP listeners");
         }
 
         inUse.AddRange(ports.Where(port =>
-            Array.Exists(connections, c => c.LocalEndPoint.Port == port)));
+            Array.Exists(listeners, endpoint => endpoint.Port == port)));
 
         if (inUse.Count == 0)
             return new("Ports", CheckStatus.Pass, $"All available ({string.Join(", ", ports)})");

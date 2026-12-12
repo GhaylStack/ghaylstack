@@ -64,12 +64,12 @@ test.describe("i18n", () => {
     expect(headers["accept-language"]).toBe("en-US");
   });
 
-  test("apiFetch sends Accept-Language: pt-BR once the locale is Portuguese", async ({ page }) => {
-    // Boot the app in Portuguese via the ?culture querystring — the i18n detector gives
-    // querystring top priority (order: ["querystring", ...]), so the active locale is pt-BR
+  test("apiFetch sends Accept-Language: ar-OM once the locale is Arabic", async ({ page }) => {
+    // Boot the app in Arabic via the ?culture querystring — the i18n detector gives
+    // querystring top priority (order: ["querystring", ...]), so the active locale is ar-OM
     // before the first apiFetch runs. A hardcoded "en-US" in apiFetch would fail this.
 
-    // Return a profile whose locale already matches pt-BR so the topbar's sync effect does not
+    // Return a profile whose locale already matches ar-OM so the topbar's sync effect does not
     // switch the language back.
     await page.route("**/api/v1/identity/profile", async (route) => {
       if (route.request().method() !== "GET") {
@@ -83,7 +83,7 @@ test.describe("i18n", () => {
           id: "u-test-1",
           isActive: true,
           emailConfirmed: true,
-          locale: "pt-BR",
+          locale: "ar-OM",
         }),
       });
     });
@@ -92,12 +92,12 @@ test.describe("i18n", () => {
       (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "GET",
       { timeout: 10_000 },
     );
-    await page.goto("/?culture=pt-BR");
+    await page.goto("/?culture=ar-OM");
     // Read off the resolved request, not off a variable the route handler assigns:
     // waitForRequest resolves at dispatch, before the handler has run.
     const headers = (await profileReq).headers();
 
-    expect(headers["accept-language"]).toBe("pt-BR");
+    expect(headers["accept-language"]).toBe("ar-OM");
   });
 });
 
@@ -106,10 +106,24 @@ test.describe("i18n", () => {
 // language.
 test.describe("document language", () => {
   test("html[lang] follows the active locale", async ({ page }) => {
-    await page.goto("/?culture=pt-BR");
-    await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+    await page.goto("/?culture=ar-OM");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
 
     await page.goto("/?culture=en-US");
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   });
+});
+
+test("a legacy locale cannot override the supported languages or reach API headers", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("GhaylStack.admin.lng", "pt-BR"));
+  const request = page.waitForRequest(request => request.url().includes("/api/v1/identity/profile"));
+  await page.route("**/api/v1/identity/profile", route => route.fulfill({
+    json: { id: "u-test-1", isActive: true, emailConfirmed: true, locale: "pt-BR" },
+  }));
+
+  await page.goto("/?culture=pt-BR");
+  expect((await request).headers()["accept-language"]).toBe("en-US");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await page.getByRole("button", { name: /open profile menu/i }).click();
+  await expect(page.getByRole("menuitem", { name: "Português (BR)" })).toHaveCount(0);
 });

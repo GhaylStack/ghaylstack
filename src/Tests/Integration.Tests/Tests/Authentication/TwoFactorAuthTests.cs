@@ -63,13 +63,16 @@ public sealed class TwoFactorAuthTests
         enrollment.AuthenticatorUri.ShouldContain("secret=");
     }
 
-    [Fact]
-    public async Task Login_Should_Return401_When_TwoFactorEnabled_And_NoCodeProvided()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("X-FSH-App")]
+    [InlineData("X-Ghayl-App")]
+    public async Task Login_Should_Return401_When_TwoFactorEnabled_And_NoCodeProvided(string? appHeader)
     {
         var (email, password) = await CreateConfirmedUserAsync();
         await EnableTwoFactorAsync(email);
 
-        var response = await LoginAsync(email, password);
+        using var response = await LoginAsync(email, password, appHeader: appHeader);
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // Both React login pages branch on this code to show the authenticator step,
@@ -172,11 +175,16 @@ public sealed class TwoFactorAuthTests
         return client;
     }
 
-    private async Task<HttpResponseMessage> LoginAsync(string email, string password, string? twoFactorCode = null)
+    private async Task<HttpResponseMessage> LoginAsync(string email, string password, string? twoFactorCode = null, string? appHeader = null)
     {
         using var client = _factory.CreateClient();
         var request = new HttpRequestMessage(HttpMethod.Post, $"{TestConstants.IdentityBasePath}/token/issue");
         request.Headers.Add("tenant", TestConstants.RootTenantId);
+        if (appHeader is not null)
+        {
+            request.Headers.Add(appHeader, "admin");
+        }
+
         request.Content = JsonContent.Create(new { email, password, twoFactorCode });
         return await client.SendAsync(request);
     }

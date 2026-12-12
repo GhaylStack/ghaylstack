@@ -1,0 +1,65 @@
+name: Mobile native launch
+
+on:
+  pull_request:
+    paths:
+      - 'clients/mobile/**'
+      - '.github/mobile-native/**'
+      - '.github/workflows/mobile-native.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-native-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_NO_GIT_STATUS: '1'
+  MOBILE_BUNDLE_ID: com.example.ghaylstack
+  MOBILE_ANDROID_ID: com.example.ghaylstack
+
+defaults:
+  run:
+    shell: bash
+    working-directory: clients/mobile
+
+jobs:
+  ios:
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build and launch iOS Simulator app
+        run: bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh"
+
+  android:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build and launch Android Emulator app
+        run: bash "$GITHUB_WORKSPACE/.github/mobile-native/android.sh"

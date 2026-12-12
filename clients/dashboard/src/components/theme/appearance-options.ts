@@ -170,20 +170,7 @@ export const DEFAULT_CUSTOM_ACCENT: CustomAccentSpec = { h: 12, c: 1.0 };
 // ────────────────────────────────────────────────────────────────────────
 
 const LAZY_FONTS_HREF =
-  "https://fonts.googleapis.com/css2?" +
-  [
-    "family=DM+Sans:opsz,wght@9..40,100..1000",
-    "family=Geist:wght@100..900",
-    "family=IBM+Plex+Sans:wght@100;200;300;400;500;600;700",
-    "family=Inter+Tight:wght@100..900",
-    "family=Lexend:wght@100..900",
-    "family=Manrope:wght@200..800",
-    "family=Onest:wght@100..900",
-    "family=Plus+Jakarta+Sans:wght@200..800",
-    "family=Roboto+Flex:opsz,wght@8..144,100..1000",
-    "family=Sora:wght@100..800",
-    "display=swap",
-  ].join("&");
+  "/fonts/appearance-fonts.css";
 
 const LAZY_FONTS_LINK_ID = "ghayl-lazy-fonts";
 

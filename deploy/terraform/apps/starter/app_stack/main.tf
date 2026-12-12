@@ -709,7 +709,7 @@ module "migrator" {
       # Generic-host migrator selects its env from DOTNET_ENVIRONMENT, not ASPNETCORE_ENVIRONMENT.
       DOTNET_ENVIRONMENT                  = local.aspnetcore_environment
       DatabaseOptions__Provider           = "POSTGRESQL"
-      DatabaseOptions__MigrationsAssembly = "FSH.Starter.Migrations.PostgreSQL"
+      DatabaseOptions__MigrationsAssembly = "GhaylStack.Migrations.PostgreSQL"
       HangfireOptions__Username           = var.hangfire_username
     },
     # Plain connection string only when NOT using a managed (Secrets Manager)

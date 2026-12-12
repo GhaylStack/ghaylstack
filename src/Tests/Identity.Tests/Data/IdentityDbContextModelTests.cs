@@ -37,6 +37,42 @@ public class IdentityDbContextModelTests
         return new IdentityDbContext(accessor, options, settings, environment);
     }
 
+    [Theory]
+    [InlineData(typeof(FshUser), "Users", "Id")]
+    [InlineData(typeof(FshRole), "Roles", "Id")]
+    [InlineData(typeof(FshRoleClaim), "RoleClaims", "Id")]
+    [InlineData(typeof(GroupRole), "GroupRoles", "GroupId,RoleId")]
+    [InlineData(typeof(UserGroup), "UserGroups", "UserId,GroupId")]
+    public void Existing_Identity_Rows_Keep_Their_Relational_Mapping(Type type, string table, string key)
+    {
+        using var context = CreateContext();
+        var entity = context.Model.FindEntityType(type);
+        entity.ShouldNotBeNull();
+        entity.GetSchema().ShouldBe("identity");
+        entity.GetTableName().ShouldBe(table);
+        entity.FindDiscriminatorProperty().ShouldBeNull();
+        entity.FindProperty("TenantId").ShouldNotBeNull();
+        var primaryKey = entity.FindPrimaryKey();
+        primaryKey.ShouldNotBeNull();
+        string.Join(',', primaryKey.Properties.Select(p => p.Name)).ShouldBe(key);
+    }
+
+    [Fact]
+    public void Group_Roles_And_Unique_Grants_Still_Reference_The_Same_Role()
+    {
+        using var context = CreateContext();
+        var role = context.Model.FindEntityType(typeof(FshRole))!;
+        var membership = context.Model.FindEntityType(typeof(GroupRole))!;
+        membership.FindNavigation(nameof(GroupRole.Role))!.TargetEntityType.ShouldBeSameAs(role);
+
+        var claims = context.Model.FindEntityType(typeof(FshRoleClaim))!;
+        claims.GetForeignKeys().ShouldContain(fk => fk.PrincipalEntityType == role);
+        var grant = claims.GetIndexes().Single(index =>
+            index.GetDatabaseName() == "IX_RoleClaims_RoleId_ClaimType_ClaimValue");
+        grant.IsUnique.ShouldBeTrue();
+        grant.Properties.Select(p => p.Name).ShouldBe(new[] { "RoleId", "ClaimType", "ClaimValue" });
+    }
+
     // User.Locale holds a BCP-47 tag, which is short and bounded. Unbounded `text`
     // invites arbitrary input at the storage layer for a value the write boundary
     // already restricts to SupportedCultures.Tags. 10 covers the longest form the

@@ -8,7 +8,7 @@ async function configure(page: import("@playwright/test").Page) {
   }));
 }
 
-for (const locale of ["ar-OM", "en-US", "pt-BR"] as const) {
+for (const locale of ["ar-OM", "en-US"] as const) {
   test(`${locale}: centered login uses the shared type scale without a language picker`, async ({ page }) => {
     await configure(page);
     await page.setViewportSize({ width: 1440, height: 720 });
@@ -57,3 +57,52 @@ test("Arabic login remains accessible on a short phone viewport", async ({ page 
   await expect(submit).toBeInViewport();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(2);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`English login text meets AA contrast in the ${theme} theme`, async ({ page }) => {
+    await configure(page);
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/login?culture=en-US");
+    await page.locator("#tenant").fill("example");
+    await page.locator("#email").fill("sample@example.invalid");
+    await page.locator("#password").fill("example");
+    const submit = page.locator('form button[type="submit"]');
+    await expect(submit).toBeEnabled();
+    expect(await page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(theme === "dark");
+
+    for (const selector of [
+      ".ghayl-auth-brand-caption", ".ghayl-auth-build-label", ".ghayl-auth-demo button", 'form button[type="submit"]',
+    ]) {
+      const label = page.locator(selector);
+      await expect(label).toBeVisible();
+      // Canvas resolves OKLCH and alpha over the stacked solid surfaces.
+      // Decorative gradients still need visual review.
+      const contrast = await label.evaluate(el => {
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        function paint(color: string) {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+        }
+        function luminance() {
+          const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, value => {
+            const c = value / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const layers: string[] = [];
+        for (let node: Element | null = el; node; node = node.parentElement) {
+          layers.unshift(getComputedStyle(node).backgroundColor);
+        }
+        paint("white");
+        layers.forEach(paint);
+        const bg = luminance();
+        paint(getComputedStyle(el).color);
+        const fg = luminance();
+        return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+      });
+      expect(contrast, selector).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}

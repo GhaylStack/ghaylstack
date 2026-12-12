@@ -17,10 +17,15 @@ if not re.fullmatch(r"[A-Za-z][\w.]+", package):
 
 
 def shell(*args):
-    result = subprocess.run(
-        ["adb", "-s", serial, "shell", " ".join(shlex.quote(arg) for arg in args)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=30,
-    )
+    command = " ".join(shlex.quote(arg) for arg in args) + "\n"
+    try:
+        result = subprocess.run(
+            ["adb", "-s", serial, "shell", "-T", "sh", "-s"],
+            input=command.encode("utf-8"),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        raise TimeoutError("Android shell operation timed out") from None
     if result.returncode:
         raise RuntimeError("Android shell operation failed")
     return result.stdout.decode("utf-8", "replace")
@@ -56,23 +61,34 @@ def field(label, value):
     shell("input", "keyevent", "4")
 
 
-field("Organization", os.environ["MOBILE_FIXTURE_TENANT"])
-field("Email", os.environ["MOBILE_FIXTURE_EMAIL"])
-field("Password", os.environ["MOBILE_FIXTURE_PASSWORD"])
-tap("Sign in")
-control("Workspace")
-tap("Account")
-tap("Dark")
-tap("العربية")
-control("المظهر")
-tap("Português")
-control("Aparência")
-tap("English")
-tap("Light")
-shell("input", "keyevent", "3")
-shell("monkey", "-p", package, "1")
-control("Appearance")
-tap("Switch organization", scroll=True)
-control("Organization", "EditText")
-shell("rm", "-f", "/sdcard/mobile-acceptance.xml")
-print("PASS Android sign-in, preferences, foreground restore and tenant switch")
+def main():
+    completed = False
+    try:
+        field("Organization", os.environ["MOBILE_FIXTURE_TENANT"])
+        field("Email", os.environ["MOBILE_FIXTURE_EMAIL"])
+        field("Password", os.environ["MOBILE_FIXTURE_PASSWORD"])
+        tap("Sign in")
+        control("Workspace")
+        tap("Account")
+        tap("Dark")
+        tap("العربية")
+        control("المظهر")
+        tap("English")
+        tap("Light")
+        shell("input", "keyevent", "3")
+        shell("monkey", "-p", package, "1")
+        control("Appearance")
+        tap("Switch organization", scroll=True)
+        control("Organization", "EditText")
+        completed = True
+    finally:
+        try:
+            shell("rm", "-f", "/sdcard/mobile-acceptance.xml")
+        except (OSError, RuntimeError):
+            if completed:
+                raise
+    print("PASS Android sign-in, preferences, foreground restore and tenant switch")
+
+
+if __name__ == "__main__":
+    main()

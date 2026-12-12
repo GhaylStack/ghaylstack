@@ -9,7 +9,7 @@ import { installShellMocks } from "../helpers/shell-mocks";
 // different origin than admin and therefore cannot read admin's persisted
 // language (`GhaylStack.admin.lng`). Before the `locale` handoff parameter existed, the API culture
 // fell through to the dashboard's own browser detection: the operator picked
-// Português in admin, then read English error details here.
+// Arabic in admin, then read English error details here.
 //
 // The Accept-Language assertions are the real regression pin — apiFetch derives
 // that header from i18n.language, so it is the observable consequence of the fix
@@ -43,26 +43,10 @@ function handoffUrl(locale?: string): string {
   return `/#impersonate?${params.toString()}`;
 }
 
-/**
- * The SignalR client builds its own HTTP requests instead of going through
- * apiFetch, so `Accept-Language` on the hub negotiate is whatever the browser
- * sends, never the app's active locale. That is a general gap — it applies to
- * every session, not just impersonation — and is out of scope for this fix, so
- * it is named here rather than filtered away silently. Any OTHER path that stops
- * carrying the locale will fail the assertion below and force a decision.
- */
-const NON_APIFETCH_PATHS = ["/api/v1/realtime/hub/negotiate"];
-
 test.describe("impersonation handoff locale", () => {
-  // Records Accept-Language per request path for every API call the shell makes.
-  let observed: Array<{ path: string; header: string | null }>;
-
-  const apiFetchLocales = () =>
-    new Set(
-      observed
-        .filter((r) => !NON_APIFETCH_PATHS.includes(r.path))
-        .map((r) => r.header ?? "<none>"),
-    );
+  // Include direct requests such as SignalR negotiation alongside apiFetch.
+  let observed: Array<string | null>;
+  const observedLocales = () => new Set(observed);
 
   test.beforeEach(async ({ page }) => {
     observed = [];
@@ -70,27 +54,24 @@ test.describe("impersonation handoff locale", () => {
     // Registered AFTER the shell mocks so it runs FIRST (Playwright matches handlers
     // last-registered-first), then hands the request down via fallback().
     await page.route("**/api/v1/**", async (route) => {
-      observed.push({
-        path: new URL(route.request().url()).pathname,
-        header: await route.request().headerValue("Accept-Language"),
-      });
+      observed.push(await route.request().headerValue("Accept-Language"));
       await route.fallback();
     });
   });
 
   test("adopts the operator's locale for the UI and for Accept-Language", async ({ page }) => {
-    await page.goto(handoffUrl("pt-BR"));
+    await page.goto(handoffUrl("ar-OM"));
 
     // The shell rendered from the hash-installed token (no seeded session here) in
     // the operator's language: the button's own aria-label (common:profileMenu.open)
-    // is already Portuguese, so the English name must not resolve at all.
+    // is already Arabic, so the English name must not resolve at all.
     await expect(page.getByRole("button", { name: /open profile menu/i })).toHaveCount(0);
-    await page.getByRole("button", { name: "Abrir menu do perfil" }).click();
-    await expect(page.getByText("Idioma", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "فتح قائمة الملف الشخصي" }).click();
+    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
 
     // The API side of the same fix: the culture the backend negotiates from.
     await expect.poll(() => observed.length).toBeGreaterThan(0);
-    expect(apiFetchLocales()).toEqual(new Set(["pt-BR"]));
+    expect(observedLocales()).toEqual(new Set(["ar-OM"]));
 
     // The secret never survives in the URL bar.
     expect(page.url()).not.toContain("#impersonate");
@@ -98,13 +79,13 @@ test.describe("impersonation handoff locale", () => {
   });
 
   test("ignores an unsupported locale instead of forcing it", async ({ page }) => {
-    await page.goto(handoffUrl("xx-YY"));
+    await page.goto(handoffUrl("pt-BR"));
 
     await page.getByRole("button", { name: /open profile menu/i }).click();
     await expect(page.getByText("Language", { exact: true })).toBeVisible();
 
     await expect.poll(() => observed.length).toBeGreaterThan(0);
-    expect(apiFetchLocales()).toEqual(new Set(["en-US"]));
+    expect(observedLocales()).toEqual(new Set(["en-US"]));
   });
 
   test("still completes the handoff when no locale is carried", async ({ page }) => {
@@ -114,6 +95,6 @@ test.describe("impersonation handoff locale", () => {
     await expect(page.getByText("Language", { exact: true })).toBeVisible();
 
     await expect.poll(() => observed.length).toBeGreaterThan(0);
-    expect(apiFetchLocales()).toEqual(new Set(["en-US"]));
+    expect(observedLocales()).toEqual(new Set(["en-US"]));
   });
 });

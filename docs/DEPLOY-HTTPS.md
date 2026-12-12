@@ -8,10 +8,10 @@ Create working DNS **A** records, plus **AAAA only if IPv6 really works**, point
 
 | Service | Example | In `deploy/docker/.env` |
 | --- | --- | --- |
-| API | api.example.com | `GHAYL_API_DOMAIN=api.example.com`, `FSH_API_URL=https://api.example.com` |
-| Admin | admin.example.com | `GHAYL_ADMIN_DOMAIN=admin.example.com`, `FSH_ADMIN_URL=https://admin.example.com` |
-| Dashboard | app.example.com | `GHAYL_DASHBOARD_DOMAIN=app.example.com`, `FSH_DASHBOARD_URL=https://app.example.com` |
-| S3 | s3.example.com | `GHAYL_S3_DOMAIN=s3.example.com`, `FSH_S3_PUBLIC_URL=https://s3.example.com` |
+| API | api.example.com | `GHAYL_API_DOMAIN=api.example.com`, `GHAYL_API_URL=https://api.example.com` |
+| Admin | admin.example.com | `GHAYL_ADMIN_DOMAIN=admin.example.com`, `GHAYL_ADMIN_URL=https://admin.example.com` |
+| Dashboard | app.example.com | `GHAYL_DASHBOARD_DOMAIN=app.example.com`, `GHAYL_DASHBOARD_URL=https://app.example.com` |
+| S3 | s3.example.com | `GHAYL_S3_DOMAIN=s3.example.com`, `GHAYL_S3_PUBLIC_URL=https://s3.example.com` |
 
 Enter **real** domain names, not examples. HTTPS URL variables include the scheme; the GHAYL_DOMAIN variables contain host names only. Caddy obtains/renews public certificates automatically and redirects HTTP to HTTPS. <https://caddyserver.com/docs/automatic-https>
 
@@ -45,7 +45,7 @@ The HTTPS overlay creates a dedicated `edge` Docker network (default `172.30.241
 
 If the bridge overlaps with existing networks, change **both** `GHAYL_EDGE_SUBNET` and `GHAYL_PROXY_IP` to a non-conflicting subnet/IP. Never trust `0.0.0.0/0` or enable unrestricted forwarded headers.
 
-The overlay restricts API `AllowedHosts` to the actual API domain. The base Compose already applies `FSH_ADMIN_URL` and `FSH_DASHBOARD_URL` to API `CorsOptions__AllowedOrigins`, `FrontendOptions` and RustFS CORS. Do not allow wildcard CORS in authenticated production systems. Caddy preserves the HTTP `Host` header to the RustFS backend (no host rewrite) so SigV4 presigned S3 URLs remain valid.
+The overlay restricts API `AllowedHosts` to the actual API domain. The base Compose already applies `GHAYL_ADMIN_URL` and `GHAYL_DASHBOARD_URL` to API `CorsOptions__AllowedOrigins`, `FrontendOptions` and RustFS CORS. Do not allow wildcard CORS in authenticated production systems. Caddy preserves the HTTP `Host` header to the RustFS backend (no host rewrite) so SigV4 presigned S3 URLs remain valid.
 
 ## End-to-end checks | اختبارات القبول
 

@@ -2,6 +2,7 @@ using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
+using GhaylStack.Framework.Storage;
 using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Domain;
@@ -23,6 +24,17 @@ namespace Identity.Tests.Services;
 public sealed class ProfileImageStorageSafetyTests
 {
     private const string OwnUpload = "uploads/fshuser/0123456789abcdef0123456789abcdef_me.png";
+
+    [Fact]
+    public void Avatar_Keys_Remain_Compatible_With_Stored_Local_And_Public_Urls()
+    {
+        var key = StorageUploadKeys.NewKey<FshUser>("me.png");
+        key.ShouldStartWith("uploads/fshuser/");
+        StorageUploadKeys.IsUploadOf<FshUser>(key).ShouldBeTrue();
+        StorageUploadKeys.IsUploadOf<FshUser>(OwnUpload).ShouldBeTrue();
+        StorageUploadKeys.IsUploadOf<FshUser>($"https://cdn.example.com/public/{OwnUpload}").ShouldBeTrue();
+        StorageUploadKeys.IsUploadOf<FshUser>("uploads/other/0123456789abcdef0123456789abcdef_me.png").ShouldBeFalse();
+    }
 
     private readonly UserManager<FshUser> _userManager;
     private readonly SignInManager<FshUser> _signInManager;
