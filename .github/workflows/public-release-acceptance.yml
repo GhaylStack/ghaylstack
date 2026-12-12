@@ -1,0 +1,49 @@
+name: Verify public GitHub release
+on:
+  push:
+    branches: [r3/public-1.1.0-verification]
+permissions:
+  contents: read
+jobs:
+  consumer:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      RELEASE_SHA: f9c552ffd44e75c12d00747af4a31c101bb4f512
+      ASPIRE_CONTAINER_RUNTIME: docker
+      GHAYL_NO_UPDATE_CHECK: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_PROCESSOR_COUNT: '3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f9c552ffd44e75c12d00747af4a31c101bb4f512
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Download and verify actual public packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(docker info --format '{{.KernelVersion}}')" = "$(uname -r)"
+          mkdir "$RUNNER_TEMP/release-feed"
+          cd "$RUNNER_TEMP/release-feed"
+          base=https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0
+          for n in SHA256SUMS.txt GhaylStack.CLI.1.1.0.nupkg GhaylStack.NET.StarterKit.1.1.0.nupkg; do
+            curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' "$base/$n" --output "$n"
+          done
+          echo "8b723a40b0f88f56cecc0a3fa7cc56ced87b96ace05a9471ccaaf557ad206cd5  SHA256SUMS.txt" | sha256sum --strict --check -
+          echo "2733f89af0463f9cc82f7f36638fc67edcaa152cc03e2b1e38a3b2598871f47b  GhaylStack.CLI.1.1.0.nupkg" | sha256sum --strict --check -
+          echo "cb504c84f4fddef1cab86f313f6ef2a2eb82c8c923766cc886cb002933a66f99  GhaylStack.NET.StarterKit.1.1.0.nupkg" | sha256sum --strict --check -
+          sha256sum --strict --check SHA256SUMS.txt
+      - name: Install, generate, start both portals, sign in and restore
+        run: python3 -u .github/scripts/native_linux.py "$RUNNER_TEMP/release-feed" "$RELEASE_SHA"
