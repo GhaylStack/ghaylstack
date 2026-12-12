@@ -182,14 +182,20 @@ public sealed class PinMessageTests
     [Fact]
     public async Task PinMessage_Should_Broadcast_ChatMessagePinned_On_Channel_Group()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var adminClient = host.CreateClient();
+        adminClient.BaseAddress!.IsLoopback.ShouldBeTrue();
+        var token = await _auth.GetRootAdminTokenAsync();
+        adminClient.DefaultRequestHeaders.Authorization = new("Bearer", token.AccessToken);
+        adminClient.DefaultRequestHeaders.Add("tenant", TestConstants.RootTenantId);
         var (bob, bobToken, _) = await RegisterUserAsync(adminClient, "bob");
 
         var channelId = await CreateChannelAsync(adminClient, Unique("PinHub"));
         await AddMemberAsync(adminClient, channelId, bob.Id);
         var messageId = await SendMessageAsync(adminClient, channelId, "broadcast on pin");
 
-        await using var bobHub = await ConnectHubAsync(bobToken);
+        await using var bobHub = await ConnectHubAsync(adminClient.BaseAddress, bobToken);
         using var inbox = new EventInbox<MessageDto>(bobHub, "ChatMessagePinned");
 
         using var pin = await adminClient.PostAsync($"{ChatBasePath}/messages/{messageId}/pin", null);
@@ -204,15 +210,22 @@ public sealed class PinMessageTests
     [Fact]
     public async Task UnpinMessage_Should_Broadcast_ChatMessageUnpinned_On_Channel_Group()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var host = _factory.WithWebHostBuilder(_ => { });
+        host.UseKestrel(0);
+        using var adminClient = host.CreateClient();
+        adminClient.BaseAddress!.IsLoopback.ShouldBeTrue();
+        var token = await _auth.GetRootAdminTokenAsync();
+        adminClient.DefaultRequestHeaders.Authorization = new("Bearer", token.AccessToken);
+        adminClient.DefaultRequestHeaders.Add("tenant", TestConstants.RootTenantId);
         var (carol, carolToken, _) = await RegisterUserAsync(adminClient, "carol");
 
         var channelId = await CreateChannelAsync(adminClient, Unique("UnpinHub"));
         await AddMemberAsync(adminClient, channelId, carol.Id);
         var messageId = await SendMessageAsync(adminClient, channelId, "broadcast on unpin");
-        await adminClient.PostAsync($"{ChatBasePath}/messages/{messageId}/pin", null);
+        using var pin = await adminClient.PostAsync($"{ChatBasePath}/messages/{messageId}/pin", null);
+        pin.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        await using var carolHub = await ConnectHubAsync(carolToken);
+        await using var carolHub = await ConnectHubAsync(adminClient.BaseAddress, carolToken);
         using var inbox = new EventInbox<MessageDto>(carolHub, "ChatMessageUnpinned");
 
         using var unpin = await adminClient.DeleteAsync($"{ChatBasePath}/messages/{messageId}/pin");
@@ -227,16 +240,16 @@ public sealed class PinMessageTests
 
     private static string Unique(string prefix) => $"pin-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
 
-    private async Task<HubConnection> ConnectHubAsync(string accessToken)
+    // TestServer can stall when the client cancels its pending long poll after a
+    // broadcast. Run the mutation and subscriber on the same loopback Kestrel host.
+    private static async Task<HubConnection> ConnectHubAsync(Uri origin, string accessToken)
     {
         var connection = new HubConnectionBuilder()
             .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
+                new Uri(origin, HubPath),
                 options =>
                 {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
+                    options.AccessTokenProvider = () => Task.FromResult<string?>(accessToken);
                     options.Transports = HttpTransportType.LongPolling;
                     options.Headers["tenant"] = TestConstants.RootTenantId;
                 })
