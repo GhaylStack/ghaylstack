@@ -1,0 +1,71 @@
+name: Integration stall diagnosis
+on:
+  push:
+    branches: [r3/integration-diagnostics]
+permissions:
+  contents: read
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_NOLOGO: true
+jobs:
+  diagnosis:
+    if: github.event.repository.private == false && github.repository == 'GhaylStack/ghaylstack'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: f46ca14700a1e87a8edc99824a01825b878041b1
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore src/GhaylStack.slnx
+
+      # Integration tests build a host with WebApplicationFactory + Testcontainers.
+      # Middleware tests live in a separate assembly (own process) because a 2nd
+      # production-middleware host resets the static ModuleLoader.
+      - name: Prepare Chromium for integration PDF tests
+        run: |
+          dotnet build src/Tests/Integration.Tests -c Release --no-restore
+          pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+
+      - name: Enable the Chromium sandbox on hosted Ubuntu
+        run: bash .github/scripts/pdf-browser.sh
+
+      - name: Run integration tests with coverage
+        run: |
+          set -eo pipefail
+          for suite in Integration.Tests Integration.Middleware.Tests; do
+            dotnet test "src/Tests/$suite" -c Release \
+              --collect:"XPlat Code Coverage" --settings coverage.runsettings \
+              --results-directory ./TestResults --logger "trx;LogFileName=$suite.trx" \
+              --blame-hang-timeout 150s --blame-hang-dump-type none \
+              --logger "console;verbosity=normal" 2>&1 | \
+              grep --line-buffered -oE '^ *([PF]assed|Failed|Skipped) [A-Za-z0-9_.+]+|^Total tests: [0-9]+|^Test Run [A-Za-z]+'
+          done
+
+      - name: Report incomplete test names only
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import re,xml.etree.ElementTree as ET
+          from pathlib import Path
+          for path in Path("TestResults").rglob("Sequence*.xml"):
+              for test in ET.parse(path).iter():
+                  if test.attrib.get("Completed","").lower()=="false":
+                      print(re.sub(r"[^a-zA-Z0-9_.+]","",test.attrib["Name"].split("(")[0]))
+          PY
