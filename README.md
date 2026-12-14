@@ -1,15 +1,15 @@
 <p align="center">
-  <a href="https://ghaylstack.github.io/demo/?lang=en"><strong>Try a sample request →</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>Download source ZIP · v1.1.0</strong></a> &nbsp;·&nbsp;
-  <a href="#run-locally"><strong>Run locally</strong></a>
-</p>
-
-<p align="center">
   <a href="https://ghaylstack.github.io/?lang=en"><img src="branding/showcase/cover.svg" width="100%" alt="GhaylStack — Open source. Built for enterprise."></a>
 </p>
 
 <p align="center"><strong>Build enterprise apps on .NET 11.</strong><br>
 Give each organization its own workspace. Route requests by department, delegate approvals and track service deadlines in English and Arabic. GhaylStack is free and open source.</p>
+
+<p align="center">
+  <a href="https://ghaylstack.github.io/demo/?lang=en"><strong>Try the interactive demo →</strong></a> ·
+  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>Download source ZIP · v1.1.0</strong></a> ·
+  <a href="#run-locally"><strong>Run locally →</strong></a>
+</p>
 
 <p align="center">
   <a href="https://ghaylstack.github.io/start/?lang=en">Watch setup in one minute</a> ·
