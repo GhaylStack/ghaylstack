@@ -41,7 +41,7 @@ Choose a sample service in the [catalog](https://ghaylstack.github.io/demo/?lang
 
 | Capability | Included foundation |
 | --- | --- |
-| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes |
+| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes. [Review upcoming membership and grant expirations](docs/ASSIGNMENT-REVIEW.md). |
 | Service delivery | Approval workflows, dated delegation, tickets, SLA targets, escalation and reports |
 | Collaboration | Chat, notifications and file management |
 | Business and integrations | Catalog, billing, webhooks and audit history |
