@@ -86,7 +86,9 @@ With no arguments, `dotnet new uninstall` lists installed templates. Check that 
 
 ### 3. Create and run the project
 
-Run these commands from the parent directory. The dry run previews which project the CLI will start.
+Run these commands from the parent directory. Use `g new MyCompany --dry-run` to preview creation without writing files. The separate `g run MyCompany --dry-run` checks which existing project will start.
+
+When building the CLI from this branch, the creation preview also shows Expo, web dependency installation and Git initialization. Try `g new MyCompany --mobile --skip-install --dry-run` and check the output directory before removing `--dry-run`. Mobile dependencies need their own installation in `clients/mobile`. Choose a new or empty directory with `--output` if the destination is occupied.
 
 ~~~powershell
 g new MyCompany
