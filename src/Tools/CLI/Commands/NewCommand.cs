@@ -80,10 +80,14 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         try
         {
             output = Path.GetFullPath(settings.Output ?? name);
-            if (File.Exists(output) ||
+            bool isFile = File.Exists(output);
+            if (isFile ||
                 (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any()))
             {
-                AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Destination '{output.EscapeMarkup()}' is a file or a non-empty directory.[/]");
+                string warning = isFile
+                    ? $"A file already exists at '{output.EscapeMarkup()}'."
+                    : $"Directory '{output.EscapeMarkup()}' already exists and is not empty.";
+                AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]{warning}[/]");
                 AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Choose a new directory with --output.[/]");
                 return 1;
             }

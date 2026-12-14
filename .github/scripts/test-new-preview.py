@@ -38,8 +38,8 @@ with TemporaryDirectory() as directory:
     assert not list(dest.iterdir())
     item = dest / "keep.txt"
     item.write_text("unchanged", encoding="utf-8")
-    assert "--output" in preview(root, ok=False)
-    assert "--output" in preview(root, "-o", str(item), ok=False)
+    assert "not empty" in preview(root, ok=False)
+    assert "file already exists" in preview(root, "-o", str(item), ok=False)
     assert item.read_text(encoding="utf-8") == "unchanged"
     assert list(dest.iterdir()) == [item]
 print("Project preview variants and destination checks passed.")
