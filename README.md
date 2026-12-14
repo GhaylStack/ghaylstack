@@ -7,7 +7,8 @@ Give each organization its own workspace. Route requests by department, delegate
 
 <p align="center">
   <a href="https://ghaylstack.github.io/demo/?lang=en"><strong>Try the interactive demo →</strong></a> ·
-  <a href="https://ghaylstack.github.io/docs/en/quickstart/"><strong>Run locally →</strong></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>Download source ZIP · v1.1.0</strong></a> ·
+  <a href="#run-locally"><strong>Run locally →</strong></a>
 </p>
 
 <p align="center">
@@ -41,7 +42,7 @@ Choose a sample service in the [catalog](https://ghaylstack.github.io/demo/?lang
 
 | Capability | Included foundation |
 | --- | --- |
-| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes |
+| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes. [Review upcoming membership and grant expirations](docs/ASSIGNMENT-REVIEW.md). |
 | Service delivery | Approval workflows, dated delegation, tickets, SLA targets, escalation and reports |
 | Collaboration | Chat, notifications and file management |
 | Business and integrations | Catalog, billing, webhooks and audit history |
@@ -63,11 +64,15 @@ Both web applications use the ASP.NET Core 11 API with tenant isolation and perm
 
 [Trace a request through the architecture](https://ghaylstack.github.io/?lang=en#architecture)
 
+<a id="run-locally"></a>
+
 ## Get started · v1.1.0
 
 ### 1. Prepare your workspace
 
 On Windows, install the .NET 11 SDK, PowerShell, Node.js 22.13+ with npm and a Docker engine running Linux containers. Start Docker before launching the project. See [prerequisites](https://ghaylstack.github.io/docs/en/prerequisites/) for supported configurations and [upgrade notes](RELEASE-NOTES-v1.1.0.md) for existing projects. Back up persistent data and keys before upgrading.
+
+**Already downloaded the ZIP?** Compare its SHA-256 with [the asset checksums](https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ASSET-SHA256SUMS.txt). Extract the source, open PowerShell in the folder containing `run-local.cmd` and run `.\run-local.cmd`. See the [Windows launcher guide](docs/WINDOWS-LOCAL.md). For a new project with your own name, continue with step 2.
 
 ### 2. Install the tools
 
@@ -86,7 +91,9 @@ With no arguments, `dotnet new uninstall` lists installed templates. Check that 
 
 ### 3. Create and run the project
 
-Run these commands from the parent directory. The dry run previews which project the CLI will start.
+Run these commands from the parent directory. Use `g new MyCompany --dry-run` to preview creation without writing files. The separate `g run MyCompany --dry-run` checks which existing project will start.
+
+When building the CLI from this branch, the creation preview also shows Expo, web dependency installation and Git initialization. Try `g new MyCompany --mobile --skip-install --dry-run` and check the output directory before removing `--dry-run`. Mobile dependencies need their own installation in `clients/mobile`. Choose a new or empty directory with `--output` if the destination is occupied.
 
 ~~~powershell
 g new MyCompany
