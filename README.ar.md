@@ -30,7 +30,16 @@
 
 ## استكشف غَيْل
 
-[![لوحة المؤسسة في غَيْل باللغة العربية](branding/showcase/dash-ar.webp)](branding/showcase/dash-ar.webp)
+<p align="center">
+  <a href="https://ghaylstack.github.io/?lang=ar#tour">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/dashboard-ar-dark.png">
+      <img src="branding/showcase/dashboard-ar-light.png" width="100%" alt="لوحة المؤسسة في غَيْل باللغة العربية">
+    </picture>
+  </a>
+</p>
+
+لقطة من لوحة المؤسسة ببيانات توضيحية. [المظهر الفاتح](branding/showcase/dashboard-ar-light.png) · [المظهر الداكن](branding/showcase/dashboard-ar-dark.png)
 
 <p align="center"><a href="branding/showcase/operator-ar.webp">لوحة الإدارة بالعربية</a> · <a href="branding/showcase/brand-light.webp">المظهر الفاتح</a> · <a href="branding/showcase/brand-dark.webp">المظهر الداكن</a> · <a href="branding/showcase/android.gif">تسجيل محاكي Android</a></p>
 

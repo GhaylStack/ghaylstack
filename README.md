@@ -28,7 +28,16 @@ Give each organization its own workspace. Route requests by department, delegate
 
 ## Explore GhaylStack
 
-[![GhaylStack organization dashboard in English](branding/showcase/dash-en.webp)](branding/showcase/dash-en.webp)
+<p align="center">
+  <a href="https://ghaylstack.github.io/?lang=en#tour">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/dashboard-en-dark.png">
+      <img src="branding/showcase/dashboard-en-light.png" width="100%" alt="GhaylStack organization dashboard in English">
+    </picture>
+  </a>
+</p>
+
+Dashboard capture with sample records. [Light theme](branding/showcase/dashboard-en-light.png) · [Dark theme](branding/showcase/dashboard-en-dark.png)
 
 <p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/operator-ar.webp">Arabic admin preview</a> · <a href="branding/showcase/android.gif">Android emulator recording</a></p>
 
