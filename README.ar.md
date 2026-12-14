@@ -1,14 +1,15 @@
+<p align="center" dir="rtl">
+  <a href="https://ghaylstack.github.io/demo/?lang=ar"><strong>جرّب تقديم طلب ←</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>تنزيل المصدر <bdi>ZIP · v1.1.0</bdi></strong></a> &nbsp;·&nbsp;
+  <a href="#run-locally"><strong>التشغيل المحلي</strong></a>
+</p>
+
 <p align="center">
   <a href="https://ghaylstack.github.io/?lang=ar"><img src="branding/showcase/cover-ar.svg" width="100%" alt="غَيْل — منصة مفتوحة المصدر لبناء تطبيقات المؤسسات"></a>
 </p>
 
 <p align="center" dir="rtl"><strong>ابنِ تطبيقات مؤسسية باستخدام ‎.NET 11.</strong><br>
 امنح كل مؤسسة مساحة عمل مستقلة. وجّه الطلبات حسب القسم، وفوّض الموافقات، وتابع مهل الخدمة بالعربية والإنجليزية. غَيْل منصة مجانية ومفتوحة المصدر.</p>
-
-<p align="center" dir="rtl">
-  <a href="https://ghaylstack.github.io/demo/?lang=ar"><strong>جرّب غَيْل الآن ←</strong></a> ·
-  <a href="https://ghaylstack.github.io/docs/ar/quickstart/"><strong>شغّل غَيْل محليًا ←</strong></a>
-</p>
 
 <p align="center" dir="rtl">
   <a href="https://ghaylstack.github.io/start/?lang=ar">شاهد شرح التشغيل في دقيقة</a> ·
@@ -65,11 +66,15 @@
 
 [تتبّع الطلب عبر مكوّنات النظام](https://ghaylstack.github.io/?lang=ar#architecture)
 
+<a id="run-locally"></a>
+
 ## ابدأ مشروعك · الإصدار 1.1.0
 
 ### 1. جهّز بيئة العمل
 
 على ويندوز، ثبّت ‎.NET 11 SDK وPowerShell وNode.js بإصدار 22.13 أو أحدث مع npm، وجهّز محرك Docker لتشغيل حاويات Linux. شغّل Docker قبل بدء المشروع. راجع [متطلبات التشغيل](https://ghaylstack.github.io/docs/ar/prerequisites/). إذا كنت تحدّث مشروعًا قائمًا، فانسخ البيانات والمفاتيح احتياطيًا واتبع [خطوات الترقية](RELEASE-NOTES-v1.1.0.md).
+
+**هل نزّلت ملف ZIP؟** قارن بصمة SHA-256 مع [بصمات ملفات الإصدار](https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ASSET-SHA256SUMS.txt). فكّ الضغط وافتح PowerShell في المجلد الذي يحتوي على `run-local.cmd` وشغّل `.\run-local.cmd`. راجع [دليل التشغيل على ويندوز](docs/WINDOWS-LOCAL.md). لإنشاء مشروع جديد باسم تختاره، تابع إلى الخطوة الثانية.
 
 ### 2. ثبّت الأداة والقالب
 
