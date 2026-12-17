@@ -39,7 +39,7 @@ public sealed class StaleProfileLocalizationTests
             Substitute.For<ILogger<SignInManager<GhaylUser>>>(),
             Substitute.For<IAuthenticationSchemeProvider>(),
             Substitute.For<IUserConfirmation<GhaylUser>>());
-        var user = new GhaylUser { Id = "u1", Email = "u@codefi.com.br", UserName = "u", ConcurrencyStamp = "current" };
+        var user = new GhaylUser { Id = "u1", Email = "u@example.test", UserName = "u", ConcurrencyStamp = "current" };
         userManager.FindByIdAsync("u1").Returns(user);
         var sut = new UserProfileService(
             userManager,
