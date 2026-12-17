@@ -6,8 +6,10 @@ using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation.EndImpersonation;
 using GhaylStack.Modules.Identity.Localization;
+using GhaylStack.Modules.Identity.Services;
 using Mediator;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 
@@ -17,7 +19,7 @@ public sealed class EndImpersonationCommandHandler
     : ICommandHandler<EndImpersonationCommand, TokenResponse>
 {
     private readonly IIdentityService _identityService;
-    private readonly ITokenService _tokenService;
+    private readonly IServiceProvider _services;
     private readonly ISecurityAudit _securityAudit;
     private readonly ICurrentUser _currentUser;
     private readonly IRequestContext _requestContext;
@@ -26,7 +28,7 @@ public sealed class EndImpersonationCommandHandler
 
     public EndImpersonationCommandHandler(
         IIdentityService identityService,
-        ITokenService tokenService,
+        IServiceProvider services,
         ISecurityAudit securityAudit,
         ICurrentUser currentUser,
         IRequestContext requestContext,
@@ -34,7 +36,7 @@ public sealed class EndImpersonationCommandHandler
         ILogger<EndImpersonationCommandHandler> logger)
     {
         _identityService = identityService;
-        _tokenService = tokenService;
+        _services = services;
         _securityAudit = securityAudit;
         _currentUser = currentUser;
         _requestContext = requestContext;
@@ -101,8 +103,11 @@ public sealed class EndImpersonationCommandHandler
 
         var (subject, actorClaims) = actorClaimsResult.Value;
 
-        var token = await _tokenService.IssueAsync(subject, actorClaims, actorTenantId, cancellationToken);
-        await _identityService.StoreRefreshTokenAsync(subject, token.RefreshToken, token.RefreshTokenExpiresAt, cancellationToken);
+        var token = await BoundSession.InTenantAsync(_services, actorTenantId, provider =>
+            BoundSession.IssueAsync(provider.GetRequiredService<IIdentityService>(),
+                provider.GetRequiredService<ITokenService>(), provider.GetRequiredService<ISessionService>(),
+                subject, actorClaims, actorTenantId, _requestContext.IpAddress ?? "unknown",
+                _requestContext.UserAgent ?? "unknown", cancellationToken), cancellationToken);
 
         await _securityAudit.ImpersonationEndedAsync(
             actorUserId: actorUserId,

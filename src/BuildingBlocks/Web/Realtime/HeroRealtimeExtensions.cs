@@ -44,7 +44,11 @@ public static class HeroRealtimeExtensions
     public static IEndpointRouteBuilder MapHeroRealtime(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        endpoints.MapHub<AppHub>("/api/v1/realtime/hub");
+        endpoints.MapHub<AppHub>("/api/v1/realtime/hub", options =>
+        {
+            // Even a passive WebSocket must reauthenticate after the ticket expires.
+            options.CloseOnAuthenticationExpiration = true;
+        });
 
         // Snapshot endpoint — clients poll this for initial state when their
         // session hadn't observed the PresenceChanged broadcasts yet.

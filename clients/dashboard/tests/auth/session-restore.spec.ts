@@ -10,9 +10,9 @@ import { expect, test, type Page } from "@playwright/test";
 // Before the fix the dashboard rendered as authenticated off the expired token
 // alone (isAuthenticated was gated on token presence, not `exp`).
 
-const ACCESS_KEY = "fsh.dashboard.accessToken";
-const REFRESH_KEY = "fsh.dashboard.refreshToken";
-const TENANT_KEY = "fsh.dashboard.tenant";
+const ACCESS_KEY = "GhaylStack.dashboard.accessToken";
+const REFRESH_KEY = "GhaylStack.dashboard.refreshToken";
+const TENANT_KEY = "GhaylStack.dashboard.tenant";
 
 function fakeJwt(payload: Record<string, unknown>): string {
   const b64url = (obj: unknown) =>
@@ -108,4 +108,31 @@ test.describe("session restore — expired access token at boot", () => {
     // …and the app did NOT bounce to /login.
     await expect(page).not.toHaveURL(/\/login$/);
   });
+});
+
+test("ignores another project's session on the same origin", async ({ page }) => {
+  const otherAccess = ACCESS_KEY.replace("GhaylStack", "OtherProject");
+  const otherRefresh = REFRESH_KEY.replace("GhaylStack", "OtherProject");
+  await page.addInitScript(({ access, accessKey, refreshKey }) => {
+    localStorage.setItem(accessKey, access);
+    localStorage.setItem(refreshKey, "unrelated-refresh-token");
+  }, { access: FRESH_TOKEN, accessKey: otherAccess, refreshKey: otherRefresh });
+
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), otherAccess)).toBe(FRESH_TOKEN);
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), otherRefresh)).toBe("unrelated-refresh-token");
+});
+
+test("opens the sign-in screen if stored auth values cannot be read", async ({ page }) => {
+  await page.addInitScript(keys => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      if (keys.includes(key)) throw new DOMException("Storage unavailable", "SecurityError");
+      return get.call(this, key);
+    };
+  }, [ACCESS_KEY, REFRESH_KEY, TENANT_KEY]);
+
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
 });

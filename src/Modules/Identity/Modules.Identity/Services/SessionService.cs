@@ -1,3 +1,4 @@
+using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
@@ -9,6 +10,9 @@ using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using GhaylStack.Framework.Shared.Constants;
+using System.Security.Claims;
 using UAParser;
 
 namespace GhaylStack.Modules.Identity.Services;
@@ -45,7 +49,17 @@ public sealed class SessionService : ISessionService
         }
     }
 
+    public Task<UserSessionDto> CreateSessionAsync(
+        string userId,
+        string refreshTokenHash,
+        string ipAddress,
+        string userAgent,
+        DateTime expiresAt,
+        CancellationToken cancellationToken = default) =>
+        CreateSessionAsync(Guid.NewGuid(), userId, refreshTokenHash, ipAddress, userAgent, expiresAt, cancellationToken);
+
     public async Task<UserSessionDto> CreateSessionAsync(
+        Guid sessionId,
         string userId,
         string refreshTokenHash,
         string ipAddress,
@@ -67,7 +81,8 @@ public sealed class SessionService : ISessionService
             browser: clientInfo.UA.Family,
             browserVersion: clientInfo.UA.Major,
             operatingSystem: clientInfo.OS.Family,
-            osVersion: clientInfo.OS.Major);
+            osVersion: clientInfo.OS.Major,
+            sessionId: sessionId);
 
         _db.UserSessions.Add(session);
         await _db.SaveChangesAsync(cancellationToken);
@@ -79,6 +94,64 @@ public sealed class SessionService : ISessionService
 
         return MapToDto(session, isCurrentSession: true);
     }
+
+    public async Task<(bool Valid, Guid? SessionId)> ResolveRotationAsync(
+        string userId, string fingerprint, CancellationToken ct)
+    {
+        EnsureValidTenant();
+        var row = await _db.UserSessions.AsNoTracking()
+            .Where(s => s.RefreshTokenHash == fingerprint)
+            .Select(s => new { s.Id, s.UserId, s.IsRevoked, s.ExpiresAt })
+            .SingleOrDefaultAsync(ct);
+
+        // Only a validated, pre-tracking refresh credential can be upgraded without a row.
+        if (row is null) return (true, null);
+        return (row.UserId == userId && !row.IsRevoked && row.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime, row.Id);
+    }
+
+    public async Task RotateAsync(string userId, string oldToken, TokenResponse replacement, Guid sessionId,
+        bool upgradeLegacy, string ipAddress, string userAgent, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        EnsureValidTenant();
+        var oldHash = IdentityService.HashToken(oldToken);
+        var nextHash = IdentityService.HashToken(replacement.RefreshToken);
+        var oldFingerprint = BoundSession.Fingerprint(oldToken);
+        var nextFingerprint = BoundSession.Fingerprint(replacement.RefreshToken);
+        var expires = replacement.RefreshTokenExpiresAt;
+
+        // Consume the full credential exactly once. A concurrent rotation must not turn
+        // the now-missing old fingerprint into a second, apparently legacy session.
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var consumed = await _db.Users
+                .Where(u => u.Id == userId && u.RefreshToken == oldHash && u.RefreshTokenExpiryTime > now)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.RefreshToken, nextHash)
+                    .SetProperty(u => u.RefreshTokenExpiryTime, expires), ct);
+            if (consumed != 1) throw InvalidSession();
+
+            if (upgradeLegacy)
+            {
+                await CreateSessionAsync(sessionId, userId, nextFingerprint, ipAddress, userAgent, expires, ct);
+            }
+            else
+            {
+                var updated = await _db.UserSessions
+                    .Where(s => s.Id == sessionId && s.UserId == userId && s.RefreshTokenHash == oldFingerprint
+                        && !s.IsRevoked && s.ExpiresAt > now)
+                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.RefreshTokenHash, nextFingerprint)
+                        .SetProperty(s => s.ExpiresAt, expires).SetProperty(s => s.LastActivityAt, now), ct);
+                if (updated != 1) throw InvalidSession();
+            }
+
+            await tx.CommitAsync(ct);
+        });
+    }
+
+    private static CustomException InvalidSession() =>
+        new UnauthorizedException("Session has been revoked.").Localized<IdentityResources>("Identity.SessionRevoked");
 
     public async Task<List<UserSessionDto>> GetUserSessionsAsync(
         string userId,
@@ -103,7 +176,9 @@ public sealed class SessionService : ISessionService
             .OrderByDescending(s => s.LastActivityAt)
             .ToListAsync(cancellationToken);
 
-        return sessions.Select(s => MapToDto(s, isCurrentSession: false)).ToList();
+        var binding = _currentUser.GetUserClaims()?.FirstOrDefault(c => c.Type == ClaimConstants.SessionId)?.Value;
+        var identified = Guid.TryParse(binding, out var currentId);
+        return sessions.Select(s => MapToDto(s, isCurrentSession: identified && s.Id == currentId)).ToList();
     }
 
     public async Task<List<UserSessionDto>> GetUserSessionsForAdminAsync(
@@ -430,4 +505,64 @@ public sealed class SessionService : ISessionService
             IsCurrentSession = isCurrentSession
         };
     }
+}
+// Bearer authentication precedes normal tenant resolution. Select the signed home
+// tenant in a child scope before constructing its DbContext, even for a root actor
+// currently impersonating someone in another tenant.
+internal static class BoundSession
+{
+    internal const string RefreshPrefix = "s1.";
+
+    internal static string Fingerprint(string token) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)).AsSpan(0, 8));
+
+    internal static IEnumerable<Claim> Bind(IEnumerable<Claim> claims, Guid id) =>
+        claims.Where(c => !string.Equals(c.Type, ClaimConstants.SessionId, StringComparison.OrdinalIgnoreCase))
+            .Append(new Claim(ClaimConstants.SessionId, id.ToString("D")));
+
+    internal static async Task<TokenResponse> IssueAsync(IIdentityService identity, ITokenService tokens,
+        ISessionService sessions, string subject, IEnumerable<Claim> claims, string? tenant,
+        string ipAddress, string userAgent, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        var token = await tokens.IssueAsync(subject, Bind(claims, id), tenant, ct);
+        await sessions.CreateSessionAsync(id, subject, Fingerprint(token.RefreshToken), ipAddress, userAgent,
+            token.RefreshTokenExpiresAt, ct);
+        await identity.StoreRefreshTokenAsync(subject, token.RefreshToken, token.RefreshTokenExpiresAt, ct);
+        return token;
+    }
+
+    internal static async Task<T> InTenantAsync<T>(IServiceProvider services, string tenantId,
+        Func<IServiceProvider, Task<T>> action, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var accessor = provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>();
+        var setter = provider.GetRequiredService<IMultiTenantContextSetter>();
+        var previous = accessor.MultiTenantContext;
+        var tenant = await provider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>()
+            .GetAsync(tenantId).WaitAsync(ct);
+        if (tenant is null || !tenant.IsActive || !string.Equals(tenant.Id, tenantId, StringComparison.Ordinal))
+        {
+            throw new UnauthorizedException("Invalid tenant").Localized("Error.InvalidTenant");
+        }
+
+        try
+        {
+            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            return await action(provider);
+        }
+        finally
+        {
+            setter.MultiTenantContext = previous;
+        }
+    }
+
+    internal static Task<bool> IsActiveAsync(IServiceProvider services, string tenantId, string subject,
+        Guid id, CancellationToken ct) => InTenantAsync(services, tenantId, provider =>
+        {
+            var now = provider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+            return provider.GetRequiredService<IdentityDbContext>().UserSessions.AsNoTracking()
+                .AnyAsync(s => s.Id == id && s.UserId == subject && !s.IsRevoked && s.ExpiresAt > now, ct);
+        }, ct);
 }

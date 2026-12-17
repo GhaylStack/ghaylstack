@@ -1,4 +1,5 @@
 using AutoFixture;
+using GhaylStack.Framework.Shared.Constants;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Eventing.Outbox;
@@ -8,7 +9,6 @@ using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
-using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using System.Security.Claims;
@@ -20,6 +20,13 @@ namespace Identity.Tests.Handlers;
 /// </summary>
 public sealed class GenerateTokenCommandHandlerTests
 {
+    private static bool HasBinding(IEnumerable<Claim> issued, IEnumerable<Claim> original)
+    {
+        var claims = issued.ToList();
+        return original.All(claims.Contains) &&
+            Guid.TryParse(claims.Single(c => c.Type == ClaimConstants.SessionId).Value, out var id) && id != Guid.Empty;
+    }
+
     private readonly IIdentityService _identityService;
     private readonly ITokenService _tokenService;
     private readonly ISecurityAudit _securityAudit;
@@ -27,7 +34,6 @@ public sealed class GenerateTokenCommandHandlerTests
     private readonly IOutboxStore _outboxStore;
     private readonly IMultiTenantContextAccessor<AppTenantInfo> _multiTenantContextAccessor;
     private readonly ISessionService _sessionService;
-    private readonly ILogger<GenerateTokenCommandHandler> _logger;
     private readonly GenerateTokenCommandHandler _sut;
     private readonly IFixture _fixture;
 
@@ -40,7 +46,6 @@ public sealed class GenerateTokenCommandHandlerTests
         _outboxStore = Substitute.For<IOutboxStore>();
         _multiTenantContextAccessor = Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>();
         _sessionService = Substitute.For<ISessionService>();
-        _logger = Substitute.For<ILogger<GenerateTokenCommandHandler>>();
 
         _sut = new GenerateTokenCommandHandler(
             _identityService,
@@ -49,8 +54,7 @@ public sealed class GenerateTokenCommandHandlerTests
             _requestContext,
             _outboxStore,
             _multiTenantContextAccessor,
-            _sessionService,
-            _logger);
+            _sessionService);
 
         _fixture = new Fixture();
     }
@@ -82,7 +86,7 @@ public sealed class GenerateTokenCommandHandlerTests
         _identityService.ValidateCredentialsAsync(command.Email, command.Password, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _tokenService.IssueAsync(userId, claims, null, Arg.Any<CancellationToken>())
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, Arg.Any<CancellationToken>())
             .Returns(expectedToken);
 
         // Act
@@ -116,7 +120,7 @@ public sealed class GenerateTokenCommandHandlerTests
         _identityService.ValidateCredentialsAsync(command.Email, command.Password, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _tokenService.IssueAsync(userId, claims, null, Arg.Any<CancellationToken>())
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, Arg.Any<CancellationToken>())
             .Returns(token);
 
         // Act
@@ -124,7 +128,7 @@ public sealed class GenerateTokenCommandHandlerTests
 
         // Assert
         await _identityService.Received(1).ValidateCredentialsAsync(command.Email, command.Password, Arg.Any<string?>(), Arg.Any<CancellationToken>());
-        await _tokenService.Received(1).IssueAsync(userId, claims, null, Arg.Any<CancellationToken>());
+        await _tokenService.Received(1).IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, Arg.Any<CancellationToken>());
         await _identityService.Received(1).StoreRefreshTokenAsync(userId, token.RefreshToken, token.RefreshTokenExpiresAt, Arg.Any<CancellationToken>());
         await _securityAudit.Received(1).LoginSucceededAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         await _securityAudit.Received(1).TokenIssuedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
@@ -213,7 +217,7 @@ public sealed class GenerateTokenCommandHandlerTests
         _identityService.ValidateCredentialsAsync(command.Email, command.Password, null, cancellationToken)
             .Returns((userId, claims));
 
-        _tokenService.IssueAsync(userId, claims, null, cancellationToken)
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, cancellationToken)
             .Returns(token);
 
         // Act
@@ -221,7 +225,7 @@ public sealed class GenerateTokenCommandHandlerTests
 
         // Assert
         await _identityService.Received(1).ValidateCredentialsAsync(command.Email, command.Password, null, cancellationToken);
-        await _tokenService.Received(1).IssueAsync(userId, claims, null, cancellationToken);
+        await _tokenService.Received(1).IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, cancellationToken);
         await _identityService.Received(1).StoreRefreshTokenAsync(userId, token.RefreshToken, token.RefreshTokenExpiresAt, cancellationToken);
         await _outboxStore.Received(1).AddAsync(Arg.Any<GhaylStack.Framework.Eventing.Abstractions.IIntegrationEvent>(), cancellationToken);
     }
@@ -231,7 +235,7 @@ public sealed class GenerateTokenCommandHandlerTests
     #region Handle - Session Creation Exception Tests
 
     [Fact]
-    public async Task Handle_Should_ContinueSuccessfully_When_SessionCreationFails()
+    public async Task Handle_Should_NotIssueCredentials_When_SessionCreationFails()
     {
         // Arrange
         var command = new GenerateTokenCommand("user@example.com", "password123");
@@ -246,18 +250,16 @@ public sealed class GenerateTokenCommandHandlerTests
         _identityService.ValidateCredentialsAsync(command.Email, command.Password, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _tokenService.IssueAsync(userId, claims, null, Arg.Any<CancellationToken>())
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, Arg.Any<CancellationToken>())
             .Returns(token);
 
-        _sessionService.CreateSessionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+        _sessionService.CreateSessionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Database not available"));
 
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
-
-        // Assert
-        result.ShouldNotBeNull();
-        result.AccessToken.ShouldBe(token.AccessToken);
+        await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await _sut.Handle(command, CancellationToken.None));
+        await _identityService.DidNotReceive().StoreRefreshTokenAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     #endregion
@@ -281,7 +283,7 @@ public sealed class GenerateTokenCommandHandlerTests
         _identityService.ValidateCredentialsAsync(command.Email, command.Password, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns((userId, claims));
 
-        _tokenService.IssueAsync(userId, claims, null, Arg.Any<CancellationToken>())
+        _tokenService.IssueAsync(userId, Arg.Is<IEnumerable<Claim>>(issued => HasBinding(issued, claims)), null, Arg.Any<CancellationToken>())
             .Returns(token);
 
         // Act

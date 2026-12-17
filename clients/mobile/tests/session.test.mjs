@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Session, apiOrigin, ApiError } from "../src/session.ts";
+import { Session, apiOrigin, ApiError, refreshRejected } from "../src/session.ts";
 
 const origin = "https://mobile.example.test";
 const expiry = new Date(Date.now() + 3600000).toISOString();
@@ -85,7 +85,7 @@ test("production requires HTTPS and prohibits URL credentials and paths", () => 
 test("tenant persona header and TOTP reach issue; plaintext password and access JWT never enter the vault", async () => {
   const f = fixture(() => response(tokens));
   await f.session.login("globex", "a@b.test", "dummy", "123456");
-  assert.equal(f.requests[0].headers.get("x-fsh-app"), "dashboard");
+  assert.equal(f.requests[0].headers.get("x-ghayl-app"), "dashboard");
   assert.equal(f.requests[0].headers.get("tenant"), "globex");
   assert.equal(f.requests[0].body.twoFactorCode, "123456");
   assert.deepEqual(Object.keys(f.stored()).sort(), [
@@ -126,6 +126,51 @@ test("cold start binds the origin and tenant and uses the native refresh DTO", a
   assert.equal(f.requests[0].body.token, null);
   assert.equal(await f.session.access(), jwt);
 });
+test("cold start can retry offline and unavailable responses without a password", async () => {
+  const saved = {
+    origin,
+    tenant: "sample",
+    refreshToken: "first",
+    refreshTokenExpiresAt: expiry,
+  };
+  let attempt = 0;
+  const f = fixture(() => {
+    attempt++;
+    if (attempt === 1) throw TypeError("offline");
+    return attempt === 2 ? response({}, 503) : response(rotated);
+  }, saved);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(f.session.restore(), (error) => !refreshRejected(error));
+    assert.equal(f.session.active, false);
+    assert.deepEqual(f.stored(), saved);
+  }
+  await f.session.restore();
+  assert.equal(f.session.active, true);
+  assert.equal(f.stored().refreshToken, "rotated");
+  assert.equal(f.requests.length, 3);
+  for (const request of f.requests) {
+    assert.equal(request.path, "/api/v1/identity/token/refresh");
+    assert.equal(request.headers.get("tenant"), "sample");
+    assert.deepEqual(request.body, { token: null, refreshToken: "first" });
+  }
+});
+
+test("rejected saved sessions require sign-in instead of another restore", async () => {
+  for (const status of [400, 401, 403]) {
+    const f = fixture(() => response({}, status), {
+      origin,
+      tenant: "sample",
+      refreshToken: "first",
+      refreshTokenExpiresAt: expiry,
+    });
+    await assert.rejects(f.session.restore(), refreshRejected);
+    assert.equal(f.session.active, false);
+    assert.equal(f.stored(), null);
+    await f.session.restore();
+    assert.equal(f.requests.length, 1);
+  }
+});
+
 test("origin changes invalidate old credentials without sending them", async () => {
   const f = fixture(
     () => {

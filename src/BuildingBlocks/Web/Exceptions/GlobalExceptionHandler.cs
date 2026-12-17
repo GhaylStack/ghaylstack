@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Serilog.Context;
@@ -241,17 +242,24 @@ public class GlobalExceptionHandler(
             ?? httpContext.TraceIdentifier;
         problemDetails.Extensions["correlationId"] = correlationId;
 
-        // Log the raw (English) exception message and type, never the localized ProblemDetails body,
-        // so log entries stay culture-independent regardless of the request's negotiated culture.
-        // PushProperty returns an IDisposable that pops the property on dispose; scope it to the LogError
-        // call so it does not leak onto every subsequent log entry of the request (AsyncLocal contamination).
-        var logPath = httpContext.Request.Path.Value?.Replace(Environment.NewLine, string.Empty);
-        using (LogContext.PushProperty("exception_type", exception.GetType().Name))
-        using (LogContext.PushProperty("exception_detail", exception.Message))
+        // Log route metadata and the server trace ID without recording request values
+        // or exception messages, which can contain sensitive data from a request.
+        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? httpContext.GetEndpoint();
+        var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText;
+        var serverTraceId = httpContext.TraceIdentifier;
+        var exceptionType = exception.GetType().Name;
+        using (LogContext.PushProperty("exception_type", exceptionType))
         using (LogContext.PushProperty("exception_statusCode", statusCode))
-        using (LogContext.PushProperty("exception_stackTrace", exception.StackTrace))
         {
-            logger.LogError("Exception at {Path} - {StatusCode} {Type}", logPath, statusCode, exception.GetType().Name);
+            if (statusCode >= StatusCodes.Status500InternalServerError)
+            {
+                using (LogContext.PushProperty("exception_stackTrace", new StackTrace(exception, false).ToString()))
+                    logger.LogError("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, serverTraceId);
+            }
+            else
+            {
+                logger.LogWarning("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, serverTraceId);
+            }
         }
 
         await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken).ConfigureAwait(false);

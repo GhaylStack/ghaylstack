@@ -6,23 +6,21 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Domain;
 using Integration.Tests.Infrastructure;
 using Integration.Tests.Infrastructure.Extensions;
-using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Integration.Tests.Tests.Chat;
 
-[Collection(FshCollectionDefinition.Name)]
+[Collection(GhaylCollectionDefinition.Name)]
 public sealed class PresenceTests
 {
-    private const string HubPath = "/api/v1/realtime/hub";
     private const string PresencePath = "/api/v1/realtime/presence";
     private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(5);
 
-    private readonly FshWebApplicationFactory _factory;
+    private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
 
-    public PresenceTests(FshWebApplicationFactory factory)
+    public PresenceTests(GhaylWebApplicationFactory factory)
     {
         _factory = factory;
         _auth = new AuthHelper(factory);
@@ -46,10 +44,11 @@ public sealed class PresenceTests
     [Fact]
     public async Task Presence_Endpoint_Should_Report_Online_While_Hub_Is_Connected()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var adminClient = server.CreateClient((await _auth.GetRootAdminTokenAsync()).AccessToken);
         var (bob, bobToken, _) = await RegisterUserAsync(adminClient, "bob");
 
-        await using var bobHub = await ConnectHubAsync(bobToken);
+        await using var bobHub = await server.ConnectAsync(bobToken);
 
         // After OnConnectedAsync runs through, presence flips to online.
         await Eventually(async () =>
@@ -63,14 +62,14 @@ public sealed class PresenceTests
     [Fact]
     public async Task Presence_Endpoint_Should_Drop_Back_To_Offline_When_Hub_Disconnects()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var adminClient = server.CreateClient((await _auth.GetRootAdminTokenAsync()).AccessToken);
         var (carol, carolToken, _) = await RegisterUserAsync(adminClient, "carol");
 
-        var carolHub = await ConnectHubAsync(carolToken);
-        await Eventually(async () => await IsOnline(adminClient, carol.Id));
-
-        await carolHub.StopAsync();
-        await carolHub.DisposeAsync();
+        await using (await server.ConnectAsync(carolToken))
+        {
+            await Eventually(async () => await IsOnline(adminClient, carol.Id));
+        }
 
         await Eventually(async () => !await IsOnline(adminClient, carol.Id));
     }
@@ -78,11 +77,12 @@ public sealed class PresenceTests
     [Fact]
     public async Task Presence_Endpoint_Should_Accept_Multiple_UserIds_And_Return_All()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        using var adminClient = server.CreateClient((await _auth.GetRootAdminTokenAsync()).AccessToken);
         var (dave, daveToken, _) = await RegisterUserAsync(adminClient, "dave");
         var (eve, _, _) = await RegisterUserAsync(adminClient, "eve");
 
-        await using var daveHub = await ConnectHubAsync(daveToken);
+        await using var daveHub = await server.ConnectAsync(daveToken);
         // No hub for eve — she stays offline.
 
         await Eventually(async () =>
@@ -102,12 +102,13 @@ public sealed class PresenceTests
         var (frank, frankToken, _) = await RegisterUserAsync(adminClient, "frank");
 
         // Admin holds an open hub connection to observe PresenceChanged events.
+        await using var server = new RealtimeTestHost(_factory);
         var adminToken = (await _auth.GetRootAdminTokenAsync()).AccessToken;
-        await using var adminHub = await ConnectHubAsync(adminToken);
-        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub, "PresenceChanged");
+        await using var adminHub = await server.ConnectAsync(adminToken);
+        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub.Connection, "PresenceChanged");
 
         // Frank connects.
-        await using var frankHub = await ConnectHubAsync(frankToken);
+        await using var frankHub = await server.ConnectAsync(frankToken);
 
         var received = await inbox.WaitForFirstAsync(p => p.UserId == frank.Id && p.Online, EventTimeout);
         received.ShouldNotBeNull("Expected PresenceChanged { online: true } for Frank");
@@ -119,16 +120,16 @@ public sealed class PresenceTests
         using var adminClient = await _auth.CreateRootAdminClientAsync();
         var (gina, ginaToken, _) = await RegisterUserAsync(adminClient, "gina");
 
+        await using var server = new RealtimeTestHost(_factory);
         var adminToken = (await _auth.GetRootAdminTokenAsync()).AccessToken;
-        await using var adminHub = await ConnectHubAsync(adminToken);
-        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub, "PresenceChanged");
+        await using var adminHub = await server.ConnectAsync(adminToken);
+        using var inbox = new EventInbox<PresenceChangedPayload>(adminHub.Connection, "PresenceChanged");
 
-        var ginaHub = await ConnectHubAsync(ginaToken);
-        // Drain any "online" event so the next assertion observes the offline-only transition.
-        _ = await inbox.WaitForFirstAsync(p => p.UserId == gina.Id && p.Online, EventTimeout);
-
-        await ginaHub.StopAsync();
-        await ginaHub.DisposeAsync();
+        await using (await server.ConnectAsync(ginaToken))
+        {
+            var online = await inbox.WaitForFirstAsync(p => p.UserId == gina.Id && p.Online, EventTimeout);
+            online.ShouldNotBeNull("Expected Gina to be online before closing the last connection");
+        }
 
         var received = await inbox.WaitForFirstAsync(p => p.UserId == gina.Id && !p.Online, EventTimeout);
         received.ShouldNotBeNull("Expected PresenceChanged { online: false } when Gina disconnects");
@@ -162,24 +163,6 @@ public sealed class PresenceTests
         using var response = await client.GetAsync($"{PresencePath}?userIds={userId}");
         var entries = await response.DeserializeAsync<IReadOnlyList<PresenceEntry>>();
         return entries.FirstOrDefault(e => e.UserId == userId)?.Online ?? false;
-    }
-
-    private async Task<HubConnection> ConnectHubAsync(string accessToken)
-    {
-        var connection = new HubConnectionBuilder()
-            .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
-                    options.Transports = HttpTransportType.LongPolling;
-                    options.Headers["tenant"] = TestConstants.RootTenantId;
-                })
-            .Build();
-        await connection.StartAndWaitForServerAsync();
-        return connection;
     }
 
     private async Task<(UserCredentials user, string accessToken, string refreshToken)> RegisterUserAsync(
@@ -216,7 +199,7 @@ public sealed class PresenceTests
         scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>().MultiTenantContext =
             new MultiTenantContext<AppTenantInfo>(tenant);
 
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<FshUser>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<GhaylUser>>();
         var user = await userManager.FindByIdAsync(userId);
         user.ShouldNotBeNull();
         if (!user.EmailConfirmed)

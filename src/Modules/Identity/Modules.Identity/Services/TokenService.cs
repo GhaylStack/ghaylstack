@@ -35,7 +35,10 @@ public sealed class TokenService : ITokenService
         var (accessToken, accessTokenExpiry) = BuildAccessToken(subject, claims, lifetime: null);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var refreshToken = Convert.ToBase64String(Guid.NewGuid().ToByteArray());
+        // The full opaque value, including this version marker, is authenticated by
+        // the existing stored hash. Older credentials were unprefixed Base64.
+        var refreshToken = BoundSession.RefreshPrefix + Convert.ToBase64String(
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         var refreshTokenExpiry = now.AddDays(_options.RefreshTokenDays);
 
         var response = new TokenResponse(

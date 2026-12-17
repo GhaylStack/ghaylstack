@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="664" viewBox="0 0 1200 664" role="img" aria-labelledby="title desc" >
 <title id="title">One foundation. Multiple workspaces.</title>
-<desc id="desc">Admin, Dashboard and optional experimental Mobile connect to ASP.NET Core 11 with tenant isolation and permissions, supported by PostgreSQL, Valkey and RustFS.</desc>
+<desc id="desc">Admin, Dashboard and optional Mobile connect to ASP.NET Core 11 with tenant isolation and permissions, supported by PostgreSQL, Valkey and RustFS.</desc>
 <defs>
  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071827"/><stop offset=".53" stop-color="#0B263A"/><stop offset="1" stop-color="#071827"/></linearGradient>
  <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#193C50"/><stop offset="1" stop-color="#10293B"/></linearGradient>
@@ -38,7 +38,7 @@
  <rect x="822" y="151" width="318" height="117" rx="18" fill="url(#panel)" stroke="#30576C" stroke-width="1.6"/>
  <rect x="823" y="152" width="316" height="4" rx="2" fill="#2D7085"/>
  <text x="981" y="209" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="28" font-weight="700" fill="#EFFAFF">Mobile</text>
- <text x="981" y="244" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" fill="#B6CCD9">Optional · experimental</text>
+ <text x="981" y="244" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="17" fill="#B6CCD9">Optional · Expo</text>
  </g>
 <rect x="330" y="341" width="540" height="125" rx="19" fill="url(#api)" stroke="#33B7C2" stroke-width="1.6"/>
 <rect x="502" y="355" width="196" height="26" rx="13" fill="#093C4B" stroke="#208B97"/>

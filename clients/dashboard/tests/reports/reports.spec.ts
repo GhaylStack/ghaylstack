@@ -35,7 +35,7 @@ test("catalog search, applied dates and downloaded CSV use the same selection", 
 });
 
 test("Arabic dark shell displays an empty preview without export privileges", async ({ page }) => {
-  await page.addInitScript(()=>localStorage.setItem("fsh.theme","dark"));
+  await page.addInitScript(()=>localStorage.setItem("GhaylStack.theme","dark"));
   await mockJsonResponse(page, "**/api/v1/identity/permissions", ["Permissions.Reporting.View"]);
   await mockJsonResponse(page, base+"/billing/preview", {rows:[],totalCount:0,totals:[]});
   await page.goto("/reports?culture=ar-OM");
@@ -47,12 +47,12 @@ test("Arabic dark shell displays an empty preview without export privileges", as
   await expect(page.getByRole("button",{name:/PDF/})).toHaveCount(0);
 });
 
-test("Portuguese light shell surfaces a rejected preview", async ({ page }) => {
-  await page.addInitScript(()=>localStorage.setItem("fsh.theme","light"));
+test("Arabic light shell surfaces a rejected preview", async ({ page }) => {
+  await page.addInitScript(()=>localStorage.setItem("GhaylStack.theme","light"));
   await page.route(base+"/billing/preview",route=>route.fulfill({status:403,contentType:"application/json",body:JSON.stringify({detail:"Access changed"})}));
-  await page.goto("/reports?culture=pt-BR");
+  await page.goto("/reports?culture=ar-OM");
   await page.getByRole("button",{name:billing.name}).click();
   await expect(page.getByRole("button",{name:/PDF/})).toHaveCount(0);
-  await expect(page.locator("html")).toHaveAttribute("lang","pt-BR");
-  await expect(page.getByText(/Access changed|403|negado/i).last()).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang","ar-OM");
+  await expect(page.getByText(/Access changed|403|مرفوض/i).last()).toBeVisible();
 });

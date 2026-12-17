@@ -1,0 +1,6 @@
+@GhaylApi = http://localhost:5030
+
+GET {{GhaylApi}}/health/live
+Accept: application/json
+
+###

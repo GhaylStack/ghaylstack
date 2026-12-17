@@ -30,7 +30,7 @@ public sealed class TenantHeaderOverrideTests : IAsyncLifetime
         PropertyNameCaseInsensitive = true,
     };
 
-    private readonly FshWebApplicationFactory _factory;
+    private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
 
     private string _tenantA = default!;
@@ -38,7 +38,7 @@ public sealed class TenantHeaderOverrideTests : IAsyncLifetime
     private string _tenantB = default!;
     private string _tenantBAdminEmail = default!;
 
-    public TenantHeaderOverrideTests(FshWebApplicationFactory factory)
+    public TenantHeaderOverrideTests(GhaylWebApplicationFactory factory)
     {
         _factory = factory;
         _auth = new AuthHelper(factory);
@@ -173,6 +173,30 @@ public sealed class TenantHeaderOverrideTests : IAsyncLifetime
         var page = await response.Content.ReadFromJsonAsync<PagedResult<SearchUserDto>>(Json);
         page.ShouldNotBeNull();
         page.Items.ShouldContain(u => u.Email == _tenantAAdminEmail);
+    }
+
+    [Theory]
+    [InlineData("X-FSH-App")]
+    [InlineData("X-Ghayl-App")]
+    public async Task DashboardLogin_UsesCredentialsFromSelectedTenant(string appHeader)
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add(appHeader, "dashboard");
+        client.DefaultRequestHeaders.Add("tenant", _tenantA);
+        var url = $"{TestConstants.IdentityBasePath}/token/issue";
+        using var own = await client.PostAsJsonAsync(url, new
+        {
+            email = _tenantAAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+        own.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        using var other = await client.PostAsJsonAsync(url, new
+        {
+            email = _tenantBAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+        other.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     // ─── helpers ────────────────────────────────────────────────────────

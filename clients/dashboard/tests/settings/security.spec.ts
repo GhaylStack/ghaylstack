@@ -228,3 +228,26 @@ test.describe("settings/security — two-factor disable", () => {
     await expect(page.getByText(/two-factor disabled/i)).toBeVisible();
   });
 });
+
+for (const identified of [true, false]) {
+  test(`sign out others requires a known current session (identified=${identified})`, async ({ page }) => {
+    await mockJsonResponse(page, "**/api/v1/identity/profile", profile2fa(false));
+    const sessions = ["current", "other"].map((id) => ({
+      id, isActive: true, isCurrentSession: identified && id === "current",
+      createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    }));
+    await mockJsonResponse(page, "**/api/v1/identity/sessions/me", sessions);
+    await mockJsonResponse(page, "**/api/v1/identity/sessions/revoke-all", { revokedCount: 1 });
+    await page.goto("/settings/security");
+    const button = page.getByRole("button", { name: /sign out everywhere else/i });
+    await expect(page.getByRole("button", { name: /^revoke$/i }).first()).toBeVisible();
+    if (!identified) {
+      await expect(button).toBeDisabled();
+      return;
+    }
+    const sent = page.waitForRequest("**/api/v1/identity/sessions/revoke-all");
+    await button.click();
+    expect((await sent).postDataJSON()).toEqual({ exceptSessionId: "current" });
+  });
+}

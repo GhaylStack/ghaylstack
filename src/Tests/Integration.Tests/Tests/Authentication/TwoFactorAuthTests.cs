@@ -20,7 +20,7 @@ namespace Integration.Tests.Tests.Authentication;
 /// a framework-compatible TOTP implementation that is a significant side quest. Tracked
 /// as backlog item 3.2b. Manual verification with a real authenticator app is routine.
 /// </summary>
-[Collection(FshCollectionDefinition.Name)]
+[Collection(GhaylCollectionDefinition.Name)]
 public sealed class TwoFactorAuthTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -29,10 +29,10 @@ public sealed class TwoFactorAuthTests
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly FshWebApplicationFactory _factory;
+    private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
 
-    public TwoFactorAuthTests(FshWebApplicationFactory factory)
+    public TwoFactorAuthTests(GhaylWebApplicationFactory factory)
     {
         _factory = factory;
         _auth = new AuthHelper(factory);
@@ -63,13 +63,16 @@ public sealed class TwoFactorAuthTests
         enrollment.AuthenticatorUri.ShouldContain("secret=");
     }
 
-    [Fact]
-    public async Task Login_Should_Return401_When_TwoFactorEnabled_And_NoCodeProvided()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("X-FSH-App")]
+    [InlineData("X-Ghayl-App")]
+    public async Task Login_Should_Return401_When_TwoFactorEnabled_And_NoCodeProvided(string? appHeader)
     {
         var (email, password) = await CreateConfirmedUserAsync();
         await EnableTwoFactorAsync(email);
 
-        var response = await LoginAsync(email, password);
+        using var response = await LoginAsync(email, password, appHeader: appHeader);
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // Both React login pages branch on this code to show the authenticator step,
@@ -172,11 +175,16 @@ public sealed class TwoFactorAuthTests
         return client;
     }
 
-    private async Task<HttpResponseMessage> LoginAsync(string email, string password, string? twoFactorCode = null)
+    private async Task<HttpResponseMessage> LoginAsync(string email, string password, string? twoFactorCode = null, string? appHeader = null)
     {
         using var client = _factory.CreateClient();
         var request = new HttpRequestMessage(HttpMethod.Post, $"{TestConstants.IdentityBasePath}/token/issue");
         request.Headers.Add("tenant", TestConstants.RootTenantId);
+        if (appHeader is not null)
+        {
+            request.Headers.Add(appHeader, "admin");
+        }
+
         request.Content = JsonContent.Create(new { email, password, twoFactorCode });
         return await client.SendAsync(request);
     }
@@ -214,7 +222,7 @@ public sealed class TwoFactorAuthTests
         return enabled;
     }
 
-    private async Task WithRootTenantScopeAsync(Func<UserManager<FshUser>, Task> action)
+    private async Task WithRootTenantScopeAsync(Func<UserManager<GhaylUser>, Task> action)
     {
         using var scope = _factory.Services.CreateScope();
         var tenant = await scope.ServiceProvider
@@ -223,7 +231,7 @@ public sealed class TwoFactorAuthTests
         scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
             .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
 
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<FshUser>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<GhaylUser>>();
         await action(userManager);
     }
 

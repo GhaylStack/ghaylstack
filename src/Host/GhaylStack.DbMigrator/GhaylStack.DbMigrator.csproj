@@ -13,7 +13,7 @@
          legacy "DefaultContainer" profile auto-populates ContainerImageTag
          from $(Version), colliding with ContainerImageTags). -->
     <ContainerUser>1654</ContainerUser>
-    <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute</ContainerBaseImage>
+    <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30</ContainerBaseImage>
     <ContainerRepository>ghaylstack-db-migrator</ContainerRepository>
 
     <!-- This is an internal operator-facing CLI — no localization, all

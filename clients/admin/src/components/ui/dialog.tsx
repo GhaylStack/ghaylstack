@@ -162,10 +162,10 @@ type PhysicalSheetSide = "left" | "right" | "top" | "bottom";
 type SheetSide = PhysicalSheetSide | "start" | "end";
 
 const sheetSideClasses: Record<PhysicalSheetSide, string> = {
-  left: "inset-y-0 left-0 h-full w-[min(20rem,85vw)] border-r data-[state=open]:animate-fsh-sheet-in-left data-[state=closed]:animate-fsh-sheet-out-left",
-  right: "inset-y-0 right-0 h-full w-[min(20rem,85vw)] border-l data-[state=open]:animate-fsh-sheet-in-right data-[state=closed]:animate-fsh-sheet-out-right",
-  top: "inset-x-0 top-0 w-full max-h-[85vh] border-b data-[state=open]:animate-fsh-sheet-in-top data-[state=closed]:animate-fsh-sheet-out-top",
-  bottom: "inset-x-0 bottom-0 w-full max-h-[85vh] border-t data-[state=open]:animate-fsh-sheet-in-bottom data-[state=closed]:animate-fsh-sheet-out-bottom",
+  left: "inset-y-0 left-0 h-full w-[min(20rem,85vw)] border-r data-[state=open]:animate-ghayl-sheet-in-left data-[state=closed]:animate-ghayl-sheet-out-left",
+  right: "inset-y-0 right-0 h-full w-[min(20rem,85vw)] border-l data-[state=open]:animate-ghayl-sheet-in-right data-[state=closed]:animate-ghayl-sheet-out-right",
+  top: "inset-x-0 top-0 w-full max-h-[85vh] border-b data-[state=open]:animate-ghayl-sheet-in-top data-[state=closed]:animate-ghayl-sheet-out-top",
+  bottom: "inset-x-0 bottom-0 w-full max-h-[85vh] border-t data-[state=open]:animate-ghayl-sheet-in-bottom data-[state=closed]:animate-ghayl-sheet-out-bottom",
 };
 
 export const SheetContent = React.forwardRef<

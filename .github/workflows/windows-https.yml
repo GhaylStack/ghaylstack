@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - 'run-local.*'
+      - 'src/Tools/CLI/**'
+      - '.github/scripts/test-windows-recovery.ps1'
       - 'clients/*/vite.config.ts'
       - 'src/Host/GhaylStack.AppHost/AppHost.cs'
       - 'deploy/docker/**'
@@ -14,6 +16,8 @@ on:
     branches: [main]
     paths:
       - 'run-local.*'
+      - 'src/Tools/CLI/**'
+      - '.github/scripts/test-windows-recovery.ps1'
       - 'deploy/docker/**'
       - '.github/workflows/windows-https.yml'
 
@@ -22,6 +26,34 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set up .NET for CLI path tests
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Check generated project paths with spaces on Windows
+        shell: powershell
+        run: |
+          dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw "CLI build failed" }
+          $parent = Join-Path $env:RUNNER_TEMP 'Parent With Spaces'
+          $root = Join-Path $parent 'FMS folder'
+          foreach ($suffix in 'AppHost','Api') {
+            $folder = Join-Path $root "src\Host\FMS.$suffix"
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $folder "FMS.$suffix.csproj") -Value '<Project Sdk="Microsoft.NET.Sdk" />'
+          }
+          Set-Content -LiteralPath (Join-Path $root 'src\FMS.slnx') -Value '<Solution />'
+          Set-Content -LiteralPath (Join-Path $root 'run-local.ps1') -Value 'throw "Launcher must not execute in dry run"'
+          $dll = Join-Path $env:GITHUB_WORKSPACE 'src\Tools\CLI\bin\Release\net11.0\GhaylStack.CLI.dll'
+          Push-Location $parent
+          try {
+            $report = & dotnet $dll run 'FMS folder' --dry-run
+            if ($LASTEXITCODE -ne 0 -or $report -notcontains "Project: $root") { throw "Wrong project path" }
+            $launcher = Join-Path $root 'run-local.ps1'
+            if (-not ($report -join ' ').Contains('"' + $launcher + '"')) { throw "Expected a quoted launcher path" }
+          } finally {
+            Pop-Location
+          }
       - name: Parse bootstrap under Windows PowerShell
         shell: powershell
         run: |
@@ -37,37 +69,9 @@ jobs:
             throw "run-local.ps1 contains PowerShell syntax errors."
           }
 
-      - name: Set up .NET 11 for CLI path tests
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-
-      - name: Verify g run resolves Windows folders with spaces
+      - name: Verify launcher recovery without changing Docker
         shell: powershell
-        run: |
-          dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
-          if ($LASTEXITCODE -ne 0) { throw "CLI failed to build on Windows" }
-          $parent = Join-Path $env:RUNNER_TEMP 'Parent With Spaces'
-          $root = Join-Path $parent 'FMS folder'
-          $hostFolder = Join-Path $root 'src\Host\FMS.AppHost'
-          New-Item -ItemType Directory -Path $hostFolder -Force | Out-Null
-          Set-Content -LiteralPath (Join-Path $hostFolder 'FMS.AppHost.csproj') -Value '<Project Sdk="Microsoft.NET.Sdk" />'
-          Set-Content -LiteralPath (Join-Path $root 'run-local.ps1') -Value '# dry-run fixture; must not execute'
-          $dll = Join-Path $env:GITHUB_WORKSPACE 'src\Tools\CLI\bin\Release\net11.0\GhaylStack.CLI.dll'
-          Push-Location $parent
-          try {
-            $report = (& dotnet $dll run 'FMS folder' --dry-run | Out-String)
-            if ($LASTEXITCODE -ne 0 -or $report -notmatch 'run-local.ps1') {
-              throw "g run did not resolve the generated Windows project: $report"
-            }
-            & dotnet $dll run 'missing-project' --dry-run
-            if ($LASTEXITCODE -eq 0) { throw "g run accepted a missing project folder" }
-          } finally {
-            Pop-Location
-          }
-          # The intentionally failed missing-project check leaves the native exit
-          # code at 1; the assertion above has already validated that behavior.
-          $global:LASTEXITCODE = 0
+        run: .\.github\scripts\test-windows-recovery.ps1
 
   production-compose:
     runs-on: ubuntu-latest

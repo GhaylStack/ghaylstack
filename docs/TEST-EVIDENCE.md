@@ -1,7 +1,8 @@
 # Test evidence | أدلة الاختبارات
 
-> **Version scope:** The figures below are from the **v1.0.1** release verification, not the currently displayed v1.0.2 release. For current status, use [GitHub Actions on main](https://github.com/GhaylStack/ghaylstack/actions).  
-> **نطاق الأرقام:** النتائج التالية تخص اختبارات الإصدار **1.0.1** السابق، ولا تُنسب إلى الإصدار 1.0.2. يمكن متابعة حالة فرع `main` من [GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions).
+> **Version scope:** The figures below are from the **v1.0.1** release verification only. See the [latest release](https://github.com/GhaylStack/ghaylstack/releases/latest) for current downloads. For current status, use [GitHub Actions on main](https://github.com/GhaylStack/ghaylstack/actions).
+>
+> **نطاق الأرقام:** النتائج التالية تخص اختبارات الإصدار **1.0.1** فقط. تتوفر ملفات [أحدث إصدار](https://github.com/GhaylStack/ghaylstack/releases/latest) على GitHub. يمكن متابعة حالة فرع `main` من [GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions).
 
 The [tested commit](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769) produced these passing test counts:
 

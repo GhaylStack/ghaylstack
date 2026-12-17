@@ -117,18 +117,30 @@ jobs:
 
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
-
-      - name: Verify g run resolves a generated project from its parent directory
+      - name: Check g run from the generated project's parent directory
         run: |
+          set -euo pipefail
           dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
-          (cd "$RUNNER_TEMP" && dotnet "$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll" run smoke --dry-run) | tee "$RUNNER_TEMP/run-check.txt"
-          # Spectre.Console may wrap the command line according to terminal width.
-          grep -F "Project:" "$RUNNER_TEMP/run-check.txt"
-          grep -F "Start:" "$RUNNER_TEMP/run-check.txt"
-          if (cd "$RUNNER_TEMP" && dotnet "$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll" run missing-project --dry-run); then
-            echo "::error::CLI accepted a nonexistent project folder."
+          cli="$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll"
+          cd "$RUNNER_TEMP"
+          dotnet "$cli" run smoke --dry-run > run-check.txt
+          grep -Fx "Project: $RUNNER_TEMP/smoke" run-check.txt
+          grep -F "Smoke.App.AppHost.csproj" run-check.txt
+          if dotnet "$cli" run missing-project --dry-run; then
+            echo "::error::A missing project folder was accepted"
             exit 1
           fi
+
+
+      - name: Verify browser storage is isolated between generated projects
+        run: |
+          set -euo pipefail
+          dotnet new ghaylstack -n Other.App -o "$RUNNER_TEMP/other" --aspire true --frontend true --skipRestore true
+          grep -Fq '"Smoke.App.admin.accessToken"' "$RUNNER_TEMP/smoke/clients/admin/src/auth/token-store.ts"
+          grep -Fq '"Smoke.App.dashboard.accessToken"' "$RUNNER_TEMP/smoke/clients/dashboard/src/auth/token-store.ts"
+          grep -Fq '"Other.App.admin.accessToken"' "$RUNNER_TEMP/other/clients/admin/src/auth/token-store.ts"
+          grep -Fq '"Other.App.dashboard.accessToken"' "$RUNNER_TEMP/other/clients/dashboard/src/auth/token-store.ts"
+          ! grep -Eq 'fsh\.(admin|dashboard)\.' "$RUNNER_TEMP/smoke/clients/admin/src/auth/token-store.ts" "$RUNNER_TEMP/smoke/clients/dashboard/src/auth/token-store.ts"
 
       - name: Verify generated documentation and migration paths
         run: |
