@@ -108,7 +108,7 @@
   "security.sessions.activeCount_two": "جلستان نشطتان ({{count, number}})",
   "security.sessions.activeCount_few": "{{count, number}} جلسات نشطة",
   "security.sessions.activeCount_many": "{{count, number}} جلسة نشطة",
-  "security.sessions.description": "المتصفحات والأجهزة التي سجلت الدخول إلى حسابك حاليًا.",
+  "security.sessions.description": "يمسح تسجيل الخروج بيانات الدخول من هذا المتصفح. يمنع إلغاء الجلسة التجديد والطلبات الجديدة بالرموز المرتبطة بها. قد تظل الرموز القديمة والاتصالات المفتوحة فعّالة. إذا لم يظهر الجهاز الحالي، فسجّل الدخول مجددًا قبل تسجيل الخروج من الأجهزة الأخرى.",
   "security.sessions.signOutOthers": "تسجيل الخروج من كل مكان آخر",
   "security.sessions.emptyTitle": "لا توجد جلسات متتبعة",
   "security.sessions.emptyBody": "سيظهر نشاط الجلسات هنا بمجرد تسجيل دخولك من أي جهاز.",

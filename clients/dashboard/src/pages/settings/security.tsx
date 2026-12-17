@@ -118,8 +118,12 @@ export function SecuritySettings() {
       toast.error(apiErrorMessage(err, t("security.sessions.revokeError"))),
   });
 
+  // Legacy tokens cannot identify the caller. Never send an ambiguous revoke-all request.
+  const current = sessions.filter((s) => s.isCurrentSession && s.isActive);
+  const currentId = current.length === 1 ? current[0]?.id : undefined;
+
   const revokeAll = useMutation({
-    mutationFn: () => revokeAllOtherSessions(),
+    mutationFn: revokeAllOtherSessions,
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ["identity", "sessions", "me"] });
       toast.success(
@@ -169,8 +173,8 @@ export function SecuritySettings() {
             <Button
               variant="outline"
               size="sm"
-              disabled={otherActiveCount === 0 || revokeAll.isPending}
-              onClick={() => revokeAll.mutate()}
+              disabled={!currentId || otherActiveCount === 0 || revokeAll.isPending}
+              onClick={() => { if (currentId) revokeAll.mutate(currentId); }}
             >
               <LogOut className="me-1.5 h-3.5 w-3.5 rtl:-scale-x-100" />
               {t("security.sessions.signOutOthers")}

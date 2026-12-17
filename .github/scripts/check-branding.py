@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard public GhaylStack guides against legacy branding and stale links."""
+"""Guard public GhaylStack guides against legacy branding."""
 from pathlib import Path
 import re
 import sys

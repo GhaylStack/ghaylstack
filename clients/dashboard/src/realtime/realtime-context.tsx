@@ -1,3 +1,4 @@
+import { activeLanguage } from "@/i18n";
 import {
   createContext,
   useCallback,
@@ -85,6 +86,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       const url = `${env.apiBase || ""}/api/v1/realtime/hub`;
       return new sr.HubConnectionBuilder()
         .withUrl(url, {
+          headers: { "Accept-Language": activeLanguage() },
           // Returning null here tells SignalR's AccessTokenHttpClient to skip
           // adding the Authorization header rather than adding `Bearer ""` —
           // and gets a clear console warning when it happens so the failure

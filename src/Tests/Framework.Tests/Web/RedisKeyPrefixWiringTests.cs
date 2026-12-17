@@ -43,12 +43,15 @@ public sealed class RedisKeyPrefixWiringTests
         options.Configuration.ChannelPrefix.ToString().ShouldBe("MyApp:prod:signalr");
     }
 
-    [Fact]
-    public void AddHeroRealtime_Should_KeepTheHistoricalChannel_When_KeyPrefixIsEmpty()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void AddHeroRealtime_Should_KeepTheHistoricalChannel_When_KeyPrefixIsEmpty(string? prefix)
     {
         var options = SignalRRedisOptions(new()
         {
             ["CachingOptions:Redis"] = "localhost:6379",
+            ["CachingOptions:KeyPrefix"] = prefix,
         });
 
         options.Configuration.ChannelPrefix.ToString().ShouldBe("fsh-signalr");

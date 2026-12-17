@@ -1,3 +1,4 @@
+import { activeLanguage } from "@/i18n";
 import { env } from "@/env";
 
 export type HealthStatus = "Healthy" | "Degraded" | "Unhealthy";
@@ -35,7 +36,7 @@ export async function getReadiness(signal?: AbortSignal): Promise<HealthSnapshot
   const url = `${env.apiBase}/health/ready`;
   const response = await fetch(url, {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: { "Accept-Language": activeLanguage(), Accept: "application/json" },
     signal,
   });
   const roundTripMs = performance.now() - t0;

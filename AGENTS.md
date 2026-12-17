@@ -8,7 +8,7 @@ This is the canonical, tool-neutral development guide for GhaylStack. اقرأ �
 
 - Enterprise-ready source-owned modular monolith: .NET 11, EF Core 11, ASP.NET Core, Aspire 17, PostgreSQL 18.7, Valkey, RustFS and two React / TypeScript / Vite web clients.
 - The operator app is clients/admin; the organization portal is clients/dashboard. Both must support Arabic RTL and English, light/dark themes and per-tenant branding.
-- Optional clients/mobile uses Expo / React Native. It is experimental. Never claim iOS or physical-device validation without a real test report.
+- Optional clients/mobile uses Expo / React Native. Report validated targets and the remaining hardware tests. Never claim iOS or physical-device validation without a real test report.
 - Distinct product modules currently include Identity, Multitenancy, Organizations, Workflows, Reporting, Auditing, Billing, Catalog, Chat, Files, Notifications, Tickets and Webhooks.
 - This is detached, source-owned code. The starter template and g CLI may generate an application, but the generated app has no runtime dependency on the template package. Do not replace owned modules with black-box runtime packages.
 - Only Arabic and English are supported in product localization. Do not introduce additional languages or hidden paid services. Preserve third-party license and attribution files.
@@ -59,7 +59,7 @@ This is the canonical, tool-neutral development guide for GhaylStack. اقرأ �
 | EF Core, PostgreSQL and migrations | .agents/rules/database-and-migrations.md |
 | Arabic/English, accessibility and theming | .agents/rules/localization-and-design.md |
 | Admin/Dashboard React | .agents/rules/frontend-admin-dashboard.md |
-| Expo Android/iOS experimental | .agents/rules/mobile-experimental.md |
+| Expo Android/iOS | .agents/rules/mobile-experimental.md |
 | Outbox, realtime and background work | .agents/rules/eventing-and-jobs.md |
 | Tests, CI and confidence claims | .agents/rules/testing-and-ci.md |
 | g CLI, template packaging and release | .agents/rules/distribution-and-releases.md |

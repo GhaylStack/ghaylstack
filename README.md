@@ -1,163 +1,171 @@
-<p align="center"><a href="https://ghaylstack.github.io/?lang=en"><img width="100%" src="branding/showcase/wadi-en.jpg" alt="GhaylStack · Open source · Built for enterprise · .NET 11 · PostgreSQL 18.7"></a></p>
+<p align="center">
+  <a href="https://ghaylstack.github.io/?lang=en"><img src="branding/showcase/cover.svg" width="100%" alt="GhaylStack — Open source. Built for enterprise."></a>
+</p>
 
-<p align="center">GhaylStack is an open-source platform for building enterprise apps in English and Arabic. Give each organization its own branding, set access by department, delegate approvals and track service deadlines.</p>
+<p align="center"><strong>Build enterprise apps on .NET 11.</strong><br>
+Give each organization its own workspace. Route requests by department, delegate approvals and track service deadlines in English and Arabic. GhaylStack is free and open source.</p>
+
+<p align="center">
+  <a href="https://ghaylstack.github.io/demo/?lang=en"><strong>Try the interactive demo →</strong></a> ·
+  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>Download source ZIP · v1.1.0</strong></a> ·
+  <a href="#run-locally"><strong>Run locally →</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://ghaylstack.github.io/start/?lang=en">Watch setup in one minute</a> ·
+  <a href="https://ghaylstack.github.io/?lang=en#tour">Product tour</a> ·
+  <a href="https://ghaylstack.github.io/docs/en/">Developer handbook</a> ·
+  <a href="https://ghaylstack.github.io/downloads/">Download packages</a>
+</p>
+
 <p align="center">
   <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml"><img alt="Backend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml"><img alt="Frontend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="Template Smoke Test" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml"><img alt="Windows acceptance" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml/badge.svg?branch=main"></a>
-  <a href="https://www.nuget.org/packages/GhaylStack.CLI/"><img alt="NuGet CLI version" src="https://img.shields.io/nuget/v/GhaylStack.CLI?label=Ghayl%20CLI"></a>
-  <a href="https://www.nuget.org/packages/GhaylStack.NET.StarterKit/"><img alt="NuGet StarterKit version" src="https://img.shields.io/nuget/v/GhaylStack.NET.StarterKit?label=StarterKit"></a>
 </p>
 
+<p align="center"><strong>English</strong> · <a href="README.ar.md">العربية</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.1.0">Release v1.1.0</a></p>
 
-<p align="center"><a href="https://ghaylstack.github.io/?lang=en#quick"><img height="42" src="branding/showcase/action-start-en.png" alt="Quick start"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#docs"><img height="42" src="branding/showcase/action-guide-en.png" alt="Developer guide"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=en#createProject"><img height="42" src="branding/showcase/action-stack-en.png" alt="Create a project"></a></p>
+## Explore GhaylStack
 
-<p align="center"><a href="README.ar.md">العربية</a> · <a href="https://ghaylstack.github.io/?lang=en">Website</a> · <a href="https://ghaylstack.github.io/?lang=en#story">Product tour</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">Download v1.0.2</a></p>
+<p align="center">
+  <a href="https://ghaylstack.github.io/?lang=en#tour">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/dashboard-en-dark.png">
+      <img src="branding/showcase/dashboard-en-light.png" width="100%" alt="GhaylStack organization dashboard in English">
+    </picture>
+  </a>
+</p>
 
-<p align="center"><a href="#run-locally">Run locally</a>　·　<a href="https://ghaylstack.github.io/?lang=en#units">Explore 13 modules</a>　·　<a href="https://ghaylstack.github.io/?lang=en#architecture">Architecture</a>　·　<a href="CONTRIBUTING.md">Contribute</a>　·　<a href="AGENTS.md">AI agent guide</a>　·　<a href=".github/SUPPORT.md">Support</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">Discussions</a></p>
+Dashboard capture with sample records. [Light theme](branding/showcase/dashboard-en-light.png) · [Dark theme](branding/showcase/dashboard-en-dark.png)
 
-[![Arabic workspace with right-to-left navigation](branding/showcase/dash-ar.webp)](README.ar.md)
+<p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/operator-ar.webp">Arabic admin preview</a> · <a href="branding/showcase/android.gif">Android emulator recording</a></p>
 
-## Create a project with g
+Use **Admin** to manage tenants and **Dashboard** for each organization’s daily work. The optional Expo client was built and launched on an Android emulator and an iOS simulator. [Mobile setup and device coverage](clients/mobile/README.md).
 
-**Stable v1.0.2:** [CLI on NuGet.org](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2) · [StarterKit on NuGet.org](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.2) · [GitHub release + SHA-256](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2).
+### Try it in your browser
 
-Install the **.NET 11 SDK**, **Node.js with npm**, and **Docker Desktop** with Linux containers. On Windows, create and run your project without downloading package files manually:
+Choose a sample service in the [catalog](https://ghaylstack.github.io/demo/?lang=en#catalog), create a [ticket](https://ghaylstack.github.io/demo/?lang=en#tickets) and change its status. You can also [review an approval](https://ghaylstack.github.io/demo/?lang=en#approvals) or [customize the workspace](https://ghaylstack.github.io/demo/?lang=en#branding). No sign-in or installation is required. The demo keeps sample changes in your browser. **Reset demo** restores the original data.
 
-```powershell
-dotnet tool install --global GhaylStack.CLI --version 1.0.2
-g new MyCompany
-cd MyCompany
-.\run-local.cmd
-```
+## What you can build
 
-The `g` command installs the matching starter template when needed. For an existing CLI installation, use `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. The Windows launcher verifies prerequisites, installs missing frontend dependencies and starts Aspire. [Windows guide](docs/WINDOWS-LOCAL.md) · [Production Caddy HTTPS](docs/DEPLOY-HTTPS.md).
-
-**Using only the .NET project template:** run `dotnet new install GhaylStack.NET.StarterKit@1.0.2`, then `dotnet new ghaylstack -n MyCompany -o MyCompany`.
-
-**Offline fallback:** download both `.nupkg` assets from the [GitHub release](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2) and install them from their download directory:
-
-```powershell
-dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
-dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
-```
-
-Installing a newer template **does not** automatically upgrade previously generated applications; review the changes before applying them.
-
-## What ships in 1.0.2?
-
-The release includes the backend, Admin, Dashboard, CLI and project template. The optional mobile client is experimental.
-
-| Team need | Included in GhaylStack |
+| Capability | Included foundation |
 | --- | --- |
-| Organizations | Tenant isolation, department permissions, logos and themes |
-| Service delivery | Approvals, delegation, tickets, SLA escalation and reporting |
-| Collaboration | Chat, files and notifications |
-| Operations and integrations | Billing, catalog, audit history and webhooks |
-| Development and runtime | Project template, local CLI, caching and background jobs |
+| Organizations and access | Tenant isolation, organizational scope, roles, permissions, logos and themes. [Review upcoming membership and grant expirations](docs/ASSIGNMENT-REVIEW.md). |
+| Service delivery | Approval workflows, dated delegation, tickets, SLA targets, escalation and reports |
+| Collaboration | Chat, notifications and file management |
+| Business and integrations | Catalog, billing, webhooks and audit history |
+| Developer experience | `g` project creation, Aspire, Docker, caching, background jobs and automated tests |
 
-[Modules](src/Modules) · [Local CLI](DEVELOPMENT.md) · [GitHub checks](https://github.com/GhaylStack/ghaylstack/actions)
-
-## Test results on GitHub
-
-**3,118 tests passed** in the previous v1.0.1 release run ([tested commit](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769)), including **641 Playwright web E2E tests**. Each link opens the corresponding job log.
-
-| Suite | Passed |
-| --- | ---: |
-| [Backend · unit tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988701) | 1,594 |
-| [Backend · integration tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988672) | 870 |
-| [Admin · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258864) | 262 |
-| [Dashboard · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258933) | 379 |
-| [Mobile · automated tests](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887) | 13 |
-
-**[Backend line coverage reached 89.27%](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144583513757)**. Unit and integration tests exercised 20,718 of the 23,209 measured backend lines. The required minimum is 80%. Web and mobile code are outside this measurement.
-
-The five suites reported zero skipped tests in this release run. Playwright reported zero flaky tests.
-
-The browser suites run in Chromium with mocked API responses. A [separate v1.0.1 archive test](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229/job/144577064249) downloaded the source, generated a project, started a fresh database and verified sign-in to both web applications against the running API. This check is separate from the 641 browser tests.
-
-### Optional mobile client
-
-Mobile development is available through Expo. See the [setup guide](clients/mobile/README.md), [Android demonstration](branding/showcase/android.gif) and [automated test record](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887). Platform-specific signing and device checks are required before store distribution.
-
-
-## One platform, separate workspaces
-
-Use **Admin** to manage tenants and platform access. Give each team a **Dashboard** with its own logo, colors and permissions. Both web apps support English and Arabic with right-to-left layouts.
-
-<table>
-<tr><td width="73%" valign="top"><strong>Dashboard</strong> · Tenant branding</td><td width="27%" valign="top"><strong>Android</strong> · Tickets</td></tr>
-<tr>
-<td valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="branding/showcase/brand-dark.webp"><img width="100%" src="branding/showcase/brand-light.webp" alt="Configure the tenant logo and light and dark colors"></picture></td>
-<td valign="top"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording from Home to Tickets and back"></picture></td>
-</tr>
-</table>
-
-<p align="center"><a href="branding/showcase/brand-light.webp">Light theme</a> · <a href="branding/showcase/brand-dark.webp">Dark theme</a> · <a href="branding/showcase/dash-en.webp">Personal settings</a> · <a href="clients/mobile/README.md">Mobile setup</a></p>
+[Explore the modules](https://ghaylstack.github.io/?lang=en#modules) · [Compare web and mobile](https://ghaylstack.github.io/?lang=en#platforms) · [Browse the technologies](https://ghaylstack.github.io/?lang=en#technology)
 
 ### From request to resolution
 
-A new employee in Muscat needs a workspace. An acting manager approves the request while the department head is away. The service desk opens a ticket, misses its target and resolves it after escalation.
+In this example, a team routes a service request for approval, assigns the work, monitors its deadline and records the outcome in the audit trail.
 
-![Example timeline from submission at 08:45 to resolution at 11:30](branding/showcase/request.svg)
+![Illustrative five-stage GhaylStack workflow: request, approval, delivery, SLA tracking, resolution](branding/showcase/request.svg)
 
-Your application defines how an approval becomes a ticket. The deadlines in this example are configurable.
+## Architecture
 
-- **[Organizational access](branding/showcase/modules.md#scope)** limits each supervisor’s permissions to the departments they manage.
-- **[Approvals and delegation](branding/showcase/modules.md#approve)** let a colleague act for an approver during a defined period.
-- **[Service levels](branding/showcase/modules.md#service)** set ticket deadlines and escalation rules.
-- **[Reports](branding/showcase/modules.md#reports)** help teams review missed targets and export records.
+![Admin, Dashboard and optional Mobile clients connect through the API to PostgreSQL, Valkey and RustFS](branding/showcase/system.svg)
 
-## From approval to reporting
+Both web applications use the ASP.NET Core 11 API with tenant isolation and permission checks. PostgreSQL stores application data, Valkey provides caching, and RustFS stores files. Aspire coordinates local development.
 
-<table><tr><td width="50%" valign="top"><strong>Approval workflow</strong><br><a href="branding/showcase/workflows_definitions.webp"><img width="100%" src="branding/showcase/workflows_definitions.webp" alt="Approval workflow"></a><br>Define the steps and who can approve a request.</td><td width="50%" valign="top"><strong>Service reports</strong><br><a href="branding/showcase/reports.webp"><img width="100%" src="branding/showcase/reports.webp" alt="Service reports"></a><br>Review outcomes and export records for your team.</td></tr></table>
+[Trace a request through the architecture](https://ghaylstack.github.io/?lang=en#architecture)
 
-## Run locally
+<a id="run-locally"></a>
 
-**Windows — one command:** from the repository root, run `run-local.cmd` or `.\run-local.ps1` in PowerShell. The launcher checks .NET 11, Node/npm and Docker Desktop, repairs this session's Docker PATH, installs missing/stale frontend dependencies with `npm ci`, then starts Aspire. To trust the development certificate explicitly use `.\run-local.ps1 -TrustDevCertificate`; to check prerequisites without starting, add `-CheckOnly`.
+## Get started · v1.1.0
 
-| Local service | Default URL |
+### 1. Prepare your workspace
+
+On Windows, install the .NET 11 SDK, PowerShell, Node.js 22.13+ with npm and a Docker engine running Linux containers. Start Docker before launching the project. See [prerequisites](https://ghaylstack.github.io/docs/en/prerequisites/) for supported configurations and [upgrade notes](RELEASE-NOTES-v1.1.0.md) for existing projects. Back up persistent data and keys before upgrading.
+
+**Already downloaded the ZIP?** Compare its SHA-256 with [the asset checksums](https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ASSET-SHA256SUMS.txt). Extract the source, open PowerShell in the folder containing `run-local.cmd` and run `.\run-local.cmd`. See the [Windows launcher guide](docs/WINDOWS-LOCAL.md). For a new project with your own name, continue with step 2.
+
+### 2. Install the tools
+
+Use a clean .NET profile. Install the [CLI](https://www.nuget.org/packages/GhaylStack.CLI/1.1.0) and [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.1.0) from NuGet in PowerShell. For a local package feed, see the alternative installation steps below.
+
+~~~powershell
+dotnet tool install --global GhaylStack.CLI --version 1.1.0
+if ($LASTEXITCODE) { throw "GhaylStack.CLI 1.1.0" }
+dotnet new install GhaylStack.NET.StarterKit@1.1.0
+if ($LASTEXITCODE) { throw "GhaylStack.NET.StarterKit 1.1.0" }
+g --version
+dotnet new uninstall
+~~~
+
+With no arguments, `dotnet new uninstall` lists installed templates. Check that both the CLI and the only installed GhaylStack template report version `1.1.0`.
+
+### 3. Create and run the project
+
+Run these commands from the parent directory. Use `g new MyCompany --dry-run` to preview creation without writing files. The separate `g run MyCompany --dry-run` checks which existing project will start.
+
+When building the CLI from this branch, the creation preview also shows Expo, web dependency installation and Git initialization. Try `g new MyCompany --mobile --skip-install --dry-run` and check the output directory before removing `--dry-run`. Mobile dependencies need their own installation in `clients/mobile`. Choose a new or empty directory with `--output` if the destination is occupied.
+
+~~~powershell
+g new MyCompany
+if ($LASTEXITCODE) { throw "MyCompany" }
+g run MyCompany --dry-run
+if ($LASTEXITCODE) { throw "MyCompany preflight" }
+g run MyCompany
+~~~
+
+The launcher checks prerequisites, installs missing web dependencies and starts Aspire. Check the actual URLs in Aspire. By default, Admin opens at `http://localhost:5173` and Dashboard at `http://localhost:5174`. Stop the launcher with **Ctrl+C**.
+
+You can also run `.\run-local.cmd` from inside the generated project. See the [Windows troubleshooting guide](docs/WINDOWS-LOCAL.md) or [full quick start](https://ghaylstack.github.io/docs/en/quickstart/).
+
+<details>
+<summary>Other installation options: template only, update, or offline</summary>
+
+To create a project with only the [StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit), run the following commands.
+
+~~~powershell
+dotnet new install GhaylStack.NET.StarterKit@1.1.0
+dotnet new ghaylstack -n MyCompany -o MyCompany
+~~~
+
+Update an existing CLI with `dotnet tool update --global GhaylStack.CLI --version 1.1.0`. For offline installation, download both `.nupkg` packages from the [v1.1.0 release](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.1.0), then save the following as `NuGet.Config` in the download directory. This isolates tool and template installation from remote package sources. Building a generated project can still require other downloads.
+
+~~~xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-release" value="." />
+  </packageSources>
+</configuration>
+~~~
+
+Check both files against [the release checksums](https://ghaylstack.github.io/downloads/), then run these commands in the download directory.
+
+~~~powershell
+dotnet new install ./GhaylStack.NET.StarterKit.1.1.0.nupkg
+dotnet tool install --global GhaylStack.CLI --version 1.1.0 --configfile ./NuGet.Config
+~~~
+
+Before creating a project, check the installed versions and move to a workspace outside the download folder so the local feed settings do not block dependency downloads. Updating the template only affects new projects.
+
+</details>
+
+For a source checkout, see the [startup guide](docs/WINDOWS-LOCAL.md) for Windows and native Linux Docker Engine.
+
+Before running [developer tests](DEVELOPMENT.md#checks), install both web clients’ dependencies. Run `node src/Tools/check-dev.mjs --install-chromium` to install and verify the browsers for UI tests and PDF reports.
+
+## Release quality
+
+[Release notes and platform coverage](RELEASE-NOTES-v1.1.0.md)
+
+[GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions) shows current checks on `main`. See [test evidence](docs/TEST-EVIDENCE.md) for historical results and their limitations. Production environments require HTTPS, secrets, backups and deployment-specific validation; review [known limitations](KNOWN-LIMITATIONS.md) and the [HTTPS deployment guide](docs/DEPLOY-HTTPS.md).
+
+## Documentation and community
+
+| I want to… | Go to |
 | --- | --- |
-| Aspire dashboard | https://localhost:15888 |
-| Admin (operator console) | http://localhost:5173 |
-| Dashboard (organization workspace) | http://localhost:5174 |
-| API | Open the actual HTTPS endpoint from Aspire (usually https://localhost:7030) |
+| Start or troubleshoot | [Quick start](https://ghaylstack.github.io/docs/en/quickstart/) · [Windows guide](docs/WINDOWS-LOCAL.md) |
+| Build my first feature | [Add a feature](https://ghaylstack.github.io/docs/en/add-feature/) · [Release guide](https://ghaylstack.github.io/docs/en/releases/) |
+| Understand or deploy the platform | [Developer handbook](https://ghaylstack.github.io/docs/en/) · [Deployment docs](docs/README.md) |
+| Ask a question or propose a feature | [Discussions](https://github.com/GhaylStack/ghaylstack/discussions) · [Issues](https://github.com/GhaylStack/ghaylstack/issues) |
+| Contribute or report a vulnerability | [Contributing](.github/CONTRIBUTING.md) · [Security](SECURITY.md) |
 
-For optional HTTPS web development, use `.\run-local.ps1 -WebHttps -TrustDevCertificate` and read the [Windows guide](docs/WINDOWS-LOCAL.md), including its S3 mixed-content limitation. Production uses [Caddy with real-domain automatic HTTPS](docs/DEPLOY-HTTPS.md), **not** development certificates.
-
-
-For build commands, integration checks and troubleshooting, see [Development](DEVELOPMENT.md), [Windows startup](docs/WINDOWS-LOCAL.md) and [Docker/HTTPS deployment](docs/DEPLOY-HTTPS.md).
-
-
-## Technology
-
-The local database builds from [PostgreSQL 18.7](deploy/docker/postgres/Dockerfile) · [Official release notes](https://www.postgresql.org/docs/18/release-18-7.html)
-
-| Layer | Languages and tools | Explore |
-| --- | --- | --- |
-| API and business rules | **C#** · .NET 11 · ASP.NET Core | [Domain modules](src/Modules) |
-| Web applications | **TypeScript** · React · CSS | [Admin](clients/admin) · [Dashboard](clients/dashboard) |
-| Mobile application | **TypeScript** · React Native · Expo | [Mobile client](clients/mobile) |
-| Local development | **C#** · Aspire | [AppHost](src/Host/GhaylStack.AppHost) |
-| Infrastructure | **HCL** · Terraform · PowerShell | [Deployment](deploy/terraform) |
-
-## Local architecture
-
-![Web and mobile clients, API, database, cache and file storage](branding/showcase/system.svg)
-
-Aspire coordinates local startup. DbMigrator owns schema changes and seeding. The API checks tenant membership and permissions separately. Keep module dependencies behind contracts.
-
-## Next steps
-
-- [Generate a project or run the test suites](DEVELOPMENT.md). Include mobile with `--mobile`.
-- [Configure an emulator and optional push delivery](clients/mobile/README.md). Validate iOS separately on Apple tooling.
-- [Set up PDF generation and its deployment requirements](PDF-DEPLOYMENT.md).
-- [Contribute a change](CONTRIBUTING.md) or [report a security concern privately](SECURITY.md).
-
-
-
----
-
-<p align="center"><a href="LICENSE">MIT license</a> · <a href="THIRD-PARTY-NOTICES.md">Third-party terms</a> · <a href="https://github.com/GhaylStack">GhaylStack on GitHub</a></p>
-
+**License:** [MIT](LICENSE). Required third-party credits are preserved in [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).

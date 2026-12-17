@@ -36,7 +36,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 
-[assembly: FshModule(typeof(GhaylStack.Modules.Billing.BillingModule), 500)]
+[assembly: GhaylModule(typeof(GhaylStack.Modules.Billing.BillingModule), 500)]
 
 namespace GhaylStack.Modules.Billing;
 

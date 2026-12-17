@@ -1,161 +1,196 @@
-<p align="center"><a href="https://ghaylstack.github.io/?lang=ar"><img width="100%" src="branding/showcase/wadi-ar.jpg" alt="غَيْل · مفتوح المصدر · مصمّم للمؤسسات · .NET 11 · PostgreSQL 18.7"></a></p>
-
-<p align="center">غَيْل منصة مفتوحة المصدر لبناء تطبيقات المؤسسات بالعربية والإنجليزية. خصّص شعار كل مؤسسة وألوانها، وحدّد صلاحيات الأقسام، ونظّم الموافقات، وتابع التذاكر ومواعيد إنجازها.</p>
 <p align="center">
-  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml"><img alt="Backend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml"><img alt="Frontend CI" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="Template Smoke Test" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml"><img alt="Windows acceptance" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/windows-consumer.yml/badge.svg?branch=main"></a>
-  <a href="https://www.nuget.org/packages/GhaylStack.CLI/"><img alt="NuGet CLI version" src="https://img.shields.io/nuget/v/GhaylStack.CLI?label=Ghayl%20CLI"></a>
-  <a href="https://www.nuget.org/packages/GhaylStack.NET.StarterKit/"><img alt="NuGet StarterKit version" src="https://img.shields.io/nuget/v/GhaylStack.NET.StarterKit?label=StarterKit"></a>
+  <a href="https://ghaylstack.github.io/?lang=ar"><img src="branding/showcase/cover-ar.svg" width="100%" alt="غَيْل — منصة مفتوحة المصدر لبناء تطبيقات المؤسسات"></a>
 </p>
 
+<p align="center" dir="rtl"><strong>ابنِ تطبيقات مؤسسية باستخدام ‎.NET 11.</strong><br>
+امنح كل مؤسسة مساحة عمل مستقلة. وجّه الطلبات حسب القسم، وفوّض الموافقات، وتابع مهل الخدمة بالعربية والإنجليزية. غَيْل منصة مجانية ومفتوحة المصدر.</p>
 
-<p align="center"><a href="https://ghaylstack.github.io/?lang=ar#quick"><img height="42" src="branding/showcase/action-start-ar.png" alt="التشغيل المحلي"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#docs"><img height="42" src="branding/showcase/action-guide-ar.png" alt="دليل المطوّر"></a> &nbsp; <a href="https://ghaylstack.github.io/?lang=ar#createProject"><img height="42" src="branding/showcase/action-stack-ar.png" alt="أنشئ مشروعك"></a></p>
+<p align="center" dir="rtl">
+  <a href="https://ghaylstack.github.io/demo/?lang=ar"><strong>جرّب غَيْل الآن ←</strong></a> ·
+  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>تنزيل المصدر <bdi>ZIP · v1.1.0</bdi></strong></a> ·
+  <a href="#run-locally"><strong>شغّل غَيْل محليًا ←</strong></a>
+</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="https://ghaylstack.github.io/?lang=ar">الموقع الرسمي</a> · <a href="https://ghaylstack.github.io/?lang=ar#story">جولة في غَيْل</a> · <a href="https://github.com/GhaylStack/ghaylstack/archive/refs/tags/v1.0.2.zip">تنزيل الإصدار 1.0.2</a></p>
+<p align="center" dir="rtl">
+  <a href="https://ghaylstack.github.io/start/?lang=ar">شاهد شرح التشغيل في دقيقة</a> ·
+  <a href="https://ghaylstack.github.io/?lang=ar#tour">جولة في المنصة</a> ·
+  <a href="https://ghaylstack.github.io/docs/ar/">دليل المطوّر</a> ·
+  <a href="https://ghaylstack.github.io/downloads/">تنزيل الحزم</a>
+</p>
 
-<p align="center"><a href="#التشغيل-المحلي">تشغيل المشروع</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#units">الوحدات الـ١٣</a>　·　<a href="https://ghaylstack.github.io/?lang=ar#architecture">بنية النظام</a>　·　<a href="CONTRIBUTING.md">المساهمة</a>　·　<a href="AGENTS.md">دليل الوكلاء</a>　·　<a href=".github/SUPPORT.md">الدعم</a>　·　<a href="https://github.com/GhaylStack/ghaylstack/discussions">المناقشات</a></p>
+<p align="center">
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml"><img alt="اختبارات الخادم" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/backend.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml"><img alt="اختبارات الويب" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/frontend.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml"><img alt="فحص قالب المشاريع" src="https://github.com/GhaylStack/ghaylstack/actions/workflows/template-smoke.yml/badge.svg?branch=main"></a>
+</p>
 
-![واجهة غَيْل بالعربية](branding/showcase/dash-ar.webp)
+<p align="center"><strong>العربية</strong> · <a href="README.md">English</a> · <a href="https://github.com/GhaylStack/ghaylstack/releases/tag/v1.1.0">الإصدار 1.1.0</a></p>
 
-[الهوية الداكنة](branding/showcase/brand-dark.webp) · [الهوية الفاتحة](branding/showcase/brand-light.webp) · [الإنجليزية](branding/showcase/dash-en.webp) · [العربية](branding/showcase/dash-ar.webp)
+<div dir="rtl" lang="ar">
 
-## أنشئ مشروعك بأمر g
+## استكشف غَيْل
 
-**الإصدار المستقر 1.0.2:** [أداة غَيْل في NuGet](https://www.nuget.org/packages/GhaylStack.CLI/1.0.2) · [قالب المشاريع في NuGet](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.0.2) · [الإصدار وملف SHA-256 على GitHub](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2).
+<p align="center">
+  <a href="https://ghaylstack.github.io/?lang=ar#tour">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/dashboard-ar-dark.png">
+      <img src="branding/showcase/dashboard-ar-light.png" width="100%" alt="لوحة المؤسسة في غَيْل باللغة العربية">
+    </picture>
+  </a>
+</p>
 
-ثبّت **حزمة تطوير ‎.NET 11** و**Node.js مع npm** و**Docker Desktop** في وضع حاويات Linux. ثم أنشئ مشروعك وشغّله على Windows دون تنزيل الحزم يدويًا:
+لقطة من لوحة المؤسسة ببيانات توضيحية. [المظهر الفاتح](branding/showcase/dashboard-ar-light.png) · [المظهر الداكن](branding/showcase/dashboard-ar-dark.png)
 
-```powershell
-dotnet tool install --global GhaylStack.CLI --version 1.0.2
-g new MyCompany
-cd MyCompany
-.\run-local.cmd
-```
+<p align="center"><a href="branding/showcase/operator-ar.webp">لوحة الإدارة بالعربية</a> · <a href="branding/showcase/brand-light.webp">المظهر الفاتح</a> · <a href="branding/showcase/brand-dark.webp">المظهر الداكن</a> · <a href="branding/showcase/android.gif">تسجيل محاكي Android</a></p>
 
-تثبّت أداة `g` قالب المشاريع المطابق عند الحاجة. إذا كانت الأداة مثبّتة من قبل، حدّثها بالأمر `dotnet tool update --global GhaylStack.CLI --version 1.0.2`. يفحص مشغّل Windows المتطلبات ويثبّت تبعيات الواجهات الناقصة ثم يبدأ Aspire. [دليل Windows](docs/WINDOWS-LOCAL.md) · [نشر HTTPS عبر Caddy](docs/DEPLOY-HTTPS.md).
+استخدم **لوحة الإدارة** لإدارة المؤسسات و**لوحة المؤسسة** لمتابعة أعمالها اليومية. بُني تطبيق الهاتف الاختياري وشُغّل على محاكيَي Android وiOS. [إعداد الهاتف ونطاق الاختبار](clients/mobile/README.md).
 
-**لتثبيت القالب وحده:** نفّذ `dotnet new install GhaylStack.NET.StarterKit@1.0.2` ثم `dotnet new ghaylstack -n MyCompany -o MyCompany`.
+### جرّب غَيْل في المتصفح
 
-**بديل دون الاعتماد على NuGet مباشرة:** نزّل ملفّي `.nupkg` من [GitHub Releases](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.0.2)، ثم نفّذ من مجلد التنزيل:
+اختر خدمة من [الكتالوج](https://ghaylstack.github.io/demo/?lang=ar#catalog)، وأنشئ [تذكرة](https://ghaylstack.github.io/demo/?lang=ar#tickets) ثم غيّر حالتها. يمكنك أيضًا [مراجعة طلب اعتماد](https://ghaylstack.github.io/demo/?lang=ar#approvals) أو [تخصيص هوية المؤسسة](https://ghaylstack.github.io/demo/?lang=ar#branding). تعمل التجربة دون تثبيت أو تسجيل دخول، وتُحفظ التغييرات في متصفحك. اختر **إعادة ضبط التجربة** لاسترجاع البيانات التوضيحية.
 
-```powershell
-dotnet new install ./GhaylStack.NET.StarterKit.1.0.2.nupkg
-dotnet tool install --global GhaylStack.CLI --version 1.0.2 --add-source .
-```
+## ما الذي يمكنك بناؤه؟
 
-تثبيت قالب أحدث **لا يحدّث** تلقائيًا المشاريع المنشأة سابقًا؛ راجع التغييرات قبل ترقيتها.
-
-## ما الذي يتضمنه الإصدار 1.0.2؟
-
-يشمل الإصدار الخادم ولوحتَي الويب وأداة CLI وقالب المشاريع. تطبيق الهاتف اختياري وتجريبي.
-
-| احتياج الفريق | ما يوفّره غَيْل |
+| المجال | ما يقدّمه غَيْل |
 | --- | --- |
-| إدارة المؤسسات | عزل البيانات، وهيكل الأقسام، والصلاحيات، والشعار والألوان لكل مؤسسة |
-| متابعة الخدمة | الموافقات والتفويضات والتذاكر ومهل الخدمة والتصعيد والتقارير |
-| التعاون | المحادثات والملفات والإشعارات |
-| العمليات والتكامل | الفوترة والكتالوج وسجل التدقيق وإشعارات الويب (Webhooks) |
-| التطوير والتشغيل | قالب مشاريع وأداة سطر أوامر محلية وذاكرة تخزين مؤقت ومهام خلفية |
+| المؤسسات والصلاحيات | عزل المؤسسات، والهيكل التنظيمي، والأدوار، والصلاحيات، والشعار والألوان. [مراجعة العضويات والمنح التي توشك على الانتهاء](docs/ASSIGNMENT-REVIEW.md#مراجعة-عضويات-الوحدة-وصلاحياتها). |
+| إدارة الخدمات | الموافقات والتفويض المحدّد بمدة، والتذاكر، ومهل الخدمة، والتصعيد والتقارير |
+| التعاون | المحادثات والإشعارات وإدارة الملفات |
+| الأعمال والتكامل | الكتالوج والفوترة وإشعارات الويب وسجل التدقيق |
+| أدوات التطوير | إنشاء المشاريع بأمر `g` وAspire وDocker والتخزين المؤقت والمهام الخلفية والاختبارات |
 
-[الوحدات](src/Modules) · [أداة سطر الأوامر](DEVELOPMENT.md) · [فحوصات GitHub](https://github.com/GhaylStack/ghaylstack/actions)
+[استكشف الوحدات](https://ghaylstack.github.io/?lang=ar#modules) · [قارن واجهات الويب والهاتف](https://ghaylstack.github.io/?lang=ar#platforms) · [تعرّف على التقنيات](https://ghaylstack.github.io/?lang=ar#technology)
 
-## نتائج الاختبارات على GitHub
+### من الطلب إلى الإنجاز
 
-سُجل نجاح **٣٬١١٨ اختبارًا** للإصدار السابق 1.0.1 ([النسخة المختبرة](https://github.com/GhaylStack/ghaylstack/commit/e2710247697f8425a13eaedbea7a0e473847f769))، منها **٦٤١ اختبارًا للويب باستخدام Playwright**. يفتح كل رابط سجل التنفيذ.
+في هذا المثال، يوجّه الفريق طلب الخدمة إلى المسؤول عن الموافقة، ثم يسند العمل ويتابع المهلة ويوثّق النتيجة في سجل التدقيق.
 
-| المجموعة | عدد الاختبارات الناجحة |
-| --- | ---: |
-| [الخادم · اختبارات الوحدة](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988701) | 1,594 |
-| [الخادم · اختبارات التكامل](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144576988672) | 870 |
-| [لوحة الإدارة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258864) | 262 |
-| [لوحة المؤسسة · Playwright E2E](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258933) | 379 |
-| [الهاتف · اختبارات آلية](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887) | 13 |
+![مسار غَيْل التوضيحي: الطلب والموافقة والتنفيذ ومتابعة مستوى الخدمة ثم الإنجاز](branding/showcase/request-ar.svg)
 
-**[تغطية أسطر الخادم بلغت 89.27%](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766186/job/144583513757)**. غطّت اختبارات الوحدة والتكامل 20,718 سطرًا من أصل 23,209 سطور شملها القياس. الحد الأدنى المعتمد 80%. يقتصر هذا القياس على الخادم.
+## بنية النظام
 
-في تشغيل الإصدار، لم تُتخطَّ أي حالة ضمن المجموعات الخمس، ولم يسجّل Playwright أي اختبار متقلّب النتيجة.
+![تتصل الإدارة ولوحة المؤسسة والهاتف الاختياري بواجهة برمجة تربط PostgreSQL وValkey وRustFS](branding/showcase/architecture-ar.svg)
 
-تعمل اختبارات الويب في Chromium وتحاكي ردود واجهة البرمجة. وفي [اختبار مستقل للإصدار 1.0.1](https://github.com/GhaylStack/ghaylstack/actions/runs/47196803229/job/144577064249)، نزّلنا المصدر وأنشأنا مشروعًا وشغّلنا قاعدة بيانات جديدة وتحققنا من تسجيل الدخول إلى اللوحتين عبر الخادم الفعلي. لا يدخل هذا الفحص ضمن اختبارات المتصفح الـ٦٤١.
+تستخدم الواجهتان خادم ASP.NET Core 11 مشتركًا يتحقق من المؤسسة والصلاحيات. تحفظ PostgreSQL البيانات، وتوفر Valkey التخزين المؤقت، وتحفظ RustFS الملفات. يدير Aspire التشغيل المحلي.
 
-### تطبيق الهاتف الاختياري
+[تتبّع الطلب عبر مكوّنات النظام](https://ghaylstack.github.io/?lang=ar#architecture)
 
-يتوفر تطبيق الهاتف للتطوير باستخدام Expo. راجع [دليل التشغيل](clients/mobile/README.md) و[عرض Android](branding/showcase/android.gif) و[نتائج الاختبارات](https://github.com/GhaylStack/ghaylstack/actions/runs/47196766303/job/144577258887). يتطلب النشر في المتاجر إعداد التوقيع والتحقق على المنصة المستهدفة.
+<a id="run-locally"></a>
+
+## ابدأ مشروعك · الإصدار 1.1.0
+
+### 1. جهّز بيئة العمل
+
+على ويندوز، ثبّت ‎.NET 11 SDK وPowerShell وNode.js بإصدار 22.13 أو أحدث مع npm، وجهّز محرك Docker لتشغيل حاويات Linux. شغّل Docker قبل بدء المشروع. راجع [متطلبات التشغيل](https://ghaylstack.github.io/docs/ar/prerequisites/). إذا كنت تحدّث مشروعًا قائمًا، فانسخ البيانات والمفاتيح احتياطيًا واتبع [خطوات الترقية](RELEASE-NOTES-v1.1.0.md).
+
+**هل نزّلت ملف ZIP؟** قارن بصمة SHA-256 مع [بصمات ملفات الإصدار](https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ASSET-SHA256SUMS.txt). فكّ الضغط وافتح PowerShell في المجلد الذي يحتوي على `run-local.cmd` وشغّل `.\run-local.cmd`. راجع [دليل التشغيل على ويندوز](docs/WINDOWS-LOCAL.md). لإنشاء مشروع جديد باسم تختاره، تابع إلى الخطوة الثانية.
+
+### 2. ثبّت الأداة والقالب
+
+ابدأ بملف مستخدم جديد لـ ‎.NET وافتح PowerShell لتثبيت [أداة غَيْل](https://www.nuget.org/packages/GhaylStack.CLI/1.1.0) و[قالب المشاريع](https://www.nuget.org/packages/GhaylStack.NET.StarterKit/1.1.0) من NuGet. للتثبيت من ملفات محلية، راجع الخيارات الإضافية أدناه.
+
+<div dir="ltr">
+
+~~~powershell
+dotnet tool install --global GhaylStack.CLI --version 1.1.0
+if ($LASTEXITCODE) { throw "GhaylStack.CLI 1.1.0" }
+dotnet new install GhaylStack.NET.StarterKit@1.1.0
+if ($LASTEXITCODE) { throw "GhaylStack.NET.StarterKit 1.1.0" }
+g --version
+dotnet new uninstall
+~~~
+
+</div>
+
+يعرض الأمر `dotnet new uninstall` دون معاملات قائمة القوالب المثبّتة. تأكّد من أن إصدار الأداة هو `1.1.0` وأن هذا هو الإصدار الوحيد المثبّت من قالب غَيْل.
+
+### 3. أنشئ مشروعك وشغّله
+
+نفّذ الأوامر من المجلد الذي سيحتوي على المشروع. يعرض `g new MyCompany --dry-run` خيارات الإنشاء دون كتابة ملفات. أمّا `g run MyCompany --dry-run` فيتحقّق من مسار المشروع الموجود قبل تشغيله.
+
+عند بناء الأداة من هذا الفرع تظهر في معاينة الإنشاء أيضًا خيارات تطبيق Expo وتثبيت حزم الويب وتهيئة Git. جرّب `g new MyCompany --mobile --skip-install --dry-run` وراجع المجلد قبل حذف `--dry-run`. ثبّت حزم الجوّال بشكل مستقل داخل `clients/mobile`. إذا كان المسار مستخدمًا، فحدّد مجلدًا جديدًا أو فارغًا باستخدام `--output`.
+
+<div dir="ltr">
+
+~~~powershell
+g new MyCompany
+if ($LASTEXITCODE) { throw "MyCompany" }
+g run MyCompany --dry-run
+if ($LASTEXITCODE) { throw "MyCompany preflight" }
+g run MyCompany
+~~~
+
+</div>
+
+يفحص المشغّل المتطلبات، ويثبّت تبعيات الويب الناقصة، ثم يشغّل Aspire. راجع الروابط الفعلية في Aspire. العنوان الافتراضي للوحة الإدارة هو `http://localhost:5173` وللوحة المؤسسة `http://localhost:5174`. اضغط **Ctrl+C** لإيقاف التشغيل.
+
+يمكنك أيضًا تنفيذ `.\run-local.cmd` من داخل مجلد المشروع. راجع [حل مشكلات ويندوز](docs/WINDOWS-LOCAL.md) أو [دليل البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/).
+
+<details>
+<summary>خيارات أخرى: تثبيت القالب فقط أو التحديث أو التثبيت دون اتصال مباشر</summary>
+
+لإنشاء مشروع باستخدام [قالب StarterKit](https://www.nuget.org/packages/GhaylStack.NET.StarterKit) وحده، نفّذ الأمرين التاليين.
+
+<div dir="ltr">
+
+~~~powershell
+dotnet new install GhaylStack.NET.StarterKit@1.1.0
+dotnet new ghaylstack -n MyCompany -o MyCompany
+~~~
+
+</div>
+
+لتحديث أداة مثبّتة استخدم `dotnet tool update --global GhaylStack.CLI --version 1.1.0`. وللتثبيت دون اتصال مباشر بـNuGet، نزّل ملفَي `.nupkg` من [إصدار GitHub](https://github.com/GhaylStack/ghaylstack/releases/tag/v1.1.0)، واحفظ الإعداد الآتي باسم `NuGet.Config` في مجلد التنزيل. يعزل هذا الإعداد تثبيت الأداة والقالب عن مصادر الحزم البعيدة. قد يحتاج بناء المشروع المولّد إلى تنزيل اعتماديات أخرى.
+
+<div dir="ltr">
+
+~~~xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-release" value="." />
+  </packageSources>
+</configuration>
+~~~
+
+</div>
+
+طابق بصمتَي الحزمتين مع [بصمات الإصدار](https://ghaylstack.github.io/downloads/) ثم نفّذ الأوامر من مجلد التنزيل.
+
+<div dir="ltr">
+
+~~~powershell
+dotnet new install ./GhaylStack.NET.StarterKit.1.1.0.nupkg
+dotnet tool install --global GhaylStack.CLI --version 1.1.0 --configfile ./NuGet.Config
+~~~
+
+</div>
+
+تحقّق من الإصدار المثبّت وانتقل إلى مجلد عمل خارج مجلد التنزيل حتى لا تمنع إعدادات المصدر المحلي تنزيل تبعيات المشروع. يسري تحديث القالب على المشاريع الجديدة فقط.
+
+</details>
+
+لتشغيل نسخة من المستودع، راجع [دليل التشغيل](docs/WINDOWS-LOCAL.md) على Windows أو بمحرك Docker Engine الأصلي على Linux.
+
+قبل تشغيل [اختبارات المطوّرين](DEVELOPMENT.md#checks)، ثبّت تبعيات واجهتَي الويب ثم شغّل `node src/Tools/check-dev.mjs --install-chromium` لتثبيت المتصفّحات اللازمة لاختبارات الواجهة وتقارير PDF والتحقّق من عملها.
+
+## جودة الإصدار والتحقق
+
+[ملاحظات الإصدار ونطاق المنصات](RELEASE-NOTES-v1.1.0.md)
+
+تعرض [GitHub Actions](https://github.com/GhaylStack/ghaylstack/actions) فحوص الفرع `main`. يتضمن [توثيق الاختبارات](docs/TEST-EVIDENCE.md) نتائج الإصدارات السابقة وحدود تلك النتائج، دون نسبتها تلقائيًا إلى الإصدار الحالي. قبل التشغيل الإنتاجي، راجع [القيود المعروفة](KNOWN-LIMITATIONS.md) و[دليل النشر الآمن](docs/DEPLOY-HTTPS.md).
+
+## الأدلة والمجتمع
+
+| أريد أن… | الرابط |
+| --- | --- |
+| أبدأ مشروعًا أو أحل مشكلة تشغيل | [البدء السريع](https://ghaylstack.github.io/docs/ar/quickstart/) · [دليل Windows](docs/WINDOWS-LOCAL.md) |
+| أضيف أول ميزة | [إضافة ميزة](https://ghaylstack.github.io/docs/ar/add-feature/) · [دليل الإصدار](https://ghaylstack.github.io/docs/ar/releases/) |
+| أفهم المنصة أو أنشرها | [دليل المطوّر](https://ghaylstack.github.io/docs/ar/) · [أدلة النشر](docs/README.md) |
+| أطرح سؤالًا أو أقترح ميزة | [المناقشات](https://github.com/GhaylStack/ghaylstack/discussions) · [المشكلات](https://github.com/GhaylStack/ghaylstack/issues) |
+| أساهم أو أبلغ عن ثغرة | [المساهمة](.github/CONTRIBUTING.md) · [الأمان](SECURITY.md) |
+
+**الترخيص:** [MIT](LICENSE). حُفظت حقوق المكونات الخارجية في [NOTICE](NOTICE) و[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.md).
 
 
-## ما الذي يمكنك تخصيصه في غَيْل؟
-
-<table>
-<tr><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#scope"><img width="100%" src="branding/showcase/scope.svg" alt="الهيكل والصلاحيات"><br><strong>الهيكل والصلاحيات</strong></a><br>حدّد نطاق كل دور داخل الهيكل التنظيمي.</td><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#approve"><img width="100%" src="branding/showcase/approve.svg" alt="الموافقات والتفويض"><br><strong>الموافقات والتفويض</strong></a><br>حدّد من ينوب عن صاحب القرار أثناء غيابه.</td></tr>
-<tr><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#service"><img width="100%" src="branding/showcase/service.svg" alt="التذاكر ومستويات الخدمة"><br><strong>التذاكر ومستويات الخدمة</strong></a><br>تابع المهل وصعّد التذاكر المتأخرة.</td><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#reports"><img width="100%" src="branding/showcase/reports.svg" alt="التقارير والتصدير"><br><strong>التقارير والتصدير</strong></a><br>راجع النتائج وصدّر السجلات التشغيلية.</td></tr>
-<tr><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#identity"><img width="100%" src="branding/showcase/identity.svg" alt="هوية المؤسسة"><br><strong>هوية المؤسسة</strong></a><br>خصّص الهوية البصرية لكل مساحة عمل.</td><td width="50%" valign="top"><a href="branding/showcase/modules.ar.md#locale"><img width="100%" src="branding/showcase/locale.svg" alt="اللغات واتجاه العرض"><br><strong>اللغات واتجاه العرض</strong></a><br>ادعم العربية والإنجليزية.</td></tr>
-</table>
-
-اختر الوحدات التي يحتاجها مشروعك، ثم خصّص قواعد العمل واربطها بأنظمة مؤسستك. [تقدير جهد التطوير ←](branding/showcase/modules.ar.md)
-
-### رحلة طلب خدمة
-
-![مثال للموافقة والتصعيد](branding/showcase/request.svg)
-
-في هذا المثال التوضيحي يعتمد المفوّض طلب مساحة عمل، ثم يفتح فريق الدعم تذكرة تتجاوز المهلة وتُنجز بعد التصعيد. يحدّد تطبيقك آلية الربط والمواعيد. ويعرض تسجيل أندرويد أدناه التنقّل الفعلي إلى قائمة التذاكر.
-
-<table>
-<tr><td width="73%" valign="top"><strong>إدارة المنصة</strong><br>نظرة عامة على المؤسسات والمستخدمين والصلاحيات.</td><td width="27%" valign="top"><strong>Android</strong><br>التذاكر والملفات والإشعارات.</td></tr>
-<tr><td valign="top"><a href="branding/showcase/operator-ar.webp"><img width="100%" src="branding/showcase/operator-ar.webp" alt="Arabic operator overview"></a></td><td valign="top"><a href="branding/showcase/android-poster.webp"><picture><source media="(prefers-reduced-motion: reduce)" srcset="branding/showcase/android-poster.webp"><img width="100%" src="branding/showcase/android.gif" alt="Android recording · Home to Tickets and back"></picture></a></td></tr>
-</table>
-
-
-## من الموافقة إلى التقرير
-
-<table><tr><td width="50%" valign="top"><strong>مسار الموافقة</strong><br><a href="branding/showcase/workflows_definitions.webp"><img width="100%" src="branding/showcase/workflows_definitions.webp" alt="مسار الموافقة"></a><br>حدّد مراحل الطلب ومن يملك اعتماده.</td><td width="50%" valign="top"><strong>تقارير الخدمة</strong><br><a href="branding/showcase/reports.webp"><img width="100%" src="branding/showcase/reports.webp" alt="تقارير الخدمة"></a><br>راجع النتائج وصدّر السجلات لفريقك.</td></tr></table>
-
-## التشغيل المحلي
-
-**على Windows بأمر واحد:** افتح PowerShell في مجلد المشروع ونفّذ `.\run-local.ps1`، أو شغّل `run-local.cmd` من CMD. يتحقق المشغّل من ‎.NET 11 وNode وnpm وDocker Desktop، ويصحّح PATH للجلسة الحالية، ثم يثبّت الحزم اللازمة ويشغّل Aspire.
-
-```powershell
-.\run-local.ps1 -CheckOnly
-.\run-local.ps1 -TrustDevCertificate
-.\run-local.ps1
-```
-
-**روابط التشغيل الافتراضية:** [Aspire](https://localhost:15888) (HTTPS)، [Admin](http://localhost:5173) لإدارة المنصة، [Dashboard](http://localhost:5174) لعمل المؤسسة؛ تجد رابط API الآمن الفعلي داخل Aspire. للاختيار التجريبي لواجهتَي HTTPS استخدم `-WebHttps` مع معرفة قيود روابط RustFS المحلية.
-
-[دليل Windows والأخطاء الشائعة](docs/WINDOWS-LOCAL.md) · [نشر HTTPS على دومين حقيقي باستخدام Caddy](docs/DEPLOY-HTTPS.md). جميع حسابات Acme/Globex التجريبية وبيانات الدخول المحلية مخصّصة للتطوير فقط.
-
-
-للتفاصيل راجع [دليل التطوير](DEVELOPMENT.md) و[تشغيل Windows](docs/WINDOWS-LOCAL.md) و[نشر HTTPS](docs/DEPLOY-HTTPS.md).
-
-
-1. ثبّت إصدار ‎.NET SDK المحدّد في [global.json](global.json)، وشغّل Docker مع حاويات Linux. ثبّت إصدارًا طويل الدعم من Node.js برقم 22.13 أو أحدث، مع npm. اعتمد شهادة التطوير المحلية عند الحاجة.
-2. يبني Aspire صورة PostgreSQL 18.7 من الملفات المرفقة. راجع [دليل البيانات](deploy/docker/postgres/README.md) قبل نقل قاعدة قائمة.
-3. نفّذ الأوامر التالية من جذر المستودع.
-
-```sh
-npm ci --prefix clients/admin
-npm ci --prefix clients/dashboard
-dotnet build src/GhaylStack.slnx -c Release
-npm exec --prefix clients/admin -- playwright install chromium
-dotnet run --project src/Host/GhaylStack.AppHost --launch-profile https
-```
-
-انتظر اكتمال ترحيل قاعدة البيانات وإضافة بيانات العرض. افتح الروابط التي يعرضها Aspire. المنفذ الافتراضي لإدارة المنصة هو 5173، وللوحة المؤسسة 5174. استخدم الحسابات التجريبية داخل بيئة تطوير معزولة فقط.
-
-**كيف تتأكد من نجاح التشغيل؟** افتح رابط Dashboard من Aspire بعد اكتمال تهيئة البيانات. اختر Acme، ثم افتح Globex باستخدام ملف شخصي آخر في المتصفح. تحقّق من اسم المؤسسة في كل نافذة وجرّب التبديل بين العربية والإنجليزية. عند الانتهاء اضغط `Ctrl+C` في نافذة AppHost وانتظر عودة سطر الأوامر. تأكّد من توقف خدمات الجلسة واحتفظ بوحدات التخزين إذا أردت استعادة بياناتك.
-
-## بنية التشغيل
-
-تُبنى قاعدة البيانات المحلية من صورة [PostgreSQL 18.7](deploy/docker/postgres/Dockerfile) · [ملاحظات الإصدار الرسمية](https://www.postgresql.org/docs/18/release-18-7.html)
-
-![الواجهات وطبقة التطبيق وقاعدة البيانات والذاكرة والتخزين](branding/showcase/architecture.svg)
-
-
-
-ينسّق Aspire تشغيل الخدمات، ويتولى DbMigrator الترحيل وإعداد البيانات. تتحقق واجهة البرمجة من عضوية المؤسسة ومن صلاحيات المستخدم بصورة مستقلة.
-
-## قبل التوزيع
-
-- راجع [دليل إنشاء مشروع جديد وتشغيل الاختبارات](DEVELOPMENT.md). أضف الخيار `--mobile` لإضافة تطبيق الهاتف. تحتاج إلى جهاز Mac وXcode لبناء نسخة iOS محليًا.
-- [إعداد ملفات PDF ومتطلبات نشرها](PDF-DEPLOYMENT.md).
-- راجع [ترخيص MIT](LICENSE) و[حقوق المكونات الخارجية](THIRD-PARTY-NOTICES.md) و[دليل المساهمة](CONTRIBUTING.md) و[الإبلاغ الخاص عن المشكلات الأمنية](SECURITY.md).
+</div>

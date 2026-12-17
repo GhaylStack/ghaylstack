@@ -70,11 +70,8 @@ export function LoginPage() {
   }
 
   const errorMessage = (err: unknown) =>
-    err instanceof ApiRequestError
-      ? err.problem?.detail ?? err.problem?.title ?? err.message
-      : err instanceof Error
-        ? err.message
-        : t("login.errorFallback");
+    (err instanceof ApiRequestError ? err.problem?.detail || err.problem?.title : undefined) ||
+    t("login.errorFallback");
 
   const performLogin = async (creds: Credentials) => {
     setError(null);
@@ -229,7 +226,7 @@ export function LoginPage() {
                 </Label>
                 <Link
                   to="/forgot-password"
-                  className="text-[11px] font-medium text-[var(--color-muted-foreground)] underline-offset-4 transition-colors hover:text-[var(--color-primary)] hover:underline"
+                  className="text-[11px] font-medium text-[var(--color-muted-foreground)] underline-offset-4 transition-colors hover:text-[var(--color-foreground)] hover:underline"
                 >
                   {t("login.forgot")}
                 </Link>
@@ -277,7 +274,7 @@ export function LoginPage() {
               <Button
                 type="submit"
                 disabled={submitting || !email || !password || !tenant}
-                className="group h-11 w-full text-[14px] font-semibold"
+                className="ghayl-login-submit group h-11 w-full text-[14px] font-semibold"
               >
                 {submitting ? (
                   <>
@@ -300,7 +297,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={() => setDemoOpen(true)}
-                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--color-primary)]/25 bg-transparent text-[12.5px] font-medium text-[var(--color-primary)]/70 transition-all duration-150 hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/[0.04] hover:text-[var(--color-primary)]"
+                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--color-primary)]/25 bg-transparent text-[12.5px] font-medium text-[var(--color-foreground)] transition-all duration-150 hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)]/[0.04]"
               >
                 <Sparkles className="size-[13px]" />
                 <span>{t("login.demoButton")}</span>

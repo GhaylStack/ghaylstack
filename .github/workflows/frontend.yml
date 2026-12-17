@@ -158,7 +158,7 @@ jobs:
             jq -e '.defaultLanguage == "en-US"' config.json
           }
           check
-          if curl -fsS http://localhost:8080/config.json.template | grep -qF '${GHAYL_API_URL}'; then
+          if docker exec smoke test -e /usr/share/nginx/html/config.json.template; then
             echo "::error::config.json.template is served from the web root"
             exit 1
           fi
@@ -186,7 +186,10 @@ jobs:
               echo "::error::GHAYL_INACTIVITY_IDLE_MS='$bad' was accepted"
               exit 1
             fi
-            grep -q "GHAYL_INACTIVITY_IDLE_MS must be a positive integer" bad.err
+            if ! grep -qF 'GHAYL_INACTIVITY_IDLE_MS must be a positive integer' bad.err; then
+              cat bad.err >&2
+              exit 1
+            fi
           done
 
       - name: Container logs

@@ -26,7 +26,7 @@ export function App() {
           <AuthProvider>
             <CommandPaletteProvider>
               <RouterProvider router={router} />
-              <FshToaster />
+              <GhaylToaster />
             </CommandPaletteProvider>
           </AuthProvider>
         </QueryClientProvider>
@@ -45,7 +45,7 @@ export function App() {
  * toast follows the OS prefers-color-scheme instead of the in-app
  * theme toggle.
  */
-function FshToaster() {
+function GhaylToaster() {
   const { i18n } = useTranslation("common");
   const dir = i18n.dir(i18n.resolvedLanguage ?? "en-US");
   const { resolved } = useTheme();

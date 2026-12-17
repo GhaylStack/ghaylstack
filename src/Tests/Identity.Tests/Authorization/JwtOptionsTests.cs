@@ -1,5 +1,15 @@
 using GhaylStack.Modules.Identity.Authorization.Jwt;
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using GhaylStack.Framework.Shared.Constants;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace Identity.Tests.Authorization;
 
@@ -8,6 +18,34 @@ namespace Identity.Tests.Authorization;
 /// </summary>
 public sealed class JwtOptionsTests
 {
+    [Fact]
+    public async Task Unavailable_session_store_rejects_a_bound_token_without_exposing_the_error()
+    {
+        var settings = new JwtOptions { SigningKey = Guid.NewGuid().ToString("N") };
+        var options = new JwtBearerOptions();
+        new ConfigureJwtBearerOptions(Options.Create(settings), new ConfigurationBuilder().Build(),
+            Substitute.For<IHostEnvironment>()).Configure(JwtBearerDefaults.AuthenticationScheme, options);
+        var services = new ServiceCollection().AddLogging();
+        services.AddSingleton<Finbuckle.MultiTenant.Abstractions.IMultiTenantContextAccessor<GhaylStack.Framework.Shared.Multitenancy.AppTenantInfo>>(
+            _ => throw new InvalidOperationException("Private store diagnostic"));
+        await using var provider = services.BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = provider };
+        var scheme = new AuthenticationScheme(JwtBearerDefaults.AuthenticationScheme, null, typeof(JwtBearerHandler));
+        var validation = new TokenValidatedContext(http, scheme, options)
+        {
+            Principal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimConstants.Tenant, "root"),
+                new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString("D")),
+                new Claim(ClaimConstants.SessionId, Guid.NewGuid().ToString("D")),
+            }, scheme.Name)),
+        };
+
+        await options.Events.TokenValidated(validation);
+
+        validation.Result?.Failure?.Message.ShouldBe("Inactive session or impersonation grant");
+    }
+
     [Fact]
     public void Validate_Should_ReturnNoErrors_When_AllFieldsValid()
     {

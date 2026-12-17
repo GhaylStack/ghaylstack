@@ -1,18 +1,12 @@
-# Supported platforms and prerequisites
+# Supported configurations and limitations
 
-GhaylStack v1.0.2 is the stable release of the .NET backend, Admin, Dashboard, CLI and project template. The optional Expo mobile application remains an experimental component.
+The 1.1.0 scope covers the API, Admin, Dashboard, CLI and starter template. Both mobile targets launched in emulators or simulators. Android also exercised the test backend. Physical-device secure storage and notification delivery after termination require a device test. The generated application ran and restored PostgreSQL on native Linux x64 and ARM64. Other image and architecture combinations require separate verification. [Mobile evidence](clients/mobile/README.md) · [Linux Engine acceptance](https://github.com/GhaylStack/ghaylstack/actions/runs/48723095459).
 
-## Platform support
+* The Arabic invoice rendered legibly in the Windows export check. pypdf extracted Arabic text from that file. Other extractors returned reversed runs or no Arabic letters. These exports lack a tagged document structure. Verify reading order and accessibility in the target PDF viewer.
+* PDF generation for invoices and reports requires Windows or a Linux installation that permits sandboxed Chromium. Pin the browser to Microsoft.Playwright in the source. For restricted hosts, try the [private PDF worker](docs/PDF-DEPLOYMENT.md). Local rendering on Fargate remains unsupported. The external worker has not been validated on AWS.
+* The two web apps and mobile app use the currencies configured by the installation. The Omani rial is displayed using its ISO code OMR.
+* Store distribution needs platform-specific signing and provisioning. iOS visual and device acceptance requires Apple hardware or an iOS simulator. A successful Android build does not establish iOS readiness. Closed-app remote push delivery requires separately provisioned platform services and end-to-end validation.
+* The mobile build graph includes minimatch through the Expo fingerprint tool. Check the locked versions and current advisories before building third-party projects or using untrusted build inputs. The transitive gensync beta is a Babel build-time dependency.
 
-- **Backend and web:** .NET 11, compatible Node.js, Docker and the documented PostgreSQL 18.7 configuration.
-- **Mobile:** The experimental client has automated tests and an Android emulator test record. Deployment to physical iOS/Android devices requires separate signing, provisioning and platform verification.
-- **PDF:** Chromium-backed PDF rendering requires a compatible browser installation and sandboxing. See [PDF deployment](PDF-DEPLOYMENT.md) for supported deployment patterns, including the optional private worker.
-- **Cloud infrastructure:** Review hosting-specific network access, TLS, identity secrets and data migrations before deploying.
-
-## Dependencies and production preparation
-
-Keep the checked-in package locks and images aligned with their release. Review dependency advisories and the [security policy](SECURITY.md) before production deployment.
-
-The optional pgAdmin and RedisInsight developer tools are not required by the production configuration. Existing PostgreSQL installations need a reviewed database migration and backup before adopting the supplied image.
-
-For local setup, see [START-HERE.md](START-HERE.md); for production, see [HTTPS deployment](docs/DEPLOY-HTTPS.md).
+* pgAdmin and RedisInsight require explicit opt-in for local Development. The reviewed Linux/amd64 pgAdmin image excludes ensurepip. The reviewed RedisInsight image includes updated parser and dependency versions. Match images against the release inventory and recheck the actual image after a rebuild. A helper left running by an older installation has its own lifetime. Stop that instance when retiring it. Valkey is independent of this option.
+* GhaylStack builds the PostgreSQL 18.7 Alpine image on Linux/amd64 with ICU. Each existing installation needs a logical migration and an ordering check against its own data before cutover. See [image and migration instructions](deploy/docker/postgres/README.md).

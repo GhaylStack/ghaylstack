@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
 import { installShellMocks } from "../helpers/shell-mocks";
 
@@ -9,6 +9,9 @@ const IDLE_MS = 2_000;
 const WARNING_MS = 3_000;
 
 test.beforeEach(async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 60_000);
   await page.route("**/config.json", (route) =>
     route.fulfill({
       status: 200,
@@ -31,20 +34,23 @@ test.beforeEach(async ({ page }) => {
   await installShellMocks(page);
 });
 
+async function openWarning(page: Page) {
+  await page.goto("/settings/security");
+  await expect(page.getByRole("main")).toBeVisible();
+  await page.clock.runFor(IDLE_MS + 1_000);
+  const stay = page.getByRole("button", { name: "I'm here" });
+  await expect(stay).toBeVisible();
+  return stay;
+}
+
 test.describe("inactivity auto-logout", () => {
   test("shows the warning modal after the idle threshold", async ({ page }) => {
-    await page.goto("/settings/security");
-    await expect(page.getByRole("dialog").getByText("Still there?")).toBeVisible({
-      timeout: 9_000,
-    });
-    await expect(page.getByRole("button", { name: "I'm here" })).toBeVisible();
+    await openWarning(page);
+    await expect(page.getByRole("dialog").getByText("Still there?")).toBeVisible();
   });
 
   test("'I'm here' dismisses the warning and keeps the session", async ({ page }) => {
-    await page.goto("/settings/security");
-    const stay = page.getByRole("button", { name: "I'm here" });
-    await expect(stay).toBeVisible({ timeout: 9_000 });
-
+    const stay = await openWarning(page);
     await stay.click();
 
     await expect(page.getByText("Still there?")).toBeHidden();
@@ -52,10 +58,12 @@ test.describe("inactivity auto-logout", () => {
   });
 
   test("signs out to /login with a notice when the countdown elapses", async ({ page }) => {
-    await page.goto("/settings/security");
-    await expect(page.getByRole("button", { name: "I'm here" })).toBeVisible({ timeout: 9_000 });
+    await openWarning(page);
+    await page.clock.runFor(WARNING_MS);
 
-    await expect(page).toHaveURL(/\/login$/, { timeout: WARNING_MS + 6_000 });
+    await expect(page).toHaveURL(/\/login$/);
+    // The lazy login route can resolve after the final fake-clock tick.
+    await page.clock.resume();
     await expect(page.getByText(/signed out due to inactivity/i)).toBeVisible();
   });
 });

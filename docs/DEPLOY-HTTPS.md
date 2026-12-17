@@ -1,32 +1,33 @@
-# HTTPS deployment with Caddy | نشر غيل باستخدام HTTPS
+# Production HTTPS using Caddy | النشر الآمن عبر Caddy
 
-GhaylStack includes an optional Caddy reverse-proxy configuration for the API, Admin, Dashboard and S3-compatible file storage. Use the provided Docker Compose overlay on a server with public DNS and ports 80/443.
+Use the optional `docker-compose.https.yml` overlay to serve **API, Admin, Dashboard and RustFS S3** on separate real TLS domains. This reuses GhaylStack's existing Forwarded Headers security middleware; no application replacement or dev certificates are involved.
 
-## 1. Prepare DNS | إعداد النطاقات
+## DNS, firewall and domains | النطاقات والمنافذ
 
-Point your domain records at the server. Configure four hostnames:
+Create working DNS **A** records, plus **AAAA only if IPv6 really works**, pointing at the server. Open/forward TCP **80/443** and optionally UDP 443 for HTTP/3. Keep **8080/8081/8082/9000 and all database, cache and mail ports private**.
 
-| Service | Example domain | Docker environment |
+| Service | Example | In `deploy/docker/.env` |
 | --- | --- | --- |
-| API | api.example.com | `GHAYL_API_DOMAIN`, `GHAYL_API_URL` |
-| Admin | admin.example.com | `GHAYL_ADMIN_DOMAIN`, `GHAYL_ADMIN_URL` |
-| Dashboard | app.example.com | `GHAYL_DASHBOARD_DOMAIN`, `GHAYL_DASHBOARD_URL` |
-| File storage | s3.example.com | `GHAYL_S3_DOMAIN`, `GHAYL_S3_PUBLIC_URL` |
+| API | api.example.com | `GHAYL_API_DOMAIN=api.example.com`, `GHAYL_API_URL=https://api.example.com` |
+| Admin | admin.example.com | `GHAYL_ADMIN_DOMAIN=admin.example.com`, `GHAYL_ADMIN_URL=https://admin.example.com` |
+| Dashboard | app.example.com | `GHAYL_DASHBOARD_DOMAIN=app.example.com`, `GHAYL_DASHBOARD_URL=https://app.example.com` |
+| S3 | s3.example.com | `GHAYL_S3_DOMAIN=s3.example.com`, `GHAYL_S3_PUBLIC_URL=https://s3.example.com` |
 
-Use hostnames for `GHAYL_*_DOMAIN` and full `https://` origins for `GHAYL_*_URL`. Create an AAAA record only if IPv6 routing is correctly configured. Allow TCP 80/443; keep internal application, storage, database and cache ports private.
+Enter **real** domain names, not examples. HTTPS URL variables include the scheme; the GHAYL_DOMAIN variables contain host names only. Caddy obtains/renews public certificates automatically and redirects HTTP to HTTPS. <https://caddyserver.com/docs/automatic-https>
 
-## 2. Configure | الإعداد
+## Configure | الإعداد
 
 ```bash
 cd deploy/docker
 cp .env.example .env
+# Edit .env with domains, GHAYL_ACME_EMAIL and unique strong credentials.
 ```
 
-On PowerShell, use `Copy-Item .env.example .env`. Set the four URLs and domains, `GHAYL_ACME_EMAIL`, and unique production values for `JWT_SIGNING_KEY`, `SEED_ADMIN_PASSWORD`, `HANGFIRE_USERNAME`, `HANGFIRE_PASSWORD`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`. For JWT signing, `openssl rand -base64 48` generates a suitable random value.
+On Windows PowerShell: `Copy-Item .env.example .env`.
 
-For outgoing messages, configure `GHAYL_SMTP_*` and `GHAYL_MAIL_FROM` with your mail provider and disable the optional `mail-catcher` development profile. Keep `.env` out of version control.
+Set `GHAYL_ACME_EMAIL`, a strong generated `JWT_SIGNING_KEY` (e.g. `openssl rand -base64 48`), and distinct required `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`, `SEED_ADMIN_PASSWORD`, `HANGFIRE_USERNAME` and `HANGFIRE_PASSWORD`. Remove the default Mailpit profile and configure a real SMTP provider before real users register. Never check `.env` into Git; restrict its filesystem permissions and use a secrets manager where possible.
 
-## 3. Deploy | التشغيل
+## Validate and deploy | التحقق والنشر
 
 ```bash
 cd deploy/docker
@@ -36,24 +37,26 @@ docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f caddy
 ```
 
-Caddy obtains and renews TLS certificates automatically and redirects HTTP traffic to HTTPS. Retain and back up the `caddy_data` and `caddy_config` volumes along with your database and file storage.
+`config --quiet` validates the merged Compose file without printing its secret values. Back up and retain the **caddy_data** and **caddy_config** volumes: they store TLS certificates, accounts and state. The base Compose remains usable for a local-only deployment; it now binds all host application/S3 ports to **127.0.0.1**. An external proxy on another host needs separately reviewed connectivity.
 
-## 4. Verify | التحقق
+## Trusted Forwarded Headers | الترويسات الموثوقة
 
-Replace the example domains with yours:
+The HTTPS overlay creates a dedicated `edge` Docker network (default `172.30.241.0/24`) and assigns Caddy `GHAYL_PROXY_IP` (default `172.30.241.2`). It configures the API's `TrustedProxyOptions__KnownProxies__0` to **only that IP**, not every internet client. The existing ASP.NET Core middleware already processes `X-Forwarded-For` / `X-Forwarded-Proto` before HTTPS redirects and security checks.
+
+If the bridge overlaps with existing networks, change **both** `GHAYL_EDGE_SUBNET` and `GHAYL_PROXY_IP` to a non-conflicting subnet/IP. Never trust `0.0.0.0/0` or enable unrestricted forwarded headers.
+
+The overlay restricts API `AllowedHosts` to the actual API domain. The base Compose already applies `GHAYL_ADMIN_URL` and `GHAYL_DASHBOARD_URL` to API `CorsOptions__AllowedOrigins`, `FrontendOptions` and RustFS CORS. Do not allow wildcard CORS in authenticated production systems. Caddy preserves the HTTP `Host` header to the RustFS backend (no host rewrite) so SigV4 presigned S3 URLs remain valid.
+
+## End-to-end checks | اختبارات القبول
 
 ```bash
 curl -fsSI https://admin.example.com/
 curl -fsSI https://app.example.com/
 curl -fsS https://api.example.com/health/live
 curl -fsS https://s3.example.com/health
-curl -sI http://admin.example.com/
+curl -sI http://admin.example.com/  # Check Location: https://...
 ```
 
-Confirm the HTTP redirect, certificate validity, logins, CORS, file upload/download using signed URLs, SignalR connectivity and backups.
+Replace examples with your actual domains. Verify certificate issuance, HTTPS redirect, Admin/Dashboard login, allowed origins/CORS, S3 upload/download with presigned URLs, SignalR WebSocket and backups. Use `docker compose -f docker-compose.yml -f docker-compose.https.yml logs caddy` to troubleshoot ACME: check DNS, inbound 80/443, incorrect AAAA records and port conflicts.
 
-## Networking and security | الشبكة والأمان
-
-The overlay routes public requests through Caddy and binds backend service ports to localhost. API forwarded headers trust only the configured `GHAYL_PROXY_IP` on the private `GHAYL_EDGE_SUBNET` network. If that subnet overlaps your network, change both settings together. Preserve the original S3 `Host` header when proxying presigned URLs.
-
-Use real production credentials, restrict administrative access and back up persistent volumes. For Docker Compose and database migration details, see [Docker deployment](../deploy/docker/README.md) and [PostgreSQL guide](../deploy/docker/postgres/README.md). [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https).
+**Security:** NEVER use development TLS certificates, demo passwords or default RustFS credentials in production. Rotate secrets, limit storage/admin access, back up Postgres + object storage + Caddy state, and monitor renewal. HTTP between Caddy and its services is restricted to the private Docker network.

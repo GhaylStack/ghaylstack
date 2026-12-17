@@ -2,6 +2,7 @@ namespace GhaylStack.Framework.Shared.Constants;
 
 public static class ClaimConstants
 {
+    public const string SessionId = "ghayl_session_id";
     public const string Tenant = "tenant";
     public const string Fullname = "fullName";
     public const string Permission = "permission";
