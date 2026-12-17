@@ -8,11 +8,9 @@ on:
     paths:
       - 'clients/**'
       - '.github/workflows/codeql-web.yml'
+  # Code scanning compares every main configuration, including on dependency PRs.
   pull_request:
     branches: [main]
-    paths:
-      - 'clients/**'
-      - '.github/workflows/codeql-web.yml'
   schedule:
     - cron: '0 3 * * 2' # Tuesday 07:00 Asia/Muscat (UTC+04:00)
   workflow_dispatch:
