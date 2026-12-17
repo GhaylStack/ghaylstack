@@ -75,19 +75,31 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
         bool frontend = await ResolveFrontendAsync(settings, cancellationToken).ConfigureAwait(false);
 
 
-        string output = Path.GetFullPath(settings.Output ?? name);
-
-        // 2. Check for existing directory
-        if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
+        // Run the same read-only destination checks during preview and creation.
+        string output;
+        try
         {
-            AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]Directory '{output.EscapeMarkup()}' already exists and is not empty.[/]");
-
-            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Choose a new directory with --output.[/]");
+            output = Path.GetFullPath(settings.Output ?? name);
+            bool isFile = File.Exists(output);
+            if (isFile ||
+                (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any()))
+            {
+                string warning = isFile
+                    ? $"A file already exists at '{output.EscapeMarkup()}'."
+                    : $"Directory '{output.EscapeMarkup()}' already exists and is not empty.";
+                AnsiConsole.MarkupLine($"[{GhaylConstants.WarningColor}]{warning}[/]");
+                AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Choose a new directory with --output.[/]");
+                return 1;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            AnsiConsole.MarkupLine($"[{GhaylConstants.ErrorColor}]Cannot inspect destination. Check the path and permissions or choose another --output directory.[/]");
             return 1;
         }
 
         // 3. Print summary
-        PrintSummary(name, aspire, frontend, output, settings.DryRun);
+        PrintSummary(name, aspire, frontend, output, settings);
 
         if (settings.DryRun)
         {
@@ -178,14 +190,17 @@ public sealed class NewCommand : AsyncCommand<NewCommand.Settings>
             .ShowAsync(AnsiConsole.Console, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void PrintSummary(string name, bool aspire, bool frontend, string output, bool dryRun)
+    private static void PrintSummary(string name, bool aspire, bool frontend, string output, Settings settings)
     {
         AnsiConsole.WriteLine();
 
-        string mode = dryRun ? " [yellow](dry run)[/]" : "";
+        string mode = settings.DryRun ? " [yellow](dry run)[/]" : "";
         AnsiConsole.MarkupLine($"[bold]Creating project:[/] {name.EscapeMarkup()}{mode}");
         AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Aspire:[/]    {(aspire ? "yes" : "no")}");
         AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Frontend:[/]  {(frontend ? "yes (admin + dashboard)" : "no")}");
+        AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Mobile:[/]    {(settings.Mobile ? "yes (Expo, manual install)" : "no")}");
+        AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Web npm:[/]   {(frontend && !settings.SkipInstall ? "npm ci" : "skip")}");
+        AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Git init:[/]  {(settings.InitGit ? "yes" : "no")}");
         AnsiConsole.MarkupLine($"  [{GhaylConstants.DimColor}]Output:[/]    {output.EscapeMarkup()}");
         AnsiConsole.WriteLine();
     }

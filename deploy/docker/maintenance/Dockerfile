@@ -231,7 +231,7 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 # the default assets so the published layers omit the upstream Caddy binary.
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS caddy-serviced
 RUN apk add --no-cache --upgrade ca-certificates curl libcap mailcap \
-    busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
+    busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 \
     libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
     zlib=1.4-r0 \
     && mkdir -p /config/caddy /data/caddy \
