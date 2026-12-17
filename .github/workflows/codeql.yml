@@ -4,10 +4,9 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+  # Code scanning compares every main configuration, including on dependency PRs.
   pull_request:
     branches: [main]
-    paths:
-      - 'src/**'
   schedule:
     - cron: '0 6 * * 1'
 
