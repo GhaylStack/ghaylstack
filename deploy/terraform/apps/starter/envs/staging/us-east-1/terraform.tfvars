@@ -47,7 +47,7 @@ waf_enable_logging                = true
 # S3
 ################################################################################
 
-app_s3_bucket_name        = "staging-ghayl-app-bucket"
+app_s3_bucket_name        = "staging-ghaylstack-app-bucket"
 app_s3_enable_public_read = false
 app_s3_enable_cloudfront  = true
 
@@ -55,8 +55,8 @@ app_s3_enable_cloudfront  = true
 # Frontend SPAs (S3 + CloudFront) — bucket names must be globally unique
 ################################################################################
 
-dashboard_s3_bucket_name = "staging-ghayl-dashboard"
-admin_s3_bucket_name     = "staging-ghayl-admin"
+dashboard_s3_bucket_name = "staging-ghaylstack-dashboard"
+admin_s3_bucket_name     = "staging-ghaylstack-admin"
 
 # Custom domains (ACM cert must be in us-east-1 for CloudFront):
 # dashboard_cloudfront_aliases         = ["app.staging.example.com"]

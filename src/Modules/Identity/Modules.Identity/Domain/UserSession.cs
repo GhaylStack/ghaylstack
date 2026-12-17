@@ -27,7 +27,7 @@ public class UserSession : IHasDomainEvents
     public string? RevokedReason { get; private set; }
 
     // Navigation property (init for EF Core materialization)
-    public virtual FshUser? User { get; init; }
+    public virtual GhaylUser? User { get; init; }
 
     // IHasDomainEvents implementation
     public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
@@ -46,11 +46,12 @@ public class UserSession : IHasDomainEvents
         string? browser = null,
         string? browserVersion = null,
         string? operatingSystem = null,
-        string? osVersion = null)
+        string? osVersion = null,
+        Guid? sessionId = null)
     {
         return new UserSession
         {
-            Id = Guid.NewGuid(),
+            Id = sessionId ?? Guid.NewGuid(),
             UserId = userId,
             RefreshTokenHash = refreshTokenHash,
             IpAddress = ipAddress,

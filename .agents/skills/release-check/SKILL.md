@@ -12,7 +12,7 @@ Read .agents/rules/distribution-and-releases.md and testing-and-ci.md. This is m
 2. Inspect changelog, README English/Arabic, Known Limitations, GitHub Pages docs and package IDs.
 3. Run python templates/manifest.py --check and review the explicit package allowlist. Regenerate only intended tracked paths; no secrets, private files or build output.
 4. Pack the template and CLI, inspect .nupkg contents, source attribution and package metadata.
-5. Generate clean applications for Aspire+React, backend-only, minimal and selected experimental mobile variants; validate renames, builds, basic smoke and third-party notices.
+5. Generate clean applications for Aspire+React, backend-only, minimal and selected mobile variants; validate renames, builds, basic smoke and third-party notices.
 6. Require real Backend CI, Frontend CI, Template Smoke Test and Windows consumer acceptance on the target SHA, plus security scan outcomes and honest test counts.
 7. For NuGet.org publication verify owner policy, workflow identity, OIDC, hashes and public indexing. Check GHCR image tags independently if containers are in scope.
 8. Obtain explicit publication authorization. Do not dispatch publishing, overwrite tags, change visibility or claim public download success from local checks.

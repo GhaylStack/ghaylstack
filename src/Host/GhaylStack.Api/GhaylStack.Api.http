@@ -1,5 +1,6 @@
-@GhaylStack_Api = http://localhost:8080
+@GhaylApi = http://localhost:5030
 
-### Health check
-GET {{GhaylStack_Api}}/health/live
+GET {{GhaylApi}}/health/live
 Accept: application/json
+
+###

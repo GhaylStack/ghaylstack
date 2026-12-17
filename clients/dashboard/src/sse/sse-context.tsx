@@ -1,3 +1,4 @@
+import { activeLanguage } from "@/i18n";
 import {
   createContext,
   useCallback,
@@ -154,6 +155,7 @@ export function SseProvider({ children }: { children: ReactNode }) {
             method: "GET",
             headers: {
               Accept: "text/event-stream",
+              "Accept-Language": activeLanguage(),
               ...(tenant ? { tenant } : {}),
             },
             signal: controller.signal,

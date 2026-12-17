@@ -18,17 +18,16 @@ namespace Integration.Tests.Tests.Chat;
 /// becomes relevant *after* the socket is live needs an on-demand join or its group broadcasts never arrive
 /// until the page reloads. This is the root cause of "the recipient doesn't see the message until refresh".
 /// </summary>
-[Collection(FshCollectionDefinition.Name)]
+[Collection(GhaylCollectionDefinition.Name)]
 public sealed class JoinChannelTests
 {
     private const string ChatBasePath = "/api/v1/chat";
-    private const string HubPath = "/api/v1/realtime/hub";
     private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(5);
 
-    private readonly FshWebApplicationFactory _factory;
+    private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
 
-    public JoinChannelTests(FshWebApplicationFactory factory)
+    public JoinChannelTests(GhaylWebApplicationFactory factory)
     {
         _factory = factory;
         _auth = new AuthHelper(factory);
@@ -37,13 +36,16 @@ public sealed class JoinChannelTests
     [Fact]
     public async Task JoinChannel_Should_Deliver_Messages_For_A_Channel_Joined_After_Connect()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        var adminToken = await _auth.GetRootAdminTokenAsync();
+        using var adminClient = server.CreateClient(adminToken.AccessToken);
         var (peer, peerToken) = await RegisterAndSignInAsync(adminClient, "joiner");
 
         // Channel exists, but the peer connects BEFORE being added — so OnConnectedAsync
         // does not pre-join them to channel:{id}. This is the live-conversation scenario.
         var channelId = await CreateChannelAsync(adminClient, Unique("Join"));
-        await using var peerHub = await ConnectAsync(peerToken);
+        await using var peerSocket = await server.ConnectAsync(peerToken);
+        var peerHub = peerSocket.Connection;
         using var peerInbox = new EventInbox<MessageDto>(peerHub, "ChatMessageCreated");
 
         await AddMemberAsync(adminClient, channelId, peer.Id);
@@ -61,12 +63,15 @@ public sealed class JoinChannelTests
     [Fact]
     public async Task JoinChannel_Should_Not_Add_NonMembers_To_The_Group()
     {
-        using var adminClient = await _auth.CreateRootAdminClientAsync();
+        await using var server = new RealtimeTestHost(_factory);
+        var adminToken = await _auth.GetRootAdminTokenAsync();
+        using var adminClient = server.CreateClient(adminToken.AccessToken);
         var (_, peerToken) = await RegisterAndSignInAsync(adminClient, "outsider");
 
         // Peer is never added as a member.
         var channelId = await CreateChannelAsync(adminClient, Unique("Guard"));
-        await using var peerHub = await ConnectAsync(peerToken);
+        await using var peerSocket = await server.ConnectAsync(peerToken);
+        var peerHub = peerSocket.Connection;
         using var peerInbox = new EventInbox<MessageDto>(peerHub, "ChatMessageCreated");
 
         // Membership check must reject this — the connection stays out of the group.
@@ -81,24 +86,6 @@ public sealed class JoinChannelTests
     // ─── helpers ─────────────────────────────────────────────────────
 
     private static string Unique(string prefix) => $"chat-{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
-
-    private async Task<HubConnection> ConnectAsync(string accessToken)
-    {
-        var connection = new HubConnectionBuilder()
-            .WithUrl(
-                $"http://localhost{HubPath}?access_token={Uri.EscapeDataString(accessToken)}",
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
-                    options.WebSocketFactory = (_, _) => throw new NotSupportedException();
-                    options.SkipNegotiation = false;
-                    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
-                    options.Headers["tenant"] = TestConstants.RootTenantId;
-                })
-            .Build();
-        await connection.StartAndWaitForServerAsync();
-        return connection;
-    }
 
     private static async Task<Guid> CreateChannelAsync(HttpClient client, string name)
     {
@@ -154,7 +141,7 @@ public sealed class JoinChannelTests
             .GetAsync(TestConstants.RootTenantId);
         scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>().MultiTenantContext =
             new MultiTenantContext<AppTenantInfo>(tenant);
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<FshUser>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<GhaylUser>>();
         var user = await userManager.FindByIdAsync(registered.UserId);
         user.ShouldNotBeNull();
         if (!user.EmailConfirmed)

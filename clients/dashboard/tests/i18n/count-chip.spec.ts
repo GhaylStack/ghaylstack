@@ -8,7 +8,7 @@ import { DEFAULT_PROFILE, installShellMocks, paged } from "../helpers/shell-mock
 // The count chip in EntityPageHeader translates the `unit` prop itself
 // (`t("unit." + unit, { count })`). A caller that passes an already translated
 // word builds a key no catalog has, and the chip renders the raw key. en-US
-// hides it because the English translation equals the token; pt-BR does not.
+// hides it because the English translation equals the token; ar-OM does not.
 
 const TICKET = {
   id: "00000000-0000-0000-0000-0000000000a1",
@@ -29,14 +29,14 @@ const TICKET = {
   deletedBy: null,
 };
 
-test.describe("count chip — pt-BR", () => {
+test.describe("count chip — ar-OM", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
     await installShellMocks(page);
     // Keep the topbar's profile-locale sync from switching back to the default.
     await mockJsonResponse(page, "**/api/v1/identity/profile", {
       ...DEFAULT_PROFILE,
-      locale: "pt-BR",
+      locale: "ar-OM",
     });
     await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged([]));
   });
@@ -44,9 +44,9 @@ test.describe("count chip — pt-BR", () => {
   test("renders the plural form, not the raw key", async ({ page }) => {
     await mockJsonResponse(page, "**/api/v1/tickets**", paged([TICKET], { totalCount: 3 }));
 
-    await page.goto("/tickets?culture=pt-BR");
+    await page.goto("/tickets?culture=ar-OM");
 
-    await expect(page.getByText("3 chamados", { exact: true })).toBeVisible();
+    await expect(page.getByText("3 تذاكر", { exact: true })).toBeVisible();
     // The failure mode is a literal `unit.<translated word>` on screen.
     await expect(page.getByText(/^unit\./)).toHaveCount(0);
   });
@@ -54,9 +54,9 @@ test.describe("count chip — pt-BR", () => {
   test("renders the singular form for a count of one", async ({ page }) => {
     await mockJsonResponse(page, "**/api/v1/tickets**", paged([TICKET], { totalCount: 1 }));
 
-    await page.goto("/tickets?culture=pt-BR");
+    await page.goto("/tickets?culture=ar-OM");
 
-    await expect(page.getByText("1 chamado", { exact: true })).toBeVisible();
+    await expect(page.getByText("1 تذكرة", { exact: true })).toBeVisible();
   });
 });
 
@@ -79,7 +79,7 @@ test("every unit token in use has both plural forms in both catalogs", () => {
   }
   expect(tokens.size).toBeGreaterThan(1);
 
-  for (const locale of ["en-US", "pt-BR"]) {
+  for (const locale of ["en-US", "ar-OM"]) {
     const common: Record<string, string> = JSON.parse(
       readFileSync(
         path.resolve(process.cwd(), "src/locales", locale, "common.json"),

@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { showPortugueseLanguage } from "../helpers/legacy-language";
 import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
 import { installShellMocks } from "../helpers/shell-mocks";
 
@@ -27,7 +26,6 @@ const STALE_PROFILE = {
 };
 
 test.beforeEach(async ({ page }) => {
-  await showPortugueseLanguage(page);
   await seedAuthedSession(page, TEST_USER);
   await installShellMocks(page);
 
@@ -53,7 +51,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("language hydration guard", () => {
-  // index.html ships a static lang="en". Without syncing it, a Portuguese UI still declares
+  // index.html ships a static lang="en". Without syncing it, an Arabic UI still declares
   // itself English to screen readers, browser translation and hyphenation — the document
   // language silently contradicts every visible string. Doubles as the one language signal in
   // this app that a stale render cannot satisfy, which is why the assertions above use it.
@@ -64,9 +62,9 @@ test.describe("language hydration guard", () => {
     await expect(html).toHaveAttribute("lang", "en-US");
 
     await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
 
-    await expect(html).toHaveAttribute("lang", "pt-BR");
+    await expect(html).toHaveAttribute("lang", "ar-OM");
   });
 
   test("still hydrates from the server on a fresh session with no in-session choice", async ({
@@ -79,7 +77,7 @@ test.describe("language hydration guard", () => {
         await route.fulfill({
           status: 200,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...STALE_PROFILE, locale: "pt-BR" }),
+          body: JSON.stringify({ ...STALE_PROFILE, locale: "ar-OM" }),
         });
         return;
       }
@@ -88,6 +86,6 @@ test.describe("language hydration guard", () => {
 
     await page.goto("/");
 
-    await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
   });
 });

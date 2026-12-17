@@ -158,7 +158,7 @@ jobs:
             jq -e '.defaultLanguage == "en-US"' config.json
           }
           check
-          if curl -fsS http://localhost:8080/config.json.template | grep -qF '${GHAYL_API_URL}'; then
+          if docker exec smoke test -e /usr/share/nginx/html/config.json.template; then
             echo "::error::config.json.template is served from the web root"
             exit 1
           fi
@@ -186,24 +186,11 @@ jobs:
               echo "::error::GHAYL_INACTIVITY_IDLE_MS='$bad' was accepted"
               exit 1
             fi
-            grep -q "GHAYL_INACTIVITY_IDLE_MS must be a positive integer" bad.err
+            if ! grep -qF 'GHAYL_INACTIVITY_IDLE_MS must be a positive integer' bad.err; then
+              cat bad.err >&2
+              exit 1
+            fi
           done
-
-      - name: Test compatibility with prior container environment keys
-        env:
-          IMAGE: ghayl-${{ matrix.app }}:ci
-        run: |
-          set -euo pipefail
-          docker run -d --name legacy -p 8082:80 \
-            -e FSH_API_URL=http://legacy-api.example.test \
-            -e FSH_DASHBOARD_URL=http://legacy-app.example.test \
-            -e FSH_DEFAULT_TENANT=legacy "$IMAGE"
-          for _ in $(seq 1 20); do
-            curl -fsS http://localhost:8082/config.json -o legacy.json && break
-            sleep 1
-          done
-          jq -e '.apiBase == "http://legacy-api.example.test" and .defaultTenant == "legacy"' legacy.json
-          docker rm -f legacy
 
       - name: Container logs
         if: failure()

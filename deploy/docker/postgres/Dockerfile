@@ -1,4 +1,4 @@
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS gosu
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS gosu
 # The commit is gosu 1.20. Rebuild only this helper with the patched Go standard library.
 WORKDIR /build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org
@@ -13,7 +13,7 @@ RUN set -eu; mkdir -p /notices; \
     cp /go/pkg/mod/golang.org/x/sys@v0.44.0/LICENSE /notices/x-sys-LICENSE; \
     cp /usr/local/go/LICENSE /notices/go-LICENSE
 
-FROM postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+FROM postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 AS postgres-serviced
 # Exact fixes from the signed Alpine 3.24 repository used in the release scan.
 RUN apk add --no-cache --upgrade \
     busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
@@ -21,3 +21,20 @@ RUN apk add --no-cache --upgrade \
 COPY --from=gosu /go/bin/gosu /usr/local/bin/gosu
 COPY --from=gosu /notices/ /usr/share/doc/ghaylstack-gosu/
 RUN gosu --version && test "$(gosu postgres id -un)" = postgres
+
+# Copy the serviced filesystem so the earlier gosu binary is absent from the delivered layers.
+FROM scratch AS postgres
+COPY --from=postgres-serviced / /
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    GOSU_VERSION="1.20" \
+    LANG="en_US.utf8" \
+    PG_MAJOR="18" \
+    PG_VERSION="18.7" \
+    PG_SHA256="441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd" \
+    DOCKER_PG_LLVM_DEPS="llvm21-dev 		clang21" \
+    PGDATA="/var/lib/postgresql/18/docker"
+VOLUME ["/var/lib/postgresql"]
+EXPOSE 5432/tcp
+STOPSIGNAL SIGINT
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["postgres"]

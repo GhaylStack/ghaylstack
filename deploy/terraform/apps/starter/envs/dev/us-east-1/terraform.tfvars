@@ -31,7 +31,7 @@ enable_logs_endpoint = true
 # S3
 ################################################################################
 
-app_s3_bucket_name        = "dev-ghayl-app-bucket"
+app_s3_bucket_name        = "dev-ghaylstack-app-bucket"
 app_s3_enable_public_read = false
 app_s3_enable_cloudfront  = true
 
@@ -39,8 +39,8 @@ app_s3_enable_cloudfront  = true
 # Frontend SPAs (S3 + CloudFront) — bucket names must be globally unique
 ################################################################################
 
-dashboard_s3_bucket_name = "dev-ghayl-dashboard"
-admin_s3_bucket_name     = "dev-ghayl-admin"
+dashboard_s3_bucket_name = "dev-ghaylstack-dashboard"
+admin_s3_bucket_name     = "dev-ghaylstack-admin"
 dashboard_demo_mode      = true
 
 # HTTPS for the API without a custom domain: front the ALB with CloudFront

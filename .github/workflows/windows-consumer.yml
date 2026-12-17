@@ -1,8 +1,7 @@
 name: Windows consumer acceptance
 
-# Independent, real Windows validation of the packages published on NuGet.org.
-# This job checks out NO repository code: it recreates the consumer experience
-# using only the public GhaylStack.CLI and StarterKit version 1.0.2.
+# First verify the immutable public packages before checking out the candidate.
+# Then compile the exact starter generated from the separate local candidate feed.
 on:
   pull_request:
     branches: [main]
@@ -10,6 +9,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/windows-consumer.yml'
+      - '.github/scripts/pack-candidate.ps1'
       - '.github/workflows/template-smoke.yml'
       - 'templates/**'
       - '.template.config/**'
@@ -31,6 +31,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 55
     env:
+      GHAYL_PUBLIC_VERSION: '1.1.0'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
@@ -44,19 +45,20 @@ jobs:
       - name: Set up supported Node.js LTS
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.23.5'
+          node-version: '22.24.0'
 
       - name: Install g CLI from PUBLIC NuGet.org, not from this checkout
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $toolsDir = Join-Path $env:RUNNER_TEMP 'ghayl-tools'
-          dotnet tool install GhaylStack.CLI --tool-path "$toolsDir" --version 1.0.2 --source https://api.nuget.org/v3/index.json
+          dotnet tool install GhaylStack.CLI --tool-path "$toolsDir" --version $env:GHAYL_PUBLIC_VERSION --source https://api.nuget.org/v3/index.json
           if ($LASTEXITCODE -ne 0) { throw 'Public NuGet GhaylStack CLI installation failed.' }
           $tool = Join-Path $toolsDir 'g.exe'
           if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'g.exe tool shim missing.' }
-          & $tool --version
+          $version = (& $tool --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'Installed g CLI does not run.' }
+          if ($version -ne $env:GHAYL_PUBLIC_VERSION) { throw 'Unexpected public CLI version.' }
           Add-Content -Path $env:GITHUB_PATH -Value $toolsDir
           Add-Content -Path $env:GITHUB_ENV -Value "GHAYL_CONSUMER_PROJECT=$($env:RUNNER_TEMP)\Ghayl Consumer Windows"
 
@@ -64,9 +66,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Do not preinstall the template: the CLI must fetch v1.0.2 automatically.
+          # Let the public CLI install its matching template into a fresh profile.
+          $env:DOTNET_CLI_HOME = Join-Path $env:RUNNER_TEMP 'ghayl-public-home'
+          $env:DOTNET_CLI_UI_LANGUAGE = 'en-US'
           g new WindowsSmoke --output "$env:GHAYL_CONSUMER_PROJECT" --non-interactive --skip-install
           if ($LASTEXITCODE -ne 0) { throw 'g new failed on Windows.' }
+          $inventory = dotnet new uninstall | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the installed template list.' }
+          $expected = [regex]::Escape($env:GHAYL_PUBLIC_VERSION)
+          if ($inventory -notmatch "(?m)^\s*GhaylStack\.NET\.StarterKit\s+Version:\s*$expected\s*$") {
+            throw 'The CLI did not install the matching public template.'
+          }
           $p = $env:GHAYL_CONSUMER_PROJECT
           foreach ($file in @(
             'run-local.cmd', 'run-local.ps1', 'src/WindowsSmoke.slnx',
@@ -79,18 +89,24 @@ jobs:
           # The CLI should create local, non-committed dev credentials, never publish them.
           $appCfg = Join-Path $p 'src/Host/WindowsSmoke.Api/appsettings.Development.json'
           if (-not (Test-Path -LiteralPath $appCfg)) { throw 'Generated dev config is missing.' }
-          if ((Get-Content -LiteralPath $appCfg -Raw).Contains('ghayl-dev-only-do-not-use-in-prod-32+chars-min')) {
-            throw 'Development signing key was not replaced.'
+          $localCfg = Join-Path $p 'src/Host/WindowsSmoke.Api/appsettings.Development.local.json'
+          if (-not (Test-Path -LiteralPath $localCfg -PathType Leaf)) { throw 'Local signing config is missing.' }
+          $key = (Get-Content -LiteralPath $localCfg -Raw | ConvertFrom-Json).JwtOptions.SigningKey
+          if ([string]::IsNullOrWhiteSpace($key) -or $key.Length -lt 48 -or
+              (Get-Content -LiteralPath $appCfg -Raw).Contains($key)) {
+            throw 'Expected a generated signing key outside tracked settings.'
           }
           Write-Host 'Windows consumer project created from NuGet in a spaced path.'
 
-      - name: Compile the fresh Windows .NET 11 project
+      - name: Audit and compile the public release with warnings as errors
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $solution = Join-Path $env:GHAYL_CONSUMER_PROJECT 'src/WindowsSmoke.slnx'
-          dotnet build "$solution" -c Release -warnaserror
-          if ($LASTEXITCODE -ne 0) { throw 'Windows generated backend did not compile.' }
+          dotnet restore "$solution" --source https://api.nuget.org/v3/index.json -p:NuGetAudit=true -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Public release restore or NuGet audit failed.' }
+          dotnet build "$solution" -c Release --no-restore -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Public release backend did not compile.' }
 
       - name: Install and build both generated React apps on Windows
         shell: pwsh
@@ -133,7 +149,7 @@ jobs:
           }
           Write-Host $dockerState
           @(
-            '### Windows consumer acceptance — v1.0.2'
+            "### Windows consumer acceptance — v$env:GHAYL_PUBLIC_VERSION"
             '- Clean hosted Windows Server 2025 runner (no repository checkout)'
             '- Installed GhaylStack CLI from the PUBLIC NuGet.org gallery'
             '- Generated a new app through g and auto-installed its matching template'
@@ -145,3 +161,22 @@ jobs:
           # A deliberately rejected Docker preflight was already asserted above;
           # clear only that EXPECTED nonzero status after recording the result.
           $global:LASTEXITCODE = 0
+
+      - name: Checkout the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up the candidate SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Generate and audit-build from the isolated Windows candidate feed
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'candidate-windows-feed'
+          & .github/scripts/pack-candidate.ps1 -Feed $feed -Version 1.1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python src/Tools/CLI/consumer.py $feed 1.1.0 --build-generated

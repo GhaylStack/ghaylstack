@@ -51,7 +51,7 @@ waf_enable_logging                = true
 # S3
 ################################################################################
 
-app_s3_bucket_name                = "prod-ghayl-app-bucket"
+app_s3_bucket_name                = "prod-ghaylstack-app-bucket"
 app_s3_versioning_enabled         = true
 app_s3_enable_public_read         = false
 app_s3_enable_cloudfront          = true
@@ -62,8 +62,8 @@ app_s3_enable_intelligent_tiering = true
 # Frontend SPAs (S3 + CloudFront) — bucket names must be globally unique
 ################################################################################
 
-dashboard_s3_bucket_name        = "prod-ghayl-dashboard"
-admin_s3_bucket_name            = "prod-ghayl-admin"
+dashboard_s3_bucket_name        = "prod-ghaylstack-dashboard"
+admin_s3_bucket_name            = "prod-ghaylstack-admin"
 frontend_cloudfront_price_class = "PriceClass_200"
 
 # Custom domains (ACM cert must be in us-east-1 for CloudFront):

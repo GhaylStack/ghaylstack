@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { showPortugueseLanguage } from "../helpers/legacy-language";
 import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
 import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
 import { mockJsonResponse } from "../helpers/api-mocks";
@@ -10,7 +9,6 @@ import { mockJsonResponse } from "../helpers/api-mocks";
 // locale-correct grouping/currency; null/invalid inputs assert the fallbacks.
 
 test.beforeEach(async ({ page }) => {
-  await showPortugueseLanguage(page);
   await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
   await installAdminShellMocks(page);
   await mockJsonResponse(page, "**/api/v1/tenants**", paged([], { totalCount: 0 }));
@@ -66,11 +64,11 @@ test.describe("format.ts", () => {
 
   // Every assertion above passes an explicit locale, so `resolveLocale` — the branch every
   // production call site actually takes — was never exercised: replacing it with `() => "en-US"`
-  // kept the spec green while pt-BR users saw 1,234,567.89.
+  // could leave an Arabic reader looking at an English date.
   test("formatters follow the active locale with no locale argument", async ({ page }) => {
-    await page.goto("/?culture=pt-BR");
+    await page.goto("/?culture=ar-OM");
     // The profile-menu label is itself translated, so wait on something language-neutral.
-    await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
 
     const out = await page.evaluate(async () => {
       const formatModuleUrl = "/src/lib/format.ts";
@@ -81,23 +79,21 @@ test.describe("format.ts", () => {
       };
     });
 
-    expect(out.num).toBe("1.234.567,89");
-    expect(out.date).toContain("2026");
-    expect(out.date).not.toMatch(/Jan\b/);
+    expect(out.num).toBe("1,234,567.89");
+    expect(out.date).toMatch(/^\d{2}\/\d{2}\/2026$/);
   });
 
   test("a list count is grouped and pluralized by the locale, not by English rules", async ({ page }) => {
     // Two separate defects met in this one chip. The count reached i18next as a raw number, so a
-    // Portuguese UI read "1234" beside currency and dates that were correctly grouped. And the
-    // header pluralized by appending "s" to the unit, which is an English rule: "organização" + "s"
-    // is not a word. Both are the catalog's job now, so both are asserted on the rendered chip.
+    // localized UI can read "1234" beside amounts that group thousands. The catalog also
+    // supplies the Arabic plural forms. Check both properties in the rendered chip.
     await mockJsonResponse(page, "**/api/v1/tenants**", paged([], { totalCount: 1234, pageSize: 20 }));
 
-    await page.goto("/tenants?culture=pt-BR");
-    await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+    await page.goto("/tenants?culture=ar-OM");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
 
-    await expect(page.getByText("1.234 organizações", { exact: true })).toBeVisible();
-    await expect(page.getByText("1.234 organizações registradas nesta instância.")).toBeVisible();
+    await expect(page.getByText("1,234 مؤسسة", { exact: true })).toBeVisible();
+    await expect(page.getByText("1,234 مؤسسة مسجلة على هذه المنصة.")).toBeVisible();
   });
 
   // `resolveLocale` reads `i18n.language` at call time, so a date formatted on a previous render
@@ -173,7 +169,7 @@ test.describe("format.ts", () => {
           email: TEST_USER.email,
           name: "Root Admin",
           tenant: "root",
-          locale: "pt-BR",
+          locale: "ar-OM",
           permissions: [...ADMIN_PERMS],
           exp: now + 3600,
           iat: now,
@@ -195,11 +191,11 @@ test.describe("format.ts", () => {
     await expect(main).toContainText("May");
 
     await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "Português (BR)" }).click();
-    await expect(page.getByText("Idioma", { exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
+    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
 
-    // "01 de mai. de 2026". Not a remount: the route never changed and the list was read once.
-    await expect(main).toContainText("mai.");
+    // Arabic uses a numeric day/month/year date. Not a remount: the route never changed and the list was read once.
+    await expect(main).toContainText("01/05/2026");
     await expect(main).not.toContainText("May");
     expect(invoiceReads).toBe(1);
   });

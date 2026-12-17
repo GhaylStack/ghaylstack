@@ -12,6 +12,20 @@ public interface ISessionService
         DateTime expiresAt,
         CancellationToken cancellationToken = default);
 
+    Task<UserSessionDto> CreateSessionAsync(
+        Guid sessionId,
+        string userId,
+        string refreshTokenHash,
+        string ipAddress,
+        string userAgent,
+        DateTime expiresAt,
+        CancellationToken cancellationToken = default);
+
+    Task<(bool Valid, Guid? SessionId)> ResolveRotationAsync(string userId, string fingerprint, CancellationToken ct);
+
+    Task RotateAsync(string userId, string oldToken, TokenResponse replacement, Guid sessionId,
+        bool upgradeLegacy, string ipAddress, string userAgent, CancellationToken ct);
+
     Task<List<UserSessionDto>> GetUserSessionsAsync(
         string userId,
         CancellationToken cancellationToken = default);

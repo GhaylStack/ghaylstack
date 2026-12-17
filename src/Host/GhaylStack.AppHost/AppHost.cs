@@ -26,7 +26,7 @@ postgresServer.WithDockerfile("../../../deploy/docker/postgres");
 if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:PgAdmin"], out bool enablePgAdmin) && enablePgAdmin)
 {
     postgresServer.WithPgAdmin(pa => pa
-        .WithImageTag("9.19.0")
+        .WithImageTag("9.20.0")
         .WithDockerfile("../../../deploy/docker/maintenance", stage: "pgadmin")
         .WithHostPort(5050));
 }

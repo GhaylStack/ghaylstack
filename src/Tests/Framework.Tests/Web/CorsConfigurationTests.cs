@@ -1,4 +1,8 @@
 using System.Text.Json;
+using GhaylStack.Framework.Web.Cors;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 
 namespace Framework.Tests.Web;
 
@@ -35,16 +39,61 @@ public sealed class CorsConfigurationTests
         allowedMethods.ShouldContain("PATCH");
     }
 
+    [Theory]
+    [InlineData("appsettings.json")]
+    [InlineData("appsettings.Production.json")]
+    public async Task LoginPreflight_AllowsBothHeaderNamesOnlyForConfiguredOrigins(string fileName)
+    {
+        const string origin = "https://portal.example";
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.Sources.Clear();
+        builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "HostConfiguration", fileName));
+        builder.Configuration["CorsOptions:AllowedOrigins:0"] = origin;
+        builder.Services.AddHeroCors(builder.Configuration);
+        await using var app = builder.Build();
+        app.UseHeroCors();
+        var pipeline = ((IApplicationBuilder)app).Build();
+
+        foreach (var requestOrigin in new[] { origin, "https://other.example" })
+        {
+            var context = new DefaultHttpContext { RequestServices = app.Services };
+            context.Request.Method = HttpMethods.Options;
+            context.Request.Headers.Origin = requestOrigin;
+            context.Request.Headers.AccessControlRequestMethod = HttpMethods.Post;
+            context.Request.Headers.AccessControlRequestHeaders = "content-type,tenant,x-fsh-app,x-ghayl-app";
+            await pipeline(context);
+
+            var headers = context.Response.Headers;
+            if (requestOrigin != origin)
+            {
+                headers.AccessControlAllowOrigin.ToString().ShouldBeEmpty();
+                continue;
+            }
+
+            context.Response.StatusCode.ShouldBe(StatusCodes.Status204NoContent);
+            headers.AccessControlAllowOrigin.ToString().ShouldBe(origin);
+            headers.AccessControlAllowCredentials.ToString().ShouldBe("true");
+            headers.GetCommaSeparatedValues("Access-Control-Allow-Methods").ShouldContain("POST");
+            var allowed = headers.GetCommaSeparatedValues("Access-Control-Allow-Headers");
+            foreach (var required in context.Request.Headers.GetCommaSeparatedValues("Access-Control-Request-Headers"))
+            {
+                allowed.ShouldContain(h => string.Equals(h, required, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+    }
+
     // Every non-safelisted header the React clients (and the SignalR client) send must be allowed,
-    // or the browser rejects the preflight: tenant on every call, X-FSH-App on login,
+    // or the browser rejects the preflight: tenant on every call, X-Ghayl-App and X-FSH-App on login during transition,
     // Idempotency-Key on chat sends, X-Requested-With / X-SignalR-User-Agent on hub negotiate.
     [Theory]
     [InlineData("appsettings.json", "tenant")]
+    [InlineData("appsettings.json", "x-ghayl-app")]
     [InlineData("appsettings.json", "x-fsh-app")]
     [InlineData("appsettings.json", "idempotency-key")]
     [InlineData("appsettings.json", "x-requested-with")]
     [InlineData("appsettings.json", "x-signalr-user-agent")]
     [InlineData("appsettings.Production.json", "tenant")]
+    [InlineData("appsettings.Production.json", "x-ghayl-app")]
     [InlineData("appsettings.Production.json", "x-fsh-app")]
     [InlineData("appsettings.Production.json", "idempotency-key")]
     [InlineData("appsettings.Production.json", "x-requested-with")]

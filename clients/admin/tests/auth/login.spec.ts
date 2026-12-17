@@ -6,7 +6,7 @@ import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
 // (Navigate to "/") and the form never renders.
 //
 // The login form posts to /api/v1/identity/token/issue with the `tenant`
-// header + `x-fsh-app: admin`, and a body of { email, password } (the tenant
+// header + `x-ghayl-app: admin`, and a body of { email, password } (the tenant
 // rides the header, not the body). See src/auth/api.ts.
 
 const TOKEN_RESPONSE = {
@@ -60,8 +60,8 @@ test.describe("admin login", () => {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const req = await reqPromise;
 
-    // x-fsh-app marks this as the platform-admin client (temporary contract); tenant rides the header.
-    expect(req.headers()["x-fsh-app"]).toBe("admin");
+    // x-ghayl-app marks this as the platform-admin client; tenant rides the header.
+    expect(req.headers()["x-ghayl-app"]).toBe("admin");
     expect(req.headers().tenant).toBe("root");
 
     const body = JSON.parse(req.postData() ?? "{}");
@@ -111,4 +111,40 @@ test.describe("admin login", () => {
     expect(body.email).toBe("superadmin@root.com");
     expect(req.headers().tenant).toBe("root");
   });
+});
+
+test.describe("Arabic sign-in errors", () => {
+  const tokenEndpoint = "**/api/v1/identity/token/issue";
+  const fallback = "فشل تسجيل الدخول";
+  const localizedDetail = "خدمة تسجيل الدخول غير متاحة مؤقتًا.";
+
+  for (const scenario of ["network failure", "plain gateway error", "localized server problem"] as const) {
+    test(`shows a localized alert for ${scenario}`, async ({ page }) => {
+      if (scenario === "localized server problem") {
+        await mockProblemDetails(page, tokenEndpoint, 503, {
+          title: "الخدمة غير متاحة",
+          detail: localizedDetail,
+        });
+      } else {
+        await page.route(tokenEndpoint, (route) =>
+          scenario === "network failure"
+            ? route.abort("failed")
+            : route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" }),
+        );
+      }
+
+      await page.goto("/login?culture=ar-OM");
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await page.locator("#tenant").fill("example");
+      await page.locator("#email").fill("sample@example.invalid");
+      await page.locator("#password").fill("synthetic-password");
+      await page.locator('form button[type="submit"]').click();
+
+      await expect(page.getByRole("alert")).toHaveText(
+        scenario === "localized server problem" ? localizedDetail : fallback,
+      );
+      await expect(page.locator("form")).toHaveAttribute("aria-describedby", "login-error");
+      await expect(page).toHaveURL(/\/login\?culture=ar-OM$/);
+    });
+  }
 });

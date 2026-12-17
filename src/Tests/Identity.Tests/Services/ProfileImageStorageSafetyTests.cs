@@ -2,6 +2,7 @@ using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
+using GhaylStack.Framework.Storage;
 using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Domain;
@@ -24,23 +25,34 @@ public sealed class ProfileImageStorageSafetyTests
 {
     private const string OwnUpload = "uploads/fshuser/0123456789abcdef0123456789abcdef_me.png";
 
-    private readonly UserManager<FshUser> _userManager;
-    private readonly SignInManager<FshUser> _signInManager;
+    [Fact]
+    public void Avatar_Keys_Remain_Compatible_With_Stored_Local_And_Public_Urls()
+    {
+        var key = StorageUploadKeys.NewKey<GhaylUser>("me.png");
+        key.ShouldStartWith("uploads/fshuser/");
+        StorageUploadKeys.IsUploadOf<GhaylUser>(key).ShouldBeTrue();
+        StorageUploadKeys.IsUploadOf<GhaylUser>(OwnUpload).ShouldBeTrue();
+        StorageUploadKeys.IsUploadOf<GhaylUser>($"https://cdn.example.com/public/{OwnUpload}").ShouldBeTrue();
+        StorageUploadKeys.IsUploadOf<GhaylUser>("uploads/other/0123456789abcdef0123456789abcdef_me.png").ShouldBeFalse();
+    }
+
+    private readonly UserManager<GhaylUser> _userManager;
+    private readonly SignInManager<GhaylUser> _signInManager;
     private readonly IStorageService _storageService;
 
     public ProfileImageStorageSafetyTests()
     {
-        _userManager = Substitute.For<UserManager<FshUser>>(
-            Substitute.For<IUserStore<FshUser>>(), null, null, null, null, null, null, null, null);
-        _signInManager = Substitute.For<SignInManager<FshUser>>(
+        _userManager = Substitute.For<UserManager<GhaylUser>>(
+            Substitute.For<IUserStore<GhaylUser>>(), null, null, null, null, null, null, null, null);
+        _signInManager = Substitute.For<SignInManager<GhaylUser>>(
             _userManager,
             Substitute.For<IHttpContextAccessor>(),
-            Substitute.For<IUserClaimsPrincipalFactory<FshUser>>(),
+            Substitute.For<IUserClaimsPrincipalFactory<GhaylUser>>(),
             Options.Create(new IdentityOptions()),
-            Substitute.For<ILogger<SignInManager<FshUser>>>(),
+            Substitute.For<ILogger<SignInManager<GhaylUser>>>(),
             Substitute.For<IAuthenticationSchemeProvider>(),
-            Substitute.For<IUserConfirmation<FshUser>>());
-        _signInManager.RefreshSignInAsync(Arg.Any<FshUser>()).Returns(Task.CompletedTask);
+            Substitute.For<IUserConfirmation<GhaylUser>>());
+        _signInManager.RefreshSignInAsync(Arg.Any<GhaylUser>()).Returns(Task.CompletedTask);
         _storageService = Substitute.For<IStorageService>();
     }
 
@@ -52,9 +64,9 @@ public sealed class ProfileImageStorageSafetyTests
             Substitute.For<IRequestContextService>(), new IdentityErrorDescriber());
     }
 
-    private FshUser UserWithImage(string? imageUrl)
+    private GhaylUser UserWithImage(string? imageUrl)
     {
-        var user = new FshUser
+        var user = new GhaylUser
         {
             Id = "u1",
             Email = "u@example.com",
@@ -101,7 +113,7 @@ public sealed class ProfileImageStorageSafetyTests
             () => CreateSut().SetImageUrlAsync("u1", victimsAvatar, CancellationToken.None));
 
         ex.StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
-        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<FshUser>());
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<GhaylUser>());
     }
 
     [Fact]

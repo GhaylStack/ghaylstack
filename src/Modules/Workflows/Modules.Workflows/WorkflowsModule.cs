@@ -26,7 +26,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-[assembly: FshModule(typeof(GhaylStack.Modules.Workflows.WorkflowsModule), 910)]
+[assembly: GhaylModule(typeof(GhaylStack.Modules.Workflows.WorkflowsModule), 910)]
 
 namespace GhaylStack.Modules.Workflows;
 

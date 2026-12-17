@@ -1,8 +1,8 @@
-# Mobile: experimental Expo / React Native
+# Mobile: Expo / React Native
 
 Location: clients/mobile; distributed only when selected. Read clients/mobile/README.md and the current Expo package manifest first.
 
-- The mobile client is experimental in the stable server/web release. Do not assert physical iOS, App Store, or full device validation without actual evidence.
+- Record each target and its actual verification. Do not assert physical iOS, App Store, or full device validation without actual evidence.
 - Keep API and permission semantics consistent with web but use mobile-native navigation and UI practices; avoid pretending web UI screenshot parity is mobile functional parity.
 - Support Arabic RTL and English, accessible touch targets, keyboard interaction, dynamic sizing and dark/light theme as implemented.
 - Follow existing SecureStore and permission flows for auth tokens. No private keys in EXPO_PUBLIC variables or screenshots.

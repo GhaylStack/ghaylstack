@@ -3,7 +3,7 @@
 Aspire builds PostgreSQL locally. Read the [migration guide](deploy/docker/postgres/README.md) before switching volumes.
 
 
-Start with the commands in the README. The web and .NET Playwright versions match. Install their shared Chromium build with the README command. The application targets .NET 11, EF Core 11.0.0, Aspire 17.0.0 and Finbuckle 10.2.0. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets or environment variables.
+Start with the commands in the README. The web and .NET Playwright versions match. Follow the [test setup](#checks) below for a source checkout. The application targets .NET 11, EF Core 11, Aspire 17.0.1 and Finbuckle 10.2.0. Keep NuGet and npm versions aligned with the project files and the checked-in npm locks. Install the platform's ASP.NET development certificate using `dotnet dev-certs https --trust` where supported. Keep local keys in user secrets, environment variables, or the ignored development override in the API project.
 
 ## Windows startup and production HTTPS
 
@@ -42,7 +42,28 @@ The CLI portable PDB includes its C# sources, so it can be debugged from a local
 
 ## Checks
 
-Run `dotnet test src/GhaylStack.slnx -c Release` with Docker running. Install Chromium for backend print tests as described in the README. In each web app run `npm run build`, `npm run lint`, `npx playwright install chromium` and `npx playwright test`. In the mobile app run `npm ci`, `npm test`, `npm run typecheck` and `npm run lint`.
+Start Docker in Linux container mode. From the repository root, use Node.js 22.13+ and the .NET SDK selected by `global.json`.
+
+```sh
+npm ci --prefix clients/admin
+npm ci --prefix clients/dashboard
+node src/Tools/check-dev.mjs --install-chromium
+dotnet test src/GhaylStack.slnx -c Release
+```
+
+The check verifies .NET, Node.js, Docker and the two web toolchains. It launches the headless shell for UI tests and creates an in-memory PDF in the full sandboxed Chromium browser used for reports. The shell alone cannot run invoice tests. Repeat `node src/Tools/check-dev.mjs` for a check without downloads. Use `--skip-docker` only for checks that exclude integration tests. A failed check exits with status 1.
+
+For backend-only development, install the browser directly from the built API instead of installing the web dependencies.
+
+```sh
+dotnet build src/Host/GhaylStack.Api -c Release
+pwsh src/Host/GhaylStack.Api/bin/Release/net11.0/playwright.ps1 install chromium
+dotnet test src/Tests/Billing.Tests -c Release
+```
+
+On Linux, see [PDF deployment](docs/PDF-DEPLOYMENT.md) for OS dependencies and Chromium sandbox requirements. If Windows cannot find `tsc` or `eslint` after a successful install, check whether the terminal PATH exceeds the 8,191-character limit of `cmd.exe`. Try a fresh terminal with a shorter PATH.
+
+In each web app run `npm run build`, `npm run lint` and `npm run test:e2e`. In the mobile app run `npm ci`, `npm test`, `npm run typecheck` and `npm run lint`.
 
 The API uses independent tenant and permission checks. DbMigrator owns migrations and seeding. Keep module references behind Contracts. Use synthetic data when reproducing issues and check tenant boundaries before submitting a change.
 

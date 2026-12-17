@@ -1,0 +1,36 @@
+name: Candidate package consumer
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      CANDIDATE: '1.1.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Pack and test isolated local consumer
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP candidate
+          & .github/scripts/pack-candidate.ps1 -Feed $feed -Version $env:CANDIDATE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python src/Tools/CLI/consumer.py $feed $env:CANDIDATE

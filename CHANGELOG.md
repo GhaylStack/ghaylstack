@@ -1,10 +1,22 @@
 # Changelog
 
-## Unreleased — Improvements
+## 1.1.0
 
 * Add Ghayl-specific AGENTS.md, engineering rules, reusable skills and multi-agent review workflows; no paid AI service or automatic agent execution required.
 * Add Claude/Gemini/Copilot guidance pointers and an optional --agents false parameter to generated project templates (agents are included by default in newly packed templates).
 * Guard generated default/opt-out behavior in Template Smoke Test and update the explicit source package manifest. **Already published NuGet.org v1.0.2 artifacts are unchanged**.
+
+* Add `g run` on Windows to start a generated application and report Aspire port conflicts before launch. Document the Aspire startup route with Docker Engine on Linux and isolated local NuGet feeds.
+* Accept the new login application header on compatible servers alongside the existing header. Current clients continue to send the existing header during the server rollout.
+* Isolate browser inactivity settings by generated project and portal. Keep raw exception and request values out of exception logs.
+* Introduce `GHAYL_*` aliases for Docker deployments while retaining existing variables, volumes and persisted identity keys. Stop startup when aliases conflict.
+* Offer Arabic and English in both web portals and the optional mobile client. Serve web fonts locally and preserve the existing backend locale contract.
+* Update to .NET 11.0.1 and Expo 58.1.2. Keep the PDF renderer sandboxed.
+* Generate development signing material in an ignored local file. Add isolated Windows and Linux package-consumer checks to CI.
+* Bind the existing manual release workflow to the approved source SHA, version and release asset checksums. Reuse the reviewed package bytes and reject versions already available from NuGet.
+
+* Bind new credentials to durable tenant sessions. Preserve refresh rotation and revoke bound credentials on subsequent authenticated requests.
+* Verify Linux Engine, multi-store recovery and native mobile launch. See [platform coverage and upgrade notes](RELEASE-NOTES-v1.1.0.md).
 
 ## 1.0.2 — Windows setup and HTTPS deployment
 
@@ -12,7 +24,7 @@
 * Provide optional local Vite HTTPS for Admin and Dashboard and clear, bilingual startup/troubleshooting guidance. Local HTTPS browser uploads to a separate HTTP RustFS endpoint may still be blocked as mixed content; use the reverse proxy stack for complete HTTPS.
 * Add an opt-in Caddy / Docker Compose deployment overlay with automatic public HTTPS, redirect and persistent certificate storage for API, Admin, Dashboard and S3, with an explicit trusted proxy address and loopback-only backend ports.
 * Keep ASP.NET Core Forwarded Headers logic already present; wire it to the trusted ingress rather than duplicating security middleware.
-* Publish the independent CLI and starter-kit template as version 1.0.2, with the published NuGet packages and GitHub Release archives as an offline alternative. Preserve application features and existing data migrations; mobile remains experimental.
+* Publish the independent CLI and starter-kit template as version 1.0.2, with local package installation as an alternative while NuGet indexing is pending. Preserve application features and existing data migrations; mobile remains experimental.
 
 
 ## Template 1.0.1 and GhaylStack.CLI 1.0.0

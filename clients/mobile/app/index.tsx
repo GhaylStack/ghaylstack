@@ -62,6 +62,18 @@ function Login() {
     });
   return (
     <Page title={u.t("signIn")}>
+      {u.failure && (
+        <Card>
+          <Txt>{u.t(u.failure)}</Txt>
+          {u.failure === "restoreFailed" && (
+            <Button
+              title={u.t(a.busy ? "loading" : "retryRestore")}
+              disabled={a.busy}
+              onPress={() => void a.run(u.startup)}
+            />
+          )}
+        </Card>
+      )}
       <Card>
         <Field title={u.t("tenant")} value={tenant} onChangeText={setTenant} />
         <Field
@@ -95,9 +107,6 @@ function Login() {
         />
         {!!a.message && <Txt>{a.message}</Txt>}
         {!configured && <Txt>{u.t("setup")}</Txt>}
-        {u.failure && (
-          <Button title={u.t("retry")} onPress={() => void u.startup()} />
-        )}
       </Card>
       <Languages />
     </Page>

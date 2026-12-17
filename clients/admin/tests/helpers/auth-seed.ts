@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 
-const ACCESS_KEY = "fsh.admin.accessToken";
-const REFRESH_KEY = "fsh.admin.refreshToken";
-const TENANT_KEY = "fsh.admin.tenant";
-const PERMS_KEY = "fsh.admin.permissions";
+const ACCESS_KEY = "GhaylStack.admin.accessToken";
+const REFRESH_KEY = "GhaylStack.admin.refreshToken";
+const TENANT_KEY = "GhaylStack.admin.tenant";
+const PERMS_KEY = "GhaylStack.admin.permissions";
 
 export type SeededUser = {
   sub: string;

@@ -100,7 +100,7 @@
   "security.sessions.title": "Sessões ativas",
   "security.sessions.activeCount_one": "{{count, number}} ativa",
   "security.sessions.activeCount_other": "{{count, number}} ativas",
-  "security.sessions.description": "Navegadores e dispositivos conectados à sua conta no momento.",
+  "security.sessions.description": "Sair limpa o acesso neste navegador. Revogar uma sessão bloqueia a renovação e novos pedidos com tokens vinculados. Tokens antigos e conexões abertas podem continuar funcionando. Se o dispositivo atual não estiver identificado, entre novamente antes de sair dos demais dispositivos.",
   "security.sessions.signOutOthers": "Sair de todos os outros",
   "security.sessions.emptyTitle": "Nenhuma sessão registrada",
   "security.sessions.emptyBody": "A atividade de sessão aparecerá aqui assim que você entrar de qualquer dispositivo.",

@@ -1,8 +1,14 @@
+# GhaylStack on AWS
+
 ## Before deploying
 
-These are deployment examples. Set your own AWS region, globally unique S3 bucket names, existing Terraform backend state location and container registry before applying. For existing installations, preserve deployed resource names and migrate Terraform state explicitly before renaming infrastructure.
+For a **new installation**, replace the sample state bucket in `backend.hcl` with the bucket created by your Terraform bootstrap. Choose globally unique S3 names for the application and both web clients in `terraform.tfvars`. Set the database name and user before the first apply.
 
-# Starter App Stack
+For an **existing installation**, keep the deployed state bucket, key, region, application bucket names, database name and user. Do not copy fresh sample values over an existing environment. Review the plan for replacements before applying any changes.
+
+للتثبيت الجديد، استخدم حاوية حالة Terraform التي جهّزتها في `backend.hcl`، واختر أسماء فريدة لحاويات التطبيق والواجهتين في `terraform.tfvars`. عند الترقية، احتفظ بحاوية الحالة ومفتاحها والمنطقة وأسماء الحاويات وقاعدة البيانات والمستخدم الحالية. راجع خطة التغييرات قبل التطبيق.
+
+Select your AWS region and publish your own images before applying Terraform. Existing deployments must retain their current registry, image names and region unless deliberately migrating. The example API image name is now `ghaylstack-api`.
 
 Terraform root config for the GhaylStack Starter Kit on AWS. Composes the
 shared modules in `../../modules`.
