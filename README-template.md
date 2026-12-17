@@ -2,6 +2,11 @@
 
 GhaylStack is a modular .NET platform with an operator console, a tenant dashboard and an optional Android and iOS client. Modules cover identity, tenants, organizational scope, approvals and delegations, tickets and service levels, billing, catalog, files, chat, notifications, auditing and reports. The web clients support Arabic and English, right-to-left layouts and tenant branding.
 
+<!--#if (frontend) -->
+Use the organization dashboard to [review membership and grant expirations](docs/ASSIGNMENT-REVIEW.md).
+يمكنك من لوحة المؤسسة [مراجعة العضويات والمنح التي توشك على الانتهاء](docs/ASSIGNMENT-REVIEW.md#مراجعة-عضويات-الوحدة-وصلاحياتها).
+<!--#endif -->
+
 <!--#if (agents) -->
 ## AI-assisted development / التطوير بمساعدة الوكلاء
 

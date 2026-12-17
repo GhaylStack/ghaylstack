@@ -7,6 +7,7 @@ This directory contains practical installation and operations guidance shared by
 | Guide | الدليل | Open |
 | --- | --- | --- |
 | Local startup on Windows | التشغيل المحلي على Windows | [WINDOWS-LOCAL.md](WINDOWS-LOCAL.md) |
+| Review unit memberships and grants | مراجعة عضويات الوحدة وصلاحياتها | [ASSIGNMENT-REVIEW.md](ASSIGNMENT-REVIEW.md) |
 | Production HTTPS with Caddy | النشر الآمن عبر HTTPS | [DEPLOY-HTTPS.md](DEPLOY-HTTPS.md) |
 | PDF output and private print worker | إنشاء ملفات PDF وخدمة الطباعة | [PDF-DEPLOYMENT.md](PDF-DEPLOYMENT.md) |
 | Supported environments and limitations | البيئات والقيود المعروفة | [KNOWN-LIMITATIONS.md](../KNOWN-LIMITATIONS.md) |

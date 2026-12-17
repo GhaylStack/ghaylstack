@@ -53,8 +53,8 @@ function Details({ id, section }: { id: string; section: string }) {
         <time dateTime={row.createdOnUtc}>{formatDateTimeMono(row.createdOnUtc)}</time></div>)}
         {!history.data?.length && t(history.isPending ? "loading" : "empty")}</EntityListCard>) :
       caps.isPending ? <p>{t("loading")}</p> :
-      (section === "memberships" && caps.data?.manageMembers || section === "grants" && caps.data?.manageGrants) ?
-        <Assignments key={section} id={id} grants={section === "grants"} active={u.isActive} /> : <ErrorBand message={t("forbidden")} />}
+      !caps.error && (section === "memberships" && caps.data?.manageMembers || section === "grants" && caps.data?.manageGrants) ?
+        <Assignments key={section} id={id} unitName={label(u)} grants={section === "grants"} active={u.isActive} /> : <ErrorBand message={t("forbidden")} />}
     {editor && <UnitEditor editor={editor} types={types.data ?? []} tree={tree.data ?? []} close={() => setEditor(null)} />}
   </div>;
 }
@@ -66,6 +66,6 @@ export function OrganizationsPage() {
   const { t } = useTranslation("organizations");
   if (!permissionsHydrated) return <p>{t("loading")}</p>;
   if (!user?.permissions.includes("Permissions.Organizations.View")) return <ErrorBand message={t("forbidden")} />;
-  return unitId ? <Details key={unitId} id={unitId} section={section ?? "details"} /> :
+  return unitId ? <Details key={JSON.stringify([user.tenant, user.id, unitId])} id={unitId} section={section ?? "details"} /> :
     <Structure key={pathname} typesOnly={pathname.endsWith("/types")} />;
 }
