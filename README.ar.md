@@ -7,7 +7,8 @@
 
 <p align="center" dir="rtl">
   <a href="https://ghaylstack.github.io/demo/?lang=ar"><strong>جرّب غَيْل الآن ←</strong></a> ·
-  <a href="https://ghaylstack.github.io/docs/ar/quickstart/"><strong>شغّل غَيْل محليًا ←</strong></a>
+  <a href="https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ghaylstack-1.1.0-source.zip"><strong>تنزيل المصدر <bdi>ZIP · v1.1.0</bdi></strong></a> ·
+  <a href="#run-locally"><strong>شغّل غَيْل محليًا ←</strong></a>
 </p>
 
 <p align="center" dir="rtl">
@@ -29,7 +30,16 @@
 
 ## استكشف غَيْل
 
-[![لوحة المؤسسة في غَيْل باللغة العربية](branding/showcase/dash-ar.webp)](branding/showcase/dash-ar.webp)
+<p align="center">
+  <a href="https://ghaylstack.github.io/?lang=ar#tour">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/showcase/dashboard-ar-dark.png">
+      <img src="branding/showcase/dashboard-ar-light.png" width="100%" alt="لوحة المؤسسة في غَيْل باللغة العربية">
+    </picture>
+  </a>
+</p>
+
+لقطة من لوحة المؤسسة ببيانات توضيحية. [المظهر الفاتح](branding/showcase/dashboard-ar-light.png) · [المظهر الداكن](branding/showcase/dashboard-ar-dark.png)
 
 <p align="center"><a href="branding/showcase/operator-ar.webp">لوحة الإدارة بالعربية</a> · <a href="branding/showcase/brand-light.webp">المظهر الفاتح</a> · <a href="branding/showcase/brand-dark.webp">المظهر الداكن</a> · <a href="branding/showcase/android.gif">تسجيل محاكي Android</a></p>
 
@@ -43,7 +53,7 @@
 
 | المجال | ما يقدّمه غَيْل |
 | --- | --- |
-| المؤسسات والصلاحيات | عزل المؤسسات، والهيكل التنظيمي، والأدوار، والصلاحيات، والشعار والألوان |
+| المؤسسات والصلاحيات | عزل المؤسسات، والهيكل التنظيمي، والأدوار، والصلاحيات، والشعار والألوان. [مراجعة العضويات والمنح التي توشك على الانتهاء](docs/ASSIGNMENT-REVIEW.md#مراجعة-عضويات-الوحدة-وصلاحياتها). |
 | إدارة الخدمات | الموافقات والتفويض المحدّد بمدة، والتذاكر، ومهل الخدمة، والتصعيد والتقارير |
 | التعاون | المحادثات والإشعارات وإدارة الملفات |
 | الأعمال والتكامل | الكتالوج والفوترة وإشعارات الويب وسجل التدقيق |
@@ -65,11 +75,15 @@
 
 [تتبّع الطلب عبر مكوّنات النظام](https://ghaylstack.github.io/?lang=ar#architecture)
 
+<a id="run-locally"></a>
+
 ## ابدأ مشروعك · الإصدار 1.1.0
 
 ### 1. جهّز بيئة العمل
 
 على ويندوز، ثبّت ‎.NET 11 SDK وPowerShell وNode.js بإصدار 22.13 أو أحدث مع npm، وجهّز محرك Docker لتشغيل حاويات Linux. شغّل Docker قبل بدء المشروع. راجع [متطلبات التشغيل](https://ghaylstack.github.io/docs/ar/prerequisites/). إذا كنت تحدّث مشروعًا قائمًا، فانسخ البيانات والمفاتيح احتياطيًا واتبع [خطوات الترقية](RELEASE-NOTES-v1.1.0.md).
+
+**هل نزّلت ملف ZIP؟** قارن بصمة SHA-256 مع [بصمات ملفات الإصدار](https://github.com/GhaylStack/ghaylstack/releases/download/v1.1.0/ASSET-SHA256SUMS.txt). فكّ الضغط وافتح PowerShell في المجلد الذي يحتوي على `run-local.cmd` وشغّل `.\run-local.cmd`. راجع [دليل التشغيل على ويندوز](docs/WINDOWS-LOCAL.md). لإنشاء مشروع جديد باسم تختاره، تابع إلى الخطوة الثانية.
 
 ### 2. ثبّت الأداة والقالب
 
@@ -92,7 +106,9 @@ dotnet new uninstall
 
 ### 3. أنشئ مشروعك وشغّله
 
-نفّذ الأوامر من المجلد الذي سيحتوي على المشروع. يعرض الخيار `--dry-run` مسار المشروع قبل تشغيله.
+نفّذ الأوامر من المجلد الذي سيحتوي على المشروع. يعرض `g new MyCompany --dry-run` خيارات الإنشاء دون كتابة ملفات. أمّا `g run MyCompany --dry-run` فيتحقّق من مسار المشروع الموجود قبل تشغيله.
+
+عند بناء الأداة من هذا الفرع تظهر في معاينة الإنشاء أيضًا خيارات تطبيق Expo وتثبيت حزم الويب وتهيئة Git. جرّب `g new MyCompany --mobile --skip-install --dry-run` وراجع المجلد قبل حذف `--dry-run`. ثبّت حزم الجوّال بشكل مستقل داخل `clients/mobile`. إذا كان المسار مستخدمًا، فحدّد مجلدًا جديدًا أو فارغًا باستخدام `--output`.
 
 <div dir="ltr">
 

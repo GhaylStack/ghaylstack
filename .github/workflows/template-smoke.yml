@@ -117,6 +117,20 @@ jobs:
 
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
+      - name: Check g run from the generated project's parent directory
+        run: |
+          set -euo pipefail
+          dotnet build src/Tools/CLI/GhaylStack.CLI.csproj -c Release -warnaserror
+          cli="$GITHUB_WORKSPACE/src/Tools/CLI/bin/Release/net11.0/GhaylStack.CLI.dll"
+          cd "$RUNNER_TEMP"
+          dotnet "$cli" run smoke --dry-run > run-check.txt
+          grep -Fx "Project: $RUNNER_TEMP/smoke" run-check.txt
+          grep -F "Smoke.App.AppHost.csproj" run-check.txt
+          if dotnet "$cli" run missing-project --dry-run; then
+            echo "::error::A missing project folder was accepted"
+            exit 1
+          fi
+
 
       - name: Verify browser storage is isolated between generated projects
         run: |
