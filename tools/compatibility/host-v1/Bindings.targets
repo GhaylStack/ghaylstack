@@ -1,0 +1,14 @@
+<Project>
+  <!-- Explicitly opt in on an isolated checkout. Never pack the resulting assemblies. -->
+  <PropertyGroup Condition="'$(GhaylHistoricalHost)' == 'v1'">
+    <IsPackable>false</IsPackable>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <_GhaylBinding>$(MSBuildThisFileDirectory)overlay/$(MSBuildProjectName).cs</_GhaylBinding>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GhaylHistoricalHost)' == 'v1' And Exists('$(_GhaylBinding)')">
+    <Compile Include="$(_GhaylBinding)" Link="Transition/HostBindings.cs" />
+  </ItemGroup>
+  <Target Name="RejectHistoricalDistribution" BeforeTargets="Publish;Pack" Condition="'$(GhaylHistoricalHost)' == 'v1'">
+    <Error Text="Historical adapters are for isolated compatibility checks only." />
+  </Target>
+</Project>
