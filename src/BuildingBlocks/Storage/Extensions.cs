@@ -7,6 +7,7 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Storage.Local;
 using GhaylStack.Framework.Storage.S3;
 using GhaylStack.Framework.Storage.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -14,136 +15,96 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Framework.Storage;
 
-public static class Extensions
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724",
+    Justification = "Keep the public storage registration type for existing callers.")]
+public static partial class Extensions
 {
-    public static IServiceCollection AddHeroLocalFileStorage(this IServiceCollection services)
+    public static IServiceCollection AddGhaylLocalFileStorage(this IServiceCollection services)
     {
-        services.AddScoped<IStorageService, LocalStorageService>();
-        return services;
+        ArgumentNullException.ThrowIfNull(services);
+        RegisterLocal(services);
+        return services.AddScoped<IStorageService>(provider => provider.GetRequiredService<LocalStorageService>());
     }
 
-    public static IServiceCollection AddHeroStorage(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddGhaylStorage(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
-
-        var provider = configuration["Storage:Provider"]?.ToLowerInvariant();
-        var quotaEnabled = configuration
-            .GetSection(nameof(QuotaOptions))
-            .Get<QuotaOptions>()?.Enabled == true;
-
-        if (string.Equals(provider, "s3", StringComparison.OrdinalIgnoreCase))
+        var meter = configuration.GetValue<bool>("QuotaOptions:Enabled");
+        if (string.Equals(configuration["Storage:Provider"], "s3", StringComparison.OrdinalIgnoreCase))
         {
-            services
-                .AddOptions<S3StorageOptions>()
-                .Bind(configuration.GetSection("Storage:S3"))
-                .Validate(o => string.IsNullOrWhiteSpace(o.PresignServiceUrl) || IsRootHttpUrl(o.PresignServiceUrl), "Storage:S3:PresignServiceUrl must be an absolute http(s) URL with no path, e.g. https://s3.example.com.")
-                .Validate(o => !PrefixStartsWithVisibilityRoot(o.Prefix), "Storage:S3:Prefix must not start with 'public' or 'private': keys are stored as {Prefix}/public/... and {Prefix}/private/..., and a public/* read policy would then cover private files.")
-                .ValidateOnStart();
-
-            services.AddSingleton<IAmazonS3>(sp =>
-            {
-                var options = sp.GetRequiredService<IOptions<S3StorageOptions>>().Value;
-
-                if (string.IsNullOrWhiteSpace(options.Bucket))
-                {
-                    throw new InvalidOperationException("Storage:S3:Bucket is required when using S3 storage.");
-                }
-
-                return CreateS3Client(options, options.ServiceUrl);
-            });
-
-            // A second client only so presigned URLs are signed for the host browsers use. Signing itself is
-            // offline, and without explicit keys the only call this client makes is the one-time fetch of
-            // ambient credentials. All real I/O stays on the client above.
-            services.AddKeyedSingleton<IAmazonS3>(S3StorageService.PresignClientKey, (sp, _) =>
-            {
-                var options = sp.GetRequiredService<IOptions<S3StorageOptions>>().Value;
-                return CreateS3Client(options, options.PresignEndpoint);
-            });
-
-            services.AddTransient<S3StorageService>();
-            RegisterStorageService<S3StorageService>(services, quotaEnabled, ServiceLifetime.Transient);
-        }
-        else
-        {
-            services.AddScoped<LocalStorageService>();
-            RegisterStorageService<LocalStorageService>(services, quotaEnabled, ServiceLifetime.Scoped);
+            RegisterS3(services, configuration);
+            return meter
+                ? AddMetered<S3StorageService>(services)
+                : services.AddTransient<IStorageService>(provider => provider.GetRequiredService<S3StorageService>());
         }
 
-        return services;
+        if (!meter)
+        {
+            return services.AddGhaylLocalFileStorage();
+        }
+
+        RegisterLocal(services);
+        return AddMetered<LocalStorageService>(services);
     }
 
-    private static AmazonS3Client CreateS3Client(S3StorageOptions options, string? serviceUrl)
+    private static IServiceCollection AddMetered<T>(IServiceCollection services) where T : class, IStorageService =>
+        services.AddScoped<IStorageService>(provider => new QuotaMeteredStorageService(
+            provider.GetRequiredService<T>(),
+            provider.GetRequiredService<IQuotaService>(),
+            provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
+            provider.GetRequiredService<ILogger<QuotaMeteredStorageService>>()));
+
+    private static void RegisterLocal(IServiceCollection services) =>
+        services.AddScoped(provider => new LocalStorageService(provider.GetRequiredService<IWebHostEnvironment>())
+        {
+            TenantContext = provider.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()
+        });
+
+    private static void RegisterS3(IServiceCollection services, IConfiguration configuration)
     {
-        var config = new AmazonS3Config();
+        services.AddOptions<S3StorageOptions>()
+            .Bind(configuration.GetSection("Storage:S3"))
+            .Validate(o => S3StorageOptions.ValidPrefix(o.Prefix), "Storage:S3:Prefix is invalid.")
+            .Validate(o => S3StorageOptions.ValidOrigin(o.PresignServiceUrl), "Storage:S3:PresignServiceUrl is invalid.")
+            .Validate(o => S3StorageOptions.ValidOrigin(o.ServiceUrl), "Storage:S3:ServiceUrl is invalid.")
+            .Validate(o => S3StorageOptions.ValidBase(o.PublicBaseUrl), "Storage:S3:PublicBaseUrl is invalid.")
+            .ValidateOnStart();
 
-        if (!string.IsNullOrWhiteSpace(serviceUrl))
+        services.AddSingleton<IAmazonS3>(provider => CreateClient(provider, presign: false));
+        services.AddKeyedSingleton<IAmazonS3>(S3StorageService.PresignClientKey,
+            (provider, _) => CreateClient(provider, presign: true));
+        services.AddTransient(provider => new S3StorageService(
+            provider.GetRequiredService<IAmazonS3>(),
+            provider.GetRequiredKeyedService<IAmazonS3>(S3StorageService.PresignClientKey),
+            provider.GetRequiredService<IOptions<S3StorageOptions>>(),
+            provider.GetRequiredService<ILogger<S3StorageService>>())
         {
-            // S3-compatible endpoint (e.g. MinIO). Path-style addressing is typically required
-            // because these services don't route virtual-hosted-style bucket subdomains.
-            config.ServiceURL = serviceUrl;
-            config.ForcePathStyle = options.ForcePathStyle;
+            TenantContext = provider.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()
+        });
+    }
 
-            // The SDK still wants an auth region for SigV4 even when hitting a custom endpoint.
-            config.AuthenticationRegion = string.IsNullOrWhiteSpace(options.Region) ? "us-east-1" : options.Region;
-        }
-        else if (!string.IsNullOrWhiteSpace(options.Region))
+    private static AmazonS3Client CreateClient(IServiceProvider provider, bool presign)
+    {
+        var settings = provider.GetRequiredService<IOptions<S3StorageOptions>>().Value;
+        // Reject invalid bucket or region before constructing a client or asking the SDK for credentials.
+        _ = new S3ObjectKeys(settings);
+        var endpoint = presign ? settings.PresignEndpoint : settings.ServiceUrl?.Trim();
+        var region = settings.Region?.Trim();
+        var config = new AmazonS3Config { ForcePathStyle = settings.ForcePathStyle };
+        if (!string.IsNullOrWhiteSpace(endpoint))
         {
-            config.RegionEndpoint = RegionEndpoint.GetBySystemName(options.Region);
+            config.ServiceURL = endpoint;
+            config.UseHttp = endpoint.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+            config.AuthenticationRegion = string.IsNullOrEmpty(region) ? "us-east-1" : region;
+        }
+        else if (!string.IsNullOrEmpty(region))
+        {
+            config.RegionEndpoint = RegionEndpoint.GetBySystemName(region);
         }
 
-        var hasExplicitCredentials = !string.IsNullOrWhiteSpace(options.AccessKey)
-            && !string.IsNullOrWhiteSpace(options.SecretKey);
-
-        return hasExplicitCredentials
-            ? new AmazonS3Client(new BasicAWSCredentials(options.AccessKey, options.SecretKey), config)
+        return !string.IsNullOrWhiteSpace(settings.AccessKey) && !string.IsNullOrWhiteSpace(settings.SecretKey)
+            ? new AmazonS3Client(new BasicAWSCredentials(settings.AccessKey, settings.SecretKey), config)
             : new AmazonS3Client(config);
-    }
-
-    // A path would be signed into every URL (https://host/s3/bucket/key): a proxy that strips it breaks
-    // the signature, and one that keeps it makes the store read "s3" as the bucket.
-    private static bool IsRootHttpUrl(string value) =>
-        Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)
-        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-        && uri.AbsolutePath == "/"
-        && string.IsNullOrEmpty(uri.Query)
-        && string.IsNullOrEmpty(uri.Fragment);
-
-    // Keys are {Prefix}/{public|private}/…. A prefix whose first segment is itself a visibility root puts
-    // private keys under public/ (or the other way round), where the bucket's public/* read policy applies.
-    private static bool PrefixStartsWithVisibilityRoot(string? prefix)
-    {
-        if (string.IsNullOrWhiteSpace(prefix))
-        {
-            return false;
-        }
-
-        var firstSegment = prefix.Trim().TrimStart('/').Split('/', 2)[0];
-        return string.Equals(firstSegment + "/", StorageVisibilityRoot.Public, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(firstSegment + "/", StorageVisibilityRoot.Private, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static void RegisterStorageService<TInner>(
-        IServiceCollection services,
-        bool quotaEnabled,
-        ServiceLifetime innerLifetime)
-        where TInner : class, IStorageService
-    {
-        if (quotaEnabled)
-        {
-            // The decorator's lifetime is scoped because IQuotaService resolves per-request.
-            services.AddScoped<IStorageService>(sp => new QuotaMeteredStorageService(
-                sp.GetRequiredService<TInner>(),
-                sp.GetRequiredService<IQuotaService>(),
-                sp.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
-                sp.GetRequiredService<ILogger<QuotaMeteredStorageService>>()));
-            return;
-        }
-
-        services.Add(new ServiceDescriptor(
-            typeof(IStorageService),
-            sp => sp.GetRequiredService<TInner>(),
-            innerLifetime));
     }
 }

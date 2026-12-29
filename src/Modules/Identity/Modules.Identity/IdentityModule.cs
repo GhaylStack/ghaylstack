@@ -116,7 +116,7 @@ public class IdentityModule : IModule
         services.AddTransient<IUserService, UserService>();
 
         services.AddTransient<IRoleService, RoleService>();
-        services.AddHeroStorage(builder.Configuration);
+        services.AddGhaylStorage(builder.Configuration);
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddHeroDbContext<IdentityDbContext>();
         // Eventing itself is bootstrapped by the host (AddEventingCore) — the outbox is framework

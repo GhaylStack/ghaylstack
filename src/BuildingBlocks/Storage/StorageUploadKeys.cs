@@ -1,91 +1,68 @@
-using System.Text.RegularExpressions;
+using System.Buffers;
+using GhaylStack.Framework.Core;
 
 namespace GhaylStack.Framework.Storage;
 
-/// <summary>
-/// The key layout <see cref="Services.IStorageService.UploadAsync{T}"/> writes —
-/// <c>uploads/{type}/{guid}_{sanitized-name}</c>, under the provider's prefix — and the test for whether
-/// a stored value is one of those objects.
-/// </summary>
-/// <remarks>
-/// A module that keeps the value <c>UploadAsync</c> returned (an avatar, a tenant logo) and later
-/// deletes "the current file" must only delete objects it created itself. The same field can also hold
-/// a URL the client supplied, and handing that to <c>RemoveAsync</c> lets the client choose what gets
-/// deleted: another tenant's object, or with local storage any file the process can write.
-/// <see cref="IsUploadOf{T}"/> is that ownership test.
-/// </remarks>
-public static partial class StorageUploadKeys
+public static class StorageVisibilityRoot
 {
-    /// <summary>The root every <c>UploadAsync</c> object lives under.</summary>
+    public const string Public = "public/";
+    public const string Private = "private/";
+}
+
+public static class StorageUploadKeys
+{
     public const string UploadBasePath = "uploads";
 
-    [GeneratedRegex("[^a-z0-9]")]
-    private static partial Regex FolderSanitizer();
+    private static readonly SearchValues<char> Hex = SearchValues.Create("0123456789abcdef");
+    private static readonly SearchValues<char> Safe = SearchValues.Create(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-");
 
-    [GeneratedRegex(@"[^a-zA-Z0-9_\.-]")]
-    private static partial Regex FileNameSanitizer();
-
-    // The file-name segment UploadAsync produces: a 32-hex-digit GUID, an underscore, the sanitized name.
-    [GeneratedRegex(@"^[0-9a-f]{32}_[a-zA-Z0-9_\.-]+$")]
-    private static partial Regex UploadedFileName();
-
-    /// <summary>The folder segment for uploads of type <typeparamref name="T"/>.</summary>
     public static string FolderFor<T>() where T : class
     {
-#pragma warning disable CA1308 // folder names are intentionally lower-case for URLs/paths
-        return FolderSanitizer().Replace(GhaylStack.Framework.Core.StoredNameAttribute.For(typeof(T)).ToLowerInvariant(), "_");
-#pragma warning restore CA1308
+        var alias = StoredNameAttribute.For(typeof(T));
+        return string.Create(alias.Length, alias, static (buffer, name) =>
+        {
+            for (var i = 0; i < name.Length; i++)
+            {
+                var letter = char.ToLowerInvariant(name[i]);
+                buffer[i] = char.IsAsciiLetterOrDigit(letter) ? letter : '_';
+            }
+        });
     }
 
-    /// <summary>Replaces every character outside <c>[a-zA-Z0-9_.-]</c>, so a name cannot carry a path.</summary>
     public static string SanitizeFileName(string fileName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        return FileNameSanitizer().Replace(fileName, "_");
+        return string.Create(fileName.Length, fileName, static (buffer, name) =>
+        {
+            for (var i = 0; i < name.Length; i++)
+            {
+                buffer[i] = IsNameCharacter(name[i]) ? name[i] : '_';
+            }
+        });
     }
 
-    /// <summary>The key (without provider prefix) for a new upload of type <typeparamref name="T"/>.</summary>
     public static string NewKey<T>(string fileName) where T : class =>
         $"{UploadBasePath}/{FolderFor<T>()}/{Guid.NewGuid():N}_{SanitizeFileName(fileName)}";
 
-    /// <summary>
-    /// True when <paramref name="storedValue"/> — a value <c>UploadAsync&lt;T&gt;</c> returned, as a
-    /// relative path, a provider key or an http(s) URL — names an object created by
-    /// <c>UploadAsync&lt;T&gt;</c>. Anything else (a client-supplied URL, a path with traversal, a file
-    /// URI, another type's upload) is false and must not be deleted on the caller's behalf.
-    /// </summary>
+    /// <summary>Recognizes an issued name. Callers still have to establish ownership.</summary>
     public static bool IsUploadOf<T>(string? storedValue) where T : class
     {
-        if (string.IsNullOrWhiteSpace(storedValue))
+        if (!StoragePath.TryParse(storedValue, out var key, out _))
         {
             return false;
         }
 
-        string path = storedValue;
-        if (!storedValue.StartsWith('/', StringComparison.Ordinal) && Uri.TryCreate(storedValue, UriKind.Absolute, out var uri))
-        {
-            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            {
-                return false;
-            }
-
-            path = Uri.UnescapeDataString(uri.AbsolutePath);
-        }
-
-        if (path.Contains('\\', StringComparison.Ordinal) || path.Contains(':', StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        string[] segments = path.Trim('/').Split('/');
-        if (segments.Length < 3 || segments.Any(segment => segment is "" or "." or ".."))
-        {
-            return false;
-        }
-
-        int last = segments.Length - 1;
-        return string.Equals(segments[last - 2], UploadBasePath, StringComparison.Ordinal)
-            && string.Equals(segments[last - 1], FolderFor<T>(), StringComparison.Ordinal)
-            && UploadedFileName().IsMatch(segments[last]);
+        var parts = key.Split('/');
+        return parts.Length >= 3 && parts[^3] == UploadBasePath &&
+            parts[^2] == FolderFor<T>() && IsIssuedName(parts[^1]);
     }
+
+    private static bool IsNameCharacter(char value) =>
+        char.IsAsciiLetterOrDigit(value) || value is '.' or '-' or '_';
+
+    private static bool IsIssuedName(string name) =>
+        name.Length > 33 && name[32] == '_' &&
+        name.AsSpan(0, 32).IndexOfAnyExcept(Hex) < 0 &&
+        name.AsSpan(33).IndexOfAnyExcept(Safe) < 0;
 }
