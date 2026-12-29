@@ -29,7 +29,7 @@ jobs:
       - name: Check out the independently pinned test subject
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 'f8558a8900eea4862aa49d4b7bdc3a9d1113c1c9'
+          ref: '854cdc0aefc2487a90945b56a5b3a71a987a9be8'
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -80,3 +80,8 @@ jobs:
                   if len(hits) != 1 or hits[0].get('outcome') != 'Passed':
                       raise SystemExit('Missing, duplicated or failed acceptance case ' + method)
                   print('Acceptance method', method, 'Passed')
+              transition = 'FirstLockedTransitionSurvivesACompetingWriterOnTheOtherSelector'
+              variants = [x for x in results if x.get('testName','').split('(')[0].split('.')[-1] == transition]
+              if len(variants) != 2 or len({x.get('testName') for x in variants}) != 2 or any(x.get('outcome') != 'Passed' for x in variants):
+                  raise SystemExit('Missing or failed concurrency variants')
+              print('Acceptance method', transition, 'Passed twice')
