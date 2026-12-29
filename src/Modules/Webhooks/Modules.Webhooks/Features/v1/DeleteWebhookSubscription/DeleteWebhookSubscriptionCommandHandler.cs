@@ -8,21 +8,23 @@ using Microsoft.EntityFrameworkCore;
 namespace GhaylStack.Modules.Webhooks.Features.v1.DeleteWebhookSubscription;
 
 public sealed class DeleteWebhookSubscriptionCommandHandler(
-    WebhookDbContext dbContext) : ICommandHandler<DeleteWebhookSubscriptionCommand>
+    WebhookDbContext dbContext)
+    : ICommandHandler<DeleteWebhookSubscriptionCommand>
 {
-    public async ValueTask<Unit> Handle(DeleteWebhookSubscriptionCommand command, CancellationToken cancellationToken)
+    public async ValueTask<Unit> Handle(
+        DeleteWebhookSubscriptionCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var subscription = await dbContext.Subscriptions
-            .FirstOrDefaultAsync(s => s.Id == command.Id, cancellationToken)
+            .SingleOrDefaultAsync(row => row.Id == command.Id, cancellationToken)
             .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Webhook subscription {command.Id} not found.")
+            ?? throw new NotFoundException($"Webhook subscription {command.Id:D} was not found.")
                 .Localized<WebhooksResources>("Webhooks.SubscriptionNotFound", command.Id);
 
         dbContext.Subscriptions.Remove(subscription);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
         return Unit.Value;
     }
 }

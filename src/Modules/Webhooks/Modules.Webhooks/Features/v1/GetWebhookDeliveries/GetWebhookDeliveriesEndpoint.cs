@@ -10,20 +10,14 @@ namespace GhaylStack.Modules.Webhooks.Features.v1.GetWebhookDeliveries;
 
 public static class GetWebhookDeliveriesEndpoint
 {
-    internal static RouteHandlerBuilder MapGetWebhookDeliveriesEndpoint(this IEndpointRouteBuilder endpoints)
-    {
-        return endpoints.MapGet("/subscriptions/{subscriptionId:guid}/deliveries", async (
-            Guid subscriptionId,
-            int pageNumber,
-            int pageSize,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            var result = await mediator.Send(new GetWebhookDeliveriesQuery(subscriptionId, pageNumber, pageSize), ct);
-            return TypedResults.Ok(result);
-        })
-        .WithName("GetWebhookDeliveries")
-        .WithSummary("List webhook deliveries for a subscription")
-        .RequirePermission(WebhooksPermissions.Subscriptions.View);
-    }
+    internal static RouteHandlerBuilder MapGetWebhookDeliveriesEndpoint(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapGet("/subscriptions/{subscriptionId:guid}/deliveries",
+            static async (Guid subscriptionId, int pageNumber, int pageSize, ISender sender, CancellationToken cancellationToken) =>
+            {
+                var page = await sender.Send(new GetWebhookDeliveriesQuery(subscriptionId, pageNumber, pageSize), cancellationToken).ConfigureAwait(false);
+                return TypedResults.Ok(page);
+            })
+            .WithName("GetWebhookDeliveries")
+            .WithSummary("List webhook deliveries for a subscription")
+            .RequirePermission(WebhooksPermissions.Subscriptions.View);
 }

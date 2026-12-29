@@ -1,656 +1,494 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Caching;
-using GhaylStack.Framework.Core.Common;
-using GhaylStack.Framework.Core.Localization;
-using GhaylStack.Framework.Shared.Constants;
-using GhaylStack.Framework.Shared.Identity.Claims;
-using GhaylStack.Framework.Shared.Multitenancy;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Primitives;
 using StackExchange.Redis;
 
 namespace GhaylStack.Framework.Web.Idempotency;
 
-/// <summary>
-/// Endpoint filter that provides idempotency for POST/PUT/PATCH requests.
-/// When an Idempotency-Key header is present, the response is cached and replayed
-/// for subsequent requests with the same key.
-/// </summary>
-/// <remarks>
-/// Uses <see cref="IDistributedCache"/> for both the probe read and the write, on the same raw key
-/// and serializer, so the two are symmetric (a HybridCache write keys its L2 entries under its own
-/// scheme, which a raw-key probe never finds — replay then silently never engages).
-/// The handler result is executed into a buffer so the cached payload is the real wire body and
-/// status code (an <c>Ok&lt;T&gt;</c>/<c>Created&lt;T&gt;</c> wrapper would otherwise be serialized
-/// verbatim, and <c>Response.StatusCode</c> is still the default at filter time — the IResult sets
-/// it only when it executes). Concurrent duplicate keys are serialized by an atomic in-flight
-/// reservation (Redis <c>SET NX</c> when a multiplexer is registered, an in-process set otherwise).
-/// The stored response is written before the body reaches the client and with a token that cannot be
-/// cancelled: it is the durable record that the side effect already happened, so it has to outlive the
-/// request that produced it — a client that times out and retries is the commonest duplicate there is.
-/// For the same reason the handler itself runs with the client's abort token detached, so a disconnect
-/// mid-request cannot leave a committed side effect with no stored response behind it.
-/// </remarks>
-public sealed class IdempotencyEndpointFilter : IEndpointFilter
+public sealed partial class IdempotencyEndpointFilter : IEndpointFilter
 {
-    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
-    // Response headers worth replaying. Allow-list rather than block-list: executing an IResult is
-    // exactly when these get set (Created(uri, value) writes Location), and a replayed 201 without
-    // Location breaks any client that follows it — under retry conditions nobody tests. Everything
-    // else is either transport (Content-Length, Transfer-Encoding) or host-owned (Date, Server), and
-    // replaying a stale value there corrupts the response.
-    private static readonly string[] ReplayableHeaders = ["Location", "ETag"];
-
-    // Compare-and-delete: a reservation is released only by the request that took it. An
-    // unconditional delete lets a request that failed open, or one whose reservation already expired,
-    // free a lock another request is still holding — and then a third request runs the handler too.
-    private const string ReleaseIfOwnedScript =
-        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
-
-    // In-process reservation used when no Redis multiplexer is registered. Single-instance only —
-    // a multi-instance host in this stack already runs Redis (shared Data Protection key ring), so
-    // the Redis branch below covers every deployment where cross-instance duplicates are possible.
-    // ponytail: the multiplexer and the IDistributedCache are resolved independently, so a host that
-    // configures Redis for one and not the other (quota Redis without caching Redis) gets a shared
-    // lock over a per-process entry store. Cross-instance dedup needs the CACHE on Redis; the lock
-    // alone cannot provide it.
-    private static readonly ConcurrentDictionary<string, InFlightEntry> InFlight = new(StringComparer.Ordinal);
-
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        var httpContext = context.HttpContext;
-        var options = httpContext.RequestServices.GetRequiredService<IOptions<IdempotencyOptions>>().Value;
-        var idempotencyKey = httpContext.Request.Headers[options.HeaderName].ToString();
-
-        // No header = pass through (idempotency is opt-in per request)
-        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        var http = context.HttpContext;
+        var services = http.RequestServices;
+        var settings = services.GetService<IOptions<IdempotencyOptions>>()?.Value ?? new IdempotencyOptions();
+        var header = http.Request.Headers[settings.HeaderName];
+        var key = header.ToString();
+        if (string.IsNullOrWhiteSpace(key))
         {
             return await next(context).ConfigureAwait(false);
         }
 
-        if (idempotencyKey.Length > options.MaxKeyLength)
+        if (header.Count != 1 || key.Length > settings.MaxKeyLength)
         {
-            // ProblemDetails, not a bare JSON string: every other error these endpoints can produce
-            // goes out as RFC 9457 through the global handler, and a client parsing that shape chokes
-            // on a naked string.
-            return TypedResults.Problem(
-                detail: $"Idempotency key exceeds maximum length of {options.MaxKeyLength}.",
-                instance: httpContext.Request.Path,
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Invalid Idempotency-Key");
+            return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid Idempotency-Key", instance: http.Request.Path);
         }
 
-        var distributedCache = httpContext.RequestServices.GetRequiredService<IDistributedCache>();
-        var logger = httpContext.RequestServices.GetRequiredService<ILogger<IdempotencyEndpointFilter>>();
-
-        var tenantId = ResolveTenant(httpContext);
-
-        // Scope the entry to the caller and the operation, not the tenant alone. Keyed on the tenant
-        // alone, one key reused across two idempotent endpoints replays the first endpoint's response
-        // on the second — the request silently never runs — and two users of the same tenant who pick
-        // the same low-entropy key ("1", "retry") on the same endpoint get each other's response
-        // bodies while their own request is suppressed. That was harmless only while replay never
-        // engaged; it does now. An anonymous request resolves neither a tenant nor a caller, so every
-        // one of them would land in the same bucket: that is why no anonymous endpoint carries this
-        // filter, and why IdempotencyWiringTests fails the build if one ever does.
-        var operation = $"{httpContext.Request.Method}:{RouteIdentity(httpContext)}";
-        var cacheKey = CacheKeys.IdempotencyEntry(tenantId, $"{ResolveCaller(httpContext)}:{operation}:{idempotencyKey}");
-
-        // Probe-only read via IDistributedCache (real GetAsync, null on miss — unlike HybridCache's
-        // factory). Bypasses L1: replays are rare vs first-calls, so L1 warmth has little value.
-        var cached = await ProbeAsync(distributedCache, cacheKey, logger, idempotencyKey, httpContext.RequestAborted).ConfigureAwait(false);
-        if (cached is not null)
-        {
-            return await ReplayAsync(httpContext, cached, idempotencyKey, logger).ConfigureAwait(false);
-        }
-
-        // Atomically reserve the key so concurrent duplicates don't both execute the handler. The
-        // lock lives under its own prefix rather than a suffix on the entry key: a caller-supplied
-        // key ending in the suffix would otherwise land the lock exactly on another entry's key.
-        // ponytail: the reservation is not renewed while the handler runs, so a handler slower than
-        // ReservationTtl lets a duplicate through (the entry is not stored yet either, so the probe
-        // can't catch it). Add lease renewal if an idempotent endpoint ever runs longer than that.
-        // The lock goes straight to the multiplexer, so it does not inherit the IDistributedCache
-        // InstanceName the entry gets — apply the application's key prefix explicitly.
-        var multiplexer = httpContext.RequestServices.GetService<IConnectionMultiplexer>();
-        var keyPrefix = RedisKeyPrefix.Normalize(httpContext.RequestServices.GetService<IOptions<CachingOptions>>()?.Value.KeyPrefix);
-        var reservationKey = keyPrefix + "lock:" + cacheKey;
-        var reservation = await TryReserveAsync(multiplexer, reservationKey, options.ReservationTtl, logger, idempotencyKey).ConfigureAwait(false);
-        if (reservation.Denied)
-        {
-            // Another request with this key is in flight. It may have finished between the probe
-            // and the reservation — re-probe once, otherwise report the in-progress conflict.
-            var raced = await ProbeAsync(distributedCache, cacheKey, logger, idempotencyKey, httpContext.RequestAborted).ConfigureAwait(false);
-            if (raced is not null)
-            {
-                return await ReplayAsync(httpContext, raced, idempotencyKey, logger).ConfigureAwait(false);
-            }
-
-            // "Retry shortly" is only actionable with a number on it. One second, not ReservationTtl:
-            // the original is normally still running and about to store its response, and the TTL is
-            // the worst case (the holder died) — telling every client to wait it out serializes them
-            // behind a lock that has probably already been released.
-            httpContext.Response.Headers.RetryAfter = "1";
-
-            // Built here rather than thrown, so it never reaches the global handler: localize it the same
-            // way, and carry the same culture-independent `code` a client branches on instead of the prose.
-            var localizer = httpContext.RequestServices.GetRequiredService<IStringLocalizer<SharedResources>>();
-            return TypedResults.Problem(
-                detail: localizer["Idempotency.RequestInProgress"],
-                instance: httpContext.Request.Path,
-                statusCode: StatusCodes.Status409Conflict,
-                title: localizer["Error.Conflict"],
-                extensions: new Dictionary<string, object?> { ["code"] = "Idempotency.RequestInProgress" });
-        }
-
+        var cacheKey = RequestIdentity.Key(http, key);
+        var log = services.GetService<ILogger<IdempotencyEndpointFilter>>() ?? NullLogger<IdempotencyEndpointFilter>.Instance;
+        IDistributedCache? cache;
         try
         {
-            // Probe again now that the key is held. The first probe and the reservation are two
-            // steps, and the original request can store its response and release in between — the
-            // duplicate would then take the freed lock and run the handler a second time.
-            var settled = await ProbeAsync(distributedCache, cacheKey, logger, idempotencyKey, httpContext.RequestAborted).ConfigureAwait(false);
-            if (settled is not null)
-            {
-                return await ReplayAsync(httpContext, settled, idempotencyKey, logger).ConfigureAwait(false);
-            }
+            cache = services.GetService<IDistributedCache>();
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException || !http.RequestAborted.IsCancellationRequested)
+        {
+            ReadFault(log);
+            return Unavailable(http);
+        }
 
-            // The handler runs with the client's abort token detached. It commits a side effect, and
-            // the record of that side effect is the stored response — so the handler has to reach the
-            // end even if the client hangs up mid-request. Left attached, a disconnect after the
-            // commit cancels the next await inside the handler (an EF read, an outbox write, a
-            // Mediator behaviour), the exception leaves the filter with nothing to store, and the
-            // client's retry re-executes the side effect: the exact duplicate this filter is for.
-            // The trade is that a client disconnect no longer aborts an idempotent handler.
-            // RequestAborted alone does not detach the handler: minimal-API parameter binding resolves
-            // a CancellationToken parameter from RequestAborted BEFORE endpoint filters run, so the
-            // handler already holds a copy of the original token and reassigning the property here
-            // never reaches it. The bound argument has to be replaced as well. RequestAborted still
-            // gets reassigned for everything downstream that reads it directly rather than taking it
-            // as a parameter.
-            var originalAborted = httpContext.RequestAborted;
-            DetachBoundCancellationTokens(context);
-            object? result;
-            try
-            {
-                httpContext.RequestAborted = CancellationToken.None;
-                result = await next(context).ConfigureAwait(false);
-            }
-            finally
-            {
-                httpContext.RequestAborted = originalAborted;
-            }
+        if (cacheKey is null || cache is null)
+        {
+            return Unavailable(http);
+        }
 
-            // A handler that wrote the response itself (an HttpContext-taking handler returning null)
-            // has already started it. Capturing is impossible at that point — the buffer swap comes
-            // too late, so the entry would be an empty body replayed for the full TTL — and setting
-            // the status below would throw. Hand the handler's own return back to the pipeline and
-            // leave idempotency out of it.
-            if (httpContext.Response.HasStarted)
-            {
-                // The route PATTERN, not the operation used for the cache key: the latter folds in the
-                // request method, the resolved route values and the raw path, so logging it puts
-                // caller-controlled text in a log line (CodeQL cs/log-forging). The pattern is a literal
-                // from the route table and identifies the endpoint just as well for this warning.
-                var routePattern = (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unknown";
-                logger.LogWarning(
-                    "Idempotent handler for {RoutePattern} started the response itself; nothing captured or stored for key {KeyHash}",
-                    routePattern,
-                    HashKey(idempotencyKey));
-
-                // Empty rather than null when the handler returned nothing: a null return makes the
-                // framework append a serialized "null" to what the handler already wrote.
-                return result ?? Results.Empty;
-            }
-
-            // Execute the result into a buffer to capture the real wire body + status code, then
-            // serve that buffer to the client. Returning the IResult unexecuted would leave
-            // Response.StatusCode at its default and cache the wrapper object, not the wire body.
-            var captured = await ExecuteAndCaptureAsync(result, httpContext).ConfigureAwait(false);
-
-            httpContext.Response.StatusCode = captured.StatusCode;
-            if (captured.ContentType is not null)
-            {
-                httpContext.Response.ContentType = captured.ContentType;
-            }
-
-            // Store BEFORE the body goes to the client, and only on success. The handler's side effect
-            // has already committed at this point, so the record of it must not depend on the client
-            // still being there; writing to a socket the client closed throws, and doing that first
-            // would skip the store and let the retry re-execute the handler. Non-2xx is not a record
-            // of a committed side effect — caching it would lock the key out for the full TTL after a
-            // transient downstream failure, so a retry with the same key is allowed to run again.
-            if (captured.StatusCode is >= 200 and < 300)
-            {
-                // Per-endpoint TTL where the endpoint declared one: the entry must not out-live what
-                // the response contains. RequestUploadUrl mints a URL good for minutes; replaying it
-                // for the default 24 hours hands the client a 200 with a dead URL and no way back
-                // except a new key.
-                var ttl = httpContext.GetEndpoint()?.Metadata.GetMetadata<IdempotentEndpointMetadata>()?.Ttl
-                    ?? options.DefaultTtl;
-                await CacheResponseAsync(distributedCache, cacheKey, captured, ttl, logger, idempotencyKey).ConfigureAwait(false);
-            }
-
-            if (captured.Body.Length > 0)
-            {
-                await httpContext.Response.Body.WriteAsync(captured.Body, httpContext.RequestAborted).ConfigureAwait(false);
-            }
-
-            // Response already written to the body directly; return an empty result so the framework
-            // doesn't serialize a null return and append "null" after the captured payload.
+        var ttl = http.GetEndpoint()?.Metadata.GetMetadata<IdempotentEndpointMetadata>()?.Ttl ?? settings.DefaultTtl;
+        var entry = new ResponseEntry(cache, cacheKey, ttl, log);
+        var ct = http.RequestAborted;
+        if (await entry.ReplayAsync(http, ct).ConfigureAwait(false) == ReadState.Replayed)
+        {
             return Results.Empty;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var reservation = new RequestReservation(services, cacheKey, settings.ReservationTtl, log);
+        try
+        {
+            var state = await reservation.TryReserveAsync(ct).ConfigureAwait(false);
+            // The first lookup could race a successful write and release by another owner.
+            var settled = await entry.ReplayAsync(http, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (settled == ReadState.Replayed)
+            {
+                return Results.Empty;
+            }
+
+            if (state == ReservationState.Busy)
+            {
+                return Conflict(http);
+            }
+
+            if (settled != ReadState.Missing || state != ReservationState.Owned || reservation.Expired)
+            {
+                return Unavailable(http);
+            }
+
+            return await ExecuteAsync(context, next, entry, reservation).ConfigureAwait(false);
         }
         finally
         {
-            await ReleaseReservationAsync(multiplexer, reservationKey, reservation, logger, idempotencyKey).ConfigureAwait(false);
+            await reservation.ReleaseAsync().ConfigureAwait(false);
         }
     }
 
-    // Swap every bound CancellationToken argument for a non-cancellable one. Not restored afterwards:
-    // the handler has already run by then, so putting the original back changes nothing for it and
-    // would only hand the live token to whatever filter sits after this one on the way out.
-    private static void DetachBoundCancellationTokens(EndpointFilterInvocationContext context)
+    // Post-commit cache and unlock calls do not use the request cancellation token.
+    // A provider-owned cancellation is a dependency failure and must not erase the response.
+    private static bool IsRecoverable(Exception failure) =>
+        failure is not (OutOfMemoryException or StackOverflowException or AccessViolationException);
+
+    private static IResult Unavailable(HttpContext http)
     {
-        for (var i = 0; i < context.Arguments.Count; i++)
+        http.Response.Headers.RetryAfter = "1";
+        return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, instance: http.Request.Path);
+    }
+
+    private static IResult Conflict(HttpContext http)
+    {
+        const string code = "Idempotency.RequestInProgress";
+        var messages = IdempotencyBindings.Messages(http.RequestServices);
+        http.Response.Headers.RetryAfter = "1";
+        return Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: messages?["Error.Conflict"].Value ?? "Conflict",
+            detail: messages?[code].Value ?? "A request with this key is in progress.",
+            instance: http.Request.Path,
+            extensions: new Dictionary<string, object?> { ["code"] = code });
+    }
+
+    private static async ValueTask<object?> ExecuteAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next, ResponseEntry entry, RequestReservation reservation)
+    {
+        var http = context.HttpContext;
+        var response = http.Response;
+        var clientToken = http.RequestAborted;
+        clientToken.ThrowIfCancellationRequested();
+        var body = response.Body;
+        var start = body.CanSeek ? body.Position : -1;
+        var replaced = new List<int>();
+        using var output = new MemoryStream();
+        try
         {
-            if (context.Arguments[i] is CancellationToken)
+            // RequestDelegateFactory has already bound CancellationToken arguments.
+            // Detach those too, but only for the accepted operation.
+            http.RequestAborted = CancellationToken.None;
+            for (var i = 0; i < context.Arguments.Count; i++)
             {
-                context.Arguments[i] = CancellationToken.None;
-            }
-        }
-    }
-
-    // Write to the SAME store + key the probe reads. HybridCache.SetAsync keys its L2 entries under
-    // its own scheme, so a raw-key IDistributedCache probe never found them and replay silently never
-    // engaged. Idempotency entries are short-lived (TTL) and their tag-purge path was unused, so
-    // IDistributedCache alone — symmetric with the probe — is correct.
-    private static async ValueTask CacheResponseAsync(
-        IDistributedCache distributedCache,
-        string cacheKey,
-        CachedIdempotentResponse response,
-        TimeSpan ttl,
-        ILogger logger,
-        string idempotencyKey)
-    {
-        try
-        {
-            var payload = JsonSerializer.SerializeToUtf8Bytes(response, JsonOpts);
-
-            // CancellationToken.None on purpose: RequestAborted is already signalled whenever this
-            // matters (client hung up), and cancelling the store is what makes the retry re-execute.
-            await distributedCache.SetAsync(
-                cacheKey,
-                payload,
-                new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = ttl },
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        // Best-effort caching: a store that is down degrades idempotency to a convenience rather
-        // than 500ing a request whose side effect already committed. The token above is None, so
-        // an OperationCanceledException here is not a client disconnect and is left to propagate.
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to cache idempotent response for key {KeyHash}", HashKey(idempotencyKey));
-        }
-    }
-
-    private static async ValueTask<CachedIdempotentResponse?> ProbeAsync(
-        IDistributedCache cache, string cacheKey, ILogger logger, string idempotencyKey, CancellationToken ct)
-    {
-        byte[]? bytes;
-        try
-        {
-            bytes = await cache.GetAsync(cacheKey, ct).ConfigureAwait(false);
-        }
-        // Fail open here as well, or the probe is the one link that hard-fails the request: the
-        // reservation and the store both degrade to a warning when the cache is down, while the probe
-        // runs on EVERY keyed request — letting a connection error escape takes every idempotent
-        // endpoint down for the clients that send a key, and leaves it up for the ones that don't.
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Idempotency probe failed for key {KeyHash}; treating it as a miss", HashKey(idempotencyKey));
-            return null;
-        }
-
-        if (bytes is not { Length: > 0 })
-        {
-            return null;
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<CachedIdempotentResponse>(bytes, JsonOpts);
-        }
-        // An entry that can't be read is a miss, not a 500. This path only became reachable once
-        // replay started engaging at all, and a shared cache can hold an entry written by another
-        // version or another writer at the same key — re-running the handler beats failing the request.
-        catch (JsonException ex)
-        {
-            logger.LogWarning(ex, "Discarding unreadable idempotency entry for key {KeyHash}", HashKey(idempotencyKey));
-            return null;
-        }
-    }
-
-    private static async ValueTask<object?> ReplayAsync(
-        HttpContext httpContext, CachedIdempotentResponse cached, string idempotencyKey, ILogger logger)
-    {
-        if (logger.IsEnabled(LogLevel.Debug))
-        {
-            logger.LogDebug("Idempotent replay for key {KeyHash}", HashKey(idempotencyKey));
-        }
-
-        httpContext.Response.Headers["Idempotency-Replayed"] = "true";
-        httpContext.Response.StatusCode = cached.StatusCode;
-        if (cached.ContentType is not null)
-        {
-            httpContext.Response.ContentType = cached.ContentType;
-        }
-
-        foreach (var header in cached.Headers)
-        {
-            httpContext.Response.Headers[header.Key] = header.Value;
-        }
-
-        if (cached.Body.Length > 0)
-        {
-            await httpContext.Response.Body.WriteAsync(cached.Body, httpContext.RequestAborted).ConfigureAwait(false);
-        }
-
-        // Empty result (not null) so the framework doesn't append a serialized "null".
-        return Results.Empty;
-    }
-
-    // ponytail: the whole response is buffered in memory with no size cap, and with the abort token
-    // detached a result that never completes on its own never completes here either. Fine for the
-    // small JSON payloads the idempotent endpoints return; do not put .WithIdempotency() on a
-    // streaming, SSE or large-file endpoint. Add a size ceiling (skip the store, stream through)
-    // before one exists.
-    private static async Task<CachedIdempotentResponse> ExecuteAndCaptureAsync(
-        object? result, HttpContext httpContext)
-    {
-        var originalBody = httpContext.Response.Body;
-        var originalAborted = httpContext.RequestAborted;
-        await using var buffer = new MemoryStream();
-        httpContext.Response.Body = buffer;
-
-        // Detach the client's abort token while capturing. The result is being written to an
-        // in-memory buffer, never the socket, so a client that hung up must not truncate it — and
-        // ASP.NET's WriteAsJsonAsync reads RequestAborted itself and swallows the cancellation, so
-        // the capture would silently come back EMPTY and that empty body would be cached and
-        // replayed for the full TTL.
-        httpContext.RequestAborted = CancellationToken.None;
-        try
-        {
-            switch (result)
-            {
-                case null:
-                    break;
-                case IResult endpointResult:
-                    await endpointResult.ExecuteAsync(httpContext).ConfigureAwait(false);
-                    break;
-                case string text:
-                    // Minimal APIs write a string return as text/plain; serializing it as JSON here
-                    // would quote it and change the content type, so the very first response through
-                    // this filter would differ from what the same handler produces without it.
-                    httpContext.Response.ContentType = "text/plain; charset=utf-8";
-                    await httpContext.Response.WriteAsync(text, CancellationToken.None).ConfigureAwait(false);
-                    break;
-                default:
-                    // A non-IResult return is serialized as JSON by the framework — mirror that.
-                    await httpContext.Response.WriteAsJsonAsync(result, result.GetType(), options: null, contentType: null, CancellationToken.None).ConfigureAwait(false);
-                    break;
-            }
-
-            var statusCode = httpContext.Response.StatusCode is > 0 and < 600
-                ? httpContext.Response.StatusCode
-                : StatusCodes.Status200OK;
-
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in ReplayableHeaders)
-            {
-                var value = httpContext.Response.Headers[name];
-                if (!StringValues.IsNullOrEmpty(value))
+                if (context.Arguments[i] is CancellationToken token && token == clientToken && token.CanBeCanceled)
                 {
-                    headers[name] = value.ToString();
+                    context.Arguments[i] = CancellationToken.None;
+                    replaced.Add(i);
                 }
             }
 
-            return new CachedIdempotentResponse
+            var value = await next(context).ConfigureAwait(false);
+            if (response.HasStarted || response.Body != body || (start >= 0 && body.Position != start))
             {
-                StatusCode = statusCode,
-                // Left null when the result set none (204, an empty body): fabricating
-                // "application/json" there would replay a content type for a response with no content.
-                ContentType = httpContext.Response.ContentType,
-                Body = buffer.ToArray(),
-                Headers = headers,
-            };
+                return value;
+            }
+
+            response.Body = output;
+            await RenderAsync(http, value).ConfigureAwait(false);
+            if (!reservation.Expired && !response.HasStarted && response.StatusCode is >= 200 and < 300)
+            {
+                await entry.StoreAsync(response, output.ToArray(), reservation).ConfigureAwait(false);
+            }
         }
         finally
         {
-            httpContext.Response.Body = originalBody;
-            httpContext.RequestAborted = originalAborted;
+            http.RequestAborted = clientToken;
+            if (response.Body != body)
+            {
+                response.Body = body;
+            }
+
+            foreach (var index in replaced)
+            {
+                context.Arguments[index] = clientToken;
+            }
         }
+
+        // Persistence precedes the first client write, which can fail on disconnect.
+        output.Position = 0;
+        await output.CopyToAsync(body, clientToken).ConfigureAwait(false);
+        return Results.Empty;
     }
 
-    private static async ValueTask<Reservation> TryReserveAsync(
-        IConnectionMultiplexer? multiplexer, string reservationKey, TimeSpan ttl, ILogger logger, string idempotencyKey)
+    private static async Task RenderAsync(HttpContext http, object? value)
     {
-        var token = Guid.NewGuid().ToString("N");
-
-        if (multiplexer is not null)
+        var response = http.Response;
+        switch (value)
         {
-            try
-            {
-                var db = multiplexer.GetDatabase();
-                return await db.StringSetAsync(reservationKey, token, ttl, When.NotExists).ConfigureAwait(false)
-                    ? Reservation.Held(token)
-                    : Reservation.Refused;
-            }
-            // Fail open on a Redis blip: the reservation is a concurrency convenience, not a correctness
-            // requirement (the response cache still dedups later retries). Proceed rather than 500 the
-            // request, matching the best-effort stance the response write already takes — but proceed
-            // WITHOUT ownership, so the release can't delete a lock another request is holding.
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Idempotency reservation failed for key {KeyHash}; proceeding without it", HashKey(idempotencyKey));
-                return Reservation.Unowned;
-            }
-        }
-
-        return TryReserveInProcess(reservationKey, token, ttl);
-    }
-
-    // Mirrors the Redis branch: take the key if free, take it over if the holder's reservation has
-    // outlived the TTL. Without the takeover a handler that never returns strands the key until the
-    // process restarts, and every retry of it 409s forever — the Redis branch self-heals on expiry.
-    private static Reservation TryReserveInProcess(string reservationKey, string token, TimeSpan ttl)
-    {
-        var ttlMs = (long)ttl.TotalMilliseconds;
-        while (true)
-        {
-            var entry = new InFlightEntry(token, Environment.TickCount64);
-            if (InFlight.TryAdd(reservationKey, entry))
-            {
-                return Reservation.Held(token);
-            }
-
-            if (!InFlight.TryGetValue(reservationKey, out var holder))
-            {
-                continue;
-            }
-
-            if (Environment.TickCount64 - holder.StartedAtMs < ttlMs)
-            {
-                return Reservation.Refused;
-            }
-
-            if (InFlight.TryUpdate(reservationKey, entry, holder))
-            {
-                return Reservation.Held(token);
-            }
-        }
-    }
-
-    private static async ValueTask ReleaseReservationAsync(
-        IConnectionMultiplexer? multiplexer, string reservationKey, Reservation reservation, ILogger logger, string idempotencyKey)
-    {
-        if (reservation.Token is not { } token)
-        {
-            return;
-        }
-
-        if (multiplexer is not null)
-        {
-            try
-            {
-                await multiplexer.GetDatabase()
-                    .ScriptEvaluateAsync(ReleaseIfOwnedScript, [reservationKey], [token])
+            case null:
+                return;
+            case IResult result:
+                await result.ExecuteAsync(http).ConfigureAwait(false);
+                break;
+            case string text:
+                response.ContentType ??= "text/plain; charset=utf-8";
+                await response.WriteAsync(text, CancellationToken.None).ConfigureAwait(false);
+                break;
+            default:
+                await response.WriteAsJsonAsync(value, value.GetType(), cancellationToken: CancellationToken.None)
                     .ConfigureAwait(false);
-            }
-            // Cancellation is swallowed too, not just faults: nothing here may throw out of the
-            // finally, because by this point the response body has already gone to the client and an
-            // exception can only reset the connection on a request that actually succeeded. The short
-            // ReservationTtl expires a missed delete on its own.
-            catch (OperationCanceledException)
+                break;
+        }
+
+        await response.BodyWriter.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static class RequestIdentity
+    {
+        internal static string? Key(HttpContext http, string key)
+        {
+            var (tenant, caller, authenticated) = IdempotencyBindings.Resolve(http);
+            if (authenticated && string.IsNullOrWhiteSpace(caller))
             {
-                // Shutdown or a cancelled Redis call — the reservation expires with its TTL.
+                // An unidentified authenticated principal cannot safely share an anonymous response.
+                return null;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+
+            if (string.IsNullOrWhiteSpace(tenant))
             {
-                logger.LogWarning(ex, "Failed to release idempotency reservation for key {KeyHash}", HashKey(idempotencyKey));
+                tenant = null;
             }
 
-            return;
+            var request = http.Request;
+            var pattern = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+            var route = pattern ?? request.Path.Value ?? string.Empty;
+            var values = request.RouteValues
+                .Where(static item => item.Value is not null)
+                .OrderBy(static item => item.Key, StringComparer.Ordinal)
+                .Select(static item => new KeyValuePair<string, string>(item.Key,
+                    Convert.ToString(item.Value, CultureInfo.InvariantCulture) ?? string.Empty))
+                .ToArray();
+
+            if (Ambiguous(tenant, caller, request.Method, route, pattern is null, key, values))
+            {
+                // This key has zero separators after the tenant. Legacy keys always have at least
+                // three, so even a caller supplying a literal version marker cannot forge this shape.
+                var fields = new { tenant, caller, request.Method, route, values, key };
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(fields);
+                var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                var scope = tenant?.Contains(':', StringComparison.Ordinal) == true
+                    ? Convert.ToHexStringLower(Encoding.UTF8.GetBytes(tenant))
+                    : tenant ?? "global";
+                return IdempotencyBindings.Entry(scope, "~v2~" + digest);
+            }
+
+            if (values.Length > 0)
+            {
+                route += "[" + string.Join('&', values.Select(static value => $"{value.Key}={value.Value}")) + "]";
+            }
+
+            return IdempotencyBindings.Entry(tenant ?? "global", $"{caller ?? "anon"}:{request.Method}:{route}:{key}");
         }
 
-        if (InFlight.TryGetValue(reservationKey, out var holder) && holder.Token == token)
+        private static bool Ambiguous(
+            string? tenant, string? caller, string method, string route, bool rawPath, string key,
+            KeyValuePair<string, string>[] values) =>
+            tenant is "global" || caller is "anon" || tenant?.Contains(':', StringComparison.Ordinal) == true || caller?.Contains(':', StringComparison.Ordinal) == true
+            || method.Contains(':', StringComparison.Ordinal) || key.Contains(':', StringComparison.Ordinal) || (rawPath && route.Contains(':', StringComparison.Ordinal))
+            || route.IndexOfAny(['[', ']']) >= 0
+            || values.Any(static part => Delimited(part.Key) || Delimited(part.Value));
+
+        private static bool Delimited(string value) => value.IndexOfAny(['&', '=', '[', ']', ':']) >= 0;
+    }
+
+    private enum ReadState { Missing, Replayed, Unavailable }
+
+    private enum ReservationState { Owned, Busy, Unavailable }
+
+    private sealed class RequestReservation(
+        IServiceProvider services, string cacheKey, TimeSpan lifetime, ILogger log)
+    {
+        private sealed class Lease(TimeProvider clock, TimeSpan ttl)
         {
-            InFlight.TryRemove(new KeyValuePair<string, InFlightEntry>(reservationKey, holder));
+            private readonly long _started = clock.GetTimestamp();
+            internal bool Expired => clock.GetElapsedTime(_started) >= ttl;
         }
-    }
 
-    // Tenant scope for the cache key: the resolved tenant context first, the claim only as a
-    // fallback. The resolved context is the tenant the handler's side effect actually lands in
-    // (BaseDbContext scopes its query filters off the same accessor), including the case where a root
-    // operator scopes one request to another tenant — keyed on the claim alone, every tenant a root
-    // operator touches would share one "root" bucket and a reused key would replay one tenant's
-    // response body to another. The claim covers requests that carry a JWT but no tenant header:
-    // Finbuckle's claim strategy runs before authentication, so it resolves nothing for them.
-    // The raw header is deliberately NOT a fallback — an unresolved header is one Finbuckle refused
-    // (no such tenant), and an unvalidated caller-supplied value has no business in a shared key.
-    private static string ResolveTenant(HttpContext httpContext)
-    {
-        var resolved = httpContext.RequestServices
-            .GetService<IMultiTenantContextAccessor<AppTenantInfo>>()?.MultiTenantContext?.TenantInfo?.Id;
-        if (!string.IsNullOrWhiteSpace(resolved))
+        // Retained leases contain no request services or response bodies.
+        private static readonly ConcurrentDictionary<string, Lease> Local = new(StringComparer.Ordinal);
+        private static int _requests;
+        private readonly string _name = IdempotencyBindings.Prefix(services) + "lock:" + cacheKey;
+        private readonly string _owner = Guid.NewGuid().ToString("N");
+        private readonly TimeProvider _clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        private Lease? _lease;
+        private IDatabase? _database;
+        private bool _owned;
+
+        internal bool Expired => _lease is null || _lease.Expired;
+
+        internal async Task<ReservationState> TryReserveAsync(CancellationToken ct)
         {
-            return resolved;
+            try
+            {
+                _database = services.GetService<IConnectionMultiplexer>()?.GetDatabase();
+                if (_database is null && IdempotencyBindings.ExpectsRedis(services))
+                {
+                    ReservationFault(log);
+                    return ReservationState.Unavailable;
+                }
+
+                _lease = new Lease(_clock, lifetime);
+                _owned = _database is null
+                    ? TryLocal(_lease)
+                    : await _database.LockTakeAsync(_name, _owner, lifetime).ConfigureAwait(false);
+                return _owned ? ReservationState.Owned : ReservationState.Busy;
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                ReservationFault(log);
+                return ReservationState.Unavailable;
+            }
         }
 
-        var fromClaim = httpContext.User.FindFirst(ClaimConstants.Tenant)?.Value;
-        return string.IsNullOrWhiteSpace(fromClaim) ? "global" : fromClaim;
-    }
-
-    // The caller, so one tenant's users don't share an entry. "anon" is the degenerate bucket an
-    // unauthenticated request would land in, which is exactly why an anonymous endpoint must not be
-    // marked idempotent (IdempotencyWiringTests); it is a floor, not a supported configuration.
-    private static string ResolveCaller(HttpContext httpContext)
-    {
-        var userId = httpContext.User.GetUserId();
-        return string.IsNullOrWhiteSpace(userId) ? "anon" : userId;
-    }
-
-    // The route pattern PLUS its resolved values — the pattern alone makes PUT /tickets/1 and
-    // PUT /tickets/2 the same operation, so one key reused across two resources replays the first
-    // one's response and the second update silently never runs. The values are the parsed ones, not
-    // the raw path, so a retry of the same request matches while a different resource does not.
-    // The request body is deliberately not part of it: reading it here would buffer every payload,
-    // so the same key against the same resource with a changed body still replays (documented).
-    private static string RouteIdentity(HttpContext httpContext)
-    {
-        var pattern = (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? httpContext.Request.Path.ToString();
-        var values = httpContext.Request.RouteValues;
-        if (values.Count == 0)
+        private bool TryLocal(Lease lease)
         {
-            return pattern;
+            if (Interlocked.Increment(ref _requests) % 128 == 0)
+            {
+                foreach (var entry in Local)
+                {
+                    if (entry.Value.Expired)
+                    {
+                        Local.TryRemove(entry);
+                    }
+                }
+            }
+
+            while (!Local.TryAdd(_name, lease))
+            {
+                if (!Local.TryGetValue(_name, out var current))
+                {
+                    continue;
+                }
+
+                if (!current.Expired)
+                {
+                    return false;
+                }
+
+                if (Local.TryUpdate(_name, lease, current))
+                {
+                    return true;
+                }
+            }
+
+            return true;
         }
 
-        var resolved = values
-            .Where(value => value.Value is not null)
-            .OrderBy(value => value.Key, StringComparer.Ordinal)
-            .Select(value => $"{value.Key}={value.Value}");
+        internal async Task RetainAsync(TimeSpan ttl)
+        {
+            // A successful operation may have committed. A missing cache value must not
+            // immediately make that key available for another mutation.
+            _owned = false;
+            if (_database is null && _lease is not null)
+            {
+                if (!Local.TryUpdate(_name, new Lease(_clock, ttl), _lease))
+                {
+                    RetentionFault(log);
+                }
 
-        return $"{pattern}[{string.Join('&', resolved)}]";
+                return;
+            }
+
+            try
+            {
+                if (_database is null || !await _database.LockExtendAsync(_name, _owner, ttl).ConfigureAwait(false))
+                {
+                    RetentionFault(log);
+                }
+            }
+            catch (Exception failure) when (IsRecoverable(failure))
+            {
+                // Do not release a reservation whose extension could not be confirmed.
+                RetentionFault(log);
+            }
+        }
+
+        internal async ValueTask ReleaseAsync()
+        {
+            if (!_owned || _lease is null)
+            {
+                return;
+            }
+
+            if (_database is null)
+            {
+                Local.TryRemove(new KeyValuePair<string, Lease>(_name, _lease));
+                return;
+            }
+
+            try
+            {
+                await _database.LockReleaseAsync(_name, _owner).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (IsRecoverable(failure))
+            {
+                ReleaseFault(log);
+            }
+        }
     }
 
-    private static string HashKey(string key)
+    private sealed class ResponseEntry(IDistributedCache cache, string key, TimeSpan ttl, ILogger log)
     {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
-        return Convert.ToHexString(hash.AsSpan(0, 8));
+        internal async ValueTask<ReadState> ReplayAsync(HttpContext http, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (entry, available) = await ReadAsync(ct).ConfigureAwait(false);
+            if (entry is null)
+            {
+                return available ? ReadState.Missing : ReadState.Unavailable;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            var response = http.Response;
+            response.StatusCode = entry.StatusCode;
+            response.ContentType = entry.ContentType;
+            foreach (var (name, value) in entry.Headers)
+            {
+                if (Allowed(name) && !string.IsNullOrEmpty(value) && !value.Any(char.IsControl))
+                {
+                    response.Headers[name] = value;
+                }
+            }
+
+            response.Headers["Idempotency-Replayed"] = "true";
+            await response.Body.WriteAsync(entry.Body, ct).ConfigureAwait(false);
+            return ReadState.Replayed;
+        }
+
+        private async ValueTask<(CachedIdempotentResponse? Entry, bool Available)> ReadAsync(CancellationToken ct)
+        {
+            try
+            {
+                var bytes = await cache.GetAsync(key, ct).ConfigureAwait(false);
+                if (bytes is null)
+                {
+                    return (null, true);
+                }
+
+                var item = JsonSerializer.Deserialize<CachedIdempotentResponse>(bytes, JsonSerializerOptions.Web);
+                var valid = item is { StatusCode: >= 200 and < 300, Body: not null, Headers: not null }
+                    && item.ContentType?.Any(char.IsControl) != true;
+                return (valid ? item : null, true);
+            }
+            catch (JsonException)
+            {
+                return (null, true);
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                ReadFault(log);
+                return (null, false);
+            }
+        }
+
+        internal async Task StoreAsync(HttpResponse response, byte[] body, RequestReservation reservation)
+        {
+            var headers = response.Headers.Where(static field => Allowed(field.Key))
+                .ToDictionary(static field => field.Key, static field => field.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+            var result = new CachedIdempotentResponse
+            {
+                StatusCode = response.StatusCode,
+                ContentType = response.ContentType,
+                Body = body,
+                Headers = headers
+            };
+
+            try
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(result, JsonSerializerOptions.Web);
+                var options = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = ttl };
+                await cache.SetAsync(key, bytes, options, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (IsRecoverable(failure))
+            {
+                WriteFault(log);
+                await reservation.RetainAsync(ttl).ConfigureAwait(false);
+            }
+        }
+
+        private static bool Allowed(string name) =>
+            name.Equals("Location", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ETag", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Outcome of an in-flight reservation attempt. <c>Token</c> is the proof of ownership: it is
-    /// null when the reservation was refused (a duplicate is running) and also when the store failed
-    /// and we proceeded without one, so neither case releases a lock it does not hold.
-    /// </summary>
-    private readonly record struct Reservation(bool Denied, string? Token)
-    {
-        public static Reservation Refused => new(Denied: true, Token: null);
+    [LoggerMessage(1, LogLevel.Warning, "Idempotency coordination unavailable. No new operation will be started.")]
+    private static partial void ReservationFault(ILogger logger);
 
-        public static Reservation Unowned => new(Denied: false, Token: null);
+    [LoggerMessage(2, LogLevel.Warning, "Could not release an idempotency reservation. It will expire automatically.")]
+    private static partial void ReleaseFault(ILogger logger);
 
-        public static Reservation Held(string token) => new(Denied: false, token);
-    }
+    [LoggerMessage(3, LogLevel.Warning, "Could not read the idempotency response cache.")]
+    private static partial void ReadFault(ILogger logger);
 
-    private readonly record struct InFlightEntry(string Token, long StartedAtMs);
-}
+    [LoggerMessage(4, LogLevel.Warning, "Could not persist an idempotency response.")]
+    private static partial void WriteFault(ILogger logger);
 
-public static class IdempotencyEndpointExtensions
-{
-    /// <summary>
-    /// Enables idempotency for this endpoint. Requires Idempotency-Key header on requests.
-    /// Duplicate requests with the same key return the cached response.
-    /// </summary>
-    public static RouteHandlerBuilder WithIdempotency(this RouteHandlerBuilder builder)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-
-        // The marker is what makes the wiring inspectable: an endpoint filter leaves no metadata, so
-        // without it nothing can assert which endpoints are idempotent — including the rule that an
-        // anonymous endpoint must not be, since every unauthenticated caller shares one cache bucket.
-        return builder
-            .WithMetadata(IdempotentEndpointMetadata.Instance)
-            .AddEndpointFilter<IdempotencyEndpointFilter>();
-    }
-
-    /// <summary>
-    /// Enables idempotency for this endpoint, with a replay window shorter than the configured
-    /// default. For an endpoint whose 2xx body stops being usable on its own schedule: replaying it
-    /// past that point answers 200 with something the client cannot act on.
-    /// </summary>
-    public static RouteHandlerBuilder WithIdempotency(this RouteHandlerBuilder builder, TimeSpan ttl)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-        // Zero or negative would make every cache write expire immediately, so every duplicate would
-        // re-run the handler while the endpoint still advertised itself as idempotent.
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
-
-        return builder
-            .WithMetadata(new IdempotentEndpointMetadata(ttl))
-            .AddEndpointFilter<IdempotencyEndpointFilter>();
-    }
+    [LoggerMessage(5, LogLevel.Warning, "The idempotency reservation extension could not be confirmed.")]
+    private static partial void RetentionFault(ILogger logger);
 }

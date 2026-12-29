@@ -4,18 +4,25 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Webhooks.Data;
 
-public sealed class WebhookDbInitializer(
+public sealed partial class WebhookDbInitializer(
     WebhookDbContext dbContext,
     ILogger<WebhookDbInitializer> logger) : IDbInitializer
 {
+    // Called by DbMigrator. The request host never applies schema changes.
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+        var database = dbContext.Database;
+        var pending = await database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        if (pending.Any())
         {
-            await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("[Webhooks] applied migrations");
+            Migrating(logger);
+            await database.MigrateAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
-    public Task SeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task SeedAsync(CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : Task.CompletedTask;
+
+    [LoggerMessage(1, LogLevel.Information, "Applying pending webhook migrations.")]
+    private static partial void Migrating(ILogger logger);
 }
