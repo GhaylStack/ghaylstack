@@ -3042,5 +3042,3 @@ src/ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.EntityFrameworkCore/Stores/EF
 src/ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.EntityFrameworkCore/Stores/EFCoreStoreDbContext.cs
 src/ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.Identity.EntityFrameworkCore/Finbuckle.MultiTenant.Identity.EntityFrameworkCore.csproj
 src/ThirdParty/Finbuckle/src/Finbuckle.MultiTenant.Identity.EntityFrameworkCore/MultiTenantIdentityDbContext.cs
-tools/independence/cli/ProbeTool.cs
-tools/independence/cli/acceptance.py

@@ -177,6 +177,12 @@
                 ".mcp.json",
                 "README.md",
                 "docs/TEST-EVIDENCE.md",
+                "docs/independence/**",
+                "docs/architecture/adr/**",
+                "tools/independence/**",
+                "GHAYL-PROVENANCE-AUDIT.md",
+                "GHAYL-FUNCTIONAL-BASELINE.md",
+                "GHAYLSTACK-INDEPENDENCE-CERTIFICATION.md",
                 "SECURITY.md",
                 "RELEASE-NOTES-*.md"
             ],
