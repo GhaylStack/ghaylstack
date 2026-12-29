@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <SubjectRoot Condition="'$(SubjectRoot)' == ''">$(MSBuildThisFileDirectory)../../..</SubjectRoot>
+  </PropertyGroup>
+  <Import Project="$(SubjectRoot)/src/Directory.Packages.props" />
+</Project>
