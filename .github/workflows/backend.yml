@@ -332,9 +332,17 @@ jobs:
               raise SystemExit("Line coverage below the required floor")
           PY
 
+  independence-dev:
+    if: vars.ENABLE_DEV_CONTAINER_PUBLISH == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    uses: ./.github/workflows/ghayl-independence-gate.yml
+    with:
+      publish: true
+      version: dev-${{ github.sha }}
+      manifest: ${{ vars.GHAYL_DEV_MANIFEST_SHA256 }}
+
   publish-dev-containers:
     name: Publish Dev Containers
-    needs: [changes, test, integration-test]
+    needs: [changes, test, integration-test, independence-dev]
     permissions:
       contents: read
       packages: write
@@ -381,9 +389,19 @@ jobs:
             -p:ContainerRepository=${{ github.repository_owner }}/ghaylstack-db-migrator \
             -p:ContainerImageTags='"dev-${{ github.sha }};dev-latest"'
 
+  independence-release:
+    if: vars.ENABLE_RELEASE_PUBLISH == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ghayl-independence-gate.yml
+    with:
+      publish: true
+      version: ${{ inputs.version }}
+      manifest: ${{ inputs.approved_checksums_sha256 }}
+      api: ${{ inputs.approved_api_digest }}
+      migrator: ${{ inputs.approved_migrator_digest }}
+
   publish-release:
     name: Publish reviewed NuGet packages
-    needs: [backend-ci]
+    needs: [backend-ci, independence-release]
     if: |
       vars.ENABLE_RELEASE_PUBLISH == 'true' &&
       vars.NUGET_OWNER_USERNAME != '' &&

@@ -1,0 +1,85 @@
+name: ghayl-independence-gate
+
+on:
+  pull_request:
+    branches: [main, codex/ghaylstack-2.0]
+  merge_group:
+  push:
+    branches: [main, codex/ghaylstack-2.0, codex/independence-lock]
+    tags: ['v2.*']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
+      version:
+        type: string
+      manifest:
+        type: string
+      api:
+        type: string
+      migrator:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  independence:
+    name: ghayl-independence-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exercise the negative paths and signature verifier
+        run: python3 -B -m unittest discover -s tools/independence/gate -v
+      - name: Reject new legacy identifiers or changes to historical migrations
+        run: |
+          python3 -B tools/independence/gate/scan.py > "$RUNNER_TEMP/identity.json" || {
+            python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/identity.json"))["violations"])'
+            exit 1
+          }
+      - name: Retrieve detached reviews for the exact checkout
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "${#GITHUB_SHA}" = 40
+          target="$RUNNER_TEMP/reviews.json"
+          if gh api -H 'Accept: application/vnd.github.raw+json' \
+              "/repos/$GITHUB_REPOSITORY/contents/commits/$GITHUB_SHA.json?ref=ghayl-independence-reviews" > "$target.tmp"; then
+            mv "$target.tmp" "$target"
+          else
+            echo 'No detached review was retrieved. The gate will stay closed.'
+          fi
+      - name: Require independent evidence and release-specific owner approval for publication
+        if: always() && !cancelled()
+        env:
+          GHAYL_REVIEW_KEYS: ${{ vars.GHAYL_REVIEW_KEYS }}
+          GHAYL_REPOSITORY_SET_SHA256: ${{ vars.GHAYL_REPOSITORY_SET_SHA256 }}
+          REQUIRE_OWNER: ${{ inputs.publish || false }}
+          GHAYL_VERSION: ${{ inputs.version }}
+          GHAYL_SHA256: ${{ inputs.manifest }}
+          GHAYL_API: ${{ inputs.api }}
+          GHAYL_MIGRATOR: ${{ inputs.migrator }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$REQUIRE_OWNER" == "true" ]]; then
+            args+=(--publish)
+          fi
+          python3 -B tools/independence/gate/decision.py "${args[@]}" \
+            --evidence "$RUNNER_TEMP/reviews.json" --output "$RUNNER_TEMP/decision.json"
+      - name: Report the decision even on failure
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/decision.json" ]]; then
+            cat "$RUNNER_TEMP/decision.json" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'VERIFICATION INCOMPLETE' >> "$GITHUB_STEP_SUMMARY"
+          fi
