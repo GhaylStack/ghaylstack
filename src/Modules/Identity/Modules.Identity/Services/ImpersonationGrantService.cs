@@ -10,114 +10,55 @@ using Microsoft.Extensions.Caching.Hybrid;
 
 namespace GhaylStack.Modules.Identity.Services;
 
+// Grants span the actor and target tenants. The endpoint authorizes visibility
+// before selecting a grant or listing grants for a particular tenant.
 internal sealed class ImpersonationGrantService(
     IdentityDbContext db,
     HybridCache cache,
     TimeProvider timeProvider) : IImpersonationGrantService
 {
+    private const byte Active = 0;
+    private const byte Terminal = 1;
+    private const byte Unknown = 2;
+    private static readonly HybridCacheEntryOptions Policy = new()
+    {
+        Expiration = TimeSpan.FromMinutes(5),
+        LocalCacheExpiration = TimeSpan.FromMinutes(1),
+        Flags = HybridCacheEntryFlags.DisableCompression
+    };
+
     public async Task<ImpersonationGrantDto> CreateAsync(CreateGrantInput input, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-
+        ct.ThrowIfCancellationRequested();
         var grant = ImpersonationGrant.Create(
-            id: Guid.NewGuid(),
-            jti: input.Jti,
-            actorUserId: input.ActorUserId,
-            actorUserName: input.ActorUserName,
-            actorTenantId: input.ActorTenantId,
-            impersonatedUserId: input.ImpersonatedUserId,
-            impersonatedUserName: input.ImpersonatedUserName,
-            impersonatedTenantId: input.ImpersonatedTenantId,
-            reason: input.Reason,
-            startedAtUtc: input.StartedAtUtc,
-            expiresAtUtc: input.ExpiresAtUtc,
-            clientId: input.ClientId,
-            ipAddress: input.IpAddress,
-            userAgent: input.UserAgent);
+            Guid.NewGuid(), input.Jti,
+            input.ActorUserId, input.ActorUserName, input.ActorTenantId,
+            input.ImpersonatedUserId, input.ImpersonatedUserName, input.ImpersonatedTenantId,
+            input.Reason, input.StartedAtUtc, input.ExpiresAtUtc,
+            input.ClientId, input.IpAddress, input.UserAgent);
 
-        db.ImpersonationGrants.Add(grant);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var entry = db.ImpersonationGrants.Add(grant);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            // Do not retry a rejected JTI on unrelated writes in this scope.
+            entry.State = EntityState.Detached;
+            throw;
+        }
 
-        // Prime the cache with status=Active so the JWT hook hits on the first request without a DB round-trip.
-        // Entry self-evicts after the token lifetime; a miss after expiry is harmless since the hook treats expired tokens as ended.
-        await SetCachedStatusAsync(grant, GrantState.Active, ct).ConfigureAwait(false);
-
-        return ToDto(grant);
+        await PublishAsync(grant.Jti, Active, ct).ConfigureAwait(false);
+        return Describe(grant, UtcNow());
     }
 
     public async Task<ImpersonationGrantDto?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
-        var grant = await db.ImpersonationGrants
-            .AsNoTracking()
-            .FirstOrDefaultAsync(g => g.Id == id, ct)
+        var grant = await db.ImpersonationGrants.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, ct)
             .ConfigureAwait(false);
-        return grant is null ? null : ToDto(grant);
-    }
-
-    public async Task<ImpersonationGrantDto?> MarkEndedByJtiAsync(string jti, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNullOrWhiteSpace(jti);
-
-        var grant = await db.ImpersonationGrants
-            .FirstOrDefaultAsync(g => g.Jti == jti, ct)
-            .ConfigureAwait(false);
-        if (grant is null) return null;
-        if (grant.IsTerminal) return ToDto(grant);
-
-        grant.MarkEnded(timeProvider.GetUtcNow().UtcDateTime);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await SetCachedStatusAsync(grant, GrantState.EndedOrRevoked, ct).ConfigureAwait(false);
-
-        return ToDto(grant);
-    }
-
-    public async Task<ImpersonationGrantDto> RevokeAsync(
-        Guid id,
-        string revokedByUserId,
-        string? revokedByUserName,
-        string? reason,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNullOrWhiteSpace(revokedByUserId);
-
-        var grant = await db.ImpersonationGrants
-            .FirstOrDefaultAsync(g => g.Id == id, ct)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("impersonation grant not found")
-                .Localized<IdentityResources>("Identity.ImpersonationGrantNotFound");
-
-        if (grant.IsTerminal)
-        {
-            // Idempotent — surface the existing terminal state to the caller.
-            return ToDto(grant);
-        }
-
-        grant.Revoke(
-            revokedAtUtc: timeProvider.GetUtcNow().UtcDateTime,
-            revokedByUserId: revokedByUserId,
-            revokedByUserName: revokedByUserName,
-            reason: reason);
-
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        // Write the revocation marker BEFORE returning so a racing request
-        // doesn't slip through with a cached Active marker.
-        await SetCachedStatusAsync(grant, GrantState.EndedOrRevoked, ct).ConfigureAwait(false);
-
-        return ToDto(grant);
-    }
-
-    public async Task<bool> IsRevokedOrEndedAsync(string jti, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(jti)) return false;
-
-        var state = await cache.GetOrCreateAsync(
-            CacheKeys.ImpersonationGrantStatus(jti),
-            new FactoryState(db, jti),
-            LoadStateAsync,
-            options: CacheEntryOptions,
-            cancellationToken: ct).ConfigureAwait(false);
-
-        return state == GrantState.EndedOrRevoked || state == GrantState.Unknown;
+        return grant is null ? null : Describe(grant, UtcNow());
     }
 
     public async Task<IReadOnlyList<ImpersonationGrantDto>> ListAsync(
@@ -127,126 +68,211 @@ internal sealed class ImpersonationGrantService(
         int take,
         CancellationToken ct = default)
     {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        IQueryable<ImpersonationGrant> q = db.ImpersonationGrants.AsNoTracking();
-
+        var now = UtcNow();
+        var query = db.ImpersonationGrants.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(impersonatedTenantId))
         {
-            q = q.Where(g => g.ImpersonatedTenantId == impersonatedTenantId);
+            query = query.Where(grant => grant.ImpersonatedTenantId == impersonatedTenantId);
         }
+
         if (!string.IsNullOrWhiteSpace(actorUserId))
         {
-            q = q.Where(g => g.ActorUserId == actorUserId);
-        }
-        if (status is { } s)
-        {
-            q = s switch
-            {
-                ImpersonationGrantStatus.Active =>
-                    q.Where(g => !g.RevokedAtUtc.HasValue && !g.EndedAtUtc.HasValue && g.ExpiresAtUtc > now),
-                ImpersonationGrantStatus.Ended =>
-                    q.Where(g => g.EndedAtUtc.HasValue),
-                ImpersonationGrantStatus.Revoked =>
-                    q.Where(g => g.RevokedAtUtc.HasValue),
-                ImpersonationGrantStatus.Expired =>
-                    q.Where(g => !g.RevokedAtUtc.HasValue && !g.EndedAtUtc.HasValue && g.ExpiresAtUtc <= now),
-                _ => q,
-            };
+            query = query.Where(grant => grant.ActorUserId == actorUserId);
         }
 
-        var rows = await q
-            .OrderByDescending(g => g.StartedAtUtc)
+        query = status switch
+        {
+            ImpersonationGrantStatus.Revoked => query.Where(grant => grant.RevokedAtUtc != null),
+            ImpersonationGrantStatus.Ended => query.Where(grant => grant.EndedAtUtc != null),
+            ImpersonationGrantStatus.Expired => Open(query).Where(grant => grant.ExpiresAtUtc <= now),
+            ImpersonationGrantStatus.Active => Open(query).Where(grant => grant.ExpiresAtUtc > now),
+            _ => query
+        };
+
+        var rows = await query.OrderByDescending(grant => grant.StartedAtUtc)
+            .ThenBy(grant => grant.Id)
             .Take(Math.Clamp(take, 1, 500))
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        return rows.Select(ToDto).ToList();
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return rows.ConvertAll(grant => Describe(grant, now)).AsReadOnly();
     }
 
-    // ── helpers ─────────────────────────────────────────────────────────
-
-    private static readonly HybridCacheEntryOptions CacheEntryOptions = new()
+    public Task<ImpersonationGrantDto?> MarkEndedByJtiAsync(string jti, CancellationToken ct = default)
     {
-        // 5-min TTL suffices: sessions are 60 min max and the entry is re-primed on every revoke/end.
-        // After expiry the jti is meaningless anyway (JwtBearer rejects on lifetime).
-        Expiration = TimeSpan.FromMinutes(5),
-        LocalCacheExpiration = TimeSpan.FromMinutes(1),
-        Flags = HybridCacheEntryFlags.DisableCompression,
-    };
-
-    private Task SetCachedStatusAsync(ImpersonationGrant grant, GrantState state, CancellationToken ct)
-        => cache.SetAsync(
-            CacheKeys.ImpersonationGrantStatus(grant.Jti),
-            state,
-            options: CacheEntryOptions,
-            cancellationToken: ct).AsTask();
-
-    private static async ValueTask<GrantState> LoadStateAsync(FactoryState s, CancellationToken ct)
-    {
-        var row = await s.Db.ImpersonationGrants
-            .AsNoTracking()
-            .Where(g => g.Jti == s.Jti)
-            .Select(g => new { g.EndedAtUtc, g.RevokedAtUtc })
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-
-        if (row is null) return GrantState.Unknown;
-        if (row.EndedAtUtc.HasValue || row.RevokedAtUtc.HasValue) return GrantState.EndedOrRevoked;
-        return GrantState.Active;
+        ArgumentException.ThrowIfNullOrWhiteSpace(jti);
+        return TerminateAsync(null, jti, static (grant, now) => grant.MarkEnded(now), ct);
     }
 
-    private readonly record struct FactoryState(IdentityDbContext Db, string Jti);
-
-    /// <summary>
-    /// Cache-friendly tri-state. Storing an enum (not the full grant) keeps the
-    /// cache entry tiny and avoids stale-data issues — the entire row's worth
-    /// of info we actually need on the hot path collapses to "is this grant
-    /// still good?".
-    /// </summary>
-    private enum GrantState : byte
+    public async Task<ImpersonationGrantDto> RevokeAsync(
+        Guid id,
+        string revokedByUserId,
+        string? revokedByUserName,
+        string? reason,
+        CancellationToken ct = default)
     {
-        Active = 0,
-        EndedOrRevoked = 1,
-        /// <summary>No row found for this jti — treat as revoked (defensive).</summary>
-        Unknown = 2,
+        ArgumentException.ThrowIfNullOrWhiteSpace(revokedByUserId);
+        var result = await TerminateAsync(
+            id,
+            null,
+            (grant, now) => grant.Revoke(now, revokedByUserId, revokedByUserName, reason),
+            ct).ConfigureAwait(false);
+        const string key = "Identity.ImpersonationGrantNotFound";
+        return result ?? throw new NotFoundException(key).Localized<IdentityResources>(key);
     }
 
-    private ImpersonationGrantDto ToDto(ImpersonationGrant g)
+    public async Task<bool> IsRevokedOrEndedAsync(string jti, CancellationToken ct = default)
     {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        ImpersonationGrantStatus status;
-        if (g.RevokedAtUtc.HasValue)
+        if (string.IsNullOrWhiteSpace(jti))
         {
-            status = ImpersonationGrantStatus.Revoked;
+            // This status API does not validate a token. Authentication must
+            // reject missing identifiers before calling it for impersonation.
+            return false;
         }
-        else if (g.EndedAtUtc.HasValue)
+
+        ct.ThrowIfCancellationRequested();
+        bool consultedStore = false;
+        async ValueTask<byte> ReadAsync(CancellationToken token)
         {
-            status = ImpersonationGrantStatus.Ended;
+            bool? closed = await db.ImpersonationGrants.AsNoTracking()
+                .Where(grant => grant.Jti == jti)
+                .Select(grant => (bool?)(grant.EndedAtUtc != null || grant.RevokedAtUtc != null))
+                .SingleOrDefaultAsync(token)
+                .ConfigureAwait(false);
+            consultedStore = true;
+            return closed switch { true => Terminal, false => Active, null => Unknown };
         }
-        else if (g.ExpiresAtUtc <= now)
+
+        byte status = await cache.GetOrCreateAsync<byte>(
+            CacheKeys.ImpersonationGrantStatus(jti), ReadAsync, Policy, cancellationToken: ct)
+            .ConfigureAwait(false);
+        if (status != Active || consultedStore)
         {
-            status = ImpersonationGrantStatus.Expired;
+            return status != Active;
+        }
+
+        // A stale local positive can survive another node's revocation or a
+        // failed cache write. Never use it as sole authority for access.
+        byte current = await ReadAsync(ct).ConfigureAwait(false);
+        if (current != Active)
+        {
+            await PublishAsync(jti, current, ct).ConfigureAwait(false);
+        }
+
+        return current != Active;
+    }
+
+    private async Task<ImpersonationGrantDto?> TerminateAsync(
+        Guid? id,
+        string? jti,
+        Action<ImpersonationGrant, DateTime> transition,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        bool written = false;
+        async Task<ImpersonationGrant?> ApplyAsync(CancellationToken token)
+        {
+            var grant = await SelectForTransition(id, jti).AsNoTracking()
+                .SingleOrDefaultAsync(token).ConfigureAwait(false);
+            if (grant is null || grant.IsTerminal)
+            {
+                return grant;
+            }
+
+            var tracked = TrackSnapshot(grant);
+            transition(tracked, UtcNow());
+            await db.SaveChangesAsync(token).ConfigureAwait(false);
+            written = true;
+            return tracked;
+        }
+
+        var database = db.Database;
+        ImpersonationGrant? persisted;
+        if (database.IsRelational() && database.CurrentTransaction is null &&
+            System.Transactions.Transaction.Current is null)
+        {
+            persisted = await database.CreateExecutionStrategy().ExecuteAsync(async token =>
+            {
+                var transaction = await database.BeginTransactionAsync(token).ConfigureAwait(false);
+                await using var lifetime = transaction.ConfigureAwait(false);
+                var result = await ApplyAsync(token).ConfigureAwait(false);
+                await transaction.CommitAsync(token).ConfigureAwait(false);
+                return result;
+            }, ct).ConfigureAwait(false);
         }
         else
         {
-            status = ImpersonationGrantStatus.Active;
+            persisted = await ApplyAsync(ct).ConfigureAwait(false);
         }
 
+        if (persisted is null)
+        {
+            return null;
+        }
+
+        if (written)
+        {
+            await PublishAsync(persisted.Jti, Terminal, ct).ConfigureAwait(false);
+        }
+
+        return Describe(persisted, UtcNow());
+    }
+
+    private IQueryable<ImpersonationGrant> SelectForTransition(Guid? id, string? jti)
+    {
+        var grants = db.ImpersonationGrants;
+        if (db.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
+        {
+            // Both selectors lock the same global row through SaveChanges and
+            // commit. The ID and JTI are parameters, never SQL fragments.
+            return id is { } key
+                ? grants.FromSql($"SELECT * FROM identity.\"ImpersonationGrants\" WHERE \"Id\" = {key} FOR UPDATE")
+                : grants.FromSql($"SELECT * FROM identity.\"ImpersonationGrants\" WHERE \"Jti\" = {jti} FOR UPDATE");
+        }
+
+        return id.HasValue
+            ? grants.Where(grant => grant.Id == id.Value)
+            : grants.Where(grant => grant.Jti == jti);
+    }
+
+    private ImpersonationGrant TrackSnapshot(ImpersonationGrant snapshot)
+    {
+        // A create in this scope, or a retried transaction, may have left
+        // another instance tracked. Start the domain change at the locked state.
+        var local = db.ImpersonationGrants.Local.FindEntry(snapshot.Id);
+        if (local is null)
+        {
+            return db.ImpersonationGrants.Attach(snapshot).Entity;
+        }
+
+        local.CurrentValues.SetValues(snapshot);
+        local.OriginalValues.SetValues(snapshot);
+        return local.Entity;
+    }
+
+    private ValueTask PublishAsync(string jti, byte state, CancellationToken ct) =>
+        cache.SetAsync(CacheKeys.ImpersonationGrantStatus(jti), state, Policy, cancellationToken: ct);
+
+    private DateTime UtcNow() => timeProvider.GetUtcNow().UtcDateTime;
+
+    private static IQueryable<ImpersonationGrant> Open(IQueryable<ImpersonationGrant> grants) =>
+        grants.Where(grant => grant.RevokedAtUtc == null && grant.EndedAtUtc == null);
+
+    private static ImpersonationGrantDto Describe(ImpersonationGrant grant, DateTime now)
+    {
+        var status = grant switch
+        {
+            { RevokedAtUtc: not null } => ImpersonationGrantStatus.Revoked,
+            { EndedAtUtc: not null } => ImpersonationGrantStatus.Ended,
+            _ when grant.ExpiresAtUtc <= now => ImpersonationGrantStatus.Expired,
+            _ => ImpersonationGrantStatus.Active
+        };
+
         return new ImpersonationGrantDto(
-            Id: g.Id,
-            Jti: g.Jti,
-            ActorUserId: g.ActorUserId,
-            ActorUserName: g.ActorUserName,
-            ActorTenantId: g.ActorTenantId,
-            ImpersonatedUserId: g.ImpersonatedUserId,
-            ImpersonatedUserName: g.ImpersonatedUserName,
-            ImpersonatedTenantId: g.ImpersonatedTenantId,
-            Reason: g.Reason,
-            StartedAtUtc: g.StartedAtUtc,
-            ExpiresAtUtc: g.ExpiresAtUtc,
-            EndedAtUtc: g.EndedAtUtc,
-            RevokedAtUtc: g.RevokedAtUtc,
-            RevokedByUserId: g.RevokedByUserId,
-            RevokedByUserName: g.RevokedByUserName,
-            RevokeReason: g.RevokeReason,
-            Status: status);
+            grant.Id, grant.Jti,
+            grant.ActorUserId, grant.ActorUserName, grant.ActorTenantId,
+            grant.ImpersonatedUserId, grant.ImpersonatedUserName, grant.ImpersonatedTenantId,
+            grant.Reason, grant.StartedAtUtc, grant.ExpiresAtUtc,
+            grant.EndedAtUtc, grant.RevokedAtUtc,
+            grant.RevokedByUserId, grant.RevokedByUserName, grant.RevokeReason, status);
     }
 }
