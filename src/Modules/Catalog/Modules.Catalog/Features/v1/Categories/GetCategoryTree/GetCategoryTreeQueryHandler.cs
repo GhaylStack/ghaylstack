@@ -1,7 +1,6 @@
 using GhaylStack.Modules.Catalog.Contracts.Dtos;
 using GhaylStack.Modules.Catalog.Contracts.v1.Categories;
 using GhaylStack.Modules.Catalog.Data;
-using GhaylStack.Modules.Catalog.Domain;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,22 +12,31 @@ public sealed class GetCategoryTreeQueryHandler(CatalogDbContext dbContext)
     public async ValueTask<IReadOnlyList<CategoryTreeNodeDto>> Handle(GetCategoryTreeQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var roots = new List<CategoryTreeNodeDto>();
+        var children = new Dictionary<Guid, List<CategoryTreeNodeDto>>();
+        var nodes = dbContext.Categories.AsNoTracking().OrderBy(c => c.Name)
+            .Select(c => new { c.Id, c.Name, c.Slug, c.Description, c.ParentCategoryId });
 
-        var all = await dbContext.Categories
-            .AsNoTracking()
-            .OrderBy(c => c.Name)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        var byParent = all.ToLookup(c => c.ParentCategoryId);
-
-        IReadOnlyList<CategoryTreeNodeDto> Build(Guid? parentId)
+        // Each list is shared with the node that owns it. Arrival order of parents
+        // and children therefore does not matter, even in a very deep hierarchy.
+        await foreach (var item in nodes.AsAsyncEnumerable().WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            return byParent[parentId]
-                .Select(c => new CategoryTreeNodeDto(c.Id, c.Name, c.Slug, c.Description, Build(c.Id)))
-                .ToList();
+            var node = new CategoryTreeNodeDto(item.Id, item.Name, item.Slug, item.Description, ChildrenOf(item.Id));
+            var siblings = item.ParentCategoryId is Guid parent ? ChildrenOf(parent) : roots;
+            siblings.Add(node);
         }
 
-        return Build(null);
+        return roots;
+
+        List<CategoryTreeNodeDto> ChildrenOf(Guid id)
+        {
+            if (!children.TryGetValue(id, out var list))
+            {
+                list = [];
+                children.Add(id, list);
+            }
+
+            return list;
+        }
     }
 }

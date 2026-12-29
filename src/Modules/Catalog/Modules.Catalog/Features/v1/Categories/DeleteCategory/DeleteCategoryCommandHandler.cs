@@ -1,8 +1,5 @@
-using System.Net;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Catalog.Contracts.v1.Categories;
 using GhaylStack.Modules.Catalog.Data;
-using GhaylStack.Modules.Catalog.Localization;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,27 +11,21 @@ public sealed class DeleteCategoryCommandHandler(CatalogDbContext dbContext)
     public async ValueTask<Unit> Handle(DeleteCategoryCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        return await dbContext.ChangeHierarchyAsync(token => RemoveAsync(command.CategoryId, token), cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-        var category = await dbContext.Categories
-            .FirstOrDefaultAsync(c => c.Id == command.CategoryId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Category {command.CategoryId} not found.")
-                .Localized<CatalogResources>("Catalog.CategoryNotFound", command.CategoryId);
-
-        bool hasChildren = await dbContext.Categories
-            .AnyAsync(c => c.ParentCategoryId == category.Id, cancellationToken)
+    private async Task<Unit> RemoveAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var category = await dbContext.Categories.RequireCategoryAsync(id, cancellationToken).ConfigureAwait(false);
+        var hasChildren = await dbContext.Categories.AnyAsync(c => c.ParentCategoryId == id, cancellationToken)
             .ConfigureAwait(false);
         if (hasChildren)
         {
-            throw new CustomException(
-                "Cannot delete a category that has child categories. Move or remove the children first.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<CatalogResources>("Catalog.CategoryHasChildren");
+            throw CatalogErrors.CategoryHasChildren();
         }
 
         dbContext.Categories.Remove(category);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return Unit.Value;
     }
 }
