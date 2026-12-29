@@ -69,7 +69,7 @@ public sealed class MultitenancyModule : IModule
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        var version = new ApiVersion(1, 0);
+        var version = new ApiVersion(1);
         var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
         var group = endpoints.MapGroup("api/v{version:apiVersion}/tenants")
             .WithTags("Tenants").WithApiVersionSet(versions).MapToApiVersion(version);
