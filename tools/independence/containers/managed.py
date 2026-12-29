@@ -148,7 +148,7 @@ class Delivery:
         check(self.put(REPLAY) == 412)
 
     def replay(self):
-        check(self.put(REPLAY) in (200, 204, 409, 412))
+        check(self.put(REPLAY) == 412)
         self.positive()
         self.raw_private()
 

@@ -377,6 +377,17 @@ class Safeguards(unittest.TestCase):
             transfer.transfer()
         transfer.put = Mock(side_effect=[200, 412])
         transfer.transfer()
+        transfer.positive = Mock()
+        transfer.raw_private = Mock()
+        for status in (200, 204, 409, 403, 500):
+            transfer.put = Mock(return_value=status)
+            with self.assertRaises(ValueError):
+                transfer.replay()
+        transfer.positive.assert_not_called()
+        transfer.put = Mock(return_value=412)
+        transfer.replay()
+        transfer.positive.assert_called_once()
+        transfer.raw_private.assert_called_once()
         with patch.object(probes, "request", return_value=(204, {
             "access-control-allow-origin": "https://admin.localhost",
             "access-control-allow-methods": "PUT",
