@@ -51,7 +51,7 @@ public static class LocalDownloadExtensions
 
         var path = value.EndsWith('/', StringComparison.Ordinal) ? value[..^1] : value;
         if (!StoragePath.TryParse(path, out var key, out var origin) || origin is not null ||
-            LocalObjectPaths.IsPrivate(key) || key.Split('/', 2)[0].Contains('~', StringComparison.Ordinal))
+            LocalObjectPaths.IsPrivate(key) || LocalObjectPaths.IsManagedFile(key) || key.Split('/', 2)[0].Contains('~', StringComparison.Ordinal))
         {
             return false;
         }
@@ -68,7 +68,7 @@ public static class LocalDownloadExtensions
         response.Headers.XContentTypeOptions = "nosniff";
         var token = context.Request.Query["grant"].ToString();
         var grant = LocalStorageService.Downloads.Read(token, consume: false);
-        if (grant is null || !IsRead(context.Request))
+        if (grant is null || LocalObjectPaths.IsManagedFile(grant.Key) || !IsRead(context.Request))
         {
             response.StatusCode = StatusCodes.Status404NotFound;
             return;

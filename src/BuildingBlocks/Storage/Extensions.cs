@@ -10,6 +10,7 @@ using GhaylStack.Framework.Storage.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -55,11 +56,15 @@ public static partial class Extensions
             provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
             provider.GetRequiredService<ILogger<QuotaMeteredStorageService>>()));
 
-    private static void RegisterLocal(IServiceCollection services) =>
+    private static void RegisterLocal(IServiceCollection services)
+    {
         services.AddScoped(provider => new LocalStorageService(provider.GetRequiredService<IWebHostEnvironment>())
         {
             TenantContext = provider.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()
         });
+        services.TryAddScoped<IUploadSnapshotStore>(provider =>
+            new LocalUploadSnapshotStore(provider.GetRequiredService<LocalStorageService>()));
+    }
 
     private static void RegisterS3(IServiceCollection services, IConfiguration configuration)
     {
