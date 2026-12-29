@@ -6,10 +6,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using NSubstitute;
+using StackExchange.Redis;
 using Xunit;
 
 namespace GhaylStack.Framework.Tests.Realtime;
@@ -29,7 +33,69 @@ public sealed class RealtimeWiringTests
         string expected = RedisKeyPrefix.Normalize("acme") + "signalr";
         Assert.Equal(expected, Channel(Settings("acme"), legacy: false));
         Assert.Equal(expected, Channel(Settings("acme"), legacy: true));
+        Assert.Equal(expected, Channel(Settings("acme:"), legacy: true));
+        Assert.NotEqual(expected, Channel(Settings("globex"), legacy: true));
         Assert.NotEqual(compatibility, expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("acme")]
+    [InlineData("acme:")]
+    public void TransportOnlyRedisRegistrationProvidesOneLazyContainerOwnedConnection(string? prefix)
+    {
+        ServiceCollection services = new();
+        // ASP.NET supplies host lifetime even in a minimal SignalR-only application.
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddLogging().AddHeroRealtime(Settings(prefix));
+        var connection = Assert.Single(services, service => service.ServiceType == typeof(IConnectionMultiplexer));
+        Assert.Equal(ServiceLifetime.Singleton, connection.Lifetime);
+        Assert.NotNull(connection.ImplementationFactory);
+        Assert.Null(connection.ImplementationInstance);
+        using var root = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true,
+        });
+        var registry = root.GetRequiredService<IServiceProviderIsService>();
+        Assert.True(registry.IsService(typeof(IConnectionMultiplexer)));
+        Assert.False(registry.IsService(typeof(IChannelMembershipChecker)));
+        Assert.False(registry.IsService(typeof(IUserChannelLookup)));
+    }
+
+    [Fact]
+    public void LocalTransportDoesNotInstallARedisConnection()
+    {
+        ServiceCollection services = new();
+        services.AddGhaylRealtime(new ConfigurationBuilder().Build());
+        Assert.DoesNotContain(services, service => service.ServiceType == typeof(IConnectionMultiplexer));
+    }
+
+    [Fact]
+    public async Task HostConnectionIsReusedAndFailedInvalidationSubscriptionPreventsStartup()
+    {
+        var connection = Substitute.For<IConnectionMultiplexer>();
+        var subscriber = Substitute.For<ISubscriber>();
+        connection.GetSubscriber().Returns(subscriber);
+        var unavailable = new InvalidOperationException("Test subscription unavailable.");
+        subscriber.SubscribeAsync(Arg.Any<RedisChannel>()).Returns(Task.FromException<ChannelMessageQueue>(unavailable));
+
+        ServiceCollection services = new();
+        services.AddLogging().AddSingleton(connection).AddSingleton(Substitute.For<IHubContext<AppHub>>());
+        services.AddGhaylRealtime(Settings("acme"));
+        Assert.Single(services, service => service.ServiceType == typeof(IConnectionMultiplexer));
+        using (var root = services.BuildServiceProvider(validateScopes: true))
+        {
+            Assert.Same(connection, root.GetRequiredService<IConnectionMultiplexer>());
+            var revoker = root.GetRequiredService<IRealtimeMembershipRevoker>();
+            var listener = Assert.Single(root.GetServices<IHostedService>(), service => ReferenceEquals(service, revoker));
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => listener.StartAsync(TestContext.Current.CancellationToken));
+            Assert.Same(unavailable, failure);
+        }
+
+        connection.DidNotReceive().Dispose();
     }
 
     [Fact]

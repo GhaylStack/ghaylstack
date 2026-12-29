@@ -40,6 +40,9 @@ public static class GhaylRealtimeExtensions
         var signalR = services.AddSignalR();
         if (channel is not null)
         {
+            // Transport-only hosts still need a live subscription for membership changes.
+            // The container disposes this lazy singleton. A host-supplied cache connection takes precedence.
+            services.TryAddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis!));
             signalR.AddStackExchangeRedis(redis!, options =>
                 options.Configuration.ChannelPrefix = RedisChannel.Literal(channel));
         }

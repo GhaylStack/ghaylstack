@@ -66,7 +66,7 @@ internal sealed class MembershipRevoker(
     }
 
     private ISubscriber Subscriber() => redis?.GetSubscriber()
-        ?? throw new InvalidOperationException("A realtime backplane requires the shared cache multiplexer.");
+        ?? throw new InvalidOperationException("Realtime membership invalidation requires a Redis connection.");
 
     private void OnConnectionFailure(object? sender, ConnectionFailedEventArgs args)
     {
