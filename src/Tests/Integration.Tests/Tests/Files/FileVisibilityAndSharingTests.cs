@@ -325,6 +325,7 @@ public sealed class FileVisibilityAndSharingTests
                 Headers = { ContentType = new MediaTypeHeaderValue(contentType) }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 

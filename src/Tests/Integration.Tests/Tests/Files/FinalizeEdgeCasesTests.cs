@@ -68,6 +68,7 @@ public sealed class FinalizeEdgeCasesTests
                 Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 
@@ -122,6 +123,7 @@ public sealed class FinalizeEdgeCasesTests
                 Headers = { ContentType = new MediaTypeHeaderValue(contentType) }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 

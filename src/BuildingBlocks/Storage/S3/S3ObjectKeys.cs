@@ -9,6 +9,7 @@ internal sealed class S3ObjectKeys
     private readonly string? _publicBase;
     private readonly string? _transportBase;
     private readonly string _awsBase;
+    private readonly bool _hasGateway;
 
     internal S3ObjectKeys(S3StorageOptions options)
     {
@@ -33,6 +34,7 @@ internal sealed class S3ObjectKeys
         _awsBase = string.IsNullOrEmpty(region) || region.Equals("us-east-1", StringComparison.OrdinalIgnoreCase)
             ? $"https://{Bucket}.s3.amazonaws.com"
             : $"https://{Bucket}.s3.{region}.amazonaws.com";
+        _hasGateway = _publicBase is not null && IsGateway(new Uri(_publicBase), options.PresignEndpoint);
         PublicRead = options.PublicRead;
     }
 
@@ -41,6 +43,35 @@ internal sealed class S3ObjectKeys
 
     private static string? CleanBase(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim().TrimEnd('/');
+
+    private bool IsGateway(Uri gateway, string? signer)
+    {
+        var host = gateway.IdnHost.TrimEnd('.');
+        // Neither AWS path-style / virtual-host endpoints nor a custom object's alternate
+        // bucket hostname should become a fallback for revocable file delivery.
+        if ((host.EndsWith(".amazonaws.com", StringComparison.OrdinalIgnoreCase) ||
+             host.EndsWith(".amazonaws.com.cn", StringComparison.OrdinalIgnoreCase)) &&
+            host.Split('.').Any(label => label.StartsWith("s3", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        return !IsOrigin(_transportBase) && !IsOrigin(signer);
+
+        bool IsOrigin(string? address)
+        {
+            if (string.IsNullOrWhiteSpace(address))
+            {
+                return false;
+            }
+
+            var origin = new Uri(address);
+            var endpoint = origin.IdnHost.TrimEnd('.');
+            return gateway.Port == origin.Port &&
+                (host.Equals(endpoint, StringComparison.OrdinalIgnoreCase) ||
+                 host.Equals($"{Bucket}.{endpoint}", StringComparison.OrdinalIgnoreCase));
+        }
+    }
 
     private static void Validate(bool valid, string property)
     {
@@ -76,8 +107,35 @@ internal sealed class S3ObjectKeys
         var prefix = _prefix + "/";
         var relative = _prefix.Length != 0 && key.StartsWith(prefix, StringComparison.Ordinal)
             ? key[prefix.Length..] : key;
+        if (_prefix.Length != 0 && relative.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         StoragePath.RequireTenant(relative, tenantId);
+        if (IsStagingRoot(relative) &&
+            (value != relative || tenantId is null || !ManagedUploadKeys.IsProtectedStaging(relative, tenantId)))
+        {
+            return null;
+        }
+
         return _prefix.Length == 0 ? relative : prefix + relative;
+    }
+
+    private string LogicalKey(string resolvedKey) =>
+        _prefix.Length == 0 ? resolvedKey : resolvedKey[(_prefix.Length + 1)..];
+
+    private static bool IsStagingRoot(string logicalKey) =>
+        logicalKey.StartsWith("staging/", StringComparison.OrdinalIgnoreCase) ||
+        logicalKey.Equals("staging", StringComparison.OrdinalIgnoreCase);
+
+    internal bool IsStaging(string resolvedKey) => IsStagingRoot(LogicalKey(resolvedKey));
+
+    // Classify the resolved target so a prefix, trusted absolute URL or escape cannot hide it.
+    internal bool IsManaged(string resolvedKey)
+    {
+        var logical = LogicalKey(resolvedKey);
+        return IsStagingRoot(logical) || logical.Split('/').Contains("tenants", StringComparer.OrdinalIgnoreCase);
     }
 
     private static string? StripBase(Uri address, string key, string? baseUrl)
@@ -103,8 +161,18 @@ internal sealed class S3ObjectKeys
         return key.StartsWith(path + "/", StringComparison.Ordinal) ? key[(path.Length + 1)..] : null;
     }
 
-    internal string PublicReference(string resolvedKey)
+    internal string PublicReference(string resolvedKey, string? tenantId = null)
     {
+        if (IsManaged(resolvedKey))
+        {
+            var logical = LogicalKey(resolvedKey);
+            if (!_hasGateway || tenantId is null || !logical.StartsWith("public/", StringComparison.Ordinal) ||
+                !ManagedUploadKeys.IsFinal(logical, tenantId))
+            {
+                throw new InvalidOperationException("Managed files require a separate authorized public gateway.");
+            }
+        }
+
         var root = _publicBase ?? _transportBase ?? (PublicRead ? _awsBase : null);
         if (root is null)
         {

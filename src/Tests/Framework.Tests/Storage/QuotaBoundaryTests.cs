@@ -111,7 +111,9 @@ public sealed class QuotaBoundaryTests
         await file.Stream.DisposeAsync();
         var ttl = TimeSpan.FromMinutes(1);
         await service.GenerateDownloadUrlAsync(source, ttl, cancellationToken: Stop);
-        await service.GenerateUploadUrlAsync(Owned, "image/jpeg", 7, ttl, Stop);
+        await service.GenerateUploadUrlAsync("uploads/profile/photo.jpg", "image/jpeg", 7, ttl, Stop);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.GenerateUploadUrlAsync(Owned, "image/jpeg", 7, ttl, Stop));
         Assert.Empty(quotas.ReceivedCalls());
 
         await service.CopyAsync(source, Owned, Stop);

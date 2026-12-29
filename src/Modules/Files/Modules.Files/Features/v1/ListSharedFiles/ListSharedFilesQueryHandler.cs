@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using GhaylStack.Modules.Files.Contracts.v1.Queries;
@@ -11,38 +10,38 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Files.Features.v1.ListSharedFiles;
 
-/// <summary>
-/// Returns Public, Available files belonging to the built-in tenant-wide owner types so the SPA
-/// can render a "Shared in tenant" surface alongside "My files". Tenant scoping is handled by
-/// the framework's BaseDbContext (schema-per-tenant), not by a WHERE clause here.
-/// </summary>
 public sealed class ListSharedFilesQueryHandler(FilesDbContext db, IStorageService storage)
     : IQueryHandler<ListSharedFilesQuery, ReadOnlyCollection<FileAssetDto>>
 {
-    // Free-standing tenant files (not bound to a domain entity). Catalog/Tickets/Chat attachments
-    // are excluded — their visibility follows the owning entity's access policy, not a share decision.
-    private static readonly string[] SharedOwnerTypes = ["MyFiles", "User"];
-
-    public async ValueTask<ReadOnlyCollection<FileAssetDto>> Handle(ListSharedFilesQuery q, CancellationToken cancellationToken)
+    public async ValueTask<ReadOnlyCollection<FileAssetDto>> Handle(ListSharedFilesQuery q,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(q);
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = db.TenantInfo?.Id;
+        if (string.IsNullOrWhiteSpace(tenant))
+        {
+            throw FileRequest.Missing();
+        }
 
-        var page = Math.Max(1, q.Page);
-        var pageSize = Math.Clamp(q.PageSize, 1, 100);
+        var count = Math.Clamp(q.PageSize, 1, 100);
+        var offset = (int)Math.Min(int.MaxValue, (Math.Max(1L, q.Page) - 1) * count);
+        var entries = await db.FileAssets.AsNoTracking()
+            .Where(file => EF.Property<string>(file, "TenantId") == tenant &&
+                !file.IsDeleted && file.DeletedOnUtc == null && file.Visibility == Visibility.Public &&
+                file.Status == FileAssetStatus.Available && file.ScanStatus == ScanStatus.Clean &&
+                (file.OwnerType == "MyFiles" || file.OwnerType == "User"))
+            .OrderByDescending(file => file.CreatedAtUtc)
+            .Skip(offset)
+            .Take(count)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var rows = await db.FileAssets.AsNoTracking()
-            .Where(f => f.Visibility == Visibility.Public
-                && f.Status == FileAssetStatus.Available
-                && SharedOwnerTypes.Contains(f.OwnerType))
-            .OrderByDescending(f => f.CreatedAtUtc)
-            .Skip(PaginationExtensions.GetOffset(page, pageSize))
-            .Take(pageSize)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (db.TenantInfo?.Id != tenant)
+        {
+            throw FileRequest.Missing();
+        }
 
-        return rows
-            .Select(f => FileAssetMapper.ToDto(f, storage.BuildPublicUrl(f.StorageKey)))
-            .ToList()
-            .AsReadOnly();
+        return entries.ConvertAll(file => FileAssetMapper.Project(file, tenant, storage)).AsReadOnly();
     }
 }

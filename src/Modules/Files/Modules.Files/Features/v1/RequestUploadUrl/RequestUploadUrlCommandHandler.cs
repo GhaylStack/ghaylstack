@@ -4,15 +4,14 @@ using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Quota;
 using GhaylStack.Framework.Shared.Quota;
 using GhaylStack.Framework.Storage.Services;
-using GhaylStack.Modules.Files.Contracts;
 using GhaylStack.Modules.Files.Contracts.v1.Commands;
 using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using GhaylStack.Modules.Files.Data;
 using GhaylStack.Modules.Files.Domain;
 using GhaylStack.Modules.Files.Localization;
 using GhaylStack.Modules.Files.Services;
+using GhaylStack.Modules.Files.Services.Uploads;
 using Mediator;
-using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Files.Features.v1.RequestUploadUrl;
@@ -23,27 +22,64 @@ public sealed class RequestUploadUrlCommandHandler(
     FileAccessPolicyRegistry policies,
     IQuotaService quotas,
     ICurrentUser currentUser,
-    IOptions<FilesOptions> options)
-    : ICommandHandler<RequestUploadUrlCommand, PresignedUploadResponse>
+    IOptions<FilesOptions> options) : ICommandHandler<RequestUploadUrlCommand, PresignedUploadResponse>
 {
-    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
-
-    public async ValueTask<PresignedUploadResponse> Handle(RequestUploadUrlCommand cmd, CancellationToken cancellationToken)
+    public async ValueTask<PresignedUploadResponse> Handle(RequestUploadUrlCommand cmd,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-
-        var tenantId = currentUser.GetTenant() ?? throw new UnauthorizedException("invalid tenant")
-            .Localized("Error.InvalidTenant");
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty)
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = UploadBoundary.Tenant(db, currentUser);
+        var actor = UploadBoundary.Actor(currentUser);
+        var configuration = options.Value;
+        var category = ValidateCategory(cmd, configuration);
+        var policy = policies.Resolve(cmd.OwnerType)
+            ?? throw new ForbiddenException($"No file access policy registered for owner type '{cmd.OwnerType}'.")
+                .Localized<FilesResources>("Files.NoPolicyForOwnerType", cmd.OwnerType);
+        if (!UploadBoundary.Supports(policy, cmd.OwnerType, cmd.Visibility) ||
+            !await policy.CanAttachAsync(cmd.OwnerId, actor, cancellationToken).ConfigureAwait(false))
         {
-            throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
+            throw new ForbiddenException("Not allowed to attach files to this owner.")
+                .Localized<FilesResources>("Files.NotAllowedToAttach");
         }
 
-        // Category lookup + extension/size validation.
-        if (!options.Value.Categories.TryGetValue(cmd.Category, out var category))
+        var check = await quotas.CheckAsync(tenant, QuotaResource.StorageBytes, cmd.SizeBytes, cancellationToken)
+            .ConfigureAwait(false);
+        if (!check.Allowed)
         {
-            throw new CustomException($"Unknown category '{cmd.Category}'.", (IEnumerable<string>?)null, HttpStatusCode.BadRequest)
+            throw new CustomException($"Storage quota exceeded ({check.CurrentUsage}/{check.Limit} bytes).",
+                errors: null, HttpStatusCode.InsufficientStorage)
+                .Localized<FilesResources>("Files.StorageQuotaExceeded", check.CurrentUsage, check.Limit);
+        }
+
+        var id = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        var ttl = TimeSpan.FromMinutes(configuration.UploadUrlTtlMinutes);
+        var name = StorageKeyBuilder.Sanitize(cmd.FileName);
+        var key = UploadPath.Pending(tenant, cmd.OwnerType, id, name, now, cmd.Visibility, category.MaxBytes, cmd.Category);
+        var media = UploadPath.MediaType(key);
+        var owner = policy.RequiresPrivateFiles ? policy.OwnerType : cmd.OwnerType;
+        if (ttl <= TimeSpan.Zero || tenant != UploadBoundary.Tenant(db, currentUser) || actor != UploadBoundary.Actor(currentUser))
+        {
+            throw UploadBoundary.Denied();
+        }
+
+        var file = FileAsset.CreatePending(id, owner, cmd.OwnerId, cmd.FileName, name, media, cmd.SizeBytes, key,
+            cmd.Visibility, actor, now.Add(ttl));
+        var grant = await storage.GenerateUploadUrlAsync(key, media, category.MaxBytes, ttl, cancellationToken)
+            .ConfigureAwait(false);
+        db.FileAssets.Add(file);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new PresignedUploadResponse(id, grant.Url, grant.RequiredHeaders, grant.ExpiresAt);
+    }
+
+    private static FileCategoryOptions ValidateCategory(RequestUploadUrlCommand cmd, FilesOptions configuration)
+    {
+        var category = configuration.Categories.SingleOrDefault(entry =>
+            string.Equals(entry.Key, cmd.Category, StringComparison.OrdinalIgnoreCase)).Value;
+        if (category is null || string.IsNullOrWhiteSpace(cmd.Category))
+        {
+            throw new CustomException($"Unknown category '{cmd.Category}'.", errors: null, HttpStatusCode.BadRequest)
                 .Localized<FilesResources>("Files.UnknownCategory", cmd.Category);
         }
 
@@ -51,71 +87,24 @@ public sealed class RequestUploadUrlCommandHandler(
         if (string.IsNullOrWhiteSpace(extension) ||
             !category.AllowedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
         {
-            throw new CustomException(
-                $"Extension '{extension}' not allowed for category '{cmd.Category}'.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.BadRequest)
-                .Localized<FilesResources>("Files.ExtensionNotAllowed", extension, cmd.Category);
+            throw new CustomException($"Extension '{extension}' not allowed for category '{cmd.Category}'.",
+                errors: null, HttpStatusCode.BadRequest)
+                .Localized<FilesResources>("Files.ExtensionNotAllowed", extension ?? string.Empty, cmd.Category);
         }
 
         if (cmd.SizeBytes > category.MaxBytes)
         {
-            throw new CustomException(
-                $"File exceeds max size of {category.MaxBytes} bytes for category '{cmd.Category}'.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.BadRequest)
+            throw new CustomException($"File exceeds max size of {category.MaxBytes} bytes for category '{cmd.Category}'.",
+                errors: null, HttpStatusCode.BadRequest)
                 .Localized<FilesResources>("Files.FileExceedsMaxSize", category.MaxBytes, cmd.Category);
         }
 
-        // Authorization: policy must exist and allow the attach.
-        var policy = policies.Resolve(cmd.OwnerType)
-            ?? throw new ForbiddenException($"No file access policy registered for owner type '{cmd.OwnerType}'.")
-                .Localized<FilesResources>("Files.NoPolicyForOwnerType", cmd.OwnerType);
-        if ((policy.RequiresPrivateFiles && cmd.Visibility != Visibility.Private) ||
-            !await policy.CanAttachAsync(cmd.OwnerId, userId.ToString(), cancellationToken).ConfigureAwait(false))
+        if (cmd.SizeBytes <= 0 || cmd.FileName.Length > 260 || string.IsNullOrWhiteSpace(cmd.OwnerType) ||
+            cmd.OwnerType.Length > 64 || string.IsNullOrWhiteSpace(cmd.ContentType) || cmd.ContentType.Length > 128)
         {
-            throw new ForbiddenException("Not allowed to attach files to this owner.")
-                .Localized<FilesResources>("Files.NotAllowedToAttach");
+            throw new CustomException("Invalid upload metadata.", errors: null, HttpStatusCode.BadRequest);
         }
 
-        // Quota pre-check (no debit yet — debit happens on finalize with actual bytes).
-        var quotaCheck = await quotas.CheckAsync(tenantId, QuotaResource.StorageBytes, cmd.SizeBytes, cancellationToken).ConfigureAwait(false);
-        if (!quotaCheck.Allowed)
-        {
-            throw new CustomException(
-                $"Storage quota exceeded ({quotaCheck.CurrentUsage}/{quotaCheck.Limit} bytes).",
-                (IEnumerable<string>?)null,
-                (HttpStatusCode)507)
-                .Localized<FilesResources>("Files.StorageQuotaExceeded", quotaCheck.CurrentUsage, quotaCheck.Limit);
-        }
-
-        // Generate id + storage key + presigned URL.
-        var id = Guid.CreateVersion7();
-        var storageKey = StorageKeyBuilder.Build(tenantId, cmd.OwnerType, id, cmd.FileName, DateTimeOffset.UtcNow, cmd.Visibility);
-        var ttl = TimeSpan.FromMinutes(options.Value.UploadUrlTtlMinutes);
-        // The presigned PUT is signed for this Content-Type and the object is served with it, so it comes
-        // from the validated extension, never from the client: "photo.png" declared as text/html would
-        // otherwise be stored, and later served, as HTML (stored XSS). The browser sends the
-        // RequiredHeaders it gets back, so it always matches the signature.
-        var contentType = ContentTypes.TryGetContentType(storageKey, out var mapped) ? mapped : "application/octet-stream";
-        var presigned = await storage.GenerateUploadUrlAsync(storageKey, contentType, category.MaxBytes, ttl, cancellationToken).ConfigureAwait(false);
-
-        var asset = FileAsset.CreatePending(
-            id: id,
-            ownerType: policy.RequiresPrivateFiles ? policy.OwnerType : cmd.OwnerType,
-            ownerId: cmd.OwnerId,
-            originalFileName: cmd.FileName,
-            sanitizedFileName: StorageKeyBuilder.Sanitize(cmd.FileName),
-            contentType: contentType,
-            declaredSizeBytes: cmd.SizeBytes,
-            storageKey: storageKey,
-            visibility: cmd.Visibility,
-            createdByUserId: userId.ToString(),
-            uploadDeadline: DateTimeOffset.UtcNow.Add(ttl));
-
-        db.FileAssets.Add(asset);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new PresignedUploadResponse(asset.Id, presigned.Url, presigned.RequiredHeaders, presigned.ExpiresAt);
+        return category;
     }
 }

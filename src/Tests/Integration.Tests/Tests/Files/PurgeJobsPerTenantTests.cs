@@ -11,6 +11,7 @@ using GhaylStack.Modules.Files.Jobs;
 using Integration.Tests.Infrastructure;
 using Integration.Tests.Infrastructure.Extensions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -32,6 +33,20 @@ public sealed class PurgeJobsPerTenantTests
 
     private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
+    private DateTimeOffset _lastGrantExpiry;
+
+    private async Task WaitForGrantDrainAsync()
+    {
+        // A real signed PUT is still valid if only the database deadline is moved.
+        // Wait for the disposable store's short grant and its measured safety window.
+        _lastGrantExpiry.ShouldNotBe(default);
+        var remaining = _lastGrantExpiry.AddSeconds(15) - DateTimeOffset.UtcNow;
+        remaining.ShouldBeLessThan(TimeSpan.FromSeconds(80));
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining);
+        }
+    }
 
     public PurgeJobsPerTenantTests(GhaylWebApplicationFactory factory)
     {
@@ -53,6 +68,7 @@ public sealed class PurgeJobsPerTenantTests
             var (id, key) = await UploadFinalizeAndDeleteAsync(tenantId, client, "purge-me.pdf");
             await BackdateAsync(tenantId, id, deletedOnUtc: DateTimeOffset.UtcNow.AddDays(-90), uploadDeadline: null);
 
+            (await ObjectExistsAsync(tenantId, key)).ShouldBeTrue();
             // Quota is disabled in the harness, so the finalize debit is replayed here against the
             // in-memory counter the job is handed.
             await quotas.RecordAsync(tenantId, QuotaResource.StorageBytes, FileSize);
@@ -60,9 +76,18 @@ public sealed class PurgeJobsPerTenantTests
         }
 
         // Act — fresh scope, no tenant set, as GhaylJobActivator gives a job registered via AddOrUpdate.
-        using (var jobScope = _factory.Services.CreateScope())
+        await WaitForGrantDrainAsync();
+        // Activate the same production meter inside each per-tenant scope, using the test ledger.
+        await using var metered = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
-            var job = ActivatorUtilities.CreateInstance<PurgeDeletedFilesJob>(jobScope.ServiceProvider, quotas);
+            services.AddSingleton<IQuotaService>(quotas);
+            services.AddScoped<IStorageService>(provider =>
+                ActivatorUtilities.CreateInstance<GhaylStack.Framework.Storage.QuotaMeteredStorageService>(provider,
+                    provider.GetRequiredService<GhaylStack.Framework.Storage.S3.S3StorageService>()));
+        }));
+        using (var jobScope = metered.Services.CreateScope())
+        {
+            var job = ActivatorUtilities.CreateInstance<PurgeDeletedFilesJob>(jobScope.ServiceProvider);
             await job.RunAsync(CancellationToken.None);
         }
 
@@ -71,7 +96,7 @@ public sealed class PurgeJobsPerTenantTests
         {
             (await RowExistsIgnoringFiltersAsync(tenantId, id))
                 .ShouldBeFalse($"soft-deleted file past retention in tenant '{tenantId}' must be hard-purged");
-            (await ObjectExistsAsync(key))
+            (await ObjectExistsAsync(tenantId, key))
                 .ShouldBeFalse($"storage object of the purged file in tenant '{tenantId}' must be removed");
             (await quotas.GetCurrentAsync(tenantId, QuotaResource.StorageBytes))
                 .ShouldBe(0, $"the purged bytes must be refunded to tenant '{tenantId}'");
@@ -91,11 +116,12 @@ public sealed class PurgeJobsPerTenantTests
         foreach (var (tenantId, client) in tenants)
         {
             var (id, key) = await RequestUploadAndPutBytesAsync(tenantId, client, "orphan.pdf");
-            await BackdateAsync(tenantId, id, deletedOnUtc: null, uploadDeadline: DateTimeOffset.UtcNow.AddHours(-2));
+            (await ObjectExistsAsync(tenantId, key)).ShouldBeTrue();
             seeded.Add((tenantId, id, key));
         }
 
         // Act — fresh scope, no tenant set.
+        await WaitForGrantDrainAsync();
         using (var jobScope = _factory.Services.CreateScope())
         {
             var job = ActivatorUtilities.CreateInstance<PurgeOrphanedFilesJob>(jobScope.ServiceProvider);
@@ -107,7 +133,7 @@ public sealed class PurgeJobsPerTenantTests
         {
             (await RowExistsIgnoringFiltersAsync(tenantId, id))
                 .ShouldBeFalse($"expired pending upload in tenant '{tenantId}' must be hard-purged");
-            (await ObjectExistsAsync(key))
+            (await ObjectExistsAsync(tenantId, key))
                 .ShouldBeFalse($"orphaned storage object in tenant '{tenantId}' must be removed");
         }
     }
@@ -179,7 +205,10 @@ public sealed class PurgeJobsPerTenantTests
         using var del = await client.DeleteAsync($"{FilesBasePath}/{id}");
         del.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        return (id, storageKey);
+        var committedKey = await ReadStorageKeyAsync(tenantId, id);
+        committedKey.ShouldNotBe(storageKey);
+        committedKey.ShouldStartWith("private/tenants/");
+        return (id, committedKey);
     }
 
     private async Task<(Guid Id, string StorageKey)> RequestUploadAndPutBytesAsync(
@@ -198,10 +227,11 @@ public sealed class PurgeJobsPerTenantTests
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.OK, $"upload-url failed in tenant '{tenantId}': {body}");
         var presigned = await response.DeserializeAsync<PresignedUploadResponse>();
+        _lastGrantExpiry = presigned.ExpiresAt > _lastGrantExpiry ? presigned.ExpiresAt : _lastGrantExpiry;
 
         byte[] bytes = new byte[FileSize];
         RandomNumberGenerator.Fill(bytes);
-        using var raw = new HttpClient();
+        using var raw = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         using var put = new HttpRequestMessage(HttpMethod.Put, presigned.UploadUrl)
         {
             Content = new ByteArrayContent(bytes)
@@ -209,6 +239,7 @@ public sealed class PurgeJobsPerTenantTests
                 Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 
@@ -263,9 +294,13 @@ public sealed class PurgeJobsPerTenantTests
         return await db.FileAssets.IgnoreQueryFilters().AnyAsync(f => f.Id == id);
     }
 
-    private async Task<bool> ObjectExistsAsync(string storageKey)
+    private async Task<bool> ObjectExistsAsync(string tenantId, string storageKey)
     {
         using var scope = _factory.Services.CreateScope();
+        var tenant = await scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>().GetAsync(tenantId);
+        tenant.ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>().MultiTenantContext =
+            new MultiTenantContext<AppTenantInfo>(tenant);
         return await scope.ServiceProvider.GetRequiredService<IStorageService>().ExistsAsync(storageKey);
     }
 }

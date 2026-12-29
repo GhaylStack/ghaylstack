@@ -29,6 +29,20 @@ public sealed class PurgeJobsTests
     private const string FilesBasePath = "/api/v1/files";
     private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
+    private DateTimeOffset _lastGrantExpiry;
+
+    private async Task WaitForGrantDrainAsync()
+    {
+        // A real signed PUT is still valid if only the database deadline is moved.
+        // Wait for the disposable store's short grant and its measured safety window.
+        _lastGrantExpiry.ShouldNotBe(default);
+        var remaining = _lastGrantExpiry.AddSeconds(15) - DateTimeOffset.UtcNow;
+        remaining.ShouldBeLessThan(TimeSpan.FromSeconds(80));
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining);
+        }
+    }
 
     public PurgeJobsTests(GhaylWebApplicationFactory factory)
     {
@@ -52,6 +66,7 @@ public sealed class PurgeJobsTests
         (await ObjectExistsAsync(storageKey)).ShouldBeTrue("bytes should exist until the purge job runs");
 
         // Act — resolve and run the job directly.
+        await WaitForGrantDrainAsync();
         await RunJobAsync<PurgeDeletedFilesJob>(j => j.RunAsync(CancellationToken.None));
 
         // Assert — row is hard-deleted (even ignoring query filters) and bytes are gone.
@@ -64,8 +79,9 @@ public sealed class PurgeJobsTests
     {
         // A file soft-deleted just now (within retention) must survive the purge.
         using var client = await _auth.CreateRootAdminClientAsync();
-        var (id, _) = await UploadFinalizeAndDeleteAsync(client, "keep-me.pdf", 256);
+        var (id, recent) = await UploadFinalizeAndDeleteAsync(client, "keep-me.pdf", 256);
 
+        (await ObjectExistsAsync(recent)).ShouldBeTrue();
         await RunJobAsync<PurgeDeletedFilesJob>(j => j.RunAsync(CancellationToken.None));
 
         (await RowExistsIgnoringFiltersAsync(id)).ShouldBeTrue("recently-deleted file is within retention and must survive");
@@ -88,13 +104,13 @@ public sealed class PurgeJobsTests
     public async Task PurgeOrphanedFilesJob_Should_HardDelete_Pending_Row_And_Remove_Bytes_When_Deadline_Passed()
     {
         // Arrange — request an upload URL and PUT bytes, but DON'T finalize. The row stays in
-        // PendingUpload. Backdate UploadDeadline so the hourly orphan purge picks it up.
+        // PendingUpload. Use the real expiry of the issued capability.
         using var client = await _auth.CreateRootAdminClientAsync();
         var (id, storageKey) = await RequestUploadAndPutBytesAsync(client, "orphan.pdf", 256);
 
         (await ObjectExistsAsync(storageKey)).ShouldBeTrue("orphan bytes made it to storage");
 
-        await BackdateUploadDeadlineAsync(id, DateTimeOffset.UtcNow.AddHours(-2));
+        await WaitForGrantDrainAsync();
 
         // Act
         await RunJobAsync<PurgeOrphanedFilesJob>(j => j.RunAsync(CancellationToken.None));
@@ -153,6 +169,7 @@ public sealed class PurgeJobsTests
     private async Task<bool> ObjectExistsAsync(string storageKey)
     {
         using var scope = _factory.Services.CreateScope();
+        SetTenantContext(scope);
         var storage = scope.ServiceProvider.GetRequiredService<IStorageService>();
         return await storage.ExistsAsync(storageKey);
     }
@@ -176,17 +193,6 @@ public sealed class PurgeJobsTests
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.DeletedOnUtc, when));
     }
 
-    private async Task BackdateUploadDeadlineAsync(Guid id, DateTimeOffset when)
-    {
-        using var scope = _factory.Services.CreateScope();
-        SetTenantContext(scope);
-        var db = scope.ServiceProvider.GetRequiredService<FilesDbContext>();
-        await db.FileAssets
-            .IgnoreQueryFilters()
-            .Where(f => f.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(f => f.UploadDeadline, when));
-    }
-
     private async Task<(Guid Id, string StorageKey)> UploadFinalizeAndDeleteAsync(
         HttpClient client, string fileName, int sizeBytes)
     {
@@ -198,7 +204,10 @@ public sealed class PurgeJobsTests
         using var del = await client.DeleteAsync($"{FilesBasePath}/{id}");
         del.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        return (id, storageKey);
+        var committedKey = await ReadStorageKeyAsync(id);
+        committedKey.ShouldNotBe(storageKey);
+        committedKey.ShouldStartWith("private/tenants/");
+        return (id, committedKey);
     }
 
     private async Task<(Guid Id, string StorageKey)> RequestUploadAndPutBytesAsync(
@@ -216,10 +225,11 @@ public sealed class PurgeJobsTests
         });
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var presigned = await response.DeserializeAsync<PresignedUploadResponse>();
+        _lastGrantExpiry = presigned.ExpiresAt > _lastGrantExpiry ? presigned.ExpiresAt : _lastGrantExpiry;
 
         byte[] bytes = new byte[sizeBytes];
         RandomNumberGenerator.Fill(bytes);
-        using var raw = new HttpClient();
+        using var raw = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         using var put = new HttpRequestMessage(HttpMethod.Put, presigned.UploadUrl)
         {
             Content = new ByteArrayContent(bytes)
@@ -227,6 +237,7 @@ public sealed class PurgeJobsTests
                 Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 

@@ -200,7 +200,22 @@ services:
       Seed__DefaultAdminPassword: ${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD is required}
     command: ["apply", "--seed"]
 
+  scanner:
+    depends_on:
+      config-check: { condition: service_completed_successfully }
+    build: ./scanner
+    image: ${COMPOSE_PROJECT_NAME}-scanner:local
+    restart: unless-stopped
+    user: clamav
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777
+    networks: [scan]
+
   api:
+    networks: [default, scan]
     build:
       context: ../..
       dockerfile: src/Host/GhaylStack.Api/Dockerfile
@@ -212,6 +227,7 @@ services:
       postgres:   { condition: service_healthy }
       redis:      { condition: service_healthy }
       rustfs:      { condition: service_healthy }
+      scanner:     { condition: service_healthy }
       rustfs-init: { condition: service_completed_successfully }
       migrator:   { condition: service_completed_successfully }
     environment:
@@ -230,6 +246,11 @@ services:
       # Managed browser URLs use the API. Keep signed uploads on the S3 endpoint.
       Storage__S3__PublicRead: "false"
       Storage__S3__PublicBaseUrl: ${GHAYL_API_URL:-${FSH_API_URL}}/ghaylstack-uploads
+      Files__Scanner__Host: scanner
+      Files__Scanner__Port: "3310"
+      Files__Scanner__MaxBytes: "52428800"
+      Files__Scanner__TimeoutSeconds: "30"
+      Files__Scanner__MaxConcurrentScans: "4"
       Files__PublicDelivery__PathPrefix: ghaylstack-uploads
       Files__PublicDelivery__Origin: &public-api-origin ${GHAYL_API_URL:-${FSH_API_URL:-}}
       Storage__S3__AccessKey: ${RUSTFS_ACCESS_KEY}
@@ -291,6 +312,10 @@ services:
     ports:
       - "127.0.0.1:${GHAYL_DASHBOARD_PORT:-${FSH_DASHBOARD_PORT:-8082}}:80"
 #endif
+
+networks:
+  scan:
+    internal: true
 
 volumes:
   pg18_alpine_data:

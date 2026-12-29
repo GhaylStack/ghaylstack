@@ -185,15 +185,8 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
                 ["Seed:DemoPassword"] = "Password123!",
                 ["Seed:DefaultAdminPassword"] = TestConstants.DefaultPassword,
                 ["SecurityHeadersOptions:Enabled"] = "false",
-                ["Storage:Provider"] = "s3",
-                ["Storage:S3:Bucket"] = S3Bucket,
-                ["Storage:S3:ServiceUrl"] = S3ServiceUrl,
-                ["Storage:S3:AccessKey"] = S3AccessKey,
-                ["Storage:S3:SecretKey"] = S3SecretKey,
-                ["Storage:S3:ForcePathStyle"] = "true",
-                ["Storage:S3:PublicRead"] = "false",
-                ["Storage:S3:Region"] = "us-east-1",
             });
+            config.AddInMemoryCollection(StorageSettings());
         });
 
         builder.ConfigureServices(services =>
@@ -264,55 +257,46 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
             foreach (var h in existingHandlers) services.Remove(h);
             services.AddExceptionHandler<DetailedTestExceptionHandler>();
 
-            // AddHeroStorage reads `Storage:Provider` eagerly (before the test config overlay applies), so it
-            // wires LocalStorageService. Replace it here with the S3 stack pointed at the RustFS testcontainer.
+            // The API chooses a provider before the test overlay. Exercise the production S3 registrations.
             RewireStorageForS3(services);
         });
     }
 
+    // This instance owns an empty RustFS container from its creation onward.
+    private readonly DateTimeOffset _storageEpoch = DateTimeOffset.UtcNow;
+
+    private Dictionary<string, string?> StorageSettings() => new()
+    {
+        ["Storage:Provider"] = "s3",
+        ["Storage:S3:Bucket"] = S3Bucket,
+        ["Storage:S3:ServiceUrl"] = S3ServiceUrl,
+        ["Storage:S3:AccessKey"] = S3AccessKey,
+        ["Storage:S3:SecretKey"] = S3SecretKey,
+        ["Storage:S3:ForcePathStyle"] = "true",
+        ["Storage:S3:PublicRead"] = "false",
+        ["Storage:S3:Region"] = "us-east-1",
+        ["Storage:S3:PublicBaseUrl"] = $"https://localhost/{S3Bucket}",
+        ["Files:PublicDelivery:Origin"] = "https://localhost",
+        ["Files:PublicDelivery:PathPrefix"] = S3Bucket,
+        ["Files:UploadUrlTtlMinutes"] = "1",
+        ["Files:UploadCleanup:CreateOnlyPendingUploads"] = "true",
+        ["Files:UploadCleanup:ExclusiveHistoricalWriters"] = "true",
+        ["Files:UploadCleanup:EnforcedSinceUtc"] = _storageEpoch.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        ["Files:UploadCleanup:MaximumGrantLifetime"] = "00:01:00",
+        ["Files:UploadCleanup:MaximumRequestDuration"] = "00:00:10",
+        ["Files:UploadCleanup:ClockSkewAllowance"] = "00:00:03",
+    };
+
     private void RewireStorageForS3(IServiceCollection services)
     {
-        var toRemove = services
-            .Where(d => d.ServiceType == typeof(GhaylStack.Framework.Storage.Services.IStorageService)
-                     || d.ServiceType == typeof(GhaylStack.Framework.Storage.Local.LocalStorageService)
-                     || d.ServiceType == typeof(GhaylStack.Framework.Storage.S3.S3StorageService)
-                     || d.ServiceType == typeof(IAmazonS3))
-            .ToList();
-        foreach (var d in toRemove) services.Remove(d);
-
-        services.Configure<GhaylStack.Framework.Storage.S3.S3StorageOptions>(opts =>
-        {
-            opts.Bucket = S3Bucket;
-            opts.ServiceUrl = S3ServiceUrl;
-            opts.AccessKey = S3AccessKey;
-            opts.SecretKey = S3SecretKey;
-            opts.ForcePathStyle = true;
-            opts.PublicRead = false;
-            opts.Region = "us-east-1";
-        });
-
-        services.AddSingleton<IAmazonS3>(_ => CreateRustFsClient());
-        // S3StorageService presigns through a keyed client; tests reach RustFS on one address, so it matches.
-        services.AddKeyedSingleton<IAmazonS3>(
-            GhaylStack.Framework.Storage.S3.S3StorageService.PresignClientKey,
-            (_, _) => CreateRustFsClient());
-        services.AddTransient<GhaylStack.Framework.Storage.S3.S3StorageService>();
-        services.AddTransient<GhaylStack.Framework.Storage.Services.IStorageService>(sp =>
-            sp.GetRequiredService<GhaylStack.Framework.Storage.S3.S3StorageService>());
-    }
-
-    private AmazonS3Client CreateRustFsClient()
-    {
-        var config = new AmazonS3Config
-        {
-            ServiceURL = S3ServiceUrl,
-            ForcePathStyle = true,
-            UseHttp = true,
-            AuthenticationRegion = "us-east-1"
-        };
-        return new AmazonS3Client(
-            new Amazon.Runtime.BasicAWSCredentials(S3AccessKey, S3SecretKey),
-            config);
+        services.RemoveAll<GhaylStack.Framework.Storage.Services.IStorageService>();
+        services.RemoveAll<GhaylStack.Framework.Storage.Services.IUploadSnapshotStore>();
+        services.RemoveAll<GhaylStack.Framework.Storage.Services.IUploadRetirementStore>();
+        services.RemoveAll<GhaylStack.Framework.Storage.Local.LocalStorageService>();
+        services.RemoveAll<GhaylStack.Framework.Storage.S3.S3StorageService>();
+        services.RemoveAll<IAmazonS3>();
+        var storage = new ConfigurationBuilder().AddInMemoryCollection(StorageSettings()).Build();
+        GhaylStack.Framework.Storage.Extensions.AddGhaylStorage(services, storage);
     }
 
     protected override IHost CreateHost(IHostBuilder builder)

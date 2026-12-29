@@ -34,7 +34,10 @@ public sealed partial class WorkflowTests
         byte[] bytes = [80, 68, 70];
         using var content = new ByteArrayContent(bytes);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
-        (await raw.PutAsync(signed.UploadUrl, content)).EnsureSuccessStatusCode();
+        using var put = new HttpRequestMessage(HttpMethod.Put, signed.UploadUrl) { Content = content };
+        put.BindPendingUpload(signed);
+        using var result = await raw.SendAsync(put);
+        result.EnsureSuccessStatusCode();
         (await admin.PostAsync($"/api/v1/files/{signed.FileAssetId}/finalize", null)).EnsureSuccessStatusCode();
         await PostAsync(admin, "requests/attachments", new { id = request, fileId = signed.FileAssetId });
         (await DetailsAsync(admin, request)).Attachments.ShouldContain(signed.FileAssetId);

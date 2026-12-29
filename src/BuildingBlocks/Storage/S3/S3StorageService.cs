@@ -7,6 +7,7 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Shared.Storage;
 using GhaylStack.Framework.Storage.DTOs;
 using GhaylStack.Framework.Storage.Services;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -49,7 +50,8 @@ public sealed class S3StorageService : IStorageService
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1055",
         Justification = "The storage contract returns a durable string reference.")]
-    public string BuildPublicUrl(string storageKey) => _keys.PublicReference(Require(storageKey));
+    public string BuildPublicUrl(string storageKey) =>
+        _keys.PublicReference(Require(storageKey), StoragePath.TenantId(TenantContext));
 
     public async Task<string> UploadAsync<T>(FileUploadRequest request, FileType fileType,
         CancellationToken cancellationToken = default) where T : class
@@ -167,7 +169,7 @@ public sealed class S3StorageService : IStorageService
     internal async Task<bool> TryRemoveAsync(string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (Resolve(path) is not { } key)
+        if (Resolve(path) is not { } key || _keys.IsStaging(key))
         {
             return false;
         }
@@ -196,14 +198,41 @@ public sealed class S3StorageService : IStorageService
     public async Task CopyAsync(string sourceKey, string destinationKey, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var source = Require(sourceKey);
+        var destination = Require(destinationKey);
+        if (_keys.IsStaging(source) || _keys.IsStaging(destination))
+        {
+            throw new InvalidOperationException("Staging objects cannot be copied through ordinary storage.");
+        }
+
         var response = await _objects.CopyObjectAsync(new CopyObjectRequest
         {
             SourceBucket = _keys.Bucket,
-            SourceKey = Require(sourceKey),
+            SourceKey = source,
             DestinationBucket = _keys.Bucket,
-            DestinationKey = Require(destinationKey)
+            DestinationKey = destination
         }, cancellationToken).ConfigureAwait(false);
         EnsureSuccess(response.HttpStatusCode);
+    }
+
+    private string RequireUnmanaged(string storageKey)
+    {
+        var key = Require(storageKey);
+        return !_keys.IsManaged(key) ? key :
+            throw new InvalidOperationException("Direct grants are not permitted for managed objects.");
+    }
+
+    private string UploadTarget(string storageKey, string contentType, long maxBytes, TimeSpan ttl)
+    {
+        var tenantId = StoragePath.TenantId(TenantContext);
+        if (tenantId is not null && ManagedUploadKeys.IsPending(storageKey, tenantId, maxBytes))
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+            S3UploadSnapshotStore.ValidateMediaType(storageKey, contentType);
+            return Require(storageKey);
+        }
+
+        return RequireUnmanaged(storageKey);
     }
 
     public async Task<PresignedUploadUrl> GenerateUploadUrlAsync(string storageKey, string contentType, long maxBytes,
@@ -215,18 +244,46 @@ public sealed class S3StorageService : IStorageService
         var request = new GetPreSignedUrlRequest
         {
             BucketName = _keys.Bucket,
-            Key = Require(storageKey),
+            Key = UploadTarget(storageKey, contentType, maxBytes, ttl),
             Protocol = _protocol,
             Verb = HttpVerb.PUT,
             Expires = expires.UtcDateTime,
             ContentType = contentType
         };
 
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = contentType };
+        var pending = _keys.IsStaging(request.Key);
+        if (pending)
+        {
+            // Bind the conditional header into the signature. Omitting it must invalidate a client PUT.
+            request.Headers["If-None-Match"] = "*";
+            headers.Add("If-None-Match", "*");
+        }
+
         // S3 PUT grants cannot enforce a range of sizes. Finalization verifies the stored byte count.
         var url = await _signer.GetPreSignedURLAsync(request).WaitAsync(cancellationToken).ConfigureAwait(false);
-        return new PresignedUploadUrl(new Uri(url),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = contentType },
-            expires);
+        var signed = new Uri(url);
+        if (pending && !BindsPendingHeaders(signed))
+        {
+            throw new InvalidOperationException("The signing provider did not bind the required upload headers.");
+        }
+
+        return new PresignedUploadUrl(signed, headers, expires);
+    }
+
+    private static bool BindsPendingHeaders(Uri url)
+    {
+        var query = QueryHelpers.ParseQuery(url.Query);
+        if (!query.TryGetValue("X-Amz-SignedHeaders", out var fields) || fields.Count != 1 ||
+            !query.TryGetValue("X-Amz-Signature", out var signature) || signature.Count != 1 ||
+            string.IsNullOrWhiteSpace(signature[0]))
+        {
+            return false;
+        }
+
+        var names = fields.ToString().Split(';');
+        return names.Contains("content-type", StringComparer.Ordinal) &&
+            names.Contains("if-none-match", StringComparer.Ordinal) && names.Contains("host", StringComparer.Ordinal);
     }
 
     public async Task<Uri> GenerateDownloadUrlAsync(string storageKey, TimeSpan ttl,
@@ -236,7 +293,7 @@ public sealed class S3StorageService : IStorageService
         var request = new GetPreSignedUrlRequest
         {
             BucketName = _keys.Bucket,
-            Key = Require(storageKey),
+            Key = RequireUnmanaged(storageKey),
             Protocol = _protocol,
             Verb = HttpVerb.GET,
             Expires = DateTime.UtcNow.Add(ttl)

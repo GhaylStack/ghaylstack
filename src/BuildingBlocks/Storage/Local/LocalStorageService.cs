@@ -19,9 +19,24 @@ public sealed class LocalStorageService : IStorageService
 
     internal IMultiTenantContextAccessor<AppTenantInfo>? TenantContext { get; init; }
 
+    internal TenantAccessWindow Window { get; init; } = new(7);
+    internal LocalUploadEndpoint? Uploads { get; init; }
+
     internal string? CurrentTenant => StoragePath.TenantId(TenantContext);
 
     internal string Root => _paths.Root;
+    internal LocalObjectPaths Paths => _paths;
+
+    internal string ActiveTenant()
+    {
+        if (TenantContext?.MultiTenantContext.TenantInfo is not { IsActive: true } selected ||
+            !Window.Allows(selected, DateTime.UtcNow) || string.IsNullOrWhiteSpace(selected.Id))
+        {
+            throw new UnauthorizedAccessException("An active storage tenant is required.");
+        }
+
+        return selected.Id;
+    }
 
     internal static LocalGrants<LocalDownloadGrant> Downloads { get; } = new();
 
@@ -107,11 +122,19 @@ public sealed class LocalStorageService : IStorageService
     public async Task<long> GetSizeAsync(string path, CancellationToken cancellationToken = default) =>
         (await HeadObjectAsync(path, cancellationToken).ConfigureAwait(false))?.SizeBytes ?? 0;
 
-    public Task RemoveAsync(string path, CancellationToken cancellationToken = default)
+    public async Task RemoveAsync(string path, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Resolve(path) is { } item)
         {
+            if (LocalObjectPaths.IsStaging(item.Key))
+            {
+                throw new InvalidOperationException("Use unmetered upload retirement for staging keys.");
+            }
+
+            using var fence = await LocalObjectFence.EnterAsync(_paths, item, cancellationToken).ConfigureAwait(false);
+            _paths.CheckTarget(item);
+            StoragePath.RequireTenant(item.Key, CurrentTenant);
             try
             {
                 File.Delete(item.Path);
@@ -121,8 +144,6 @@ public sealed class LocalStorageService : IStorageService
                 // The object is already absent.
             }
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task CopyAsync(string sourceKey, string destinationKey, CancellationToken cancellationToken = default)
@@ -130,6 +151,11 @@ public sealed class LocalStorageService : IStorageService
         cancellationToken.ThrowIfCancellationRequested();
         var source = Require(sourceKey);
         var destination = Require(destinationKey);
+        if (LocalObjectPaths.IsStaging(source.Key) || LocalObjectPaths.IsStaging(destination.Key))
+        {
+            throw new InvalidOperationException("Staging keys require protected promotion.");
+        }
+
         try
         {
             using var input = OpenRead(source);
@@ -156,7 +182,9 @@ public sealed class LocalStorageService : IStorageService
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            using var fence = await LocalObjectFence.EnterAsync(_paths, target, cancellationToken).ConfigureAwait(false);
             _paths.CheckTarget(target);
+            StoragePath.RequireTenant(target.Key, CurrentTenant);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, target.Path, replace);
         }
@@ -177,6 +205,21 @@ public sealed class LocalStorageService : IStorageService
         cancellationToken.ThrowIfCancellationRequested();
         var key = Require(storageKey).Key;
         StoragePath.ValidateContentType(contentType);
+        if (LocalObjectPaths.IsManagedFile(key))
+        {
+            var tenant = ActiveTenant();
+            if (storageKey != key || !ManagedUploadKeys.IsPending(key, tenant, maxBytes) ||
+                !ValidatedUpload.MimeType(key).Equals(contentType, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UnauthorizedAccessException("Only pending assets can receive a managed upload grant.");
+            }
+
+            if (Uploads is { Enabled: true })
+            {
+                return Task.FromResult(Uploads.Issue(Root, tenant, key, contentType, maxBytes, ttl));
+            }
+        }
+
         var token = SharedTokenStore.Issue(key, contentType, maxBytes, ttl, out var expiresAt);
         var url = new Uri($"local://upload/{token}");
         return Task.FromResult(new PresignedUploadUrl(url,
@@ -189,6 +232,11 @@ public sealed class LocalStorageService : IStorageService
     {
         cancellationToken.ThrowIfCancellationRequested();
         var key = Require(storageKey).Key;
+        if (LocalObjectPaths.IsManagedFile(key))
+        {
+            throw new UnauthorizedAccessException("Managed downloads require current file authorization.");
+        }
+
         if (!LocalObjectPaths.IsPrivate(key))
         {
             return Task.FromResult(new Uri(StoragePath.RootedUrl(key), UriKind.Relative));
@@ -232,10 +280,11 @@ public sealed class LocalStorageService : IStorageService
 
     private LocalObject? Resolve(string? path)
     {
-        var item = _paths.Resolve(path);
-        if (item is not null)
+        var item = _paths.Resolve(path, CurrentTenant);
+        if (item is not null && LocalObjectPaths.IsStaging(item.Key) &&
+            (path != item.Key || !ManagedUploadKeys.IsProtectedStaging(item.Key, ActiveTenant())))
         {
-            StoragePath.RequireTenant(item.Key, CurrentTenant);
+            throw new UnauthorizedAccessException("Invalid staging object reference.");
         }
 
         return item;
@@ -264,11 +313,20 @@ internal sealed class LocalObjectPaths(string root)
     internal static bool IsPrivate(string key)
     {
         var first = key.Split('/', 2)[0];
-        return first.Equals("private", StringComparison.OrdinalIgnoreCase) ||
+        return first.Equals("staging", StringComparison.OrdinalIgnoreCase) ||
+            first.Equals("private", StringComparison.OrdinalIgnoreCase) ||
             first.Equals("tenants", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal LocalObject? Resolve(string? path)
+    internal static bool IsStaging(string key) =>
+        key.StartsWith("staging/", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsManagedFile(string key) =>
+        IsStaging(key) || key.StartsWith("tenants/", StringComparison.OrdinalIgnoreCase) ||
+        key.StartsWith("public/tenants/", StringComparison.OrdinalIgnoreCase) ||
+        key.StartsWith("private/tenants/", StringComparison.OrdinalIgnoreCase);
+
+    internal LocalObject? Resolve(string? path, string? tenant)
     {
         if (path is not { Length: > 0 and <= 4096 } || path[0] == '\\' ||
             !StoragePath.TryParse(path.Replace('\\', '/'), out var key, out var origin) || origin is not null ||
@@ -277,14 +335,32 @@ internal sealed class LocalObjectPaths(string root)
             return null;
         }
 
+        StoragePath.RequireTenant(key, tenant);
+        if (IsStaging(key) && (tenant is null || key != path || !ManagedUploadKeys.IsProtectedStaging(key, tenant)))
+        {
+            throw new UnauthorizedAccessException("An exact tenant staging key is required.");
+        }
+
         var fullName = Path.GetFullPath(key, _root);
-        return IsSafe(fullName) ? new LocalObject(key, fullName) : null;
+        if (!IsSafe(fullName))
+        {
+            return null;
+        }
+
+        var item = new LocalObject(key, fullName);
+        if (IsManagedFile(key))
+        {
+            CheckSpelling(item);
+        }
+
+        return item;
     }
 
     private static bool HasManagedRoot(string key) =>
         key.StartsWith(StorageUploadKeys.UploadBasePath + "/", Comparison) ||
         key.StartsWith(StorageVisibilityRoot.Public, Comparison) ||
         key.StartsWith(StorageVisibilityRoot.Private, Comparison) ||
+        key.StartsWith("staging/", StringComparison.Ordinal) ||
         key.StartsWith("tenants/", Comparison);
 
     private static bool IsInvalidFileName(string segment)
@@ -302,6 +378,52 @@ internal sealed class LocalObjectPaths(string root)
         var stem = segment.Split('.')[0].TrimEnd().ToUpperInvariant();
         return stem is "AUX" or "PRN" or "CON" or "NUL" or "CONIN$" or "CONOUT$" ||
             (stem.Length == 4 && stem[..3] is "COM" or "LPT" && stem[3] is >= '0' and <= '9' or '¹' or '²' or '³');
+    }
+
+    internal bool HasRegularFile(LocalObject item)
+    {
+        CheckSpelling(item);
+        try
+        {
+            var attributes = File.GetAttributes(item.Path);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+            {
+                throw new IOException("Protected storage requires a regular file.");
+            }
+
+            return true;
+        }
+        catch (IOException missing) when (missing is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    internal void CheckSpelling(LocalObject item)
+    {
+        CheckTarget(item);
+        var parent = _root;
+        foreach (var segment in item.Key.Split('/'))
+        {
+            if (!Directory.Exists(parent))
+            {
+                return;
+            }
+
+            var found = Directory.EnumerateFileSystemEntries(parent, segment, SearchOption.TopDirectoryOnly)
+                .FirstOrDefault();
+            if (found is null)
+            {
+                return;
+            }
+
+            if (!Path.GetFileName(found).Equals(segment, StringComparison.Ordinal))
+            {
+                throw new UnauthorizedAccessException("A protected path segment has an alternate spelling.");
+            }
+
+            parent = found;
+        }
     }
 
     internal void CheckTarget(LocalObject item)
