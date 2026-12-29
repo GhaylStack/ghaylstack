@@ -61,10 +61,12 @@ public sealed class S3StorageOptions
             return false;
         }
 
-        // Anonymous bucket policies match a leading visibility segment.
+        // A physical namespace must never shadow a logical Files root.
         var first = key.Split('/', 2)[0].Trim();
         return !first.Equals("public", StringComparison.OrdinalIgnoreCase) &&
-            !first.Equals("private", StringComparison.OrdinalIgnoreCase);
+            !first.Equals("private", StringComparison.OrdinalIgnoreCase) &&
+            !first.Equals("staging", StringComparison.OrdinalIgnoreCase) &&
+            !first.Equals("tenants", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string NormalizePrefix(string? setting) => setting?.Trim().Trim('/').Trim() ?? string.Empty;

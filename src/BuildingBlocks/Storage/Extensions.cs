@@ -10,6 +10,7 @@ using GhaylStack.Framework.Storage.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -39,13 +40,10 @@ public static partial class Extensions
                 : services.AddTransient<IStorageService>(provider => provider.GetRequiredService<S3StorageService>());
         }
 
-        if (!meter)
-        {
-            return services.AddGhaylLocalFileStorage();
-        }
-
-        RegisterLocal(services);
-        return AddMetered<LocalStorageService>(services);
+        RegisterLocal(services, configuration);
+        return meter
+            ? AddMetered<LocalStorageService>(services)
+            : services.AddScoped<IStorageService>(provider => provider.GetRequiredService<LocalStorageService>());
     }
 
     private static IServiceCollection AddMetered<T>(IServiceCollection services) where T : class, IStorageService =>
@@ -55,11 +53,26 @@ public static partial class Extensions
             provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
             provider.GetRequiredService<ILogger<QuotaMeteredStorageService>>()));
 
-    private static void RegisterLocal(IServiceCollection services) =>
+    private static void RegisterLocal(IServiceCollection services, IConfiguration? configuration = null)
+    {
+        services.TryAddSingleton(provider => new TenantAccessWindow(
+            (configuration ?? provider.GetService<IConfiguration>())?.GetValue<int?>("Billing:GracePeriodDays") ?? 7));
+        services.AddOptions<LocalUploadSettings>()
+            .Configure<IServiceProvider>((options, provider) =>
+                options.Configure(configuration ?? provider.GetService<IConfiguration>(), provider))
+            .Validate(options => options.Valid, "Local HTTP uploads require Development and a trusted delivery origin.")
+            .ValidateOnStart();
+        services.TryAddSingleton(provider => new LocalUploadEndpoint(
+            provider.GetRequiredService<IOptions<LocalUploadSettings>>()));
         services.AddScoped(provider => new LocalStorageService(provider.GetRequiredService<IWebHostEnvironment>())
         {
+            Window = provider.GetRequiredService<TenantAccessWindow>(),
+            Uploads = provider.GetRequiredService<LocalUploadEndpoint>(),
             TenantContext = provider.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()
         });
+        services.TryAddScoped<IUploadSnapshotStore>(provider =>
+            new LocalUploadSnapshotStore(provider.GetRequiredService<LocalStorageService>()));
+    }
 
     private static void RegisterS3(IServiceCollection services, IConfiguration configuration)
     {
@@ -71,6 +84,7 @@ public static partial class Extensions
             .Validate(o => S3StorageOptions.ValidBase(o.PublicBaseUrl), "Storage:S3:PublicBaseUrl is invalid.")
             .ValidateOnStart();
 
+        services.AddScoped<IUploadSnapshotStore, S3UploadSnapshotStore>();
         services.AddSingleton<IAmazonS3>(provider => CreateClient(provider, presign: false));
         services.AddKeyedSingleton<IAmazonS3>(S3StorageService.PresignClientKey,
             (provider, _) => CreateClient(provider, presign: true));
