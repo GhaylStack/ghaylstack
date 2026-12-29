@@ -257,7 +257,7 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
             foreach (var h in existingHandlers) services.Remove(h);
             services.AddExceptionHandler<DetailedTestExceptionHandler>();
 
-            // AddHeroStorage reads `Storage:Provider` eagerly (before the test config overlay applies), so it
+            // AddGhaylStorage reads `Storage:Provider` eagerly (before the test config overlay applies), so it
             // wires LocalStorageService. Replace it here with the S3 stack pointed at the RustFS testcontainer.
             RewireStorageForS3(services);
         });

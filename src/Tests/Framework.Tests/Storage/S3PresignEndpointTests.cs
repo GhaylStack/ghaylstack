@@ -9,7 +9,7 @@ namespace Framework.Tests.Storage;
 /// <summary>
 /// Presigned URLs are handed to browsers, so they must point at <c>Storage:S3:PresignServiceUrl</c> when the
 /// API itself reaches the store on an internal address (compose: <c>http://rustfs:9000</c>). SigV4 presigning
-/// is offline, so these run through the real <c>AddHeroStorage</c> wiring without a store to talk to.
+/// is offline, so these run through the real <c>AddGhaylStorage</c> wiring without a store to talk to.
 /// </summary>
 public sealed class S3PresignEndpointTests
 {
@@ -80,7 +80,7 @@ public sealed class S3PresignEndpointTests
     }
 
     [Fact]
-    public async Task AddHeroStorage_Should_PassStartupValidation_When_PresignServiceUrlIsAbsoluteHttpUrl()
+    public async Task AddGhaylStorage_Should_PassStartupValidation_When_PresignServiceUrlIsAbsoluteHttpUrl()
     {
         // Arrange
         using var provider = BuildProvider(InternalServiceUrl, PublicPresignServiceUrl);
@@ -103,7 +103,7 @@ public sealed class S3PresignEndpointTests
     [InlineData("ftp://public.example.test")]
     [InlineData("https://public.example.test/s3")]
     [InlineData("https://public.example.test/?region=x")]
-    public async Task AddHeroStorage_Should_FailAtStartup_When_PresignServiceUrlIsNotAbsoluteHttpUrl(string presignServiceUrl)
+    public async Task AddGhaylStorage_Should_FailAtStartup_When_PresignServiceUrlIsNotAbsoluteHttpUrl(string presignServiceUrl)
     {
         // Arrange
         using var provider = BuildProvider(InternalServiceUrl, presignServiceUrl);
@@ -182,7 +182,7 @@ public sealed class S3PresignEndpointTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddHeroStorage(configuration);
+        services.AddGhaylStorage(configuration);
         return services.BuildServiceProvider();
     }
 }

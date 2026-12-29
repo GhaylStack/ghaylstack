@@ -30,7 +30,7 @@ public sealed class CorsPolicyTests
             .Build();
 
         var services = new ServiceCollection();
-        services.AddHeroCors(configuration);
+        services.AddGhaylCors(configuration);
 
         // Act
         var policy = services

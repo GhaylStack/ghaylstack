@@ -32,7 +32,7 @@ public sealed class NotificationsModule : IModule
 
         PermissionConstants.Register(NotificationPermissions.All);
 
-        builder.Services.AddHeroDbContext<NotificationsDbContext>();
+        builder.Services.AddGhaylDbContext<NotificationsDbContext>();
         builder.Services.AddScoped<IDbInitializer, NotificationsDbInitializer>();
         builder.Services.AddValidatorsFromAssembly(typeof(NotificationsModule).Assembly);
 

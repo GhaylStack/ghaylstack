@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace GhaylStack.Framework.Web.Idempotency;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724", Justification = "Existing callers use the fully qualified Extensions class.")]
-public static class Extensions
+public static partial class Extensions
 {
     public static IServiceCollection AddGhaylIdempotency(this IServiceCollection services, IConfiguration configuration)
     {
@@ -37,9 +37,6 @@ public static class Extensions
         return services;
     }
 
-    // Public compatibility entry point for existing hosts.
-    public static IServiceCollection AddHeroIdempotency(this IServiceCollection services, IConfiguration configuration)
-        => services.AddGhaylIdempotency(configuration);
 }
 
 internal static class IdempotencyBindings

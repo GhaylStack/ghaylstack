@@ -47,9 +47,7 @@ public sealed class PlatformCompositionTests
     public void NullReceiversFailAtThePublicBoundary()
     {
         Assert.Throws<ArgumentNullException>("builder", () => Platform.AddGhaylPlatform(null!));
-        Assert.Throws<ArgumentNullException>("builder", () => Platform.AddHeroPlatform(null!));
         Assert.Throws<ArgumentNullException>("app", () => Platform.UseGhaylPlatform(null!));
-        Assert.Throws<ArgumentNullException>("app", () => Platform.UseHeroPlatform(null!));
     }
 
     [Fact]
@@ -69,7 +67,7 @@ public sealed class PlatformCompositionTests
         }
 
         Assert.Same(first, first.AddGhaylPlatform(Configure));
-        Assert.Same(second, second.AddHeroPlatform(Configure));
+        Assert.Same(second, second.AddGhaylPlatform(Configure));
         Assert.Equal(2, callbacks.Count);
         Assert.NotSame(callbacks[0], callbacks[1]);
         using var firstHost = first.Build();

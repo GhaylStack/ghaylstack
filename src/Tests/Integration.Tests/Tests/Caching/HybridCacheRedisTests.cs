@@ -55,7 +55,7 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
             })
             .Build();
         services.AddSingleton<IConfiguration>(config);
-        services.AddHeroCaching(config);
+        services.AddGhaylCaching(config);
         var provider = services.BuildServiceProvider();
         return (provider.GetRequiredService<HybridCache>(),
                 provider.GetRequiredService<IDistributedCache>(),
@@ -258,8 +258,8 @@ public sealed class HybridCacheRedisTests : IAsyncLifetime
     {
         // The invariant that protects existing deployments on upgrade: without an opt-in prefix every
         // key stays where it was. A moved Data Protection ring would orphan everything protected with
-        // the old one (webhook signing secrets included). The SignalR side ("fsh-signalr") is pinned by
-        // RedisKeyPrefixWiringTests.AddHeroRealtime_Should_KeepTheHistoricalChannel_When_KeyPrefixIsEmpty.
+        // the old one (webhook signing secrets included). The dedicated SignalR channel is pinned by
+        // RedisKeyPrefixWiringTests.AddGhaylRealtime_Should_UseTheSelectedChannel_When_KeyPrefixIsEmpty.
         var (cache, _, provider) = CreateCache(keyPrefix);
         await using (provider)
         {

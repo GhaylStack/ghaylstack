@@ -21,20 +21,20 @@ namespace GhaylStack.Framework.Tests.Realtime;
 public sealed class RealtimeWiringTests
 {
     [Fact]
-    public void NewWorkersRequireExplicitBackplanePrefixAndLegacyWorkersKeepTheirChannel()
+    public void RedisRequiresANamespaceAndPrefixedWorkersIgnoreTheDedicatedChannel()
     {
         ServiceCollection services = new();
         var unprefixed = Settings(null);
         Assert.Throws<InvalidOperationException>(() => services.AddGhaylRealtime(unprefixed));
         Assert.Empty(services);
-        string compatibility = Channel(unprefixed, legacy: true);
-        Assert.NotEmpty(compatibility);
-        Assert.Equal(compatibility, Channel(Settings(string.Empty), legacy: true));
+        string compatibility = Channel(unprefixed, dedicated: true);
+        Assert.Equal("shared-v1", compatibility);
+        Assert.Equal(compatibility, Channel(Settings(string.Empty), dedicated: true));
         string expected = RedisKeyPrefix.Normalize("acme") + "signalr";
-        Assert.Equal(expected, Channel(Settings("acme"), legacy: false));
-        Assert.Equal(expected, Channel(Settings("acme"), legacy: true));
-        Assert.Equal(expected, Channel(Settings("acme:"), legacy: true));
-        Assert.NotEqual(expected, Channel(Settings("globex"), legacy: true));
+        Assert.Equal(expected, Channel(Settings("acme"), dedicated: false));
+        Assert.Equal(expected, Channel(Settings("acme"), dedicated: true));
+        Assert.Equal(expected, Channel(Settings("acme:"), dedicated: true));
+        Assert.NotEqual(expected, Channel(Settings("globex"), dedicated: true));
         Assert.NotEqual(compatibility, expected);
     }
 
@@ -48,7 +48,7 @@ public sealed class RealtimeWiringTests
         ServiceCollection services = new();
         // ASP.NET supplies host lifetime even in a minimal SignalR-only application.
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddLogging().AddHeroRealtime(Settings(prefix));
+        services.AddLogging().AddGhaylRealtime(Settings(prefix, dedicated: true));
         var connection = Assert.Single(services, service => service.ServiceType == typeof(IConnectionMultiplexer));
         Assert.Equal(ServiceLifetime.Singleton, connection.Lifetime);
         Assert.NotNull(connection.ImplementationFactory);
@@ -147,21 +147,56 @@ public sealed class RealtimeWiringTests
             stream.Metadata.GetMetadata<IEndpointSummaryMetadata>()?.Summary);
     }
 
+    [Theory]
+    [InlineData("acme:signalr")]
+    [InlineData("two words")]
+    [InlineData("a*")]
+    [InlineData("a?b")]
+    [InlineData("{key}")]
+    [InlineData(" ")]
+    [InlineData("")]
+    [InlineData("[a]")]
+    public void RejectsAmbiguousDedicatedChannelsBeforeRegisteringServices(string channel)
+    {
+        var configuration = Settings(null);
+        configuration["RealtimeOptions:UnprefixedChannel"] = channel;
+        ServiceCollection services = new();
+        Assert.Throws<InvalidOperationException>(() => services.AddGhaylRealtime(configuration));
+        Assert.Empty(services);
+    }
+
+    [Fact]
+    public void DedicatedChannelIsBoundedAndLiteral()
+    {
+        var configuration = Settings(string.Empty);
+        string channel = new('z', 128);
+        configuration["RealtimeOptions:UnprefixedChannel"] = channel;
+        Assert.Equal(channel, Channel(configuration, dedicated: false));
+        configuration["RealtimeOptions:UnprefixedChannel"] = channel + ".";
+        Assert.Throws<InvalidOperationException>(() => Channel(configuration, dedicated: false));
+    }
+
     private static RouteEndpoint Find(IEnumerable<RouteEndpoint> routes, string name) =>
         Assert.Single(routes, endpoint => endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
 
-    private static IConfiguration Settings(string? prefix) =>
+    private static IConfiguration Settings(string? prefix, bool dedicated = false) =>
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["CachingOptions:Redis"] = "cache.invalid:6379",
             [RedisKeyPrefix.ConfigurationKey] = prefix,
+            ["RealtimeOptions:UnprefixedChannel"] = dedicated ? "shared-v1" : null,
         }).Build();
 
-    private static string Channel(IConfiguration settings, bool legacy)
+    private static string Channel(IConfiguration settings, bool dedicated)
     {
         ServiceCollection services = new();
         services.AddLogging();
-        var returned = legacy ? services.AddHeroRealtime(settings) : services.AddGhaylRealtime(settings);
+        if (dedicated)
+        {
+            settings["RealtimeOptions:UnprefixedChannel"] = "shared-v1";
+        }
+
+        var returned = services.AddGhaylRealtime(settings);
         Assert.Same(services, returned);
         using var root = services.BuildServiceProvider(validateScopes: true);
         return root.GetRequiredService<IOptions<RedisOptions>>().Value.Configuration.ChannelPrefix.ToString();

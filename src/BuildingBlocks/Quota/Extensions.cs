@@ -10,15 +10,9 @@ using StackExchange.Redis;
 namespace GhaylStack.Framework.Quota;
 
 [SuppressMessage("Naming", "CA1724", Justification = "Extensions is the published quota registration type.")]
-public static class Extensions
+public static partial class Extensions
 {
     private const string RetentionError = "QuotaOptions:PeriodCounterRetentionDays must be non-negative.";
-
-    public static IServiceCollection AddHeroQuotas(this IServiceCollection services, IConfiguration configuration)
-        => services.AddGhaylQuotas(configuration);
-
-    public static IApplicationBuilder UseHeroQuotas(this IApplicationBuilder app)
-        => app.UseGhaylQuotas();
 
     public static IApplicationBuilder UseGhaylQuotas(this IApplicationBuilder app)
     {

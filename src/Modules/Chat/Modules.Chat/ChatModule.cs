@@ -51,7 +51,7 @@ public sealed class ChatModule : IModule
 
         PermissionConstants.Register(ChatPermissions.All);
 
-        builder.Services.AddHeroDbContext<ChatDbContext>();
+        builder.Services.AddGhaylDbContext<ChatDbContext>();
         builder.Services.AddScoped<IDbInitializer, ChatDbInitializer>();
         builder.Services.AddValidatorsFromAssembly(typeof(ChatModule).Assembly);
 

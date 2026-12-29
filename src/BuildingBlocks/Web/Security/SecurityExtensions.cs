@@ -2,11 +2,12 @@ using Microsoft.AspNetCore.Builder;
 
 namespace GhaylStack.Framework.Web.Security;
 
-public static class SecurityExtensions
+public static partial class SecurityExtensions
 {
-    public static IApplicationBuilder UseHeroSecurityHeaders(this IApplicationBuilder app)
+    public static IApplicationBuilder UseGhaylSecurityHeaders(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
         return app.UseMiddleware<SecurityHeadersMiddleware>();
     }
 }

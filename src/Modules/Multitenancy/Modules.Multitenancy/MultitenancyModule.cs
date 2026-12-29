@@ -31,7 +31,7 @@ public sealed class MultitenancyModule : IModule
         PermissionConstants.Register(MultitenancyPermissions.All);
         var services = builder.Services;
         services.Configure<TenantBillingOptions>(builder.Configuration.GetSection(TenantBillingOptions.SectionName));
-        services.AddHeroDbContext<TenantDbContext>();
+        services.AddGhaylDbContext<TenantDbContext>();
         services.AddTransient<IConnectionStringValidator, ConnectionStringValidator>();
         services.AddScoped<ITenantService, TenantService>();
         services.AddScoped<TenantThemeService>();

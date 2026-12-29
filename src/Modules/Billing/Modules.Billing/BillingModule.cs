@@ -56,7 +56,7 @@ public sealed class BillingModule : IModule
                 "Billing:DefaultCurrency must be a three-letter uppercase currency code.")
             .ValidateOnStart();
 
-        builder.Services.AddHeroDbContext<BillingDbContext>();
+        builder.Services.AddGhaylDbContext<BillingDbContext>();
         builder.Services.AddScoped<IDbInitializer, BillingDbInitializer>();
         builder.Services.AddScoped<IUsageReporter, UsageReporter>();
         builder.Services.AddScoped<IBillingService, BillingService>();

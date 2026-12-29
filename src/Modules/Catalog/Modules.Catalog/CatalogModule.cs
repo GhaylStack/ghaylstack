@@ -54,7 +54,7 @@ public sealed class CatalogModule : IModule
 
         PermissionConstants.Register(CatalogPermissions.All);
 
-        builder.Services.AddHeroDbContext<CatalogDbContext>();
+        builder.Services.AddGhaylDbContext<CatalogDbContext>();
         builder.Services.AddScoped<IDbInitializer, CatalogDbInitializer>();
 
         // OwnerType=Product policy for Files module attachments (product images).

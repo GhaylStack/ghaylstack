@@ -18,7 +18,7 @@ public sealed class RedisCommandTracingTests
         using var connection = await ConnectionMultiplexer.ConnectAsync(container.GetConnectionString());
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton<IConnectionMultiplexer>(connection);
-        builder.AddHeroOpenTelemetry();
+        builder.AddGhaylOpenTelemetry();
         using IHost host = builder.Build();
         using var parent = new Activity("redis-tracing-integration");
         parent.SetIdFormat(ActivityIdFormat.W3C).Start();
