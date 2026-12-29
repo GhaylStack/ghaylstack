@@ -177,25 +177,40 @@ public sealed partial class TenantThemeService(
         if (string.IsNullOrWhiteSpace(tenantId) || !currentUser.IsAuthenticated() ||
             !string.Equals(currentUser.GetTenant(), tenantId, StringComparison.Ordinal))
         {
-            return null;
+            throw new ForbiddenException();
         }
 
-        var key = await dbContext.TenantThemes.AsNoTracking()
+        var stored = await dbContext.TenantThemes.AsNoTracking()
             .Where(t => t.TenantId == tenantId).Select(t => t.LogoUrl)
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(key) || !StorageUploadKeys.IsUploadOf<TenantTheme>(key))
+        if (string.IsNullOrWhiteSpace(stored) || !StorageUploadKeys.IsUploadOf<TenantTheme>(stored) ||
+            TenantLogoBytes.ObjectKey(stored) is not { } key)
         {
             return null;
         }
 
-        var file = await storageService.DownloadAsync(key, cancellationToken).ConfigureAwait(false);
-        if (file?.Stream is not { } stream)
+        try
         {
+            var size = await storageService.GetSizeAsync(key, cancellationToken).ConfigureAwait(false);
+            if (!TenantLogoBytes.IsAllowedSize(size))
+            {
+                return null;
+            }
+
+            var file = await storageService.DownloadAsync(key, cancellationToken).ConfigureAwait(false);
+            if (file?.Stream is not { } stream)
+            {
+                return null;
+            }
+
+            await using var lifetime = stream.ConfigureAwait(false);
+            return await TenantLogoBytes.ReadAsync(stream, file.ContentLength, cancellationToken).ConfigureAwait(false);
+        }
+        catch (FileNotFoundException)
+        {
+            // A logo can be removed between metadata lookup and download.
             return null;
         }
-
-        await using var lifetime = stream.ConfigureAwait(false);
-        return await TenantLogoBytes.ReadAsync(stream, file.ContentLength, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<string[]> ChooseDefaultAsync(string tenantId, CancellationToken ct)

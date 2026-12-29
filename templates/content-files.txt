@@ -2993,6 +2993,7 @@ src/Tests/Multitenancy.Tests/GlobalUsings.cs
 src/Tests/Multitenancy.Tests/Handlers/ChangeTenantActivationCommandHandlerTests.cs
 src/Tests/Multitenancy.Tests/Localization/MultitenancyResourcesTests.cs
 src/Tests/Multitenancy.Tests/Multitenancy.Tests.csproj
+src/Tests/Multitenancy.Tests/OperatorScopeIsolationTests.cs
 src/Tests/Multitenancy.Tests/Provisioning/TenantProvisioningStatusTests.cs
 src/Tests/Multitenancy.Tests/Provisioning/TenantProvisioningStepTests.cs
 src/Tests/Multitenancy.Tests/Provisioning/TenantProvisioningTests.cs

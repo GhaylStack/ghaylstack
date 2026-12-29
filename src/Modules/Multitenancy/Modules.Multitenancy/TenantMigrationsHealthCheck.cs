@@ -25,17 +25,19 @@ public sealed class TenantMigrationsHealthCheck(IServiceScopeFactory scopeFactor
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            return HealthCheckResult.Unhealthy("Tenant catalog unavailable.");
+            cancellationToken.ThrowIfCancellationRequested();
+            return HealthCheckResult.Unhealthy("Error probing tenant catalog.");
         }
 
-        var unhealthy = false;
+        var pendingMigrations = false;
+        var probeFailed = false;
         foreach (var tenant in catalog)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var pending = await InspectAsync(tenant, cancellationToken).ConfigureAwait(false);
-                unhealthy |= pending.Length != 0;
+                pendingMigrations |= pending.Length != 0;
                 data[tenant.Id] = new
                 {
                     tenant.Name,
@@ -47,7 +49,7 @@ public sealed class TenantMigrationsHealthCheck(IServiceScopeFactory scopeFactor
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                unhealthy = true;
+                probeFailed = true;
                 data[tenant.Id] = new
                 {
                     tenant.Name,
@@ -60,9 +62,16 @@ public sealed class TenantMigrationsHealthCheck(IServiceScopeFactory scopeFactor
             }
         }
 
-        return unhealthy
-            ? HealthCheckResult.Unhealthy("Tenant migrations require attention.", data: data)
-            : HealthCheckResult.Healthy("Tenant migrations are current.", data);
+        cancellationToken.ThrowIfCancellationRequested();
+        const string migrationAction = "Pending tenant migrations. Run GhaylStack.DbMigrator.";
+        const string failure = "Error probing tenant migration status.";
+        return (pendingMigrations, probeFailed) switch
+        {
+            (true, true) => HealthCheckResult.Unhealthy(failure + " " + migrationAction, data: data),
+            (true, false) => HealthCheckResult.Unhealthy(migrationAction, data: data),
+            (false, true) => HealthCheckResult.Unhealthy(failure, data: data),
+            _ => HealthCheckResult.Healthy("Tenant migrations are current.", data)
+        };
     }
 
     private async Task<string[]> InspectAsync(AppTenantInfo tenant, CancellationToken ct)
