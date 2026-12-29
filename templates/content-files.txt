@@ -3055,6 +3055,7 @@ src/Tests/Integration.Tests/Tests/Multitenancy/TenantThemeTests.cs
 src/Tests/Integration.Tests/Tests/Notifications/NotificationsEndpointTests.cs
 src/Tests/Integration.Tests/Tests/Observability/RedisCommandTracingTests.cs
 src/Tests/Integration.Tests/Tests/Organizations/OrganizationsTests.cs
+src/Tests/Integration.Tests/Tests/Quota/ValkeyQuotaTests.cs
 src/Tests/Integration.Tests/Tests/Reporting/ReportAccessTests.cs
 src/Tests/Integration.Tests/Tests/Reporting/ReportBrandTests.cs
 src/Tests/Integration.Tests/Tests/Reporting/ReportBudgetTests.cs
