@@ -1,3 +1,4 @@
+using System.Net;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -19,58 +20,67 @@ public sealed class RevokeImpersonationGrantCommandHandler(
     ILogger<RevokeImpersonationGrantCommandHandler> logger)
     : ICommandHandler<RevokeImpersonationGrantCommand, ImpersonationGrantDto>
 {
+    private static readonly Action<ILogger, Exception?> ReportCompletion = LoggerMessage.Define(
+        LogLevel.Warning, new EventId(6102, "ImpersonationRevocationCompleted"),
+        "Impersonation grant revocation request completed.");
+
     public async ValueTask<ImpersonationGrantDto> Handle(
-        RevokeImpersonationGrantCommand request,
-        CancellationToken cancellationToken)
+        RevokeImpersonationGrantCommand request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-
+        cancellationToken.ThrowIfCancellationRequested();
         if (!currentUser.IsAuthenticated())
         {
             throw new UnauthorizedException();
         }
 
-        var callerUserId = currentUser.GetUserId().ToString();
-        var callerTenantId = currentUser.GetTenant()
-            ?? throw new UnauthorizedException("missing tenant context").Localized("Error.InvalidTenant");
-        var isRoot = string.Equals(callerTenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
-
-        // Enforce visibility before revoking: tenant admins may only revoke grants in their own
-        // tenant. Cross-tenant grants return 404 (not 403) so existence isn't confirmed out of scope.
-        var grant = await grantService.GetByIdAsync(request.GrantId, cancellationToken).ConfigureAwait(false)
-            ?? throw new NotFoundException("impersonation grant not found")
-                .Localized<IdentityResources>("Identity.ImpersonationGrantNotFound");
-
-        var withinTenant = string.Equals(grant.ImpersonatedTenantId, callerTenantId, StringComparison.Ordinal)
-            || string.Equals(grant.ActorTenantId, callerTenantId, StringComparison.Ordinal);
-
-        if (!isRoot && !withinTenant)
+        var home = currentUser.GetTenant();
+        if (string.IsNullOrWhiteSpace(home))
         {
-            throw new NotFoundException("impersonation grant not found")
+            throw new UnauthorizedException("Missing tenant context.").Localized("Error.InvalidTenant");
+        }
+
+        Guid caller;
+        try
+        {
+            caller = currentUser.GetUserId();
+        }
+        catch (FormatException)
+        {
+            throw new UnauthorizedException();
+        }
+
+        if (caller == Guid.Empty)
+        {
+            throw new UnauthorizedException();
+        }
+
+        var grant = await grantService.GetByIdAsync(request.GrantId, cancellationToken).ConfigureAwait(false);
+        if (grant is null || grant.Id != request.GrantId ||
+            (home != MultitenancyConstants.Root.Id &&
+             home != grant.ActorTenantId &&
+             home != grant.ImpersonatedTenantId))
+        {
+            throw new NotFoundException("Impersonation grant not found.")
                 .Localized<IdentityResources>("Identity.ImpersonationGrantNotFound");
         }
 
-        var updated = await grantService.RevokeAsync(
-            id: request.GrantId,
-            revokedByUserId: callerUserId,
-            revokedByUserName: currentUser.Name,
-            reason: request.Reason,
-            ct: cancellationToken).ConfigureAwait(false);
+        if (request.Reason is { Length: > 500 })
+        {
+            throw new CustomException("Error.BadRequest", errors: null, statusCode: HttpStatusCode.BadRequest)
+                .Localized("Validation.ReasonMaxLength");
+        }
 
-        // Surface revoke as a first-class security event, queryable alongside Start/End entries.
-        // The audit Reason is the revocation reason, not the original impersonation reason.
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await grantService.RevokeAsync(
+            grant.Id, caller.ToString("D"), currentUser.Name, request.Reason, cancellationToken).ConfigureAwait(false);
+
+        // Record the original parties in the protected audit even on an idempotent repeat.
         await securityAudit.ImpersonationEndedAsync(
-            actorUserId: grant.ActorUserId,
-            actorTenantId: grant.ActorTenantId,
-            targetUserId: grant.ImpersonatedUserId,
-            targetTenantId: grant.ImpersonatedTenantId,
-            clientId: requestContext.ClientId ?? "unknown",
-            ct: cancellationToken).ConfigureAwait(false);
+            grant.ActorUserId, grant.ActorTenantId, grant.ImpersonatedUserId, grant.ImpersonatedTenantId,
+            requestContext.ClientId ?? "unknown", cancellationToken).ConfigureAwait(false);
 
-        logger.LogWarning(
-            "Impersonation grant revoked: grantId={GrantId} jti={Jti} revokedBy={RevokedBy} reason={Reason}",
-            updated.Id, updated.Jti, callerUserId, request.Reason ?? "<none>");
-
-        return updated;
+        ReportCompletion(logger, null);
+        return result;
     }
 }

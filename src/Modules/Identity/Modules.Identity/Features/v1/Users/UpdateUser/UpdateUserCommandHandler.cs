@@ -4,30 +4,19 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Users.UpdateUser;
 
-public sealed class UpdateUserCommandHandler : ICommandHandler<UpdateUserCommand, Unit>
+public sealed class UpdateUserCommandHandler(IUserService userService)
+    : ICommandHandler<UpdateUserCommand, Unit>
 {
-    private readonly IUserService _userService;
-
-    public UpdateUserCommandHandler(IUserService userService)
-    {
-        _userService = userService;
-    }
-
     public async ValueTask<Unit> Handle(UpdateUserCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        await _userService.UpdateAsync(
-            command.Id,
-            command.FirstName ?? string.Empty,
-            command.LastName ?? string.Empty,
-            command.PhoneNumber ?? string.Empty,
-            command.Image!,
-            command.DeleteCurrentImage,
-            command.Locale,
-            command.ExpectedConcurrencyStamps,
-            cancellationToken).ConfigureAwait(false);
-
-        return Unit.Value;
+        // UpdateAsync predates the nullable upload field. Null preserves the no-upload operation.
+        await userService.UpdateAsync(
+            command.Id, command.FirstName ?? string.Empty, command.LastName ?? string.Empty,
+            command.PhoneNumber ?? string.Empty, command.Image!, command.DeleteCurrentImage,
+            command.Locale, command.ExpectedConcurrencyStamps, cancellationToken).ConfigureAwait(false);
+        return default;
     }
 }

@@ -1,5 +1,6 @@
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Modules.Identity.Contracts.Authorization;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Groups.AddUsersToGroup;
 using GhaylStack.Modules.Identity.Data;
@@ -10,71 +11,53 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Groups.AddUsersToGroup;
 
-public sealed class AddUsersToGroupCommandHandler : ICommandHandler<AddUsersToGroupCommand, AddUsersToGroupResponse>
+public sealed class AddUsersToGroupCommandHandler(
+    IdentityDbContext dbContext, ICurrentUser currentUser, IUserPermissionService userPermissionService)
+    : ICommandHandler<AddUsersToGroupCommand, AddUsersToGroupResponse>
 {
-    private readonly IdentityDbContext _dbContext;
-    private readonly ICurrentUser _currentUser;
-    private readonly IUserPermissionService _userPermissionService;
-
-    public AddUsersToGroupCommandHandler(IdentityDbContext dbContext, ICurrentUser currentUser, IUserPermissionService userPermissionService)
-    {
-        _dbContext = dbContext;
-        _currentUser = currentUser;
-        _userPermissionService = userPermissionService;
-    }
-
-    public async ValueTask<AddUsersToGroupResponse> Handle(AddUsersToGroupCommand command, CancellationToken cancellationToken)
+    public async ValueTask<AddUsersToGroupResponse> Handle(
+        AddUsersToGroupCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        // Validate group exists
-        var groupExists = await _dbContext.Groups
-            .AnyAsync(g => g.Id == command.GroupId, cancellationToken);
-
-        if (!groupExists)
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(command.UserIds);
+        var requested = command.UserIds.Distinct(StringComparer.Ordinal).ToArray();
+        var change = await GroupWrite.SaveAsync(dbContext, async token =>
         {
-            throw new NotFoundException($"Group with ID '{command.GroupId}' not found.")
-                .Localized<IdentityResources>("Identity.GroupNotFound", command.GroupId);
-        }
+            var actor = await GroupWrite.AuthorizedActorAsync(
+                dbContext, currentUser, userPermissionService, IdentityPermissions.Groups.ManageMembers, token)
+                .ConfigureAwait(false);
+            if (!await GroupViews.Visible(dbContext).AnyAsync(g => g.Id == command.GroupId, token).ConfigureAwait(false))
+            {
+                throw GroupViews.Missing(command.GroupId);
+            }
 
-        // Validate user IDs exist
-        var existingUserIds = await _dbContext.Users
-            .Where(u => command.UserIds.Contains(u.Id))
-            .Select(u => u.Id)
-            .ToListAsync(cancellationToken);
+            var users = await dbContext.Users.Where(user => requested.Contains(user.Id))
+                .Select(user => user.Id).ToListAsync(token).ConfigureAwait(false);
+            var missing = requested.Except(users, StringComparer.Ordinal).ToArray();
+            if (missing.Length > 0)
+            {
+                throw new NotFoundException("One or more users were not found.")
+                    .Localized<IdentityResources>("Identity.UsersNotFound", string.Join(", ", missing));
+            }
 
-        var invalidUserIds = command.UserIds.Except(existingUserIds).ToList();
-        if (invalidUserIds.Count > 0)
-        {
-            throw new NotFoundException($"Users not found: {string.Join(", ", invalidUserIds)}")
-                .Localized<IdentityResources>("Identity.UsersNotFound", string.Join(", ", invalidUserIds));
-        }
+            var members = await dbContext.UserGroups
+                .Where(link => link.GroupId == command.GroupId && requested.Contains(link.UserId))
+                .OrderBy(link => link.UserId)
+                .Select(link => link.UserId)
+                .ToListAsync(token).ConfigureAwait(false);
 
-        // Get existing memberships
-        var existingMemberships = await _dbContext.UserGroups
-            .Where(ug => ug.GroupId == command.GroupId && command.UserIds.Contains(ug.UserId))
-            .Select(ug => ug.UserId)
-            .ToListAsync(cancellationToken);
+            var added = requested.Except(members, StringComparer.Ordinal).ToArray();
+            foreach (var id in added)
+            {
+                token.ThrowIfCancellationRequested();
+                dbContext.UserGroups.Add(UserGroup.Create(id, command.GroupId, actor));
+            }
 
-        var alreadyMemberUserIds = existingMemberships.ToList();
-        var usersToAdd = command.UserIds.Except(existingMemberships).ToList();
+            return (Added: added, Existing: members);
+        }, cancellationToken).ConfigureAwait(false);
 
-        // Add new memberships
-        var currentUserId = _currentUser.GetUserId().ToString();
-        foreach (var userId in usersToAdd)
-        {
-            _dbContext.UserGroups.Add(UserGroup.Create(userId, command.GroupId, currentUserId));
-        }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // Joining a group can grant new roles (via GroupRoles) feeding JWT claims; invalidate
-        // each newly-added user's cached permission set so their next request reflects it.
-        foreach (var userId in usersToAdd)
-        {
-            await _userPermissionService.InvalidatePermissionCacheAsync(userId, cancellationToken).ConfigureAwait(false);
-        }
-
-        return new AddUsersToGroupResponse(usersToAdd.Count, alreadyMemberUserIds);
+        await GroupWrite.InvalidateAsync(userPermissionService, change.Added).ConfigureAwait(false);
+        return new AddUsersToGroupResponse(change.Added.Length, change.Existing);
     }
 }

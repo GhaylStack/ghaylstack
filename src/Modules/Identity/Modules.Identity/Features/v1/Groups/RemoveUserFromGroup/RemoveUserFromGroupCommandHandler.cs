@@ -8,46 +8,39 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Groups.RemoveUserFromGroup;
 
-public sealed class RemoveUserFromGroupCommandHandler : ICommandHandler<RemoveUserFromGroupCommand, Unit>
+public sealed class RemoveUserFromGroupCommandHandler(
+    IdentityDbContext dbContext, IUserPermissionService userPermissionService)
+    : ICommandHandler<RemoveUserFromGroupCommand, Unit>
 {
-    private readonly IdentityDbContext _dbContext;
-    private readonly IUserPermissionService _userPermissionService;
-
-    public RemoveUserFromGroupCommandHandler(IdentityDbContext dbContext, IUserPermissionService userPermissionService)
-    {
-        _dbContext = dbContext;
-        _userPermissionService = userPermissionService;
-    }
-
     public async ValueTask<Unit> Handle(RemoveUserFromGroupCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        var membership = await _dbContext.UserGroups
-            .Include(ug => ug.Group)
-            .FirstOrDefaultAsync(ug => ug.GroupId == command.GroupId && ug.UserId == command.UserId, cancellationToken);
-
-        if (membership is null)
+        var removed = await GroupWrite.SaveAsync(dbContext, async token =>
         {
-            throw new NotFoundException($"User '{command.UserId}' is not a member of group '{command.GroupId}'.")
-                .Localized<IdentityResources>("Identity.UserNotMemberOfGroup", command.UserId, command.GroupId);
-        }
+            var target = await (
+                from link in dbContext.UserGroups
+                join active in GroupViews.Visible(dbContext) on link.GroupId equals active.Id
+                where link.GroupId == command.GroupId && link.UserId == command.UserId
+                select new { Link = link, active.IsDefault })
+                .AsTracking().SingleOrDefaultAsync(token).ConfigureAwait(false);
 
-        // Default groups (e.g. seeded "All Users") require every tenant user to be a member, so
-        // removing one breaks that invariant and leaves later registrants in a half-populated group.
-        if (membership.Group is not null && membership.Group.IsDefault)
-        {
-            throw new ForbiddenException("Users cannot be removed from a default group.")
-                .Localized<IdentityResources>("Identity.CannotRemoveFromDefaultGroup");
-        }
+            if (target is null)
+            {
+                throw new NotFoundException("User is not a member of this group.")
+                    .Localized<IdentityResources>("Identity.UserNotMemberOfGroup", command.UserId, command.GroupId);
+            }
 
-        _dbContext.UserGroups.Remove(membership);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+            if (target.IsDefault)
+            {
+                throw new ForbiddenException("Membership in a default group is required.")
+                    .Localized<IdentityResources>("Identity.CannotRemoveFromDefaultGroup");
+            }
 
-        // Leaving a group may revoke roles the user only held through this group —
-        // invalidate so the cached permission set is rebuilt on next request.
-        await _userPermissionService.InvalidatePermissionCacheAsync(command.UserId, cancellationToken).ConfigureAwait(false);
+            dbContext.UserGroups.Remove(target.Link);
+            return target.Link.UserId;
+        }, cancellationToken).ConfigureAwait(false);
 
-        return Unit.Value;
+        await GroupWrite.InvalidateAsync(userPermissionService, [removed]).ConfigureAwait(false);
+        return default;
     }
 }

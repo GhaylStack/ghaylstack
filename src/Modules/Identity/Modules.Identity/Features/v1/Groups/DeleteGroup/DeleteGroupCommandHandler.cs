@@ -1,5 +1,6 @@
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Modules.Identity.Contracts.Authorization;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Groups.DeleteGroup;
 using GhaylStack.Modules.Identity.Data;
@@ -9,53 +10,38 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Groups.DeleteGroup;
 
-public sealed class DeleteGroupCommandHandler : ICommandHandler<DeleteGroupCommand, Unit>
+public sealed class DeleteGroupCommandHandler(
+    IdentityDbContext dbContext, ICurrentUser currentUser, IUserPermissionService userPermissionService)
+    : ICommandHandler<DeleteGroupCommand, Unit>
 {
-    private readonly IdentityDbContext _dbContext;
-    private readonly ICurrentUser _currentUser;
-    private readonly IUserPermissionService _userPermissionService;
-
-    public DeleteGroupCommandHandler(IdentityDbContext dbContext, ICurrentUser currentUser, IUserPermissionService userPermissionService)
-    {
-        _dbContext = dbContext;
-        _currentUser = currentUser;
-        _userPermissionService = userPermissionService;
-    }
-
     public async ValueTask<Unit> Handle(DeleteGroupCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        var group = await _dbContext.Groups
-            .FirstOrDefaultAsync(g => g.Id == command.Id, cancellationToken)
-            ?? throw new NotFoundException($"Group with ID '{command.Id}' not found.")
-                .Localized<IdentityResources>("Identity.GroupNotFound", command.Id);
-
-        if (group.IsSystemGroup)
+        var users = await GroupWrite.SaveAsync(dbContext, async token =>
         {
-            throw new ForbiddenException("System groups cannot be deleted.")
-                .Localized<IdentityResources>("Identity.SystemGroupsCannotBeDeleted");
-        }
+            var actor = await GroupWrite.AuthorizedActorAsync(
+                dbContext, currentUser, userPermissionService, IdentityPermissions.Groups.Delete, token)
+                .ConfigureAwait(false);
 
-        // Snapshot members before delete; soft-delete flips IsDeleted but membership rows
-        // persist, so capture first for clarity.
-        var memberIds = await _dbContext.UserGroups
-            .Where(ug => ug.GroupId == command.Id)
-            .Select(ug => ug.UserId)
-            .ToListAsync(cancellationToken);
+            // Read the protection flag from the current row even when the entity was tracked earlier.
+            var target = await dbContext.Groups.AsTracking()
+                .Where(group => group.Id == command.Id && !group.IsDeleted)
+                .Select(group => new { Entity = group, group.IsSystemGroup })
+                .SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw GroupViews.Missing(command.Id);
+            if (target.IsSystemGroup)
+            {
+                throw new ForbiddenException("System groups cannot be deleted.")
+                    .Localized<IdentityResources>("Identity.SystemGroupsCannotBeDeleted");
+            }
 
-        // Soft delete via domain method
-        group.Delete(_currentUser.GetUserId().ToString());
+            var members = await dbContext.UserGroups.Where(link => link.GroupId == command.Id)
+                .OrderBy(link => link.UserId).Select(link => link.UserId)
+                .ToListAsync(token).ConfigureAwait(false);
+            target.Entity.Delete(actor);
+            return members;
+        }, cancellationToken).ConfigureAwait(false);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // A deleted group can no longer contribute its roles to members' effective
-        // permission sets — flush each member's cached entry.
-        foreach (var userId in memberIds)
-        {
-            await _userPermissionService.InvalidatePermissionCacheAsync(userId, cancellationToken).ConfigureAwait(false);
-        }
-
-        return Unit.Value;
+        await GroupWrite.InvalidateAsync(userPermissionService, users).ConfigureAwait(false);
+        return default;
     }
 }

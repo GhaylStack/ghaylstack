@@ -1,30 +1,27 @@
-using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
+using GhaylStack.Modules.Identity.Features.v1;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
-using GhaylStack.Framework.Shared.Constants;
-using System.Security.Claims;
 using UAParser;
 
 namespace GhaylStack.Modules.Identity.Services;
 
 public sealed class SessionService : ISessionService
 {
+    private static readonly Lazy<Parser> Agents = new(() => Parser.GetDefault());
+    private readonly SessionWriteScope _scope;
     private readonly IdentityDbContext _db;
-    private readonly ICurrentUser _currentUser;
-    private readonly IMultiTenantContextAccessor<AppTenantInfo> _multiTenantContextAccessor;
-    private readonly ILogger<SessionService> _logger;
-    private readonly TimeProvider _timeProvider;
-    private readonly Parser _uaParser;
+    private readonly ICurrentUser _current;
+    private readonly TimeProvider _time;
 
     public SessionService(
         IdentityDbContext db,
@@ -33,536 +30,485 @@ public sealed class SessionService : ISessionService
         ILogger<SessionService> logger,
         TimeProvider timeProvider)
     {
+        ArgumentNullException.ThrowIfNull(logger);
+        _scope = new SessionWriteScope(db, multiTenantContextAccessor);
         _db = db;
-        _currentUser = currentUser;
-        _multiTenantContextAccessor = multiTenantContextAccessor;
-        _logger = logger;
-        _timeProvider = timeProvider;
-        _uaParser = Parser.GetDefault();
+        _current = currentUser;
+        _time = timeProvider;
     }
 
-    private void EnsureValidTenant()
-    {
-        if (string.IsNullOrWhiteSpace(_multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id))
-        {
-            throw new UnauthorizedException("Invalid tenant").Localized("Error.InvalidTenant");
-        }
-    }
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
-    public Task<UserSessionDto> CreateSessionAsync(
-        string userId,
-        string refreshTokenHash,
-        string ipAddress,
-        string userAgent,
-        DateTime expiresAt,
-        CancellationToken cancellationToken = default) =>
+    public Task<UserSessionDto> CreateSessionAsync(string userId, string refreshTokenHash, string ipAddress,
+        string userAgent, DateTime expiresAt, CancellationToken cancellationToken = default) =>
         CreateSessionAsync(Guid.NewGuid(), userId, refreshTokenHash, ipAddress, userAgent, expiresAt, cancellationToken);
 
-    public async Task<UserSessionDto> CreateSessionAsync(
-        Guid sessionId,
-        string userId,
-        string refreshTokenHash,
-        string ipAddress,
-        string userAgent,
-        DateTime expiresAt,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var clientInfo = _uaParser.Parse(userAgent);
-
-        var session = UserSession.Create(
-            userId: userId,
-            refreshTokenHash: refreshTokenHash,
-            ipAddress: ipAddress,
-            userAgent: userAgent,
-            expiresAt: expiresAt,
-            deviceType: DeviceTypeClassifier.Classify(clientInfo.Device.Family),
-            browser: clientInfo.UA.Family,
-            browserVersion: clientInfo.UA.Major,
-            operatingSystem: clientInfo.OS.Family,
-            osVersion: clientInfo.OS.Major,
-            sessionId: sessionId);
-
-        _db.UserSessions.Add(session);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
+    public Task<UserSessionDto> CreateSessionAsync(Guid sessionId, string userId, string refreshTokenHash,
+        string ipAddress, string userAgent, DateTime expiresAt, CancellationToken cancellationToken = default) =>
+        _scope.WriteAsync(async (write, ct) =>
         {
-            _logger.LogInformation("Created session {SessionId} for user {UserId}", session.Id, userId);
+            var session = NewSession(sessionId, userId, refreshTokenHash, ipAddress, userAgent, expiresAt);
+            write.Add(session);
+            await write.SaveAsync(ct).ConfigureAwait(false);
+            return Devices(new[] { session }.AsQueryable(), Now, sessionId).Single();
+        }, cancellationToken);
+
+    private static UserSession NewSession(Guid id, string userId, string hash, string ip, string agent, DateTime expiry)
+    {
+        var info = Agents.Value.Parse(agent);
+        return UserSession.Create(userId, hash, ip, agent, expiry, DeviceTypeClassifier.Classify(info.Device.Family),
+            info.UA.Family, info.UA.Major, info.OS.Family, info.OS.Major, id);
+    }
+
+    // This projection deliberately excludes raw user agents and both token representations.
+    private static IQueryable<UserSessionDto> Devices(
+        IQueryable<UserSession> rows, DateTime now, Guid? current, IQueryable<GhaylUser>? accounts = null)
+    {
+        var devices = rows.Select(s => new { Session = s, Name = (string?)null, Email = (string?)null });
+        if (accounts is not null)
+        {
+            devices = from s in rows
+                      join account in accounts on s.UserId equals account.Id into users
+                      from user in users.DefaultIfEmpty()
+                      select new
+                      {
+                          Session = s,
+                          Name = user == null ? null : user.UserName,
+                          Email = user == null ? null : user.Email
+                      };
         }
 
-        return MapToDto(session, isCurrentSession: true);
+        return devices.Select(d => new UserSessionDto
+        {
+            Id = d.Session.Id,
+            UserId = d.Session.UserId,
+            UserName = d.Name,
+            UserEmail = d.Email,
+            IpAddress = d.Session.IpAddress,
+            DeviceType = d.Session.DeviceType,
+            Browser = d.Session.Browser,
+            BrowserVersion = d.Session.BrowserVersion,
+            OperatingSystem = d.Session.OperatingSystem,
+            OsVersion = d.Session.OsVersion,
+            CreatedAt = d.Session.CreatedAt,
+            LastActivityAt = d.Session.LastActivityAt,
+            ExpiresAt = d.Session.ExpiresAt,
+            IsActive = !d.Session.IsRevoked && d.Session.ExpiresAt > now,
+            IsCurrentSession = d.Session.Id == current
+        });
+    }
+
+    private IQueryable<UserSessionDto> Directory(string tenant, bool includeInactive)
+    {
+        var now = Now;
+        var rows = _scope.Sessions(tenant).AsNoTracking();
+        if (!includeInactive)
+        {
+            rows = rows.Where(s => !s.IsRevoked && s.ExpiresAt > now);
+        }
+
+        return Devices(rows, now, null, _scope.Accounts(tenant).AsNoTracking());
+    }
+
+    private static IOrderedQueryable<UserSessionDto> Recent(IQueryable<UserSessionDto> rows) =>
+        rows.OrderByDescending(s => s.LastActivityAt).ThenBy(s => s.Id);
+
+    public async Task<List<UserSessionDto>> GetUserSessionsAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var tenant = _scope.RequireTenant(cancellationToken);
+        var owner = Self(tenant, userId, SessionAction.View);
+        var ids = (_current.GetUserClaims() ?? [])
+            .Where(c => string.Equals(c.Type, ClaimConstants.SessionId, StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Value).Take(2).ToArray();
+        Guid? current = ids.Length == 1 && Guid.TryParse(ids[0], out var value) && value != Guid.Empty ? value : null;
+        var now = Now;
+        var sessions = _scope.Sessions(tenant).AsNoTracking()
+            .Where(s => s.UserId == owner && !s.IsRevoked && s.ExpiresAt > now);
+        var result = await Recent(Devices(sessions, now, current)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        _scope.RequireTenant(cancellationToken, tenant);
+        return result;
+    }
+
+    public async Task<List<UserSessionDto>> GetUserSessionsForAdminAsync(
+        string userId, CancellationToken cancellationToken = default)
+    {
+        var tenant = _scope.RequireTenant(cancellationToken);
+        var result = await Recent(Directory(tenant, false).Where(s => s.UserId == userId))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        _scope.RequireTenant(cancellationToken, tenant);
+        return result;
+    }
+
+    public async Task<(List<UserSessionDto> Items, long TotalCount)> GetTenantSessionsAsync(
+        bool includeInactive, string? search, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        var tenant = _scope.RequireTenant(cancellationToken);
+        var rows = Directory(tenant, includeInactive);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = "%" + search.Trim() + "%";
+            if (_db.Database.IsNpgsql())
+            {
+                rows = rows.Where(s =>
+                    EF.Functions.ILike(s.UserName!, pattern) || EF.Functions.ILike(s.UserEmail!, pattern) ||
+                    EF.Functions.ILike(s.IpAddress!, pattern));
+            }
+            else
+            {
+                var lower = pattern.ToLowerInvariant();
+                rows = rows.Where(s =>
+                    EF.Functions.Like((s.UserName ?? "").ToLower(), lower) ||
+                    EF.Functions.Like((s.UserEmail ?? "").ToLower(), lower) ||
+                    EF.Functions.Like((s.IpAddress ?? "").ToLower(), lower));
+            }
+        }
+
+        var total = await rows.LongCountAsync(cancellationToken).ConfigureAwait(false);
+        _scope.RequireTenant(cancellationToken, tenant);
+        var page = await Recent(rows).Skip(Math.Max(0, skip)).Take(take is >= 1 and <= 200 ? take : 50)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        _scope.RequireTenant(cancellationToken, tenant);
+        return (page, total);
+    }
+
+    public async Task<UserSessionDto?> GetSessionAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        var tenant = _scope.RequireTenant(cancellationToken);
+        var result = await Directory(tenant, true).SingleOrDefaultAsync(s => s.Id == sessionId, cancellationToken)
+            .ConfigureAwait(false);
+        _scope.RequireTenant(cancellationToken, tenant);
+        return result;
+    }
+
+    private enum SessionAction { View, Revoke, RevokeAll }
+
+    private static LocalizedUnauthorizedAccessException AccessDenied(SessionAction action) => action switch
+    {
+        SessionAction.View => new("Cannot view sessions for another user")
+        {
+            MessageKey = "Identity.CannotViewOthersSessions",
+            ResourceSource = typeof(IdentityResources)
+        },
+        SessionAction.Revoke => new("Cannot revoke session for another user")
+        {
+            MessageKey = "Identity.CannotRevokeOthersSession",
+            ResourceSource = typeof(IdentityResources)
+        },
+        SessionAction.RevokeAll => new("Cannot revoke sessions for another user")
+        {
+            MessageKey = "Identity.CannotRevokeOthersSessions",
+            ResourceSource = typeof(IdentityResources)
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(action))
+    };
+
+    private string Self(string tenant, string subject, SessionAction action, string? revokedBy = null)
+    {
+        var actor = AuthenticatedAccount.RequireId(_current);
+        if (_current.GetTenant() != tenant)
+        {
+            throw SessionWriteScope.InvalidTenant();
+        }
+
+        if (!string.Equals(actor, subject, StringComparison.OrdinalIgnoreCase) ||
+            (revokedBy is not null && !string.Equals(actor, revokedBy, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw AccessDenied(action);
+        }
+
+        return actor;
+    }
+
+    public Task<bool> RevokeSessionAsync(Guid sessionId, string revokedBy, string? reason = null,
+        CancellationToken cancellationToken = default) =>
+        RevokeOneAsync(sessionId, revokedBy, reason ?? "User requested", true, null, null, cancellationToken);
+
+    public Task<bool> RevokeSessionForAdminAsync(Guid sessionId, string revokedBy, string? reason = null,
+        CancellationToken cancellationToken = default) =>
+        RevokeOneAsync(sessionId, revokedBy, reason ?? "Admin requested", false, null, null, cancellationToken);
+
+    internal Task<bool> RevokeOwnedSessionAsync(Guid sessionId, string owner, string actor,
+        string tenant, string reason, CancellationToken ct) =>
+        RevokeOneAsync(sessionId, actor, reason, false, owner, tenant, ct);
+
+    private Task<bool> RevokeOneAsync(Guid id, string actor, string reason, bool personal,
+        string? expectedOwner, string? expectedTenant, CancellationToken cancellationToken) =>
+        _scope.WriteAsync(async (write, ct) =>
+        {
+            var session = (await write.LockAsync([id], ct).ConfigureAwait(false)).SingleOrDefault();
+            if (session is null || session.IsRevoked)
+            {
+                return false;
+            }
+
+            if (personal)
+            {
+                Self(write.Tenant, session.UserId, SessionAction.Revoke, actor);
+            }
+
+            if (expectedOwner is not null &&
+                (expectedOwner != session.UserId || write.Tenant != expectedTenant ||
+                 actor != AuthenticatedAccount.RequireId(_current) || expectedTenant != _current.GetTenant()))
+            {
+                return false;
+            }
+
+            session.Revoke(actor, reason, write.Tenant);
+            await write.SaveAsync(ct).ConfigureAwait(false);
+            return true;
+        }, cancellationToken);
+
+    public Task<int> RevokeAllSessionsAsync(string userId, string revokedBy, Guid? exceptSessionId = null,
+        string? reason = null, CancellationToken cancellationToken = default) =>
+        RevokeManyAsync(userId, revokedBy, exceptSessionId,
+            reason ?? "User requested logout from all devices", true, cancellationToken);
+
+    public Task<int> RevokeAllSessionsForAdminAsync(string userId, string revokedBy, string? reason = null,
+        CancellationToken cancellationToken = default) =>
+        RevokeManyAsync(userId, revokedBy, null, reason ?? "Admin requested", false, cancellationToken);
+
+    private Task<int> RevokeManyAsync(string userId, string actor, Guid? except, string reason,
+        bool personal, CancellationToken cancellationToken) =>
+        _scope.WriteAsync(async (write, ct) =>
+        {
+            var owner = personal ? Self(write.Tenant, userId, SessionAction.RevokeAll, actor) : userId;
+
+            var ids = await write.Sessions.Where(s => s.UserId == owner && !s.IsRevoked && s.Id != except)
+                .Select(s => s.Id).ToArrayAsync(ct).ConfigureAwait(false);
+            var locked = await write.LockAsync(ids, ct).ConfigureAwait(false);
+            var count = 0;
+            foreach (var session in locked)
+            {
+                if (session.UserId == owner && !session.IsRevoked && session.Id != except)
+                {
+                    session.Revoke(actor, reason, write.Tenant);
+                    count++;
+                }
+            }
+
+            if (count > 0)
+            {
+                await write.SaveAsync(ct).ConfigureAwait(false);
+            }
+
+            return count;
+        }, cancellationToken);
+
+    private sealed record Match(Guid Id, string Owner, bool Revoked, DateTime Expiry);
+
+    private async Task<List<Match>> MatchesAsync(string fingerprint, CancellationToken ct)
+    {
+        var tenant = _scope.RequireTenant(ct);
+        var matches = await _scope.Sessions(tenant).AsNoTracking().Where(s => s.RefreshTokenHash == fingerprint)
+            .Select(s => new Match(s.Id, s.UserId, s.IsRevoked, s.ExpiresAt))
+            .Take(2).ToListAsync(ct).ConfigureAwait(false);
+        _scope.RequireTenant(ct, tenant);
+        return matches;
+    }
+
+    public async Task<bool> ValidateSessionAsync(string refreshTokenHash, CancellationToken cancellationToken = default)
+    {
+        var matches = await MatchesAsync(refreshTokenHash, cancellationToken).ConfigureAwait(false);
+        return matches is [] || (matches is [{ Revoked: false } session] && session.Expiry > Now);
+    }
+
+    public async Task<Guid?> GetSessionIdByRefreshTokenAsync(
+        string refreshTokenHash, CancellationToken cancellationToken = default)
+    {
+        var matches = await MatchesAsync(refreshTokenHash, cancellationToken).ConfigureAwait(false);
+        return matches is [{ Revoked: false } session] ? session.Id : null;
     }
 
     public async Task<(bool Valid, Guid? SessionId)> ResolveRotationAsync(
         string userId, string fingerprint, CancellationToken ct)
     {
-        EnsureValidTenant();
-        var row = await _db.UserSessions.AsNoTracking()
-            .Where(s => s.RefreshTokenHash == fingerprint)
-            .Select(s => new { s.Id, s.UserId, s.IsRevoked, s.ExpiresAt })
-            .SingleOrDefaultAsync(ct);
-
-        // Only a validated, pre-tracking refresh credential can be upgraded without a row.
-        if (row is null) return (true, null);
-        return (row.UserId == userId && !row.IsRevoked && row.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime, row.Id);
+        var matches = await MatchesAsync(fingerprint, ct).ConfigureAwait(false);
+        return matches switch
+        {
+            [] => (true, null),
+            [var match] => (!match.Revoked && match.Expiry > Now && match.Owner == userId, match.Id),
+            _ => (false, null)
+        };
     }
 
-    public async Task RotateAsync(string userId, string oldToken, TokenResponse replacement, Guid sessionId,
-        bool upgradeLegacy, string ipAddress, string userAgent, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(replacement);
-        EnsureValidTenant();
-        var oldHash = IdentityService.HashToken(oldToken);
-        var nextHash = IdentityService.HashToken(replacement.RefreshToken);
-        var oldFingerprint = BoundSession.Fingerprint(oldToken);
-        var nextFingerprint = BoundSession.Fingerprint(replacement.RefreshToken);
-        var expires = replacement.RefreshTokenExpiresAt;
+    public Task UpdateSessionActivityAsync(string refreshTokenHash, CancellationToken cancellationToken = default) =>
+        UpdateMatchAsync(refreshTokenHash, static row => row.UpdateActivity(), cancellationToken);
 
-        // Consume the full credential exactly once. A concurrent rotation must not turn
-        // the now-missing old fingerprint into a second, apparently legacy session.
-        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    public Task UpdateSessionRefreshTokenAsync(string oldRefreshTokenHash, string newRefreshTokenHash,
+        DateTime newExpiresAt, CancellationToken cancellationToken = default) =>
+        UpdateMatchAsync(oldRefreshTokenHash, row => row.UpdateRefreshToken(newRefreshTokenHash, newExpiresAt), cancellationToken);
+
+    private Task<bool> UpdateMatchAsync(string fingerprint, Action<UserSession> update, CancellationToken cancellationToken) =>
+        _scope.WriteAsync(async (write, ct) =>
         {
-            await using var tx = await _db.Database.BeginTransactionAsync(ct);
-            var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var consumed = await _db.Users
-                .Where(u => u.Id == userId && u.RefreshToken == oldHash && u.RefreshTokenExpiryTime > now)
-                .ExecuteUpdateAsync(set => set.SetProperty(u => u.RefreshToken, nextHash)
-                    .SetProperty(u => u.RefreshTokenExpiryTime, expires), ct);
-            if (consumed != 1) throw InvalidSession();
-
-            if (upgradeLegacy)
+            var ids = await write.Sessions.Where(s => s.RefreshTokenHash == fingerprint)
+                .Select(s => s.Id).Take(2).ToArrayAsync(ct).ConfigureAwait(false);
+            if (ids.Length == 1 && await write.LockAsync(ids, ct).ConfigureAwait(false) is [{ IsRevoked: false } session] &&
+                session.RefreshTokenHash == fingerprint)
             {
-                await CreateSessionAsync(sessionId, userId, nextFingerprint, ipAddress, userAgent, expires, ct);
+                update(session);
+                await write.SaveAsync(ct).ConfigureAwait(false);
+            }
+
+            return true;
+        }, cancellationToken);
+
+    private static CustomException InvalidSession() =>
+        new UnauthorizedException("Session revoked.").Localized<IdentityResources>("Identity.SessionRevoked");
+
+    public Task RotateAsync(string userId, string oldToken, TokenResponse replacement, Guid sessionId,
+        bool upgradeLegacy, string ipAddress, string userAgent, CancellationToken ct) =>
+        _scope.WriteAsync(async (write, token) =>
+        {
+            if (sessionId == Guid.Empty || string.IsNullOrWhiteSpace(oldToken) ||
+                string.IsNullOrWhiteSpace(replacement.RefreshToken) || oldToken == replacement.RefreshToken ||
+                (upgradeLegacy && oldToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
+            {
+                throw InvalidSession();
+            }
+
+            var previous = BoundSession.Fingerprint(oldToken);
+            var next = BoundSession.Fingerprint(replacement.RefreshToken);
+            var locked = await write.LockAsync([sessionId], token).ConfigureAwait(false);
+            var ids = await write.Sessions.Where(s => s.RefreshTokenHash == previous)
+                .Select(s => s.Id).Take(2).ToArrayAsync(token).ConfigureAwait(false);
+            var session = locked.SingleOrDefault();
+            var expires = replacement.RefreshTokenExpiresAt;
+            var now = Now;
+            if (expires <= now || (upgradeLegacy
+                    ? session is not null || ids.Length != 0
+                    : ids.Length != 1 || ids[0] != sessionId || session is null || session.UserId != userId ||
+                      session.IsRevoked || session.ExpiresAt <= now || session.RefreshTokenHash != previous))
+            {
+                throw InvalidSession();
+            }
+
+            // The fingerprint never authenticates a refresh. Compare the complete account
+            // credential in the same database transaction as the device update.
+            var oldHash = IdentityService.HashToken(oldToken);
+            var newHash = IdentityService.HashToken(replacement.RefreshToken);
+            write.RefreshAccount(userId);
+            var account = write.Accounts.Where(u => u.Id == userId && u.RefreshToken == oldHash &&
+                u.RefreshTokenExpiryTime > now);
+            var stamp = Guid.NewGuid().ToString("N");
+            DateTime previousExpiry;
+            if (_db.Database.IsRelational())
+            {
+                previousExpiry = await account.Select(u => (DateTime?)u.RefreshTokenExpiryTime)
+                    .SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw InvalidSession();
+                var changed = await account.Where(u => u.RefreshTokenExpiryTime == previousExpiry)
+                    .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(u => u.RefreshToken, newHash)
+                    .SetProperty(u => u.RefreshTokenExpiryTime, expires)
+                    .SetProperty(u => u.ConcurrencyStamp, stamp), token).ConfigureAwait(false);
+                if (changed != 1)
+                {
+                    throw InvalidSession();
+                }
             }
             else
             {
-                var updated = await _db.UserSessions
-                    .Where(s => s.Id == sessionId && s.UserId == userId && s.RefreshTokenHash == oldFingerprint
-                        && !s.IsRevoked && s.ExpiresAt > now)
-                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.RefreshTokenHash, nextFingerprint)
-                        .SetProperty(s => s.ExpiresAt, expires).SetProperty(s => s.LastActivityAt, now), ct);
-                if (updated != 1) throw InvalidSession();
+                var user = await account.AsTracking().SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw InvalidSession();
+                previousExpiry = user.RefreshTokenExpiryTime;
+                user.RefreshToken = newHash;
+                user.RefreshTokenExpiryTime = expires;
+                user.ConcurrencyStamp = stamp;
             }
 
-            await tx.CommitAsync(ct);
-        });
-    }
-
-    private static CustomException InvalidSession() =>
-        new UnauthorizedException("Session has been revoked.").Localized<IdentityResources>("Identity.SessionRevoked");
-
-    public async Task<List<UserSessionDto>> GetUserSessionsAsync(
-        string userId,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var currentUserId = _currentUser.GetUserId().ToString();
-        if (!string.Equals(userId, currentUserId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new LocalizedUnauthorizedAccessException("Cannot view sessions for another user")
+            // An account lock can take us past the original deadline.
+            var confirmedAt = Now;
+            if (previousExpiry <= confirmedAt || expires <= confirmedAt || session?.ExpiresAt <= confirmedAt)
             {
-                MessageKey = "Identity.CannotViewOthersSessions",
-                ResourceSource = typeof(IdentityResources),
-            };
-        }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var sessions = await _db.UserSessions
-            .AsNoTracking()
-            .Where(s => s.UserId == userId && !s.IsRevoked && s.ExpiresAt > now)
-            .OrderByDescending(s => s.LastActivityAt)
-            .ToListAsync(cancellationToken);
-
-        var binding = _currentUser.GetUserClaims()?.FirstOrDefault(c => c.Type == ClaimConstants.SessionId)?.Value;
-        var identified = Guid.TryParse(binding, out var currentId);
-        return sessions.Select(s => MapToDto(s, isCurrentSession: identified && s.Id == currentId)).ToList();
-    }
-
-    public async Task<List<UserSessionDto>> GetUserSessionsForAdminAsync(
-        string userId,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var sessions = await _db.UserSessions
-            .AsNoTracking()
-            .Include(s => s.User)
-            .Where(s => s.UserId == userId && !s.IsRevoked && s.ExpiresAt > now)
-            .OrderByDescending(s => s.LastActivityAt)
-            .ToListAsync(cancellationToken);
-
-        return sessions.Select(s => MapToDto(s, isCurrentSession: false)).ToList();
-    }
-
-    public async Task<(List<UserSessionDto> Items, long TotalCount)> GetTenantSessionsAsync(
-        bool includeInactive,
-        string? search,
-        int skip,
-        int take,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        // Cap server-side so an over-eager client can't pull a tenant's full
-        // session table in one round-trip.
-        if (take is < 1 or > 200) take = 50;
-        if (skip < 0) skip = 0;
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var q = _db.UserSessions
-            .AsNoTracking()
-            .Include(s => s.User)
-            .AsQueryable();
-
-        if (!includeInactive)
-        {
-            q = q.Where(s => !s.IsRevoked && s.ExpiresAt > now);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            string term = search.Trim();
-            q = q.Where(s =>
-                (s.User != null && s.User.UserName != null && EF.Functions.ILike(s.User.UserName, $"%{term}%"))
-                || (s.User != null && s.User.Email != null && EF.Functions.ILike(s.User.Email, $"%{term}%"))
-                || (s.IpAddress != null && EF.Functions.ILike(s.IpAddress, $"%{term}%")));
-        }
-
-        long total = await q.LongCountAsync(cancellationToken);
-
-        var sessions = await q
-            .OrderByDescending(s => s.LastActivityAt)
-            .Skip(skip)
-            .Take(take)
-            .ToListAsync(cancellationToken);
-
-        return (sessions.Select(s => MapToDto(s, isCurrentSession: false)).ToList(), total);
-    }
-
-    public async Task<UserSessionDto?> GetSessionAsync(
-        Guid sessionId,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var session = await _db.UserSessions
-            .AsNoTracking()
-            .Include(s => s.User)
-            .FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
-
-        return session is null ? null : MapToDto(session, isCurrentSession: false);
-    }
-
-    public async Task<bool> RevokeSessionAsync(
-        Guid sessionId,
-        string revokedBy,
-        string? reason = null,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var session = await _db.UserSessions
-            .FirstOrDefaultAsync(s => s.Id == sessionId && !s.IsRevoked, cancellationToken);
-
-        if (session is null)
-        {
-            return false;
-        }
-
-        var currentUserId = _currentUser.GetUserId().ToString();
-        if (!string.Equals(session.UserId, currentUserId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new LocalizedUnauthorizedAccessException("Cannot revoke session for another user")
-            {
-                MessageKey = "Identity.CannotRevokeOthersSession",
-                ResourceSource = typeof(IdentityResources),
-            };
-        }
-
-        var tenantId = _multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        session.Revoke(revokedBy, reason ?? "User requested", tenantId);
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Session {SessionId} revoked by {RevokedBy}", sessionId, revokedBy);
-        }
-
-        return true;
-    }
-
-    public async Task<int> RevokeAllSessionsAsync(
-        string userId,
-        string revokedBy,
-        Guid? exceptSessionId = null,
-        string? reason = null,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var currentUserId = _currentUser.GetUserId().ToString();
-        if (!string.Equals(userId, currentUserId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new LocalizedUnauthorizedAccessException("Cannot revoke sessions for another user")
-            {
-                MessageKey = "Identity.CannotRevokeOthersSessions",
-                ResourceSource = typeof(IdentityResources),
-            };
-        }
-
-        var query = _db.UserSessions
-            .Where(s => s.UserId == userId && !s.IsRevoked);
-
-        if (exceptSessionId.HasValue)
-        {
-            query = query.Where(s => s.Id != exceptSessionId.Value);
-        }
-
-        var sessions = await query.ToListAsync(cancellationToken);
-
-        var tenantId = _multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        foreach (var session in sessions)
-        {
-            session.Revoke(revokedBy, reason ?? "User requested logout from all devices", tenantId);
-        }
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Revoked {Count} sessions for user {UserId}", sessions.Count, userId);
-        }
-
-        return sessions.Count;
-    }
-
-    public async Task<int> RevokeAllSessionsForAdminAsync(
-        string userId,
-        string revokedBy,
-        string? reason = null,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var sessions = await _db.UserSessions
-            .Where(s => s.UserId == userId && !s.IsRevoked)
-            .ToListAsync(cancellationToken);
-
-        var tenantId = _multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        foreach (var session in sessions)
-        {
-            session.Revoke(revokedBy, reason ?? "Admin requested", tenantId);
-        }
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Admin {AdminId} revoked {Count} sessions for user {UserId}",
-                revokedBy, sessions.Count, userId);
-        }
-
-        return sessions.Count;
-    }
-
-    public async Task<bool> RevokeSessionForAdminAsync(
-        Guid sessionId,
-        string revokedBy,
-        string? reason = null,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var session = await _db.UserSessions
-            .FirstOrDefaultAsync(s => s.Id == sessionId && !s.IsRevoked, cancellationToken);
-
-        if (session is null)
-        {
-            return false;
-        }
-
-        var tenantId = _multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        session.Revoke(revokedBy, reason ?? "Admin requested", tenantId);
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Admin {AdminId} revoked session {SessionId}", revokedBy, sessionId);
-        }
-
-        return true;
-    }
-
-    public async Task UpdateSessionActivityAsync(
-        string refreshTokenHash,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var session = await _db.UserSessions
-            .FirstOrDefaultAsync(s => s.RefreshTokenHash == refreshTokenHash && !s.IsRevoked, cancellationToken);
-
-        if (session is not null)
-        {
-            session.UpdateActivity();
-            await _db.SaveChangesAsync(cancellationToken);
-        }
-    }
-
-    public async Task UpdateSessionRefreshTokenAsync(
-        string oldRefreshTokenHash,
-        string newRefreshTokenHash,
-        DateTime newExpiresAt,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var session = await _db.UserSessions
-            .FirstOrDefaultAsync(s => s.RefreshTokenHash == oldRefreshTokenHash && !s.IsRevoked, cancellationToken);
-
-        if (session is not null)
-        {
-            session.UpdateRefreshToken(newRefreshTokenHash, newExpiresAt);
-            await _db.SaveChangesAsync(cancellationToken);
-
-            if (_logger.IsEnabled(LogLevel.Information))
-            {
-                _logger.LogInformation("Updated session {SessionId} with new refresh token", session.Id);
+                throw InvalidSession();
             }
-        }
-    }
 
-    public async Task<bool> ValidateSessionAsync(
-        string refreshTokenHash,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
+            if (session is null)
+            {
+                write.Add(NewSession(sessionId, userId, next, ipAddress, userAgent, expires));
+            }
+            else
+            {
+                session.UpdateRefreshToken(next, expires);
+                session.UpdateActivity();
+            }
 
-        var session = await _db.UserSessions
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.RefreshTokenHash == refreshTokenHash, cancellationToken);
-
-        if (session is null)
-        {
-            return true; // No session tracking for this token (backwards compatibility)
-        }
-
-        return !session.IsRevoked && session.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime;
-    }
-
-    public async Task<Guid?> GetSessionIdByRefreshTokenAsync(
-        string refreshTokenHash,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var session = await _db.UserSessions
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.RefreshTokenHash == refreshTokenHash && !s.IsRevoked, cancellationToken);
-
-        return session?.Id;
-    }
-
-    public async Task CleanupExpiredSessionsAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var cutoffDate = now.AddDays(-30); // Keep revoked sessions for 30 days for audit
-        var deleted = await _db.UserSessions
-            .Where(s => s.ExpiresAt < now && s.ExpiresAt < cutoffDate)
-            .ExecuteDeleteAsync(cancellationToken);
-
-        if (deleted > 0 && _logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Cleaned up {Count} expired sessions", deleted);
-        }
-    }
-
-    private UserSessionDto MapToDto(UserSession session, bool isCurrentSession)
-    {
-        return new UserSessionDto
-        {
-            Id = session.Id,
-            UserId = session.UserId,
-            UserName = session.User?.UserName,
-            UserEmail = session.User?.Email,
-            IpAddress = session.IpAddress,
-            DeviceType = session.DeviceType,
-            Browser = session.Browser,
-            BrowserVersion = session.BrowserVersion,
-            OperatingSystem = session.OperatingSystem,
-            OsVersion = session.OsVersion,
-            CreatedAt = session.CreatedAt,
-            LastActivityAt = session.LastActivityAt,
-            ExpiresAt = session.ExpiresAt,
-            IsActive = !session.IsRevoked && session.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime,
-            IsCurrentSession = isCurrentSession
-        };
-    }
-}
-// Bearer authentication precedes normal tenant resolution. Select the signed home
-// tenant in a child scope before constructing its DbContext, even for a root actor
-// currently impersonating someone in another tenant.
-internal static class BoundSession
-{
-    internal const string RefreshPrefix = "s1.";
-
-    internal static string Fingerprint(string token) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)).AsSpan(0, 8));
-
-    internal static IEnumerable<Claim> Bind(IEnumerable<Claim> claims, Guid id) =>
-        claims.Where(c => !string.Equals(c.Type, ClaimConstants.SessionId, StringComparison.OrdinalIgnoreCase))
-            .Append(new Claim(ClaimConstants.SessionId, id.ToString("D")));
-
-    internal static async Task<TokenResponse> IssueAsync(IIdentityService identity, ITokenService tokens,
-        ISessionService sessions, string subject, IEnumerable<Claim> claims, string? tenant,
-        string ipAddress, string userAgent, CancellationToken ct)
-    {
-        var id = Guid.NewGuid();
-        var token = await tokens.IssueAsync(subject, Bind(claims, id), tenant, ct);
-        await sessions.CreateSessionAsync(id, subject, Fingerprint(token.RefreshToken), ipAddress, userAgent,
-            token.RefreshTokenExpiresAt, ct);
-        await identity.StoreRefreshTokenAsync(subject, token.RefreshToken, token.RefreshTokenExpiresAt, ct);
-        return token;
-    }
-
-    internal static async Task<T> InTenantAsync<T>(IServiceProvider services, string tenantId,
-        Func<IServiceProvider, Task<T>> action, CancellationToken ct)
-    {
-        await using var scope = services.CreateAsyncScope();
-        var provider = scope.ServiceProvider;
-        var accessor = provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>();
-        var setter = provider.GetRequiredService<IMultiTenantContextSetter>();
-        var previous = accessor.MultiTenantContext;
-        var tenant = await provider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>()
-            .GetAsync(tenantId).WaitAsync(ct);
-        if (tenant is null || !tenant.IsActive || !string.Equals(tenant.Id, tenantId, StringComparison.Ordinal))
-        {
-            throw new UnauthorizedException("Invalid tenant").Localized("Error.InvalidTenant");
-        }
-
-        try
-        {
-            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-            return await action(provider);
-        }
-        finally
-        {
-            setter.MultiTenantContext = previous;
-        }
-    }
-
-    internal static Task<bool> IsActiveAsync(IServiceProvider services, string tenantId, string subject,
-        Guid id, CancellationToken ct) => InTenantAsync(services, tenantId, provider =>
-        {
-            var now = provider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-            return provider.GetRequiredService<IdentityDbContext>().UserSessions.AsNoTracking()
-                .AnyAsync(s => s.Id == id && s.UserId == subject && !s.IsRevoked && s.ExpiresAt > now, ct);
+            await write.SaveAsync(token).ConfigureAwait(false);
+            return true;
         }, ct);
+
+    internal string RequireTenant(string? tenant, CancellationToken ct) => _scope.RequireTenant(ct, tenant);
+
+    internal Task StoreIssuedAsync(IIdentityService identity, string subject, string tenant, Guid id,
+        TokenResponse issued, string ipAddress, string userAgent, CancellationToken cancellationToken) =>
+        _scope.WriteAsync(async (write, ct) =>
+        {
+            _scope.RequireTenant(ct, tenant);
+            var fingerprint = BoundSession.Fingerprint(issued.RefreshToken);
+            var expiry = issued.RefreshTokenExpiresAt;
+            var account = write.Accounts.Where(u => u.Id == subject);
+            var original = await account.AsNoTracking()
+                .Select(u => new { u.RefreshToken, u.RefreshTokenExpiryTime, u.ConcurrencyStamp })
+                .SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            if (original is null || expiry <= Now)
+            {
+                throw InvalidSession();
+            }
+
+            write.RefreshAccount(subject);
+            write.Add(NewSession(id, subject, fingerprint, ipAddress, userAgent, expiry));
+            await write.SaveAsync(ct).ConfigureAwait(false);
+            try
+            {
+                write.Check(ct);
+                await identity.StoreRefreshTokenAsync(subject, issued.RefreshToken, expiry, ct).ConfigureAwait(false);
+                write.Check(ct);
+                var expected = IdentityService.HashToken(issued.RefreshToken);
+                if (!await account.AnyAsync(u => u.RefreshToken == expected && u.RefreshTokenExpiryTime == expiry, ct)
+                    .ConfigureAwait(false))
+                {
+                    throw InvalidSession();
+                }
+            }
+            catch when (!_db.Database.IsRelational())
+            {
+                // InMemory has no rollback. Compensate only the exact writes we just made.
+                write.Detach();
+                var created = await write.Sessions.AsTracking()
+                    .SingleOrDefaultAsync(s => s.Id == id && s.UserId == subject && s.RefreshTokenHash == fingerprint,
+                        CancellationToken.None).ConfigureAwait(false);
+                if (created is not null)
+                {
+                    _db.UserSessions.Remove(created);
+                }
+
+                var user = await account.AsTracking().SingleOrDefaultAsync(CancellationToken.None).ConfigureAwait(false);
+                if (user?.RefreshToken == IdentityService.HashToken(issued.RefreshToken) && user.RefreshTokenExpiryTime == expiry)
+                {
+                    user.RefreshToken = original.RefreshToken;
+                    user.RefreshTokenExpiryTime = original.RefreshTokenExpiryTime;
+                    user.ConcurrencyStamp = original.ConcurrencyStamp;
+                }
+
+                await _db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+
+            return true;
+        }, cancellationToken);
+
+    public Task CleanupExpiredSessionsAsync(CancellationToken cancellationToken = default) =>
+        _scope.WriteAsync(async (write, ct) =>
+        {
+            var cutoff = Now.AddDays(-30);
+            var expired = write.Sessions.Where(s => s.ExpiresAt < cutoff);
+            if (_db.Database.IsRelational())
+            {
+                return await expired.ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            }
+
+            var ids = await expired.Select(s => s.Id).ToArrayAsync(ct).ConfigureAwait(false);
+            var rows = await write.LockAsync(ids, ct).ConfigureAwait(false);
+            _db.UserSessions.RemoveRange(rows.Where(s => s.ExpiresAt < cutoff));
+            return await write.SaveAsync(ct).ConfigureAwait(false);
+        }, cancellationToken);
 }

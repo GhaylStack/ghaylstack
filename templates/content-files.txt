@@ -2058,6 +2058,7 @@ src/Modules/Identity/Modules.Identity/Events/UserDeactivatedEventHandler.cs
 src/Modules/Identity/Modules.Identity/Events/UserRegisteredEmailHandler.cs
 src/Modules/Identity/Modules.Identity/Events/UserRegisteredEventHandler.cs
 src/Modules/Identity/Modules.Identity/Events/UserRoleAssignedEventHandler.cs
+src/Modules/Identity/Modules.Identity/Features/v1/AuthenticatedAccount.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/AddUsersToGroup/AddUsersToGroupCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/AddUsersToGroup/AddUsersToGroupCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/CreateGroup/CreateGroupCommandHandler.cs
@@ -2068,6 +2069,8 @@ src/Modules/Identity/Modules.Identity/Features/v1/Groups/GetGroupById/GetGroupBy
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/GetGroupMembers/GetGroupMembersQueryHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/GetGroups/GetGroupsQueryHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/GroupRules.cs
+src/Modules/Identity/Modules.Identity/Features/v1/Groups/GroupViews.cs
+src/Modules/Identity/Modules.Identity/Features/v1/Groups/GroupWrite.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/RemoveUserFromGroup/RemoveUserFromGroupCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/RemoveUserFromGroup/RemoveUserFromGroupCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/UpdateGroup/UpdateGroupCommandHandler.cs
@@ -2165,6 +2168,7 @@ src/Modules/Identity/Modules.Identity/Localization/IdentityResources.pt-BR.resx
 src/Modules/Identity/Modules.Identity/Localization/IdentityResources.resx
 src/Modules/Identity/Modules.Identity/Modules.Identity.csproj
 src/Modules/Identity/Modules.Identity/Reporting/DirectoryReportProvider.cs
+src/Modules/Identity/Modules.Identity/Services/BoundSession.cs
 src/Modules/Identity/Modules.Identity/Services/CurrentUserService.cs
 src/Modules/Identity/Modules.Identity/Services/DeviceTypeClassifier.cs
 src/Modules/Identity/Modules.Identity/Services/FileGrantIdentity.cs
@@ -2177,6 +2181,7 @@ src/Modules/Identity/Modules.Identity/Services/PasswordHistoryService.cs
 src/Modules/Identity/Modules.Identity/Services/RequestContextService.cs
 src/Modules/Identity/Modules.Identity/Services/SessionCleanupHostedService.cs
 src/Modules/Identity/Modules.Identity/Services/SessionService.cs
+src/Modules/Identity/Modules.Identity/Services/SessionWriteScope.cs
 src/Modules/Identity/Modules.Identity/Services/TokenService.cs
 src/Modules/Identity/Modules.Identity/Services/UserCountQuotaGaugeProvider.cs
 src/Modules/Identity/Modules.Identity/Services/UserPasswordService.cs
@@ -3025,6 +3030,9 @@ src/Tests/Integration.Tests/Tests/Roles/RolePrivilegeEscalationTests.cs
 src/Tests/Integration.Tests/Tests/Roles/RoleTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Roles/SystemRoleProtectionTests.cs
 src/Tests/Integration.Tests/Tests/Security/ForwardedHeadersIpTests.cs
+src/Tests/Integration.Tests/Tests/Sessions/AdminSessionContentionTests.cs
+src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
+src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/IdentityUserSeeder.cs
 src/Tests/Integration.Tests/Tests/Sessions/MobileSessionsTests.cs

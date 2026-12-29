@@ -16,20 +16,19 @@ public class JwtOptions : IValidatableObject
         {
             yield return new ValidationResult("No Key defined in JwtOptions config", [nameof(SigningKey)]);
         }
-
-        if (!string.IsNullOrEmpty(SigningKey) && SigningKey.Length < 32)
+        else
         {
-            yield return new ValidationResult("SigningKey must be at least 32 characters long.", [nameof(SigningKey)]);
-        }
+            if (SigningKey.Length < 32)
+            {
+                yield return new ValidationResult("SigningKey must be at least 32 characters long.", [nameof(SigningKey)]);
+            }
 
-        // Reject the sample "replace-with-..." placeholder: shipping it unchanged makes tokens
-        // forgeable by anyone with repo access, so refuse to start rather than issue them.
-        if (!string.IsNullOrEmpty(SigningKey) &&
-            SigningKey.Contains("replace-with", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return new ValidationResult(
-                "SigningKey looks like a sample placeholder ('replace-with-…'). Set a real secret via environment variable or user-secrets before starting the host.",
-                [nameof(SigningKey)]);
+            if (SigningKey.Contains("replace-with", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ValidationResult(
+                    "SigningKey looks like a sample placeholder ('replace-with-…'). Set a real secret via environment variable or user-secrets before starting the host.",
+                    [nameof(SigningKey)]);
+            }
         }
 
         if (string.IsNullOrEmpty(Issuer))

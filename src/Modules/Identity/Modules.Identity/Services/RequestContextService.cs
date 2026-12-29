@@ -5,59 +5,39 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-/// <summary>
-/// Provides HTTP request context information through an abstraction.
-/// This allows handlers to access request metadata without direct ASP.NET Core dependencies.
-/// </summary>
-internal sealed class RequestContextService : IRequestContextService
+internal sealed class RequestContextService(
+    IHttpContextAccessor httpContextAccessor, IOptions<OriginOptions> originOptions) : IRequestContextService
 {
-    private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly Uri? _configuredOrigin;
-
-    public RequestContextService(
-        IHttpContextAccessor httpContextAccessor,
-        IOptions<OriginOptions> originOptions)
-    {
-        _httpContextAccessor = httpContextAccessor;
-        _configuredOrigin = originOptions.Value.OriginUrl;
-    }
-
-    public string? IpAddress =>
-        _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
-
-    public string? UserAgent =>
-        _httpContextAccessor.HttpContext?.Request.Headers.UserAgent.ToString();
+    public string? IpAddress => httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+    public string? UserAgent => httpContextAccessor.HttpContext?.Request.Headers.UserAgent.ToString();
 
     public string ClientId
     {
         get
         {
-            var clientId = _httpContextAccessor.HttpContext?.Request.Headers["X-Client-Id"].ToString();
-            return string.IsNullOrWhiteSpace(clientId) ? "web" : clientId;
+            var value = httpContextAccessor.HttpContext?.Request.Headers["X-Client-Id"].ToString();
+            return string.IsNullOrWhiteSpace(value) ? "web" : value;
         }
     }
 
-    /// <summary>
-    /// Origin of the API itself (scheme + host + path base), used for back-end-served links and
-    /// assets such as avatars. Prefers the configured <c>OriginOptions:OriginUrl</c>, falling back
-    /// to the current request's host; null when neither is available (e.g. a background job).
-    /// </summary>
     public string? Origin
     {
         get
         {
-            if (_configuredOrigin is not null)
+            if (originOptions.Value.OriginUrl is { IsAbsoluteUri: true } configured)
             {
-                return _configuredOrigin.AbsoluteUri.TrimEnd('/');
+                return configured.AbsoluteUri.TrimEnd('/');
             }
 
-            var request = _httpContextAccessor.HttpContext?.Request;
-            if (request is not null && !string.IsNullOrWhiteSpace(request.Scheme) && request.Host.HasValue)
+            // Request metadata only. Security-sensitive links use the trusted frontend origin resolver.
+            var request = httpContextAccessor.HttpContext?.Request;
+            if (request is null || string.IsNullOrWhiteSpace(request.Scheme) ||
+                !request.Host.HasValue || string.IsNullOrWhiteSpace(request.Host.Value))
             {
-                return $"{request.Scheme}://{request.Host.Value}{request.PathBase}".TrimEnd('/');
+                return null;
             }
 
-            return null;
+            return $"{request.Scheme}://{request.Host}{request.PathBase}".TrimEnd('/');
         }
     }
 }
