@@ -4,6 +4,7 @@ using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Framework.Web.Realtime;
+using GhaylStack.Modules.Chat.Authorization;
 using GhaylStack.Modules.Chat.Contracts.Authorization;
 using GhaylStack.Modules.Chat.Data;
 using GhaylStack.Modules.Chat.Features.v1.Channels.AddChannelMembers;
@@ -29,6 +30,7 @@ using GhaylStack.Modules.Chat.Features.v1.Reactions.AddReaction;
 using GhaylStack.Modules.Chat.Features.v1.Reactions.RemoveReaction;
 using GhaylStack.Modules.Chat.Features.v1.Search;
 using GhaylStack.Modules.Chat.Services;
+using GhaylStack.Modules.Files.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -38,85 +40,57 @@ using Microsoft.Extensions.Hosting;
 
 namespace GhaylStack.Modules.Chat;
 
-/// <summary>
-/// Chat module: Slack-style messaging (DMs + group DMs + named channels). Module Order 800 places
-/// it after Notifications (750) so the Notifications module can register integration-event handlers
-/// before Chat starts publishing.
-/// </summary>
 public sealed class ChatModule : IModule
 {
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
         PermissionConstants.Register(ChatPermissions.All);
 
-        builder.Services.AddHeroDbContext<ChatDbContext>();
-        builder.Services.AddScoped<IDbInitializer, ChatDbInitializer>();
-        builder.Services.AddValidatorsFromAssembly(typeof(ChatModule).Assembly);
-
-        // Realtime adapters consumed by AppHub (BuildingBlocks/Web). These let the shared hub
-        // verify channel membership and pre-join channel groups without depending on Chat.
-        builder.Services.AddScoped<IChannelMembershipChecker, ChannelMembershipChecker>();
-        builder.Services.AddScoped<IUserChannelLookup, UserChannelLookup>();
-
-        // @username resolution for SendMessage. Goes through Identity contracts so the user
-        // directory stays the single source of truth.
-        builder.Services.AddScoped<IMentionResolver, MentionResolver>();
-
-        // File attachments: members attach+read, only the uploader deletes. Registered as
-        // IFileAccessPolicy so Files endpoints route through it for OwnerType=ChatChannel.
-        builder.Services.AddScoped<GhaylStack.Modules.Files.Contracts.IFileAccessPolicy, Authorization.ChatChannelFileAccessPolicy>();
-
-        builder.Services.AddHealthChecks().AddDbContextCheck<ChatDbContext>(
-            name: "db:chat",
-            failureStatus: HealthStatus.Unhealthy);
+        var services = builder.Services;
+        services.AddGhaylDbContext<ChatDbContext>();
+        services.AddScoped<IDbInitializer, ChatDbInitializer>();
+        services.AddValidatorsFromAssemblyContaining<ChatModule>();
+        services.AddScoped<IChannelMembershipChecker, ChannelMembershipChecker>();
+        services.AddScoped<IUserChannelLookup, UserChannelLookup>();
+        services.AddScoped<IMentionResolver, MentionResolver>();
+        services.AddScoped<IFileAccessPolicy, ChatChannelFileAccessPolicy>();
+        services.AddHealthChecks().AddDbContextCheck<ChatDbContext>(
+            name: "db:chat", failureStatus: HealthStatus.Unhealthy);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-
-        var versionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
-            .ReportApiVersions()
-            .Build();
-
-        var group = endpoints.MapGroup("api/v{version:apiVersion}/chat")
+        var v1 = new ApiVersion(1, 0);
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(v1).ReportApiVersions().Build();
+        var chat = endpoints.MapGroup("api/v{version:apiVersion}/chat")
+            .WithApiVersionSet(versions)
             .WithTags("Chat")
-            .WithApiVersionSet(versionSet)
             .RequireAuthorization();
 
-        // Channel reads — literal routes first
-        group.MapListMyChannelsEndpoint();           // GET /channels
-        group.MapDiscoverChannelsEndpoint();         // GET /channels/discover
+        chat.MapListMyChannelsEndpoint();
+        chat.MapDiscoverChannelsEndpoint();
+        chat.MapFindOrCreateDmEndpoint();
+        chat.MapCreateChannelEndpoint();
+        chat.MapGetChannelByIdEndpoint();
+        chat.MapUpdateChannelEndpoint();
+        chat.MapArchiveChannelEndpoint();
+        chat.MapRestoreChannelEndpoint();
+        chat.MapAddChannelMembersEndpoint();
+        chat.MapRemoveChannelMemberEndpoint();
+        chat.MapMarkChannelReadEndpoint();
 
-        // Channel lifecycle
-        group.MapCreateChannelEndpoint();
-        group.MapFindOrCreateDmEndpoint();           // POST /dms — literal route comes before /{id}
-        group.MapRestoreChannelEndpoint();           // literal /restore must precede catch-alls
-        group.MapAddChannelMembersEndpoint();
-        group.MapRemoveChannelMemberEndpoint();
-        group.MapMarkChannelReadEndpoint();
-        group.MapUpdateChannelEndpoint();
-        group.MapArchiveChannelEndpoint();
-        group.MapGetChannelByIdEndpoint();           // GET /channels/{id} — must follow literal routes
-
-        // Messages
-        group.MapListChannelMessagesEndpoint();      // GET /channels/{id}/messages
-        group.MapListMessageRepliesEndpoint();       // GET /messages/{id}/replies
-        group.MapGetPinnedMessagesEndpoint();        // GET /channels/{id}/pinned
-        group.MapSendMessageEndpoint();              // POST /channels/{id}/messages
-        group.MapEditMessageEndpoint();              // PUT /messages/{id}
-        group.MapDeleteMessageEndpoint();            // DELETE /messages/{id}
-        group.MapPinMessageEndpoint();               // POST /messages/{id}/pin
-        group.MapUnpinMessageEndpoint();             // DELETE /messages/{id}/pin
-
-        // Reactions
-        group.MapAddReactionEndpoint();              // POST /messages/{id}/reactions
-        group.MapRemoveReactionEndpoint();           // DELETE /messages/{id}/reactions/{emoji}
-
-        // Search
-        group.MapSearchMessagesEndpoint();           // GET /search
+        chat.MapSearchMessagesEndpoint();
+        chat.MapListChannelMessagesEndpoint();
+        chat.MapGetPinnedMessagesEndpoint();
+        chat.MapListMessageRepliesEndpoint();
+        chat.MapSendMessageEndpoint();
+        chat.MapEditMessageEndpoint();
+        chat.MapDeleteMessageEndpoint();
+        chat.MapPinMessageEndpoint();
+        chat.MapUnpinMessageEndpoint();
+        chat.MapAddReactionEndpoint();
+        chat.MapRemoveReactionEndpoint();
     }
 }

@@ -1755,6 +1755,7 @@ src/Modules/Chat/Modules.Chat/Features/v1/ChatOperations.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChannelAuthorization.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChatAttachmentUrls.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChatMappers.cs
+src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChatQueries.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Messages/DeleteMessage/DeleteMessageCommandHandler.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Messages/DeleteMessage/DeleteMessageCommandValidator.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Messages/EditMessage/EditMessageCommandHandler.cs

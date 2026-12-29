@@ -4,14 +4,16 @@ namespace GhaylStack.Modules.Chat.Domain;
 
 public sealed class MessageAttachment : BaseEntity<Guid>
 {
+    private MessageAttachment()
+    {
+    }
+
     public Guid MessageId { get; private set; }
     public Guid? FileAssetId { get; private set; }
-    public string Url { get; private set; } = default!;
-    public string ContentType { get; private set; } = default!;
-    public string OriginalFileName { get; private set; } = default!;
+    public string Url { get; private set; } = string.Empty;
+    public string ContentType { get; private set; } = string.Empty;
+    public string OriginalFileName { get; private set; } = string.Empty;
     public long SizeBytes { get; private set; }
-
-    private MessageAttachment() { }
 
     internal static MessageAttachment Create(
         Guid messageId,
@@ -24,15 +26,16 @@ public sealed class MessageAttachment : BaseEntity<Guid>
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+
         return new MessageAttachment
         {
             Id = Guid.CreateVersion7(),
             MessageId = messageId,
             FileAssetId = fileAssetId,
-            Url = url,
-            ContentType = contentType,
             OriginalFileName = fileName,
+            ContentType = contentType,
             SizeBytes = sizeBytes,
+            Url = url
         };
     }
 }

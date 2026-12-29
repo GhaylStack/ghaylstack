@@ -9,19 +9,9 @@ internal static class ChatMappers
         new(m.Id, m.UserId, m.Role, m.JoinedAtUtc, m.LastReadMessageId);
 
     public static ChannelDto ToDto(this ChatChannel c, int unreadCount = 0) =>
-        new(
-            c.Id,
-            c.Type,
-            c.Name,
-            c.Slug,
-            c.Description,
-            c.IsPrivate,
-            c.CreatedByUserId,
-            c.CreatedAtUtc,
-            c.UpdatedAtUtc,
-            c.LastMessageAtUtc,
-            unreadCount,
-            c.Members.Select(m => m.ToDto()).ToList());
+        new(c.Id, c.Type, c.Name, c.Slug, c.Description, c.IsPrivate, c.CreatedByUserId,
+            c.CreatedAtUtc, c.UpdatedAtUtc, c.LastMessageAtUtc, unreadCount,
+            c.Members.Select(ToDto).ToArray());
 
     public static MessageAttachmentDto ToDto(this MessageAttachment a) =>
         new(a.Id, a.FileAssetId, a.Url, a.ContentType, a.OriginalFileName, a.SizeBytes);
@@ -30,19 +20,8 @@ internal static class ChatMappers
         new(r.Id, r.MessageId, r.UserId, r.Emoji, r.CreatedAtUtc);
 
     public static MessageDto ToDto(this Message m) =>
-        new(
-            m.Id,
-            m.ChannelId,
-            m.AuthorUserId,
-            m.Body,
-            m.ParentMessageId,
-            m.ReplyCount,
-            m.EditedAtUtc,
-            m.DeletedAtUtc,
-            m.CreatedAtUtc,
-            m.Attachments.Select(a => a.ToDto()).ToList(),
-            m.Reactions.Select(r => r.ToDto()).ToList(),
-            m.IsPinned,
-            m.PinnedByUserId,
-            m.PinnedAtUtc);
+        new(m.Id, m.ChannelId, m.AuthorUserId, m.Body, m.ParentMessageId, m.ReplyCount,
+            m.EditedAtUtc, m.DeletedAtUtc, m.CreatedAtUtc,
+            m.Attachments.Select(ToDto).ToArray(), m.Reactions.Select(ToDto).ToArray(),
+            m.IsPinned, m.PinnedByUserId, m.PinnedAtUtc);
 }

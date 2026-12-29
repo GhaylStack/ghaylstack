@@ -1,30 +1,32 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 
 namespace GhaylStack.Modules.Chat.Services;
 
-/// <summary>
-/// Pulls <c>@username</c> tokens out of a message body. Conservative pattern matches Slack/Discord:
-/// letters / digits / dot / underscore / hyphen. Adjacent punctuation isn't captured.
-/// </summary>
 public static partial class MentionParser
 {
-    [GeneratedRegex(@"(?<!\w)@([A-Za-z0-9._-]+)", RegexOptions.CultureInvariant)]
-    private static partial Regex MentionRegex();
-
+    [SuppressMessage("Design", "CA1034:Nested types should not be visible",
+        Justification = "The public Parse contract returns MentionParser.Match and callers depend on its nested name.")]
     public readonly record struct Match(string Username, int StartIndex, int Length);
 
     public static IReadOnlyList<Match> Parse(string? body)
     {
-        if (string.IsNullOrEmpty(body)) return [];
-        var results = new List<Match>();
-        foreach (System.Text.RegularExpressions.Match match in MentionRegex().Matches(body))
+        if (string.IsNullOrEmpty(body))
         {
-            var username = match.Groups[1].Value;
-            if (!string.IsNullOrEmpty(username))
-            {
-                results.Add(new Match(username, match.Index, match.Length));
-            }
+            return [];
         }
-        return results;
+
+        var mentions = new List<Match>();
+        foreach (var span in HandlePattern().EnumerateMatches(body))
+        {
+            var username = body.Substring(span.Index + 1, span.Length - 1);
+            mentions.Add(new Match(username, span.Index, span.Length));
+        }
+
+        return mentions;
     }
+
+    // The left boundary uses Unicode word characters. Handles themselves are ASCII.
+    [GeneratedRegex(@"(?<!\w)@[a-zA-Z0-9_.-]+", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex HandlePattern();
 }
