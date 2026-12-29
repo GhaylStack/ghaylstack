@@ -1,0 +1,71 @@
+name: GhaylStack container acceptance
+
+on:
+  push:
+    branches: [codex/qa-acceptance, codex/ghaylstack-2.0]
+    paths: ['src/**', 'global.json', '.github/workflows/ghayl-acceptance.yml', '.github/scripts/pdf-browser.sh']
+  pull_request:
+    branches: [codex/ghaylstack-2.0]
+    paths: ['src/**', 'global.json', '.github/scripts/pdf-browser.sh']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: Docker / ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [Integration.Tests, Integration.Middleware.Tests]
+    env:
+      SUITE: ${{ matrix.suite }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out the frozen baseline on the measurement branch, otherwise the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref == 'refs/heads/codex/qa-acceptance' && '8ba1565bdec4e6360fae0c0ca2978efc185b7490' || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Record test subject and container engine
+        run: |
+          git rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          docker version
+          dotnet --info
+      - name: Build the test graph with its warnings policy
+        run: dotnet build "src/Tests/$SUITE" --configuration Release -warnaserror
+      - name: Prepare the browser and its sandbox
+        if: matrix.suite == 'Integration.Tests'
+        run: |
+          pwsh "src/Tests/$SUITE/bin/Release/net11.0/playwright.ps1" install --with-deps chromium
+          bash .github/scripts/pdf-browser.sh
+      - name: Run against disposable test containers
+        run: |
+          dotnet test "src/Tests/$SUITE" --no-build -c Release \
+            --blame-hang-timeout 10min --blame-hang-dump-type none \
+            --collect:"XPlat Code Coverage" --settings coverage.runsettings \
+            --results-directory "$RUNNER_TEMP/results" --logger 'trx;LogFileName=acceptance.trx'
+      - name: Record counters and check that nothing was silently skipped
+        if: always()
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          import hashlib, json, os
+          trx = Path(os.environ['RUNNER_TEMP']) / 'results' / 'acceptance.trx'
+          counters = ET.parse(trx).find('.//{*}Counters').attrib
+          print('Acceptance counters', json.dumps(counters, sort_keys=True))
+          print('TRX SHA-256', hashlib.sha256(trx.read_bytes()).hexdigest())
+          if int(counters['passed']) == 0 or counters['passed'] != counters['total']:
+              raise SystemExit('Incomplete acceptance run')
