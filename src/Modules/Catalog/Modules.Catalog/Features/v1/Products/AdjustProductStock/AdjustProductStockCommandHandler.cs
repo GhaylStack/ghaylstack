@@ -86,7 +86,7 @@ public sealed class AdjustProductStockCommandHandler(CatalogDbContext dbContext)
         catch (InvalidOperationException error)
         {
             throw new CustomException(error.Message, error, HttpStatusCode.Conflict)
-                .Localized<CatalogResources>("Catalog.StockAdjustmentNegative", [command.Delta, snapshot.Stock]);
+                .Localized<CatalogResources>("Catalog.StockAdjustmentNegative", command.Delta, snapshot.Stock);
         }
 
         return product.Stock;

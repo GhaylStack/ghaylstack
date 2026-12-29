@@ -20,7 +20,7 @@ internal static class CatalogErrors
 
     internal static CustomException MissingImage(Guid imageId, Guid productId) =>
         new NotFoundException($"Image {imageId} not found on product {productId}.")
-            .Localized<CatalogResources>("Catalog.ProductImageNotFound", [imageId, productId]);
+            .Localized<CatalogResources>("Catalog.ProductImageNotFound", imageId, productId);
 
     internal static CustomException AnotherProductNameAlreadyExists(string name) =>
         Conflict($"Another product with name '{name}' already exists.")
