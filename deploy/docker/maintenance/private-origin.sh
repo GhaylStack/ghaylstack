@@ -39,6 +39,8 @@ service_error() {
     case $diagnostic in
         *"$lf"*|*"$cr"*) return 1 ;;
         "An error occurred ($1) when calling the $2 operation: "?*) return 0 ;;
+        # A single permitted attempt can include the SDK's zero-retry suffix.
+        "An error occurred ($1) when calling the $2 operation (reached max retries: 0): "?*) return 0 ;;
         *) return 1 ;;
     esac
 }

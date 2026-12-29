@@ -133,6 +133,17 @@ class OriginTests(unittest.TestCase):
         for prefix in ("aws: [INFO]: ", error * 2, "unexpected " + error):
             self.simulate([READY, (GET, 254, prefix + ABSENT.lstrip())], "Policy lookup failed.")
 
+    def test_bounded_client_includes_zero_retry_suffix(self):
+        def exhausted(message, attempts=0):
+            return "\naws: [ERROR]: " + message.strip().replace(
+                "operation:", f"operation (reached max retries: {attempts}):"
+            )
+        self.simulate([(HEAD, 254, exhausted(MISSING)), (CREATE, 0, ""), READY,
+                       (GET, 254, exhausted(ABSENT))])
+        self.simulate([(HEAD, 254, exhausted(MISSING, 1)), None, READY, PRIVATE])
+        for diagnostic in (exhausted(ABSENT, 2), exhausted(DENIED), exhausted(ABSENT) + "\nmore"):
+            self.simulate([READY, (GET, 254, diagnostic)], "Policy lookup failed.")
+
     def test_parallel_creator_requires_positive_confirmation(self):
         self.simulate([(HEAD, 254, MISSING), (CREATE, 254, "peer won"), READY, PRIVATE])
         self.simulate([(HEAD, 254, MISSING), (CREATE, 254, "failure")] +
