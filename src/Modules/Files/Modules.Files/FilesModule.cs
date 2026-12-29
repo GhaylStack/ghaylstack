@@ -20,6 +20,7 @@ using GhaylStack.Modules.Files.Features.v1.ListTrashedFiles;
 using GhaylStack.Modules.Files.Features.v1.RequestUploadUrl;
 using GhaylStack.Modules.Files.Features.v1.RestoreFile;
 using GhaylStack.Modules.Files.Jobs;
+using GhaylStack.Modules.Files.Jobs.Cleanup;
 using GhaylStack.Modules.Files.Services;
 using GhaylStack.Modules.Files.Services.Scanning;
 using Hangfire;
@@ -27,6 +28,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 
@@ -55,6 +57,8 @@ public sealed class FilesModule : IModule
 
         builder.Services.AddScoped<FileAccessPolicyRegistry>();
         builder.Services.AddScoped<FileStorageRelocator>();
+        builder.Services.AddOptions<UploadCleanupOptions>().Bind(builder.Configuration.GetSection("Files:UploadCleanup"));
+        builder.Services.TryAddScoped<IUploadCleanupEvidence, CompletedUploadEvidence>();
         builder.Services.AddTransient<MigrateLegacyPublicFileKeysJob>();
         // DeleteSupersededObjectHandler: durable removal of objects left behind by a storage move.
         builder.Services.AddIntegrationEventHandlers(typeof(FilesModule).Assembly);

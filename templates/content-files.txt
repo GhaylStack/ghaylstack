@@ -1926,6 +1926,11 @@ src/Modules/Files/Modules.Files/Features/v1/RestoreFile/RestoreFileEndpoint.cs
 src/Modules/Files/Modules.Files/FilesModule.cs
 src/Modules/Files/Modules.Files/FilesOptions.cs
 src/Modules/Files/Modules.Files/IntegrationEventHandlers/DeleteSupersededObjectHandler.cs
+src/Modules/Files/Modules.Files/Jobs/Cleanup/FileCleanupKeys.cs
+src/Modules/Files/Modules.Files/Jobs/Cleanup/FileCleanupRun.cs
+src/Modules/Files/Modules.Files/Jobs/Cleanup/FileCleanupWorker.Receipts.cs
+src/Modules/Files/Modules.Files/Jobs/Cleanup/FileCleanupWorker.cs
+src/Modules/Files/Modules.Files/Jobs/Cleanup/UploadCleanupEvidence.cs
 src/Modules/Files/Modules.Files/Jobs/MigrateLegacyPublicFileKeysJob.cs
 src/Modules/Files/Modules.Files/Jobs/PurgeDeletedFilesJob.cs
 src/Modules/Files/Modules.Files/Jobs/PurgeOrphanedFilesJob.cs
