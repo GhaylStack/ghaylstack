@@ -83,7 +83,7 @@ public sealed class IdentityService(
         var tenant = RequireTenant();
         if (string.IsNullOrWhiteSpace(refreshToken))
         {
-            throw Denied(RefreshDenied);
+            throw new UnauthorizedException(RefreshDenied).Localized<IdentityResources>("Identity.RefreshTokenInvalidOrExpired");
         }
 
         string digest = HashToken(refreshToken);
@@ -94,7 +94,7 @@ public sealed class IdentityService(
             ct).ConfigureAwait(false);
         if (user is null)
         {
-            throw Denied(RefreshDenied);
+            throw new UnauthorizedException(RefreshDenied).Localized<IdentityResources>("Identity.RefreshTokenInvalidOrExpired");
         }
 
         ValidateAccount(user, tenant);
@@ -126,7 +126,7 @@ public sealed class IdentityService(
             .ConfigureAwait(false);
         if (updated == 0)
         {
-            throw Denied("Identity.UserNotFound");
+            throw new UnauthorizedException("Identity.UserNotFound").Localized<IdentityResources>("Identity.UserNotFound");
         }
     }
 
@@ -205,8 +205,8 @@ public sealed class IdentityService(
         if (lockout && await userManager.IsLockedOutAsync(user).ConfigureAwait(false))
         {
             const string locked = "Identity.AccountLocked";
-            throw new CustomException(locked, null, HttpStatusCode.Locked)
-                .Localized<IdentityResources>(locked);
+            throw new CustomException(locked, Array.Empty<string>(), HttpStatusCode.Locked)
+                .Localized<IdentityResources>("Identity.AccountLocked");
         }
 
         ct.ThrowIfCancellationRequested();
@@ -242,8 +242,8 @@ public sealed class IdentityService(
         if (string.IsNullOrWhiteSpace(code))
         {
             const string required = "Identity.TwoFactorRequired";
-            throw new CustomException("two_factor_required: " + required, null, HttpStatusCode.Unauthorized)
-                .Localized<IdentityResources>(required);
+            throw new CustomException("two_factor_required: " + required, Array.Empty<string>(), HttpStatusCode.Unauthorized)
+                .Localized<IdentityResources>("Identity.TwoFactorRequired");
         }
 
         ct.ThrowIfCancellationRequested();
@@ -252,7 +252,7 @@ public sealed class IdentityService(
         if (!valid)
         {
             const string invalid = "Identity.TwoFactorInvalid";
-            throw new UnauthorizedException("two_factor_invalid: " + invalid).Localized<IdentityResources>(invalid);
+            throw new UnauthorizedException("two_factor_invalid: " + invalid).Localized<IdentityResources>("Identity.TwoFactorInvalid");
         }
     }
 
@@ -271,12 +271,12 @@ public sealed class IdentityService(
     {
         if (!user.IsActive)
         {
-            throw Denied("Identity.UserDeactivated");
+            throw new UnauthorizedException("Identity.UserDeactivated").Localized<IdentityResources>("Identity.UserDeactivated");
         }
 
         if (!user.EmailConfirmed)
         {
-            throw Denied("Identity.EmailNotConfirmed");
+            throw new UnauthorizedException("Identity.EmailNotConfirmed").Localized<IdentityResources>("Identity.EmailNotConfirmed");
         }
 
         if (string.Equals(tenant.Id, MultitenancyConstants.Root.Id, StringComparison.Ordinal))
@@ -286,13 +286,13 @@ public sealed class IdentityService(
 
         if (!tenant.IsActive)
         {
-            throw Denied("Identity.TenantDeactivated", tenant.Id);
+            throw new UnauthorizedException("Identity.TenantDeactivated").Localized<IdentityResources>("Identity.TenantDeactivated", tenant.Id);
         }
 
         // Subtract before comparing so perpetual tenants can use DateTime.MaxValue.
         if (timeProvider.GetUtcNow().UtcDateTime - tenant.ValidUpto > _grace)
         {
-            throw Denied("Identity.TenantValidityExpired", tenant.Id);
+            throw new UnauthorizedException("Identity.TenantValidityExpired").Localized<IdentityResources>("Identity.TenantValidityExpired", tenant.Id);
         }
     }
 
@@ -301,9 +301,6 @@ public sealed class IdentityService(
         LogDenied(logger, null);
         return new UnauthorizedException();
     }
-
-    private static CustomException Denied(string key, params object[] arguments) =>
-        new UnauthorizedException(key).Localized<IdentityResources>(key, arguments);
 
     internal static string HashToken(string token) =>
         Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
