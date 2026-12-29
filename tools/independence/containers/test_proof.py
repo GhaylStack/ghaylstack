@@ -302,6 +302,36 @@ class Safeguards(unittest.TestCase):
             probes.origins(Mock(return_value=(204, {"access-control-allow-origin": "*"}, b"")))
 
 
+    def test_signed_transfer_is_local_and_object_specific(self):
+        import uuid
+        from managed import upload_path
+        asset = uuid.uuid4()
+        target = "/ghaylstack-uploads/public/tenants/root/myfiles/2026/12/" + asset.hex + "/delivery.pdf"
+        signed = "https://s3.localhost" + target + "?X-Amz-Signature=123"
+        self.assertEqual(upload_path(signed, asset), target)
+        for address in (signed.replace("s3.localhost", "api.localhost"),
+                        signed.replace("s3.localhost", "s3.localhost@invalid"),
+                        signed.replace("/root/", "/other/"), signed.replace("/root/", "/../"),
+                        signed + '\nnext', signed + '"', signed.split("?")[0],
+                        signed.replace(asset.hex, uuid.uuid4().hex)):
+            with self.assertRaises(ValueError):
+                upload_path(address, asset)
+
+    def test_bearer_and_upload_capability_never_appear_in_process_arguments(self):
+        from managed import exchange
+        run = Mock(return_value=b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        exchange(run, "edge", "POST", "/api/v1/files/upload-url", token="a.b.c", payload={})
+        self.assertNotIn("a.b.c", " ".join(run.call_args.args))
+        self.assertIn(b"a.b.c", run.call_args.kwargs["data"])
+        path = "/ghaylstack-uploads/public/tenants/root/myfiles/2026/12/" + "c"*32 + "/delivery.pdf"
+        exchange(run, "edge", "PUT", path, upload="https://s3.localhost" + path + "?permit", origin=True)
+        self.assertNotIn("permit", " ".join(run.call_args.args))
+        self.assertIn(b"?permit", run.call_args.kwargs["data"])
+        for conf in ({"token":"a.b.c","origin":True}, {"token":"a.b.c"}, {"token": "a.b.\nc"}):
+            with self.assertRaises(ValueError):
+                exchange(run, "edge", "GET", path, **conf)
+        self.assertEqual(run.call_count, 2)
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Safeguards)
     result = unittest.TextTestRunner(stream=io.StringIO()).run(suite)

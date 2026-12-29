@@ -142,6 +142,7 @@ def auth(get, password):
     require(isinstance(token, str) and token)
     status, _, body = get("api", PROFILE, headers=tenant, token=token)
     require(status == 200 and json.loads(body)["email"].casefold() == EMAIL)
+    return token
 
 
 def database(run, ids):
@@ -175,4 +176,7 @@ def exercise(run, ids, env):
     for name in ("admin", "dashboard"):
         yield "web-" + name, partial(frontend, get, name)
     yield "cors", partial(origins, get)
-    yield "login-profile", partial(auth, get, env["SEED_ADMIN_PASSWORD"])
+    from managed import Delivery
+    session = []
+    yield "login-profile", lambda: session.append(auth(get, env["SEED_ADMIN_PASSWORD"]))
+    yield from Delivery(run, ids["caddy"], session.pop).cases()
