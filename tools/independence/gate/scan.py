@@ -165,20 +165,76 @@ def compare(base, candidate, history, contents):
     return dict(violations=problems, operational=debt, exempt=dict(ignored), migrations=len(old_migrations))
 
 
-def scan(commit):
-    baseline, subject = listing(BASE), listing(commit)
-    report = compare(baseline, subject, blobs(baseline), blobs(subject))
-    # Individually reviewed bodies linked to an initial import and upstream v10.0.2.
-    # Match even if the file is moved. Absence alone never proves independence.
+def reviewed_paths():
+    # Pinned positives from the attributed import, confirmed by source comparison.
+    # No project directory, framework idiom or generic declaration is a positive.
     samples = (
         "src/BuildingBlocks/Eventing/Outbox/OutboxDispatcher.cs",
         "src/BuildingBlocks/Web/Realtime/PresenceTracker.cs",
         "src/Modules/Identity/Modules.Identity/Authorization/RequiredPermissionAuthorizationHandler.cs",
         "src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantService.cs",
         "src/Modules/Webhooks/Modules.Webhooks/Services/WebhookDispatcher.cs",
+        "src/BuildingBlocks/Jobs/LogJobFilter.cs",
+        "src/BuildingBlocks/Mailing/Services/SendGridMailService.cs",
+        "src/BuildingBlocks/Quota/InMemoryQuotaService.cs",
+        "src/BuildingBlocks/Quota/QuotaEnforcementMiddleware.cs",
+        "src/BuildingBlocks/Quota/RedisQuotaService.cs",
+        "src/BuildingBlocks/Web/Frontend/FrontendOriginResolver.cs",
+        "src/BuildingBlocks/Web/Health/HealthEndpoints.cs",
+        "src/Modules/Auditing/Modules.Auditing/Core/Audit.cs",
+        "src/Modules/Auditing/Modules.Auditing/Core/AuditBackgroundWorker.cs",
+        "src/Modules/Auditing/Modules.Auditing/Core/ChannelAuditPublisher.cs",
+        "src/Modules/Auditing/Modules.Auditing/Core/DefaultAuditClient.cs",
+        "src/Modules/Auditing/Modules.Auditing/Core/SecurityAudit.cs",
+        "src/Modules/Auditing/Modules.Auditing/Features/v1/GetAuditSummary/GetAuditSummaryQueryHandler.cs",
+        "src/Modules/Auditing/Modules.Auditing/Features/v1/GetAudits/GetAuditsQueryHandler.cs",
+        "src/Modules/Auditing/Modules.Auditing/Features/v1/GetExceptionAudits/GetExceptionAuditsQueryHandler.cs",
+        "src/Modules/Auditing/Modules.Auditing/Infrastructure/Http/AuditHttpMiddleware.cs",
+        "src/Modules/Auditing/Modules.Auditing/Infrastructure/Http/HttpBodyReader.cs",
+        "src/Modules/Billing/Modules.Billing/Data/Configurations/BillingPlanConfiguration.cs",
+        "src/Modules/Billing/Modules.Billing/Domain/Invoice.cs",
+        "src/Modules/Catalog/Modules.Catalog/Domain/Product.cs",
+        "src/Modules/Chat/Modules.Chat/Domain/ChatChannel.cs",
+        "src/Modules/Chat/Modules.Chat/Domain/Message.cs",
+        "src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs",
+        "src/Modules/Identity/Modules.Identity/Features/v1/Groups/UpdateGroup/UpdateGroupCommandHandler.cs",
+        "src/Modules/Identity/Modules.Identity/Services/ImpersonationGrantService.cs",
+        "src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/UpdateTenantTheme/UpdateTenantThemeCommandValidator.cs",
+        "src/Modules/Multitenancy/Modules.Multitenancy/Provisioning/TenantProvisioningService.cs",
+        "src/Modules/Notifications/Modules.Notifications/IntegrationEventHandlers/BillingEmailBodies.cs",
     )
-    known = {baseline[p][2] for p in samples}
-    report["inherited"] = [p for p, meta in subject.items() if meta[2] in known]
+    if len(set(samples)) != len(samples):
+        raise ValueError("Duplicate reference in inheritance controls")
+    return samples
+
+
+def lineage_digest(data):
+    # Whole blobs only. Preserve comments, whitespace, instruction order and literals
+    # except for the reviewed aliases. Looser AST hits always require a separate review.
+    raw = data.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
+    normalized = re.sub(rb"GhaylStack|FSH\.Starter|FSH", b"<alias>", raw)
+    return hashlib.sha256(normalized).digest()
+
+
+def inspect_contents(contents, known, detected):
+    for path, data in contents:
+        # Match by content before path-based exceptions, including renames and duplicates.
+        if lineage_digest(data) in known:
+            detected.append(path)
+        yield path, data
+
+
+def scan(commit):
+    baseline, subject = listing(BASE), listing(commit)
+    reviewed = {p: baseline[p] for p in reviewed_paths()}
+    known = {lineage_digest(data) for _, data in blobs(reviewed)}
+    if len(known) != len(reviewed):
+        raise ValueError("Missing or ambiguous known implementation fingerprint")
+    detected = []
+    contents = inspect_contents(blobs(subject), known, detected)
+    report = compare(baseline, subject, blobs(baseline), contents)
+    report["inherited"] = detected
+    report["reviewedFingerprints"] = len(known)
     inventory = {p:{"mode":mode, "oid":oid} for p,(mode,_,oid) in subject.items()}
     report.update(commit=commit, files=len(inventory), base=BASE, tree=git("rev-parse", commit+"^{tree}").decode().strip())
     return report, inventory
