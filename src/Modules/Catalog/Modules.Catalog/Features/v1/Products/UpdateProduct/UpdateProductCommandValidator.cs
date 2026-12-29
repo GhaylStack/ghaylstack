@@ -7,10 +7,11 @@ public sealed class UpdateProductCommandValidator : AbstractValidator<UpdateProd
 {
     public UpdateProductCommandValidator()
     {
-        RuleFor(x => x.ProductId).NotEmpty();
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Description).MaximumLength(4000);
-        RuleFor(x => x.BrandId).NotEmpty();
-        RuleFor(x => x.CategoryId).NotEmpty();
+        RuleFor(product => product.ProductId).NotEmpty();
+        this.CheckProduct(
+            product => product.Name,
+            product => product.Description,
+            product => product.BrandId,
+            product => product.CategoryId);
     }
 }

@@ -5,10 +5,13 @@ namespace GhaylStack.Modules.Chat.Features.v1.Channels.DiscoverChannels;
 
 public sealed class DiscoverChannelsQueryValidator : AbstractValidator<DiscoverChannelsQuery>
 {
+    private const int MaximumResults = 200;
+    private const int SearchLimit = 200;
+
     public DiscoverChannelsQueryValidator()
     {
-        RuleFor(x => x.Page).GreaterThanOrEqualTo(1);
-        RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
-        RuleFor(x => x.Search).MaximumLength(200).When(x => x.Search is not null);
+        RuleFor(discovery => discovery.Page).GreaterThanOrEqualTo(1);
+        RuleFor(discovery => discovery.PageSize).InclusiveBetween(1, MaximumResults);
+        RuleFor(discovery => discovery.Search).MaximumLength(SearchLimit);
     }
 }

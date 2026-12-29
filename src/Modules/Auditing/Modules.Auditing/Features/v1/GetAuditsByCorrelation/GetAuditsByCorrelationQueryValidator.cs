@@ -9,11 +9,7 @@ public sealed class GetAuditsByCorrelationQueryValidator : AbstractValidator<Get
 {
     public GetAuditsByCorrelationQueryValidator(IStringLocalizer<AuditingResources> localizer)
     {
-        RuleFor(q => q.CorrelationId)
-            .NotEmpty();
-
-        RuleFor(q => q)
-            .Must(q => !q.FromUtc.HasValue || !q.ToUtc.HasValue || q.FromUtc <= q.ToUtc)
-            .WithMessage(_ => localizer["Validation.DateRangeOrder"]);
+        RuleFor(filter => filter.CorrelationId).NotEmpty();
+        this.CheckPeriod(localizer, static filter => (filter.FromUtc, filter.ToUtc));
     }
 }
