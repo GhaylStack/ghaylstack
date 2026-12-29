@@ -55,8 +55,9 @@ public sealed class TopupApprovalTests
         var before = await invoices.Select(row => row.Id).ToArrayAsync();
 
         // Force both independent HTTP transactions to wait on this one real PostgreSQL row.
-        await using var block = new Npgsql.NpgsqlConnection(db.Database.GetConnectionString());
-        await block.OpenAsync();
+        // Reuse the scoped data source. Connection strings read back after use omit credentials.
+        await db.Database.OpenConnectionAsync();
+        var block = (Npgsql.NpgsqlConnection)db.Database.GetDbConnection();
         await using var transaction = await block.BeginTransactionAsync();
         await using var gate = new Npgsql.NpgsqlCommand(
             """SELECT "Id" FROM billing."TopupRequests" WHERE "Id" = $1 FOR UPDATE""", block, transaction);
@@ -73,6 +74,7 @@ public sealed class TopupApprovalTests
         finally
         {
             await transaction.RollbackAsync();
+            await db.Database.CloseConnectionAsync();
         }
 
         using var left = await first;
