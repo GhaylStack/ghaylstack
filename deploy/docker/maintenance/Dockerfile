@@ -83,6 +83,7 @@ RUN yum clean all && yum -y --refresh --releasever=2023.12.20261210 upgrade && y
 # Copy the serviced install so earlier RPMs are absent from the delivered layers.
 FROM scratch AS aws-cli
 COPY --from=aws-cli-serviced / /
+COPY --chmod=0444 private-origin.sh /aws/private-origin.sh
 ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 WORKDIR /aws
 ENTRYPOINT ["/usr/local/bin/aws"]
