@@ -15,7 +15,7 @@ internal sealed class HangfireHostRegistration : IDisposable
 
     internal static void Register(IServiceCollection services, Action<IServiceProvider, IGlobalConfiguration> storage)
     {
-        services.AddSingleton<HangfireHostRegistration>();
+        services.AddSingleton(static _ => new HangfireHostRegistration());
         services.AddSingleton<GhaylJobActivator>();
         services.TryAddSingleton<JobActivator>(static provider => provider.GetRequiredService<GhaylJobActivator>());
 

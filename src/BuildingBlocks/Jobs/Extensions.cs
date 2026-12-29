@@ -60,13 +60,16 @@ public static partial class Extensions
         options.SchedulePollingInterval = TimeSpan.FromSeconds(30);
     }
 
+    private static CustomException MissingDatabase() =>
+        new CustomException("Database options not found.").Localized("Jobs.DatabaseOptionsNotFound");
+
     private static void ConfigureStorage(IServiceProvider services, IGlobalConfiguration hangfire)
     {
         var database = services.GetService<IConfiguration>()?
             .GetSection(nameof(DatabaseOptions)).Get<DatabaseOptions>();
         if (database is null || string.IsNullOrWhiteSpace(database.Provider))
         {
-            throw CustomException.Localized("Jobs.DatabaseOptionsNotFound");
+            throw MissingDatabase();
         }
 
         var postgres = string.Equals(database.Provider, DbProviders.PostgreSQL, StringComparison.OrdinalIgnoreCase);
@@ -74,12 +77,13 @@ public static partial class Extensions
         {
             var name = database.Provider;
             var safe = name.Length <= 48 && name.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
-            throw CustomException.Localized("Jobs.UnsupportedStorageProvider", safe ? name : "[redacted]");
+            throw new CustomException("The configured job storage provider is unsupported.")
+                .Localized("Jobs.UnsupportedStorageProvider", safe ? name : "[redacted]");
         }
 
         if (string.IsNullOrWhiteSpace(database.ConnectionString))
         {
-            throw CustomException.Localized("Jobs.DatabaseOptionsNotFound");
+            throw MissingDatabase();
         }
 
         try
@@ -95,7 +99,7 @@ public static partial class Extensions
         }
         catch (Exception error) when (error is ArgumentException or FormatException)
         {
-            throw CustomException.Localized("Jobs.DatabaseOptionsNotFound");
+            throw MissingDatabase();
         }
     }
 }
