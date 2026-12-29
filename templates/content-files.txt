@@ -1093,6 +1093,7 @@ src/BuildingBlocks/Web/FeatureFlags/TenantFeatureFilter.cs
 src/BuildingBlocks/Web/Frontend/FrontendOptions.cs
 src/BuildingBlocks/Web/Frontend/FrontendOriginResolver.cs
 src/BuildingBlocks/Web/Frontend/IFrontendOriginResolver.cs
+src/BuildingBlocks/Web/GhaylPlatformOptions.cs
 src/BuildingBlocks/Web/Health/HangfireHealthCheck.cs
 src/BuildingBlocks/Web/Health/HealthEndpoints.cs
 src/BuildingBlocks/Web/Health/RedisHealthCheck.cs
@@ -1124,6 +1125,9 @@ src/BuildingBlocks/Web/OpenApi/BearerSecuritySchemeTransformer.cs
 src/BuildingBlocks/Web/OpenApi/Extensions.cs
 src/BuildingBlocks/Web/OpenApi/OpenApiOptions.cs
 src/BuildingBlocks/Web/Origin/OriginOptions.cs
+src/BuildingBlocks/Web/PlatformCompatibility.cs
+src/BuildingBlocks/Web/PlatformHttp.cs
+src/BuildingBlocks/Web/ProxyTrust.cs
 src/BuildingBlocks/Web/RateLimiting/Extensions.cs
 src/BuildingBlocks/Web/RateLimiting/FixedWindowPolicyOptions.cs
 src/BuildingBlocks/Web/RateLimiting/RateLimitingOptions.cs
@@ -2744,6 +2748,9 @@ src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLogLevelTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerTests.cs
 src/Tests/Framework.Tests/Web/IdempotencyEndpointFilterReplayTests.cs
 src/Tests/Framework.Tests/Web/OptionsDefaultsTests.cs
+src/Tests/Framework.Tests/Web/PlatformCompositionTests.cs
+src/Tests/Framework.Tests/Web/PlatformProxyTrustTests.cs
+src/Tests/Framework.Tests/Web/PlatformTransportTests.cs
 src/Tests/Framework.Tests/Web/RedisKeyPrefixWiringTests.cs
 src/Tests/Framework.Tests/Web/SecurityHeadersMiddlewareTests.cs
 src/Tests/Framework.Tests/Web/ShippedConfigurationTests.cs
