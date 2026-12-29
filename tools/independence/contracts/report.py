@@ -45,6 +45,8 @@ def render(manifest, captured):
     for route in graph["routes"]:
         by_module[route["owner"]].append(route)
     for call in clients["calls"]:
+        if call["method"] == "dynamic" or call["path"] == "unresolved":
+            continue
         client_refs[route_key(call["method"], call["path"])].add(call["app"])
     tests = src["potentialTestLinks"]
     failures = sum(not test["passed"] for test in checks)
@@ -86,6 +88,7 @@ def render(manifest, captured):
         "",
         "```text",
         "npm ci --prefix clients/admin",
+        "node tools/independence/contracts/client-tests.cjs clients/admin",
         "python -B tools/independence/contracts/matrix.py capture --subject <baseline> --admin-deps clients/admin --out <before>",
         "python -B tools/independence/contracts/matrix.py capture --subject <candidate> --admin-deps clients/admin --out <after>",
         "python -B tools/independence/contracts/matrix.py compare --before <before> --after <after> --expected-before <baseline-sha> --expected-after <candidate-sha> --report <delta.json>",
@@ -141,7 +144,7 @@ def render(manifest, captured):
             codes = ", ".join(map(str, sorted({entry["statusCode"] for entry in item["responses"]})))
             for verb in methods:
                 key = route_key(verb, route)
-                refs = sorted(client_refs[key])
+                refs = sorted(client_refs.get(key, ()))
                 if tests.get(key):
                     refs.append("T" + str(len(tests[key])))
                 lines.append(f"| `{verb} {cell(route)}` | {cell(item['name'] or '')} | {cell(rule)} | "
@@ -150,17 +153,35 @@ def render(manifest, captured):
                   f"TypeScript {clients['typescript']} parsed the router declarations and mobile section dictionary. "
                   "Index rows share their layout URL. A React route guard is a client-side control. The API must enforce all permissions independently.",
                   "", "| App | URL | Screen or redirect | Client route guard |", "| --- | --- | --- | --- |"])
+    mobile_guards = {row["path"]: row.get("declaredPermission") for row in clients.get("screenSources", [])
+                     if row["app"] == "mobile"}
     for screen in clients["screens"]:
         target = " → " + screen["redirect"] if screen.get("redirect") else ", ".join(screen["components"])
         guard = "ProtectedRoute" if screen.get("protectedRoute") else ""
+        if screen["app"] == "mobile":
+            guard = mobile_guards.get(screen["path"]) or ""
         if screen.get("guards"):
             guard += " · " + " / ".join(", ".join(group) for group in screen["guards"])
         index = " (index)" if screen.get("index") else ""
         lines.append(f"| {screen['app']} | `{screen['path']}`{index} | {cell(target)} | {cell(guard)} |")
-    unresolved = sum(item["path"] == "unresolved" for item in clients["calls"])
-    dynamic = sum(item["method"] == "dynamic" for item in clients["calls"])
-    lines.extend(["", f"Across the three clients the scan recognized {len(clients['calls'])} candidate helper calls. "
-                  f"{unresolved} paths and {dynamic} HTTP verbs require manual resolution. "
+    unknown = clients.get("unresolvedCalls", [c for c in clients["calls"]
+                                              if c["path"] == "unresolved" or c["method"] == "dynamic"])
+    unresolved = sum(item["path"] == "unresolved" for item in unknown)
+    dynamic = sum(item["method"] == "dynamic" for item in unknown)
+    mapped = sum(c["method"] != "dynamic" and c["path"] != "unresolved" for c in clients["calls"])
+    excluded = len(clients.get("excludedCalls", []))
+    backend = {route_key(verb, row["path"]) for row in graph["routes"] for verb in row["methods"]}
+    unmatched = set(client_refs) - backend
+    matched = len(client_refs) - len(unmatched)
+    lines.extend(["", "A navigation guard refers to menu visibility. It does not establish an API permission grant.",
+                  "", f"The three clients contain {mapped} static method and path references. "
+                  f"{matched} distinct normalized method and path pairs match a registered route. "
+                  f"{len(unmatched)} pairs lack a route match. "
+                  f"The scan kept {len(unknown)} uncertain calls separate, including {unresolved} unresolved paths "
+                  f"and {dynamic} unknown HTTP verbs. These categories can overlap. "
+                  f"The scan records {excluded} explicit exclusions for non-network operations. "
+                  "An unresolved transport wrapper and a statically identifiable caller may describe the same request. "
+                  "References are candidates for review and do not prove that a screen makes a request. "
                   f"The scan indexes keys in {len(clients['catalogs'])} translation catalogs. It does not verify visual RTL, translation accuracy, notification delivery, storage permissions or accessibility.",
                   "", "Mobile permission references include " + ", ".join(f"`{p}`" for p in clients["mobilePermissions"]) + ".",
                   "", "## CLI and source template", "",

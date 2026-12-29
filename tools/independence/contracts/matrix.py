@@ -17,6 +17,7 @@ REPO = HERE.parents[2]
 PROJECT = HERE / "ContractProbe.csproj"
 DLL = HERE / "bin/Release/net11.0/ContractProbe.dll"
 PROFILES = ("routes", "clients", "sources", "behavior")
+CLIENT_DETAIL = ("screenSources", "navigationPaths", "unresolvedCalls", "excludedCalls")
 INPUTS = ("src", "clients", ".template.config", "templates", "global.json")
 
 
@@ -44,6 +45,20 @@ def schema(snapshot):
     for app in ("mobile", "admin", "dashboard"):
         if not any(screen["app"] == app for screen in snapshot["clients"]["screens"]):
             raise ValueError(f"No screen declarations for {app}")
+    clients = snapshot["clients"]
+    # Older captures predate source links and separate unknown calls.
+    # If any expanded field exists, require the entire expanded schema.
+    if any(field in clients for field in CLIENT_DETAIL):
+        if any(not isinstance(clients.get(field), list) for field in CLIENT_DETAIL):
+            raise ValueError("Incomplete client detail inventory")
+        def screen_keys(rows):
+            return Counter((r["app"], r["path"], bool(r.get("index"))) for r in rows)
+        if screen_keys(clients["screens"]) != screen_keys(clients["screenSources"]):
+            raise ValueError("Client screen evidence mismatch")
+        if any(c["method"] == "dynamic" or c["path"] == "unresolved" for c in clients["calls"]):
+            raise ValueError("Unknown call included in resolved client references")
+        if any(c["method"] != "dynamic" and c["path"] != "unresolved" for c in clients["unresolvedCalls"]):
+            raise ValueError("Resolved client reference included in unknown calls")
     if not snapshot["behavior"] or any(type(check.get("passed")) is not bool for check in snapshot["behavior"]):
         raise ValueError("Missing or invalid behavior evidence")
     if len({check["id"] for check in snapshot["behavior"]}) != len(snapshot["behavior"]):
@@ -154,10 +169,15 @@ def comparison(old, new):
     }
     for profile, fields in (
         ("routes", ("modules", "routes", "handlers", "contracts")),
-        ("clients", ("screens", "mobileFiles", "mobilePermissions", "calls", "catalogs")),
+        ("clients", ("screens", "mobileFiles", "mobilePermissions", "calls", "catalogs", *CLIENT_DETAIL)),
         ("sources", ("apiModules", "migratorModules", "hostRoutes", "cli", "template", "strictParsing")),
     ):
         for name in fields:
+            if profile == "clients" and name in CLIENT_DETAIL:
+                if name not in old[profile] and name not in new[profile]:
+                    continue
+                if name not in old[profile] or name not in new[profile]:
+                    raise ValueError("Replay both revisions with the same client detail schema")
             left, right = old[profile][name], new[profile][name]
             if isinstance(left, list):
                 left_counts = Counter(map(signature, left))
