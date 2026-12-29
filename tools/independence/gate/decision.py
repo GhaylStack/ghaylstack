@@ -165,6 +165,8 @@ def decide(local, files, bundle, trust, release=None):
         return REJECTED, "confirmed implementation fingerprints remain"
     if local["operational"] or local["violations"]:
         return REJECTED, "legacy operational references or integrity policy violations"
+    if local.get("comparisonControls") != 428 or local.get("pendingComparisons") != []:
+        return UNKNOWN, "runtime comparison register is incomplete or unresolved"
     if not bundle or not trust:
         return UNKNOWN, "independent evidence or external reviewer trust is unavailable"
     try:
@@ -197,7 +199,9 @@ def main():
     state, reason = decide(local, files, bundle, trust, release)
     summary = {"status":state, "reason":reason, "subject":commit, "tree":local["tree"],
                "files":len(files), "operational":len(local["operational"]), "violations":len(local["violations"]),
-               "knownInherited":local["inherited"], "historicalMigrations":local["migrations"]}
+               "knownInherited":local["inherited"], "historicalMigrations":local["migrations"],
+               "comparisonControls":local["comparisonControls"],
+               "pendingComparisons":len(local["pendingComparisons"])}
     print(json.dumps(summary, indent=2))
     if args.output:
         args.output.write_text(json.dumps(summary, indent=2)+"\n", encoding="utf8")

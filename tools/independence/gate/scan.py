@@ -255,6 +255,49 @@ def inspect_contents(contents, known, detected):
         yield path, data
 
 
+COMPARISON_SHA256 = "fc1b398322585d79868df005035342cf37629fe85b4a0451b1d4d843c8d9174b"
+COMPARISON_COUNT = 428
+
+
+def read_comparisons(raw, baseline):
+    """Require an intact, independently compiled register of mandatory review inputs."""
+    normalized = raw.replace(b"\r\n", b"\n")
+    if hashlib.sha256(normalized).hexdigest() != COMPARISON_SHA256:
+        raise ValueError("Unreviewed comparison register")
+    expected = {}
+    unique = set()
+    bodies = 0
+    for line in normalized.decode("utf8").splitlines():
+        path, oid, reference, count, fingerprint = line.split("\t")
+        if (baseline.get(path) != ("100644", "blob", oid) or not path.endswith(".cs")
+                or not re.fullmatch("[a-f0-9]{40}", reference)
+                or not re.fullmatch("[a-f0-9]{64}", fingerprint) or not re.fullmatch("[1-9][0-9]*", count)
+                or path in expected or fingerprint in unique):
+            raise ValueError("Invalid or duplicate runtime comparison")
+        bodies += int(count)
+        unique.add(fingerprint)
+        expected[path] = bytes.fromhex(fingerprint)
+    if len(expected) != COMPARISON_COUNT or bodies != 505:
+        raise ValueError("Missing runtime comparisons")
+    return expected
+
+
+def pending_controls(baseline):
+    source = Path(__file__).with_name("runtime-comparisons.tsv")
+    expected = read_comparisons(source.read_bytes(), baseline)
+    for path, raw in blobs({p: baseline[p] for p in expected}):
+        if lineage_digest(raw) != expected[path]:
+            raise ValueError("Review input does not match the historical tree")
+    return {h: p for p, h in expected.items()}
+
+
+def find_pending(contents, expected, detections):
+    for path, data in contents:
+        if (source := expected.get(lineage_digest(data))) is not None:
+            detections.append({"path": path, "control": source})
+        yield path, data
+
+
 def scan(commit):
     baseline, subject = listing(BASE), listing(commit)
     reviewed = {p: baseline[p] for p in reviewed_paths()}
@@ -262,9 +305,13 @@ def scan(commit):
     if len(known) != len(reviewed):
         raise ValueError("Missing or ambiguous known implementation fingerprint")
     detected = []
-    contents = inspect_contents(blobs(subject), known, detected)
+    pending = []
+    controls = pending_controls(baseline)
+    contents = inspect_contents(find_pending(blobs(subject), controls, pending), known, detected)
     report = compare(baseline, subject, blobs(baseline), contents)
     report["inherited"] = detected
+    report["pendingComparisons"] = pending
+    report["comparisonControls"] = len(controls)
     report["reviewedFingerprints"] = len(known)
     inventory = {p:{"mode":mode, "oid":oid} for p,(mode,_,oid) in subject.items()}
     report.update(commit=commit, files=len(inventory), base=BASE, tree=git("rev-parse", commit+"^{tree}").decode().strip())
