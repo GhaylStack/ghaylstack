@@ -1,0 +1,78 @@
+name: GhaylStack local package and native runtime replay
+
+on:
+  push:
+    branches: [codex/qa-measurements]
+    paths: ['.github/workflows/ghayl-runtime-matrix.yml']
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_SHA: '60b4164ad59a260cd3f79aa3dd42f936369b44ff'
+  CI: '1'
+  GHAYL_NO_UPDATE_CHECK: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_PROCESSOR_COUNT: '2'
+  MSBUILDDISABLENODEREUSE: '1'
+  DOTNET_CLI_USE_MSBUILD_SERVER: '0'
+  UseSharedCompilation: 'false'
+  ASPIRE_CONTAINER_RUNTIME: docker
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_NO_GIT_STATUS: '1'
+
+jobs:
+  generated:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            workload: linux-x64
+          - runner: ubuntu-24.04-arm
+            workload: linux-arm64
+          - runner: ubuntu-24.04
+            workload: android
+    name: Test generated app / ${{ matrix.workload }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ matrix.workload == 'android' && '22.24.0' || '26.14.0' }}
+          package-manager-cache: false
+      - name: Verify isolation and pack local CLI and template
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          echo "$CANDIDATE_SHA on $RUNNER_OS $RUNNER_ARCH" | tee -a "$GITHUB_STEP_SUMMARY"
+          test -z "${DOCKER_HOST:-}"
+          test "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock
+          test "$(docker info --format '{{.KernelVersion}}')" = "$(uname -r)"
+          docker compose version
+          pwsh -NoProfile -File .github/scripts/pack-candidate.ps1 -Feed "$RUNNER_TEMP/ghayl-feed"
+      - name: Launch the generated kit and rehearse database recovery
+        if: matrix.workload != 'android'
+        run: python3 -u .github/scripts/native_linux.py "$RUNNER_TEMP/ghayl-feed" "$CANDIDATE_SHA"
+      - name: Exercise the Android emulator with a disposable backend
+        if: matrix.workload == 'android'
+        working-directory: clients/mobile
+        env:
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:15099
+          MOBILE_ANDROID_ID: com.example.ghaylstack
+        run: |
+          set -euo pipefail
+          npm ci
+          bash "$GITHUB_WORKSPACE/.github/mobile-native/android.sh" \
+            python3 -u "$GITHUB_WORKSPACE/.github/scripts/mobile_android_backend.py" \
+            "$RUNNER_TEMP/ghayl-feed" "$CANDIDATE_SHA"
