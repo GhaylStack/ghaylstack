@@ -19,14 +19,14 @@ public sealed class ScannerBoundaryTests
         using var rig = new ScannerFixture([1]);
         string[] aliases =
         [
-            Key.Replace("/acme/", "/other/"), Key.Replace("/acme/", "/ACME/"),
-            Key.Replace("/acme/", "/acme2/"), Key.Replace("/acme/", "/acme%2F/"),
-            Key.Replace("snapshots", "pending"), Key.Replace("snapshots", "snapshots/.."),
-            Key.Replace("/", "\\"), Key.Replace("/", "//"), "/" + Key,
-            Key.Replace(Attempt, Asset).Replace("probe.txt", "receipt.json"),
-            Key.Replace(Attempt, Asset), Key.Replace(Attempt, new string('0', 32)),
-            Key.Replace(Attempt, new string('A', 32)), Key + ".", Key + "/extra",
-            Key.Replace("staging", "private"), "https://example.invalid/" + Key
+            Key.Replace("/acme/", "/other/", StringComparison.Ordinal), Key.Replace("/acme/", "/ACME/", StringComparison.Ordinal),
+            Key.Replace("/acme/", "/acme2/", StringComparison.Ordinal), Key.Replace("/acme/", "/acme%2F/", StringComparison.Ordinal),
+            Key.Replace("snapshots", "pending", StringComparison.Ordinal), Key.Replace("snapshots", "snapshots/..", StringComparison.Ordinal),
+            Key.Replace("/", "\\", StringComparison.Ordinal), Key.Replace("/", "//", StringComparison.Ordinal), "/" + Key,
+            Key.Replace(Attempt, Asset, StringComparison.Ordinal).Replace("probe.txt", "receipt.json", StringComparison.Ordinal),
+            Key.Replace(Attempt, Asset, StringComparison.Ordinal), Key.Replace(Attempt, new string('0', 32), StringComparison.Ordinal),
+            Key.Replace(Attempt, new string('A', 32), StringComparison.Ordinal), Key + ".", Key + "/extra",
+            Key.Replace("staging", "private", StringComparison.Ordinal), "https://example.invalid/" + Key
         ];
         foreach (var key in aliases)
         {

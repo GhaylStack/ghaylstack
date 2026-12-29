@@ -60,10 +60,10 @@ internal sealed class ScannerFixture : IDisposable
         });
 
         var config = Configuration("127.0.0.1");
-        config["Files:Scanner:Port"] = ((IPEndPoint)_server.LocalEndpoint).Port.ToString();
-        config["Files:Scanner:TimeoutSeconds"] = timeoutSeconds.ToString();
-        config["Files:Scanner:MaxConcurrentScans"] = slots.ToString();
-        if (maxBytes.HasValue) config["Files:Scanner:MaxBytes"] = maxBytes.Value.ToString();
+        config["Files:Scanner:Port"] = ((IPEndPoint)_server.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        config["Files:Scanner:TimeoutSeconds"] = timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        config["Files:Scanner:MaxConcurrentScans"] = slots.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (maxBytes.HasValue) config["Files:Scanner:MaxBytes"] = maxBytes.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -138,7 +138,7 @@ internal sealed class ScannerFixture : IDisposable
             var data = new byte[size];
             await wire.ReadExactlyAsync(data, Token);
             frames.Add(size);
-            capture.Write(data);
+            await capture.WriteAsync(data, Token);
         }
 
         if (beforeReply is not null) await beforeReply();
@@ -163,7 +163,7 @@ internal sealed class ScannerFixture : IDisposable
     public void Dispose()
     {
         _deadline.Cancel();
-        _server.Stop();
+        _server.Dispose();
         _scope.Dispose();
         Provider.Dispose();
         _deadline.Dispose();

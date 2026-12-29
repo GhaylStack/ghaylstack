@@ -48,6 +48,7 @@ public sealed class ClamAvProtocolTests
     public async Task No_inconclusive_response_authorizes_a_file(string reply)
     {
         using var rig = new ScannerFixture([1, 0, 2]);
+        ArgumentNullException.ThrowIfNull(reply);
         var receiver = rig.ServeAsync(reply, fragmentReply: reply.Length is > 11 and < 30);
         Assert.Equal(ScanStatus.ScanFailed, await rig.Scanner.ScanAsync(Key, rig.Token));
         Assert.True((await receiver).Complete);
