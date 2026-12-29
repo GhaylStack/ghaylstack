@@ -176,8 +176,7 @@ jobs:
         run: dotnet restore src/GhaylStack.slnx
 
       # Integration tests build a host with WebApplicationFactory + Testcontainers.
-      # Middleware tests live in a separate assembly (own process) because a 2nd
-      # production-middleware host resets the static ModuleLoader.
+      # The separate middleware suite exercises production error handling and rate limits.
       - name: Prepare Chromium for integration PDF tests
         run: |
           dotnet build src/Tests/Integration.Tests -c Release --no-restore
