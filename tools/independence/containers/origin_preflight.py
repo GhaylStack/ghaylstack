@@ -14,6 +14,11 @@ MARKERS = (
     "An error occurred (404)", "NoSuchBucket", "NoSuchBucketPolicy", "AccessDenied",
     "InvalidAccessKeyId", "endpoint URL", "NoSuchKey", "Unknown options", "No such file",
     "SignatureDoesNotMatch", "Policy is absent", "Unable to locate credentials", "Could not connect",
+    "aws: [ERROR]:", "when calling the HeadBucket operation:", "max retries", "reached max",
+    "Access Denied", "An error occurred", "exception", "config file", "profile", "permission denied",
+    "argument", "invalid choice", "environment", "No such file or directory", "unsupported",
+    "InvalidConfig", "invalid value", "usage:", "error-format", "credentials", "not a regular file",
+    "warning", "dev/null", "locale", "Unable", "operation (", "cli_auto_prompt", "request id",
     "Unable to parse", "s3api", "HeadBucket", "GetBucketPolicy", "Bad Request", "No module named",
 )
 
@@ -21,6 +26,34 @@ MARKERS = (
 def marker_result(step, code, output):
     flags = [m for m in MARKERS if m.lower().encode() in output.lower()]
     emit(step, False, exit=code, markers=flags, lines=len(output.splitlines()))
+
+
+def diagnose_cli(job):
+    # Reuse only the pinned initializer's environment and request/parser helpers.
+    # Never print raw diagnostics or bucket policy. This runs on an internal,
+    # per-job network and volume that has already failed provisioning.
+    script = (job.root / "deploy/docker/maintenance/private-origin.sh").read_bytes()
+    prefix, fence, _ = script.partition(b"\nwait_for_bucket() {")
+    require(fence and b"service_error()" in prefix)
+    for variant, delta in (
+        ("configured", ""),
+        ("default-files", "unset AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE"),
+        ("default-client", "unset AWS_MAX_ATTEMPTS AWS_CLI_ERROR_FORMAT AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE"),
+    ):
+        probe = prefix + b"\n" + delta.encode() + b"""
+request head-bucket
+if service_error 404 HeadBucket; then exit 0; fi
+if [ "$status" = 0 ]; then exit 0; fi
+printf '%s' "$reply" >&2
+exit "$status"
+"""
+        label = "diagnostic-cli-" + variant
+        try:
+            job.docker(*job.compose, "run", "-T", "--no-deps", "--rm", "--entrypoint", "/bin/sh",
+                       "rustfs-init", "-s", data=probe, timeout=35)
+            emit(label, True)
+        except subprocess.CalledProcessError as error:
+            marker_result(label, error.returncode, error.stderr or b"")
 
 
 def inspect_origin(job):
@@ -46,6 +79,7 @@ def inspect_origin(job):
                 body = job.docker(*job.compose, "run", "-T", "--no-deps", "--rm", "rustfs-init", timeout=180)
             except subprocess.CalledProcessError as error:
                 marker_result(job.phase, error.returncode, (error.stdout or b"") + (error.stderr or b""))
+                diagnose_cli(job)
                 for operation in ("head-bucket", "get-bucket-policy"):
                     try:
                         job.docker(*job.compose, "run", "-T", "--no-deps", "--rm", "--entrypoint",
