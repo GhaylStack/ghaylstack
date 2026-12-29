@@ -1,10 +1,4 @@
 namespace GhaylStack.Framework.Core.Domain;
 
-/// <summary>
-/// Represents an aggregate root in the domain model.
-/// </summary>
-/// <typeparam name="TId">The type of the aggregate identifier.</typeparam>
-public abstract class AggregateRoot<TId> : BaseEntity<TId>
-{
-    // Put aggregate-wide behaviors/helpers here if needed
-}
+/// <summary>Base type for entities that own an aggregate's consistency boundary.</summary>
+public abstract class AggregateRoot<TId> : BaseEntity<TId>;

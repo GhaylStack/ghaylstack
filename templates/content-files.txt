@@ -2682,9 +2682,14 @@ src/Tests/Files.Tests/Localization/FilesResourcesTests.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
+src/Tests/Framework.Tests/Core/CoreBoundaryContractTests.cs
+src/Tests/Framework.Tests/Core/CurrencyArithmeticContractTests.cs
 src/Tests/Framework.Tests/Core/DomainTests.cs
 src/Tests/Framework.Tests/Core/ExceptionsTests.cs
+src/Tests/Framework.Tests/Core/LocalizedFailureContractTests.cs
 src/Tests/Framework.Tests/Core/MoneyTests.cs
+src/Tests/Framework.Tests/Core/PendingEventsContractTests.cs
+src/Tests/Framework.Tests/Core/PersistentIdentifierContractTests.cs
 src/Tests/Framework.Tests/Core/RedisKeyPrefixTests.cs
 src/Tests/Framework.Tests/Eventing/EfCoreInboxStoreTests.cs
 src/Tests/Framework.Tests/Eventing/EfCoreOutboxStoreTests.cs

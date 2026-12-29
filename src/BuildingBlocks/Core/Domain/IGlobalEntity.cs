@@ -1,13 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace GhaylStack.Framework.Core.Domain;
 
 /// <summary>
-/// Marker interface — entities that intentionally OPT OUT of automatic
-/// tenant isolation. Any entity in a <c>MultiTenantDbContext</c>-derived
-/// context that does NOT implement this is auto-marked
-/// <c>IsMultiTenant()</c> by <c>BaseDbContext.OnModelCreating</c>.
-///
-/// Implement this only for rows that are genuinely shared across all
-/// tenants — platform billing plans, cross-tenant audit/impersonation
-/// records, system catalogs. The default is tenant-isolated.
+/// Identifies shared data explicitly exempt from the tenant filter.
+/// Applying this marker requires a review of the entity's ownership.
 /// </summary>
-public interface IGlobalEntity { }
+[SuppressMessage("Design", "CA1040", Justification = "The tenant filter checks for the explicit presence of this marker.")]
+public interface IGlobalEntity;
