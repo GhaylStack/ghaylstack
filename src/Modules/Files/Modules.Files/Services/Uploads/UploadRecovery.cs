@@ -17,6 +17,10 @@ internal sealed class UploadRecovery(FilesDbContext db, IStorageService storage,
         LogLevel.Error, new EventId(1850, nameof(NeedsReconciliation)),
         "Upload operation {EventId} requires storage or quota reconciliation.");
 
+    private static readonly Action<ILogger, Guid, Guid, Exception?> VerifySnapshot = LoggerMessage.Define<Guid, Guid>(
+        LogLevel.Warning, new EventId(1851, nameof(VerifySnapshot)),
+        "Verify protected snapshot operation {OperationId} for file {FileAssetId} before cleanup.");
+
     internal static void Uncertain(ILogger logger, Guid id) => NeedsReconciliation(logger, id, null);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
@@ -43,7 +47,7 @@ internal sealed class UploadRecovery(FilesDbContext db, IStorageService storage,
                 Uncertain(logger, work.EventId);
             }
 
-            if ((work.Committed && work.Path is not null) || (work.RolledBack && work.OwnedCandidate is not null))
+            if ((work.Committed || work.RolledBack) && work.OwnedCandidate is not null)
             {
                 await UnderLockAsync(work, verifyCommit: false, token).ConfigureAwait(false);
             }
@@ -51,6 +55,10 @@ internal sealed class UploadRecovery(FilesDbContext db, IStorageService storage,
         catch (Exception)
         {
             Uncertain(logger, work.EventId);
+            if (OwnedSnapshot(work, out var operation))
+            {
+                VerifySnapshot(logger, operation, work.Id, null);
+            }
         }
     }
 
@@ -97,27 +105,53 @@ internal sealed class UploadRecovery(FilesDbContext db, IStorageService storage,
         }
     }
 
+    private static bool OwnedSnapshot(UploadOutcome work, out Guid operation)
+    {
+        operation = Guid.Empty;
+        return work.OwnedCandidate is { } key && work.Path is { } path && path.Id == work.Id &&
+            path.Tenant == work.Tenant && key.Split('/') is { Length: 7 } parts &&
+            Guid.TryParseExact(parts[5], "N", out operation) && operation != Guid.Empty && operation != work.Id &&
+            key == path.Candidate(operation);
+    }
+
     private async Task RetireAsync(UploadOutcome work, FileAsset? row, CancellationToken token)
     {
         var path = work.Path ?? throw UploadBoundary.Unverified();
-        if (work.OwnedCandidate is { } candidate)
+        var candidate = work.OwnedCandidate ?? throw UploadBoundary.Unverified();
+        if (row is null || row.CreatedByUserId != work.Actor || !OwnedSnapshot(work, out _) || snapshots is null)
         {
-            await RemoveUnreferencedAsync(candidate, token).ConfigureAwait(false);
+            throw UploadBoundary.Unverified();
         }
 
-        if (!work.Committed || row?.Status == FileAssetStatus.PendingUpload)
+        // Remove only the server snapshot this attempt actually created. Keep the signed PUT
+        // destination occupied until the worker has proved expiry, drain and absence of references.
+        // The protected receipt remains available for that verification and for visibility changes.
+        if (work.Committed)
         {
-            return;
+            if (work.Publication is not { } completed || row.StorageKey != completed.Proof.Destination ||
+                row.SizeBytes != completed.Proof.SizeBytes || row.ScanStatus != completed.Proof.Verdict ||
+                row.Status != work.Result?.Status)
+            {
+                throw UploadBoundary.Unverified();
+            }
+        }
+        else
+        {
+            if (row.Status != FileAssetStatus.PendingUpload || row.StorageKey != path.Source)
+            {
+                throw UploadBoundary.Unverified();
+            }
+
+            if (path.Legacy)
+            {
+                // An older grant can replace its target. Preserve a potentially unique snapshot.
+                var proof = work.Publication?.Proof ?? throw UploadBoundary.Unverified();
+                var transfer = new UploadTransfer(storage, snapshots, proof.SizeBytes, proof.MediaType);
+                await transfer.VerifyAsync(path.Source, proof.Digest, token).ConfigureAwait(false);
+            }
         }
 
-        // A legacy presigned target belongs to a different retirement process after grant drain.
-        if (!path.Legacy)
-        {
-            await RemoveUnreferencedAsync(path.Source, token).ConfigureAwait(false);
-        }
-
-        // Keep the server-only receipt until the lifecycle reconciler verifies expiry and
-        // absence of late PUTs, old immutable snapshots and any outstanding ledger debt.
+        await RemoveUnreferencedAsync(candidate, token).ConfigureAwait(false);
     }
 
     private async Task RemoveUnreferencedAsync(string key, CancellationToken token)

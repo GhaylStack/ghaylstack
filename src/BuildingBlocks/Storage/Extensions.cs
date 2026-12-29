@@ -70,8 +70,15 @@ public static partial class Extensions
             Uploads = provider.GetRequiredService<LocalUploadEndpoint>(),
             TenantContext = provider.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()
         });
-        services.TryAddScoped<IUploadSnapshotStore>(provider =>
-            new LocalUploadSnapshotStore(provider.GetRequiredService<LocalStorageService>()));
+        services.AddOptions<LocalRetirementOptions>()
+            .Configure<IServiceProvider>((options, provider) =>
+            {
+                var settings = configuration ?? provider.GetService<IConfiguration>();
+                settings?.GetSection("Storage:Local:Retirement").Bind(options);
+            });
+        services.TryAddScoped<LocalUploadSnapshotStore>();
+        services.TryAddScoped<IUploadSnapshotStore>(provider => provider.GetRequiredService<LocalUploadSnapshotStore>());
+        services.TryAddScoped<IUploadRetirementStore>(provider => provider.GetRequiredService<LocalUploadSnapshotStore>());
     }
 
     private static void RegisterS3(IServiceCollection services, IConfiguration configuration)
@@ -84,7 +91,9 @@ public static partial class Extensions
             .Validate(o => S3StorageOptions.ValidBase(o.PublicBaseUrl), "Storage:S3:PublicBaseUrl is invalid.")
             .ValidateOnStart();
 
-        services.AddScoped<IUploadSnapshotStore, S3UploadSnapshotStore>();
+        services.AddScoped<S3UploadSnapshotStore>();
+        services.AddScoped<IUploadSnapshotStore>(provider => provider.GetRequiredService<S3UploadSnapshotStore>());
+        services.AddScoped<IUploadRetirementStore>(provider => provider.GetRequiredService<S3UploadSnapshotStore>());
         services.AddSingleton<IAmazonS3>(provider => CreateClient(provider, presign: false));
         services.AddKeyedSingleton<IAmazonS3>(S3StorageService.PresignClientKey,
             (provider, _) => CreateClient(provider, presign: true));

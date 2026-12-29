@@ -365,45 +365,91 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
         // Act
         using var finalize = await client.PostAsync($"{FilesBasePath}/{id}/finalize", null);
 
-        // Assert — finalized straight onto the public root, not left for a later migration run.
         finalize.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var dto = await finalize.DeserializeAsync<FileAssetDto>();
+        dto.OriginalFileName.ShouldBe("in-flight.pdf");
         var key = await ReadStorageKeyAsync(TestConstants.RootTenantId, id);
-        key.ShouldBe("public/" + legacyKey);
+        AssertProtectedLegacyName(key, legacyKey);
         (await ReadObjectAsync(key)).ShouldBe(bytes);
-        (await ObjectExistsAsync(legacyKey)).ShouldBeFalse();
+        (await ReadObjectAsync(legacyKey)).ShouldBe(bytes);
+
+        // A pre-upgrade grant can still modify only its original key. Neither the current
+        // bytes nor the future migration must pick up its late contents.
+        var s3Client = _factory.Services.GetRequiredService<IAmazonS3>();
+        var replacement = RandomBytes(bytes.Length);
+        using var changed = new MemoryStream(replacement);
+        await s3Client.PutObjectAsync(new PutObjectRequest
+        {
+            BucketName = Bucket, Key = legacyKey, InputStream = changed, ContentType = "application/pdf"
+        });
+        (await ReadObjectAsync(legacyKey)).ShouldBe(replacement);
+        (await DownloadViaPresignedUrlAsync(client, id)).ShouldBe(bytes);
+        await RunMigrationJobAsync();
+        await OutboxDrain.DrainAsync(_factory.Services);
+        (await ReadStorageKeyAsync(TestConstants.RootTenantId, id)).ShouldBe(key);
+        (await ReadObjectAsync(key)).ShouldBe(bytes);
+    }
+
+    private static void AssertProtectedLegacyName(string current, string legacy)
+    {
+        var index = legacy.LastIndexOf('/', StringComparison.Ordinal) + 1;
+        var prefix = "public/" + legacy[..index];
+        current.ShouldStartWith(prefix);
+        var name = current[prefix.Length..];
+        name.Length.ShouldBe(33 + legacy[index..].Length);
+        Guid.TryParseExact(name[..32], "N", out var operation).ShouldBeTrue();
+        operation.ShouldNotBe(Guid.Empty);
+        name[32..].ShouldBe("_" + legacy[index..]);
     }
 
     [Fact]
-    public async Task Finalize_Should_Succeed_And_LeaveTheFileAtItsLegacyKey_When_TheMoveAfterCommitFails()
+    public async Task Finalize_Should_KeepCommittedSnapshot_When_RetiringTheServerCopyFails()
     {
-        // Arrange — an in-flight public upload at a pre-#1410 key, bytes already PUT.
         var adminId = await GetUserIdAsync(TestConstants.RootTenantId, TestConstants.RootAdminEmail);
         var (id, legacyKey, bytes) = await SeedPendingLegacyUploadAsync(adminId, "move-fails.pdf");
 
-        // Act — finalize through a store whose copy fails, so the move after the finalize commit throws.
         FileAssetDto dto;
         using (var scope = _factory.Services.CreateScope())
         {
             SetTenant(scope, TestConstants.RootTenantId);
             var failing = new CopyFailsStorage(scope.ServiceProvider.GetRequiredService<IStorageService>());
+            var retirement = new FailedSnapshotRetirement(scope.ServiceProvider.GetRequiredService<IUploadSnapshotStore>());
             var relocator = ActivatorUtilities.CreateInstance<FileStorageRelocator>(scope.ServiceProvider, failing);
             var handler = ActivatorUtilities.CreateInstance<FinalizeUploadCommandHandler>(
-                scope.ServiceProvider, failing, relocator, new FixedCurrentUser(TestConstants.RootTenantId, Guid.Parse(adminId)));
+                scope.ServiceProvider, failing, relocator, retirement,
+                new FixedCurrentUser(TestConstants.RootTenantId, Guid.Parse(adminId)));
             dto = await handler.Handle(new FinalizeUploadCommand(id), CancellationToken.None);
-            failing.FailedCopies.ShouldBe(1);
+            retirement.Attempts.ShouldBe(1);
+            failing.FailedCopies.ShouldBe(0, "publication cannot rely on a mutable server-side copy");
         }
 
-        // Assert — the client gets the committed, Available file instead of a 500, still at its legacy key.
         dto.Status.ShouldBe(FileAssetStatus.Available);
-        (await ReadStorageKeyAsync(TestConstants.RootTenantId, id)).ShouldBe(legacyKey);
+        dto.OriginalFileName.ShouldBe("move-fails.pdf");
+        var key = await ReadStorageKeyAsync(TestConstants.RootTenantId, id);
+        AssertProtectedLegacyName(key, legacyKey);
         (await ReadObjectAsync(legacyKey)).ShouldBe(bytes);
+        (await ReadObjectAsync(key)).ShouldBe(bytes);
         (await ObjectExistsAsync("public/" + legacyKey)).ShouldBeFalse();
-
-        // …and the legacy-key migration repairs it on its next run.
         await RunMigrationJobAsync();
         await OutboxDrain.DrainAsync(_factory.Services);
-        (await ReadStorageKeyAsync(TestConstants.RootTenantId, id)).ShouldBe("public/" + legacyKey);
-        (await ReadObjectAsync("public/" + legacyKey)).ShouldBe(bytes);
+        (await ReadStorageKeyAsync(TestConstants.RootTenantId, id)).ShouldBe(key);
+        (await ReadObjectAsync(key)).ShouldBe(bytes);
+    }
+
+    private sealed class FailedSnapshotRetirement(IUploadSnapshotStore provider) : IUploadSnapshotStore
+    {
+        public int Attempts { get; private set; }
+
+        public Task<bool> TryCreateAsync(string destinationKey, Stream content, long sizeBytes, string contentType,
+            CancellationToken cancellationToken) =>
+            provider.TryCreateAsync(destinationKey, content, sizeBytes, contentType, cancellationToken);
+
+        public Task RemoveStagingAsync(string stagingKey, CancellationToken cancellationToken)
+        {
+            stagingKey.ShouldContain("/snapshots/");
+            Attempts++;
+            throw new AmazonS3Exception("interrupted temporary object removal");
+        }
     }
 
     [Fact]

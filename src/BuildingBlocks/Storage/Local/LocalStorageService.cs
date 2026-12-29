@@ -122,7 +122,7 @@ public sealed class LocalStorageService : IStorageService
     public async Task<long> GetSizeAsync(string path, CancellationToken cancellationToken = default) =>
         (await HeadObjectAsync(path, cancellationToken).ConfigureAwait(false))?.SizeBytes ?? 0;
 
-    public Task RemoveAsync(string path, CancellationToken cancellationToken = default)
+    public async Task RemoveAsync(string path, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Resolve(path) is { } item)
@@ -132,6 +132,9 @@ public sealed class LocalStorageService : IStorageService
                 throw new InvalidOperationException("Use unmetered upload retirement for staging keys.");
             }
 
+            using var fence = await LocalObjectFence.EnterAsync(_paths, item, cancellationToken).ConfigureAwait(false);
+            _paths.CheckTarget(item);
+            StoragePath.RequireTenant(item.Key, CurrentTenant);
             try
             {
                 File.Delete(item.Path);
@@ -141,8 +144,6 @@ public sealed class LocalStorageService : IStorageService
                 // The object is already absent.
             }
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task CopyAsync(string sourceKey, string destinationKey, CancellationToken cancellationToken = default)
@@ -181,7 +182,9 @@ public sealed class LocalStorageService : IStorageService
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            using var fence = await LocalObjectFence.EnterAsync(_paths, target, cancellationToken).ConfigureAwait(false);
             _paths.CheckTarget(target);
+            StoragePath.RequireTenant(target.Key, CurrentTenant);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, target.Path, replace);
         }

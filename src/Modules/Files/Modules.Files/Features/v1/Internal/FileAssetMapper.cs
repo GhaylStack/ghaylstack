@@ -36,7 +36,7 @@ internal static class FileAssetMapper
         path.OwnerType.Equals(file.OwnerType, StringComparison.OrdinalIgnoreCase) &&
         ManagedFileReader.AllowedType(path.FileName, file.ContentType) ? path : null;
 
-    private static bool IsPublicReference(string value, string key)
+    internal static bool IsPublicReference(string value, string key)
     {
         if (value.Length > 4096 || !value.EndsWith("/" + key, StringComparison.Ordinal) ||
             value.Any(c => c is '?' or '#' or '\\' or '%' or '@' || char.IsWhiteSpace(c) || char.IsControl(c)))

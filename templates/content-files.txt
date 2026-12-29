@@ -1122,6 +1122,7 @@ src/BuildingBlocks/Storage/Extensions.cs
 src/BuildingBlocks/Storage/FileValidation.cs
 src/BuildingBlocks/Storage/Local/LocalConditionalWrite.cs
 src/BuildingBlocks/Storage/Local/LocalDownloadExtensions.cs
+src/BuildingBlocks/Storage/Local/LocalObjectFence.cs
 src/BuildingBlocks/Storage/Local/LocalPresignTokenStore.cs
 src/BuildingBlocks/Storage/Local/LocalStorageService.cs
 src/BuildingBlocks/Storage/Local/LocalUploadEndpoint.cs
@@ -1134,6 +1135,7 @@ src/BuildingBlocks/Storage/S3/S3StorageOptions.cs
 src/BuildingBlocks/Storage/S3/S3StorageService.cs
 src/BuildingBlocks/Storage/S3/S3UploadSnapshotStore.cs
 src/BuildingBlocks/Storage/Services/IStorageService.cs
+src/BuildingBlocks/Storage/Services/IUploadRetirementStore.cs
 src/BuildingBlocks/Storage/Services/IUploadSnapshotStore.cs
 src/BuildingBlocks/Storage/Storage.csproj
 src/BuildingBlocks/Storage/StorageUploadKeys.cs
@@ -1954,6 +1956,8 @@ src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
 src/Modules/Files/Modules.Files/Services/IFileScanner.cs
 src/Modules/Files/Modules.Files/Services/NoOpFileScanner.cs
+src/Modules/Files/Modules.Files/Services/RelocationPolicy.cs
+src/Modules/Files/Modules.Files/Services/RelocationTransfer.cs
 src/Modules/Files/Modules.Files/Services/Scanning/ClamAvConnectionSettings.cs
 src/Modules/Files/Modules.Files/Services/Scanning/ClamAvFileScanner.cs
 src/Modules/Files/Modules.Files/Services/Scanning/ClamAvHealthCheck.cs
