@@ -33,7 +33,7 @@ public sealed partial class TenantExpiryScanJob(
         foreach (var tenant in tenants)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!tenant.IsActive || string.Equals(tenant.Id, MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase))
+            if (!tenant.IsActive || string.Equals(tenant.Id, MultitenancyConstants.Root.Id, StringComparison.Ordinal))
             {
                 continue;
             }

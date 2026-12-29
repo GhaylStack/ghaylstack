@@ -136,7 +136,7 @@ public sealed partial class TenantThemeService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         if (!currentUser.IsAuthenticated() ||
-            !string.Equals(currentUser.GetTenant(), MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(currentUser.GetTenant(), MultitenancyConstants.Root.Id, StringComparison.Ordinal))
         {
             throw new ForbiddenException().Localized<MultitenancyResources>("Multitenancy.OnlyRootCanSetDefaultTheme");
         }
