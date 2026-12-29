@@ -3,12 +3,7 @@ using GhaylStack.Framework.Shared.Quota;
 
 namespace GhaylStack.Framework.Quota;
 
-/// <summary>
-/// Resolves the effective limit for a given tenant + resource. Tenant-local overrides on
-/// <see cref="AppTenantInfo.QuotaLimits"/> take precedence; otherwise the plan catalog from
-/// <see cref="QuotaOptions.Plans"/> is consulted (with fallback to <see cref="QuotaOptions.DefaultPlan"/>).
-/// Returns <see cref="long.MaxValue"/> when no limit applies.
-/// </summary>
+/// <summary>Resolves the configured entitlement, including when billing a tenant exempt from enforcement.</summary>
 public sealed class QuotaPlanResolver
 {
     private readonly QuotaOptions _options;
@@ -21,29 +16,21 @@ public sealed class QuotaPlanResolver
 
     public long ResolveLimit(AppTenantInfo? tenant, QuotaResource resource)
     {
-        if (tenant is not null && tenant.QuotaLimits.TryGetValue(resource, out var tenantLimit))
+        if (tenant?.QuotaLimits?.TryGetValue(resource, out var limit) == true
+            || TryPlan(tenant?.Plan, resource, out limit)
+            || TryPlan(_options.DefaultPlan, resource, out limit))
         {
-            return NormalizeLimit(tenantLimit);
-        }
-
-        var planName = !string.IsNullOrWhiteSpace(tenant?.Plan) ? tenant.Plan : _options.DefaultPlan;
-
-        if (_options.Plans.TryGetValue(planName, out var plan)
-            && plan.TryGetValue(resource, out var planLimit))
-        {
-            return NormalizeLimit(planLimit);
-        }
-
-        // Fall back to default plan if the tenant's plan is missing from the catalog.
-        if (!string.Equals(planName, _options.DefaultPlan, StringComparison.OrdinalIgnoreCase)
-            && _options.Plans.TryGetValue(_options.DefaultPlan, out var defaultPlan)
-            && defaultPlan.TryGetValue(resource, out var defaultLimit))
-        {
-            return NormalizeLimit(defaultLimit);
+            return limit < 0 ? long.MaxValue : limit;
         }
 
         return long.MaxValue;
     }
 
-    private static long NormalizeLimit(long value) => value < 0 ? long.MaxValue : value;
+    private bool TryPlan(string? plan, QuotaResource resource, out long limit)
+    {
+        limit = default;
+        return !string.IsNullOrWhiteSpace(plan)
+            && _options.Plans.TryGetValue(plan, out var limits)
+            && limits.TryGetValue(resource, out limit);
+    }
 }
