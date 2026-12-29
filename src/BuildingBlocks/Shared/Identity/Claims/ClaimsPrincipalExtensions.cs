@@ -1,55 +1,43 @@
-using GhaylStack.Framework.Shared.Constants;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace GhaylStack.Framework.Shared.Identity.Claims;
 
 public static class ClaimsPrincipalExtensions
 {
-    // Retrieves the email claim
     public static string? GetEmail(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(ClaimTypes.Email);
+        Value(principal, ClaimTypes.Email);
 
-    // Retrieves the tenant claim
     public static string? GetTenant(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(CustomClaims.Tenant);
+        Value(principal, "tenant");
 
-    // Retrieves the user's full name
     public static string? GetFullName(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(CustomClaims.Fullname);
+        Value(principal, "fullName");
 
-    // Retrieves the user's first name
     public static string? GetFirstName(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(ClaimTypes.Name);
+        Value(principal, ClaimTypes.Name);
 
-    // Retrieves the user's surname
     public static string? GetSurname(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(ClaimTypes.Surname);
+        Value(principal, ClaimTypes.Surname);
 
-    // Retrieves the user's phone number
     public static string? GetPhoneNumber(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(ClaimTypes.MobilePhone);
+        Value(principal, ClaimTypes.MobilePhone);
 
-    // Retrieves the user's ID
     public static string? GetUserId(this ClaimsPrincipal principal) =>
-        principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+        Value(principal, ClaimTypes.NameIdentifier);
 
-    // Retrieves the user's image URL as Uri
-    public static Uri? GetImageUrl(this ClaimsPrincipal principal)
-    {
-        var imageUrl = principal?.FindFirstValue(CustomClaims.ImageUrl);
-        return Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) ? uri : null;
-    }
+    public static Uri? GetImageUrl(this ClaimsPrincipal principal) =>
+        Uri.TryCreate(Value(principal, "image_url"), UriKind.Absolute, out var image) ? image : null;
 
-    // Retrieves the user's token expiration date
     public static DateTimeOffset GetExpiration(this ClaimsPrincipal principal)
     {
-        var expiration = principal?.FindFirstValue(CustomClaims.Expiration);
-        return expiration != null
-            ? DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(expiration))
-            : throw new InvalidOperationException("Expiration claim not found.");
+        string seconds = Value(principal, "exp") ?? throw new InvalidOperationException("Missing exp claim.");
+        return DateTimeOffset.FromUnixTimeSeconds(long.Parse(seconds, CultureInfo.InvariantCulture));
     }
 
-    // Helper method to extract claim value
-    private static string? FindFirstValue(this ClaimsPrincipal principal, string claimType) =>
-        principal?.FindFirst(claimType)?.Value;
+    private static string? Value(ClaimsPrincipal principal, string claimType)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        return principal.FindFirst(claimType)?.Value;
+    }
 }

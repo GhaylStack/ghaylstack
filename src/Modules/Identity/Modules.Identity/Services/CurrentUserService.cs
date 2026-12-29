@@ -1,66 +1,60 @@
-using GhaylStack.Framework.Core.Context;
+using System.Security.Claims;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Identity.Claims;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Localization;
-using System.Security.Claims;
 
 namespace GhaylStack.Modules.Identity.Services;
 
 internal sealed class CurrentUserService : ICurrentUserService
 {
-    private ClaimsPrincipal? _user;
+    // A background operation can have an actor ID without a signed-in principal.
+    // Neither initialization should prevent the other.
+    private ClaimsPrincipal? _principal;
+    private string? _fallbackId;
 
-    public string? Name => _user?.Identity?.Name;
-
-    private Guid _userId = Guid.Empty;
+    public string? Name => _principal?.Identity?.Name;
 
     public Guid GetUserId()
     {
-        return IsAuthenticated()
-            ? Guid.Parse(_user?.GetUserId() ?? Guid.Empty.ToString())
-            : _userId;
+        string? value = IsAuthenticated() ? _principal!.GetUserId() : _fallbackId;
+        return value is null ? Guid.Empty : Guid.Parse(value);
     }
 
-    public string? GetUserEmail() =>
-        IsAuthenticated()
-            ? _user!.GetEmail()
-            : string.Empty;
+    public string? GetUserEmail() => IsAuthenticated() ? _principal!.GetEmail() : string.Empty;
 
-    public bool IsAuthenticated() =>
-        _user?.Identity?.IsAuthenticated is true;
+    public string? GetTenant() => IsAuthenticated() ? _principal!.GetTenant() : string.Empty;
 
-    public bool IsInRole(string role) =>
-        _user?.IsInRole(role) is true;
+    public bool IsAuthenticated() => _principal?.Identity?.IsAuthenticated is true;
 
-    public IEnumerable<Claim>? GetUserClaims() =>
-        _user?.Claims;
+    public bool IsInRole(string role) => IsAuthenticated() && _principal!.IsInRole(role);
 
-    public string? GetTenant() =>
-        IsAuthenticated() ? _user?.GetTenant() : string.Empty;
+    public IEnumerable<Claim>? GetUserClaims() => _principal?.Claims;
 
     public void SetCurrentUser(ClaimsPrincipal user)
     {
-        if (_user != null)
+        ArgumentNullException.ThrowIfNull(user);
+        if (Interlocked.CompareExchange(ref _principal, user, null) is not null)
         {
-            throw new CustomException("Method reserved for in-scope initialization")
-                .Localized<IdentityResources>("Identity.InScopeInitializationOnly");
+            throw AlreadyInitialized();
         }
-
-        _user = user;
     }
 
     public void SetCurrentUserId(string userId)
     {
-        if (_userId != Guid.Empty)
+        if (_fallbackId is not null)
         {
-            throw new CustomException("Method reserved for in-scope initialization")
-                .Localized<IdentityResources>("Identity.InScopeInitializationOnly");
+            throw AlreadyInitialized();
         }
 
-        if (!string.IsNullOrEmpty(userId))
+        if (!string.IsNullOrEmpty(userId) && Guid.Parse(userId) != Guid.Empty
+            && Interlocked.CompareExchange(ref _fallbackId, userId, null) is not null)
         {
-            _userId = Guid.Parse(userId);
+            throw AlreadyInitialized();
         }
     }
+
+    private static CustomException AlreadyInitialized() =>
+        new CustomException("Identity.InScopeInitializationOnly")
+            .Localized<IdentityResources>("Identity.InScopeInitializationOnly");
 }
