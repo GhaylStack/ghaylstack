@@ -2267,10 +2267,17 @@ src/Modules/Multitenancy/Modules.Multitenancy/Provisioning/TenantProvisioningSte
 src/Modules/Multitenancy/Modules.Multitenancy/Provisioning/TenantProvisioningStepName.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/FinbuckleEventTenantScope.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/FinbuckleEventingDrainScope.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/SubscriptionWindow.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantCache.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantContextLease.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantExpiryScanJob.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantInitialPasswordBuffer.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantLogoBytes.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantRequestBinding.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantRequestIdentity.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantService.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantStoreDrainTargetProvider.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantThemeMapping.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantThemeService.cs
 src/Modules/Multitenancy/Modules.Multitenancy/TenantBillingOptions.cs
 src/Modules/Multitenancy/Modules.Multitenancy/TenantMigrationsHealthCheck.cs
@@ -3010,6 +3017,7 @@ src/Tests/Multitenancy.Tests/Services/FinbuckleEventTenantScopeTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceRenewClockTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceStatusBoundaryTests.cs
 src/Tests/Multitenancy.Tests/Support/MultitenancyResourcesLocalizerFactory.cs
+src/Tests/Multitenancy.Tests/TenantIsolationRegressionTests.cs
 src/Tests/Multitenancy.Tests/TenantLifecycleTests.cs
 src/Tests/Multitenancy.Tests/TenantStoreDrainTargetProviderTests.cs
 src/Tests/Multitenancy.Tests/Validators/BrandAssetUrlValidatorTests.cs

@@ -1,4 +1,6 @@
-using Finbuckle.MultiTenant;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -11,137 +13,128 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Multitenancy.Services;
 
-/// <summary>
-/// Daily scan that notifies tenants approaching or past their <c>ValidUpto</c>. For each active,
-/// non-root tenant it classifies the state (nearing expiry / in grace / expired), records a dedup row
-/// in <see cref="TenantExpiryNotice"/> (one per tenant+state+validity period), and publishes the
-/// matching integration event. Notification side-effects (email) are handled by event consumers.
-/// </summary>
-public sealed class TenantExpiryScanJob
+public sealed partial class TenantExpiryScanJob(
+    IMultiTenantStore<AppTenantInfo> tenantStore,
+    TenantDbContext db,
+    IOutboxWriter outbox,
+    IMultiTenantContextSetter tenantContextSetter,
+    TimeProvider timeProvider,
+    IOptions<TenantBillingOptions> options,
+    ILogger<TenantExpiryScanJob> logger)
 {
-    private readonly IMultiTenantStore<AppTenantInfo> _tenantStore;
-    private readonly TenantDbContext _db;
-    private readonly IOutboxWriter _outbox;
-    private readonly IMultiTenantContextSetter _tenantContextSetter;
-    private readonly TimeProvider _timeProvider;
-    private readonly TenantBillingOptions _options;
-    private readonly ILogger<TenantExpiryScanJob> _logger;
-
-    public TenantExpiryScanJob(
-        IMultiTenantStore<AppTenantInfo> tenantStore,
-        TenantDbContext db,
-        IOutboxWriter outbox,
-        IMultiTenantContextSetter tenantContextSetter,
-        TimeProvider timeProvider,
-        IOptions<TenantBillingOptions> options,
-        ILogger<TenantExpiryScanJob> logger)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        _tenantStore = tenantStore;
-        _db = db;
-        _outbox = outbox;
-        _tenantContextSetter = tenantContextSetter;
-        _timeProvider = timeProvider;
-        _options = options.Value;
-        _logger = logger;
-    }
+    private const string Source = "Multitenancy";
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        var tenants = await _tenantStore.GetAllAsync().ConfigureAwait(false);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        var published = 0;
+        cancellationToken.ThrowIfCancellationRequested();
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var settings = options.Value;
+        var tenants = await tenantStore.GetAllAsync().ConfigureAwait(false);
         foreach (var tenant in tenants)
         {
-            if (!tenant.IsActive ||
-                string.Equals(tenant.Id, MultitenancyConstants.Root.Id, StringComparison.Ordinal))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!tenant.IsActive || string.Equals(tenant.Id, MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var window = SubscriptionWindow.Observe(now, tenant.ValidUpto, settings.GracePeriodDays);
+            var notice = SelectNotice(window, settings.ExpiryNotificationLeadDays);
+            if (notice is null)
             {
                 continue;
             }
 
             try
             {
-                if (await TryNotifyAsync(tenant, now, cancellationToken).ConfigureAwait(false))
+                using var lease = TenantContextLease<AppTenantInfo>.Enter(tenantContextSetter, tenant);
+                await DispatchAsync(tenant, window, notice, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                DeliveryFailed(logger, notice, tenant.Id, error.GetType().Name);
+            }
+        }
+    }
+
+    private static string? SelectNotice(SubscriptionWindow window, int leadDays)
+        => window.State switch
+        {
+            SubscriptionWindow.Expired => TenantExpiryNoticeTypes.Expired,
+            SubscriptionWindow.InGrace => TenantExpiryNoticeTypes.EnteredGrace,
+            _ when window.DaysUntilExpiry <= Math.Max(0, leadDays) => TenantExpiryNoticeTypes.NearingExpiry,
+            _ => null
+        };
+
+    private async Task DispatchAsync(AppTenantInfo tenant, SubscriptionWindow window, string type, CancellationToken ct)
+    {
+        var validity = window.ValidUpto;
+        var message = CreateEvent(tenant, window, type);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            var exists = await db.TenantExpiryNotices.AsNoTracking()
+                .AnyAsync(n => n.TenantId == tenant.Id && n.NoticeType == type && n.ValidUptoUtc == validity, token)
+                .ConfigureAwait(false);
+            if (exists)
+            {
+                return;
+            }
+
+            var marker = TenantExpiryNotice.Record(tenant.Id, type, validity, window.Now);
+            try
+            {
+                if (db.Database.IsRelational())
                 {
-                    published++;
+                    // Reserve the unique ledger row until the durable writer
+                    // acknowledges delivery. An exception rolls the row back.
+                    var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+                    await using var transactionLifetime = transaction.ConfigureAwait(false);
+                    db.TenantExpiryNotices.Add(marker);
+                    await db.SaveChangesAsync(token).ConfigureAwait(false);
+                    await outbox.AddAsync(message, token).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+                else
+                {
+                    // A provider without rollback must never commit a marker
+                    // for an event that the outbox has not accepted.
+                    await outbox.AddAsync(message, token).ConfigureAwait(false);
+                    db.TenantExpiryNotices.Add(marker);
+                    await db.SaveChangesAsync(token).ConfigureAwait(false);
                 }
             }
-#pragma warning disable CA1031 // One tenant's failure must not block the rest of the scan
-            catch (Exception ex)
-#pragma warning restore CA1031
+            finally
             {
-                _logger.LogError(ex, "[Multitenancy] expiry scan failed for tenant {TenantId}", tenant.Id);
+                db.Entry(marker).State = EntityState.Detached;
             }
-        }
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("[Multitenancy] expiry scan published {Count} notice(s)", published);
-        }
+        }, ct).ConfigureAwait(false);
     }
 
-    private async Task<bool> TryNotifyAsync(AppTenantInfo tenant, DateTime now, CancellationToken ct)
+    private static IIntegrationEvent CreateEvent(AppTenantInfo tenant, SubscriptionWindow window, string type)
     {
-        var validUpto = tenant.ValidUpto;
-        var graceEnds = validUpto.AddDays(_options.GracePeriodDays);
-
-        string noticeType;
-        if (now > graceEnds)
-        {
-            noticeType = TenantExpiryNoticeTypes.Expired;
-        }
-        else if (now > validUpto)
-        {
-            noticeType = TenantExpiryNoticeTypes.EnteredGrace;
-        }
-        else if (now >= validUpto.AddDays(-_options.ExpiryNotificationLeadDays))
-        {
-            noticeType = TenantExpiryNoticeTypes.NearingExpiry;
-        }
-        else
-        {
-            return false; // healthy and outside the reminder window
-        }
-
-        // Dedup: one notice per tenant per state per validity period (re-arms when ValidUpto changes).
-        var alreadyNotified = await _db.TenantExpiryNotices
-            .AnyAsync(x => x.TenantId == tenant.Id && x.NoticeType == noticeType && x.ValidUptoUtc == validUpto, ct)
-            .ConfigureAwait(false);
-        if (alreadyNotified)
-        {
-            return false;
-        }
-
-        _db.TenantExpiryNotices.Add(TenantExpiryNotice.Record(tenant.Id, noticeType, validUpto, now));
-        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-        // Install the Finbuckle context before publishing: downstream handlers (e.g. webhook fan-out) use
-        // tenant-filtered DbContexts that NRE without it, since a background job carries no HTTP request.
-        _tenantContextSetter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-        await _outbox.AddAsync(BuildEvent(noticeType, tenant, validUpto, graceEnds, now), ct).ConfigureAwait(false);
-        return true;
-    }
-
-    private static IIntegrationEvent BuildEvent(
-        string noticeType, AppTenantInfo tenant, DateTime validUpto, DateTime graceEnds, DateTime now)
-    {
-        var id = Guid.NewGuid();
-        var correlationId = Guid.NewGuid().ToString();
-        const string source = "Multitenancy";
-        var name = tenant.Name ?? tenant.Id;
-        var email = tenant.AdminEmail;
-
-        return noticeType switch
+        // The catalog and outbox may commit independently. Reusing the event
+        // ID across attempts lets the inbox recognize redelivery after a crash.
+        var identity = string.Create(CultureInfo.InvariantCulture, $"tenant-expiry/{type}/{window.ValidUpto.Ticks}/{tenant.Id}");
+        var id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16));
+        var correlation = id.ToString("N");
+        var name = string.IsNullOrWhiteSpace(tenant.Name) ? tenant.Id : tenant.Name;
+        return type switch
         {
             TenantExpiryNoticeTypes.NearingExpiry => new TenantNearingExpiryIntegrationEvent(
-                id, now, tenant.Id, correlationId, source, name, email, tenant.Plan, validUpto, graceEnds,
-                DaysRemaining: Math.Max(0, (int)Math.Ceiling((validUpto - now).TotalDays))),
+                id, window.Now, tenant.Id, correlation, Source, name, tenant.AdminEmail, tenant.Plan,
+                window.ValidUpto, window.GraceEndsUtc, window.DaysUntilExpiry),
             TenantExpiryNoticeTypes.EnteredGrace => new TenantEnteredGraceIntegrationEvent(
-                id, now, tenant.Id, correlationId, source, name, email, tenant.Plan, validUpto, graceEnds),
-            _ => new TenantExpiredIntegrationEvent(
-                id, now, tenant.Id, correlationId, source, name, email, tenant.Plan, validUpto, graceEnds),
+                id, window.Now, tenant.Id, correlation, Source, name, tenant.AdminEmail, tenant.Plan,
+                window.ValidUpto, window.GraceEndsUtc),
+            TenantExpiryNoticeTypes.Expired => new TenantExpiredIntegrationEvent(
+                id, window.Now, tenant.Id, correlation, Source, name, tenant.AdminEmail, tenant.Plan,
+                window.ValidUpto, window.GraceEndsUtc),
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
+
+    [LoggerMessage(12003, LogLevel.Error,
+        "Expiry notice {NoticeType} for tenant {TenantId} could not be recorded ({ErrorType})")]
+    private static partial void DeliveryFailed(ILogger logger, string noticeType, string tenantId, string errorType);
 }

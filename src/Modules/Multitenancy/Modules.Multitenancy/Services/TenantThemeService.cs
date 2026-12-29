@@ -1,3 +1,4 @@
+using System.Data;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Caching;
 using GhaylStack.Framework.Core.Context;
@@ -17,409 +18,305 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Multitenancy.Services;
 
-public sealed class TenantThemeService : ITenantThemeService, ITenantReportBrand
+public sealed partial class TenantThemeService(
+    HybridCache cache,
+    TenantDbContext dbContext,
+    IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor,
+    IStorageService storageService,
+    ILogger<TenantThemeService> logger,
+    ICurrentUser currentUser) : ITenantThemeService, ITenantReportBrand
 {
-    public async Task<byte[]?> ReadLogoAsync(CancellationToken cancellationToken = default)
-    {
-        var tenant = _tenantAccessor.MultiTenantContext.TenantInfo?.Id;
-        if (tenant is null || !_currentUser.IsAuthenticated() || tenant != _currentUser.GetTenant()) throw new ForbiddenException();
-        // Only an upload linked by this tenant's own theme can supply report image bytes.
-        string? key = await _dbContext.TenantThemes.AsNoTracking().Where(t => t.TenantId == tenant)
-            .Select(t => t.LogoUrl).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (!StorageUploadKeys.IsUploadOf<TenantTheme>(key)) return null;
-        // S3 can return a public URL. Reconstruct only the validated object key. The
-        // configured storage provider resolves its own prefix and never contacts this URL.
-        string path = Uri.TryCreate(key, UriKind.Absolute, out var uri) ? uri.AbsolutePath : key!;
-        string[] segments = path.Trim('/').Split('/');
-        key = string.Join('/', segments[^3..]);
-        if (segments.Length >= 4 && segments[^4] + "/" == StorageVisibilityRoot.Public)
-            key = StorageVisibilityRoot.Public + key;
-        const int limit = 512 * 1024;
-        if (await _storageService.GetSizeAsync(key, cancellationToken).ConfigureAwait(false) is not (> 0 and <= limit)) return null;
-        var file = await _storageService.DownloadAsync(key, cancellationToken).ConfigureAwait(false);
-        if (file is null) return null;
-        await using var stream = file.Stream;
-        byte[] bytes = new byte[limit + 1];
-        int length = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
-        return length is > 0 and <= limit ? bytes[..length] : null;
-    }
-
-    private static readonly HybridCacheEntryOptions ThemeEntryOptions = new()
+    private static readonly HybridCacheEntryOptions CacheLifetime = new()
     {
         Expiration = TimeSpan.FromHours(1),
-        LocalCacheExpiration = TimeSpan.FromMinutes(2),
+        LocalCacheExpiration = TimeSpan.FromMinutes(2)
     };
-
-    private static readonly string[] DefaultThemeTags = [CacheKeys.Tags.Themes];
-
-    private readonly HybridCache _cache;
-    private readonly TenantDbContext _dbContext;
-    private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantAccessor;
-    private readonly IStorageService _storageService;
-    private readonly ILogger<TenantThemeService> _logger;
-    private readonly ICurrentUser _currentUser;
-
-    public TenantThemeService(
-        HybridCache cache,
-        TenantDbContext dbContext,
-        IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor,
-        IStorageService storageService,
-        ILogger<TenantThemeService> logger,
-        ICurrentUser currentUser)
-    {
-        _cache = cache;
-        _dbContext = dbContext;
-        _tenantAccessor = tenantAccessor;
-        _storageService = storageService;
-        _logger = logger;
-        _currentUser = currentUser;
-    }
-
-    public async Task<TenantThemeDto> GetCurrentTenantThemeAsync(CancellationToken ct = default)
-    {
-        var tenantId = _tenantAccessor.MultiTenantContext?.TenantInfo?.Id
-            ?? throw new InvalidOperationException("No tenant context available");
-        return await GetThemeAsync(tenantId, ct).ConfigureAwait(false);
-    }
 
     public Task<TenantThemeDto> GetThemeAsync(string tenantId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        return cache.GetOrCreateAsync(CacheKeys.TenantTheme(tenantId), async token =>
+        {
+            var entity = await dbContext.TenantThemes.AsNoTracking()
+                .SingleOrDefaultAsync(t => t.TenantId == tenantId, token).ConfigureAwait(false);
+            return TenantThemeMapping.Read(entity);
+        }, CacheLifetime, [CacheKeys.Tags.Themes, CacheKeys.Tags.Tenant(tenantId)], ct).AsTask();
+    }
 
-        // Per-tenant tag array — one small alloc per call is unavoidable because the tag is
-        // parameterized by tenantId. Keeping the array allocation local (not LOH) and short-lived.
-        var tags = new[] { CacheKeys.Tags.Themes, CacheKeys.Tags.Tenant(tenantId) };
+    public Task<TenantThemeDto> GetCurrentTenantThemeAsync(CancellationToken ct = default)
+    {
+        var id = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new InvalidOperationException("A tenant is required to load the current theme.");
+        }
 
-        // Stateless factory via a static method group — no closure allocation even on L1 hits.
-        var state = new TenantFactoryState(_dbContext, tenantId);
-        return _cache.GetOrCreateAsync(
-            CacheKeys.TenantTheme(tenantId),
-            state,
-            LoadTenantThemeAsync,
-            ThemeEntryOptions,
-            tags,
-            ct).AsTask();
+        return GetThemeAsync(id, ct);
     }
 
     public Task<TenantThemeDto> GetDefaultThemeAsync(CancellationToken ct = default)
-    {
-        return _cache.GetOrCreateAsync(
-            CacheKeys.DefaultTheme,
-            _dbContext,
-            LoadDefaultThemeAsync,
-            ThemeEntryOptions,
-            DefaultThemeTags,
-            ct).AsTask();
-    }
-
-    private static async ValueTask<TenantThemeDto> LoadTenantThemeAsync(TenantFactoryState state, CancellationToken ct)
-    {
-        var entity = await state.DbContext.TenantThemes
-            .AsNoTracking()
-            .FirstOrDefaultAsync(t => t.TenantId == state.TenantId, ct)
-            .ConfigureAwait(false);
-
-        return entity is null ? TenantThemeDto.Default : MapEntityToDto(entity);
-    }
-
-    private static async ValueTask<TenantThemeDto> LoadDefaultThemeAsync(TenantDbContext dbContext, CancellationToken ct)
-    {
-        var entity = await dbContext.TenantThemes
-            .AsNoTracking()
-            .FirstOrDefaultAsync(t => t.IsDefault, ct)
-            .ConfigureAwait(false);
-
-        return entity is null ? TenantThemeDto.Default : MapEntityToDto(entity);
-    }
-
-    private readonly record struct TenantFactoryState(TenantDbContext DbContext, string TenantId);
+        => cache.GetOrCreateAsync(CacheKeys.DefaultTheme, async token =>
+        {
+            var entity = await dbContext.TenantThemes.AsNoTracking()
+                .SingleOrDefaultAsync(t => t.IsDefault, token).ConfigureAwait(false);
+            return TenantThemeMapping.Read(entity);
+        }, CacheLifetime, [CacheKeys.Tags.Themes], ct).AsTask();
 
     public async Task UpdateThemeAsync(string tenantId, TenantThemeDto theme, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentNullException.ThrowIfNull(theme);
-
-        var entity = await _dbContext.TenantThemes
-            .FirstOrDefaultAsync(t => t.TenantId == tenantId, ct)
+        RequireOwner(tenantId);
+        var actor = Actor();
+        var entity = await dbContext.TenantThemes.SingleOrDefaultAsync(t => t.TenantId == tenantId, ct)
             .ConfigureAwait(false);
-
         if (entity is null)
         {
-            entity = TenantTheme.Create(tenantId);
-            _dbContext.TenantThemes.Add(entity);
+            entity = TenantTheme.Create(tenantId, actor);
+            dbContext.TenantThemes.Add(entity);
         }
 
-        // Handle brand asset uploads
-        var assetChanges = await HandleBrandAssetUploadsAsync(theme.BrandAssets, entity, ct).ConfigureAwait(false);
-
-        MapDtoToEntity(theme, entity);
-        AdoptClientBrandAssetUrls(theme.BrandAssets, entity, assetChanges);
-        entity.Update(GetCurrentUserId());
-
-        await _dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
-        await InvalidateCacheAsync(tenantId, ct).ConfigureAwait(false);
-
-        if (_logger.IsEnabled(LogLevel.Information))
+        var previous = StoredAssets(entity);
+        var staged = new List<string>(3);
+        try
         {
-            _logger.LogInformation("Updated theme for tenant {TenantId}", tenantId);
+            var assets = theme.BrandAssets;
+            entity.LogoUrl = await ResolveAssetAsync(entity.LogoUrl, assets.Logo, assets.DeleteLogo,
+                assets.LogoUrl, staged, ct).ConfigureAwait(false);
+            entity.LogoDarkUrl = await ResolveAssetAsync(entity.LogoDarkUrl, assets.LogoDark, assets.DeleteLogoDark,
+                assets.LogoDarkUrl, staged, ct).ConfigureAwait(false);
+            entity.FaviconUrl = await ResolveAssetAsync(entity.FaviconUrl, assets.Favicon, assets.DeleteFavicon,
+                assets.FaviconUrl, staged, ct).ConfigureAwait(false);
+
+            TenantThemeMapping.ApplyStyle(theme, entity);
+            entity.Update(actor);
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>Which brand assets this request uploaded or deleted, so their URLs are not overwritten.</summary>
-    private readonly record struct BrandAssetChanges(bool Logo, bool LogoDark, bool Favicon);
-
-    private async Task<BrandAssetChanges> HandleBrandAssetUploadsAsync(BrandAssetsDto assets, TenantTheme entity, CancellationToken ct)
-    {
-        bool logo = await ApplyBrandAssetAsync(assets.Logo, assets.DeleteLogo, entity.LogoUrl, url => entity.LogoUrl = url, ct).ConfigureAwait(false);
-        bool logoDark = await ApplyBrandAssetAsync(assets.LogoDark, assets.DeleteLogoDark, entity.LogoDarkUrl, url => entity.LogoDarkUrl = url, ct).ConfigureAwait(false);
-        bool favicon = await ApplyBrandAssetAsync(assets.Favicon, assets.DeleteFavicon, entity.FaviconUrl, url => entity.FaviconUrl = url, ct).ConfigureAwait(false);
-        return new BrandAssetChanges(logo, logoDark, favicon);
-    }
-
-    /// <summary>Uploads a replacement or deletes the asset; true when the stored URL changed.</summary>
-    private async Task<bool> ApplyBrandAssetAsync(
-        FileUploadRequest? upload, bool delete, string? currentUrl, Action<string?> setUrl, CancellationToken ct)
-    {
-        if (upload?.Data is { Count: > 0 })
+        catch
         {
-            setUrl(await _storageService.UploadAsync<TenantTheme>(upload, FileType.Image, ct).ConfigureAwait(false));
-            await RemoveOwnedUploadAsync(currentUrl, ct).ConfigureAwait(false);
-            return true;
+            dbContext.Entry(entity).State = EntityState.Detached;
+            await RemoveUnusedAsync(staged, CancellationToken.None).ConfigureAwait(false);
+            throw;
         }
 
-        if (delete && !string.IsNullOrEmpty(currentUrl))
-        {
-            await RemoveOwnedUploadAsync(currentUrl, ct).ConfigureAwait(false);
-            setUrl(null);
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Deletes a replaced asset only when this service uploaded it. A stored URL can also be one the
-    /// client typed in (an externally hosted logo), and handing that to the storage layer would let a
-    /// tenant administrator delete objects — or, with local storage, files — that are not theirs.
-    /// </summary>
-    private Task RemoveOwnedUploadAsync(string? url, CancellationToken ct) =>
-        StorageUploadKeys.IsUploadOf<TenantTheme>(url)
-            ? _storageService.RemoveAsync(url!, ct)
-            : Task.CompletedTask;
-
-    /// <summary>
-    /// Takes the logo URLs the client sent (an externally hosted image, or the current value echoed
-    /// back). An asset uploaded or deleted in this request keeps the URL that operation produced, and a
-    /// client URL naming another stored upload is ignored: adopting it would make the next delete
-    /// remove that object.
-    /// </summary>
-    private void AdoptClientBrandAssetUrls(BrandAssetsDto dto, TenantTheme entity, BrandAssetChanges changed)
-    {
-        if (!changed.Logo)
-        {
-            entity.LogoUrl = AdoptClientUrl(dto.LogoUrl, entity.LogoUrl, nameof(dto.LogoUrl));
-        }
-
-        if (!changed.LogoDark)
-        {
-            entity.LogoDarkUrl = AdoptClientUrl(dto.LogoDarkUrl, entity.LogoDarkUrl, nameof(dto.LogoDarkUrl));
-        }
-
-        if (!changed.Favicon)
-        {
-            entity.FaviconUrl = AdoptClientUrl(dto.FaviconUrl, entity.FaviconUrl, nameof(dto.FaviconUrl));
-        }
-    }
-
-    private string? AdoptClientUrl(string? candidate, string? current, string asset)
-    {
-        // Empty keeps the current value, and a data: URL is the editor's local preview, not a URL.
-        if (string.IsNullOrEmpty(candidate)
-            || candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(candidate, current, StringComparison.Ordinal))
-        {
-            return current;
-        }
-
-        if (StorageUploadKeys.IsUploadOf<TenantTheme>(candidate))
-        {
-            if (_logger.IsEnabled(LogLevel.Warning))
-            {
-                _logger.LogWarning("Ignored a client-supplied {Asset} that points at another stored upload", asset);
-            }
-
-            return current;
-        }
-
-        return candidate;
+        await InvalidateCacheAsync(tenantId, CancellationToken.None).ConfigureAwait(false);
+        await RemoveUnusedAsync(previous, ct).ConfigureAwait(false);
     }
 
     public async Task ResetThemeAsync(string tenantId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        var entity = await _dbContext.TenantThemes
-            .FirstOrDefaultAsync(t => t.TenantId == tenantId, ct)
+        RequireOwner(tenantId);
+        var entity = await dbContext.TenantThemes.SingleOrDefaultAsync(t => t.TenantId == tenantId, ct)
             .ConfigureAwait(false);
+        if (entity is null)
+        {
+            await InvalidateCacheAsync(tenantId, ct).ConfigureAwait(false);
+            return;
+        }
 
-        if (entity is not null)
+        var previous = StoredAssets(entity);
+        try
         {
             entity.ResetToDefaults();
-            entity.Update(GetCurrentUserId());
-            await _dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            entity.Update(Actor());
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-
-        await InvalidateCacheAsync(tenantId, ct).ConfigureAwait(false);
-
-        if (_logger.IsEnabled(LogLevel.Information))
+        catch
         {
-            _logger.LogInformation("Reset theme to defaults for tenant {TenantId}", tenantId);
+            dbContext.Entry(entity).State = EntityState.Detached;
+            throw;
         }
+
+        await InvalidateCacheAsync(tenantId, CancellationToken.None).ConfigureAwait(false);
+        await RemoveUnusedAsync(previous, ct).ConfigureAwait(false);
     }
 
     public async Task SetAsDefaultThemeAsync(string tenantId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        // Ensure only root tenant can set default theme
-        var currentTenantId = _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
-        if (currentTenantId != MultitenancyConstants.Root.Id)
+        if (!currentUser.IsAuthenticated() ||
+            !string.Equals(currentUser.GetTenant(), MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ForbiddenException("Only the root tenant can set the default theme")
-                .Localized<MultitenancyResources>("Multitenancy.OnlyRootCanSetDefaultTheme");
+            throw new ForbiddenException().Localized<MultitenancyResources>("Multitenancy.OnlyRootCanSetDefaultTheme");
         }
 
-        // Clear existing default
-        var existingDefault = await _dbContext.TenantThemes
-            .FirstOrDefaultAsync(t => t.IsDefault, ct)
-            .ConfigureAwait(false);
-
-        if (existingDefault is not null)
+        var changed = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
-            existingDefault.IsDefault = false;
-        }
+            if (!dbContext.Database.IsRelational())
+            {
+                return await ChooseDefaultAsync(tenantId, token).ConfigureAwait(false);
+            }
 
-        // Set new default
-        var entity = await _dbContext.TenantThemes
-            .FirstOrDefaultAsync(t => t.TenantId == tenantId, ct)
-            .ConfigureAwait(false);
+            var tx = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, token)
+                .ConfigureAwait(false);
+            await using var lifetime = tx.ConfigureAwait(false);
+            var ids = await ChooseDefaultAsync(tenantId, token).ConfigureAwait(false);
+            await tx.CommitAsync(token).ConfigureAwait(false);
+            return ids;
+        }, ct).ConfigureAwait(false);
 
-        if (entity is null)
+        await cache.RemoveAsync(CacheKeys.DefaultTheme, CancellationToken.None).ConfigureAwait(false);
+        foreach (var id in changed)
         {
-            throw new NotFoundException($"Theme for tenant {tenantId} not found")
-                .Localized<MultitenancyResources>("Multitenancy.TenantThemeNotFound", tenantId);
-        }
-
-        entity.IsDefault = true;
-        await _dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
-
-        // Invalidate default theme cache
-        await _cache.RemoveAsync(CacheKeys.DefaultTheme, ct).ConfigureAwait(false);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Set theme for tenant {TenantId} as default", tenantId);
+            await InvalidateTenantAsync(id, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
     public async Task InvalidateCacheAsync(string tenantId, CancellationToken ct = default)
     {
-        // Purge both the tenant-specific entry and anything tagged for this tenant.
-        await _cache.RemoveAsync(CacheKeys.TenantTheme(tenantId), ct).ConfigureAwait(false);
-        await _cache.RemoveByTagAsync(CacheKeys.Tags.Tenant(tenantId), ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        await InvalidateTenantAsync(tenantId, ct).ConfigureAwait(false);
+        await cache.RemoveAsync(CacheKeys.DefaultTheme, ct).ConfigureAwait(false);
     }
 
-    private static TenantThemeDto MapEntityToDto(TenantTheme entity)
+    public async Task<byte[]?> ReadLogoAsync(CancellationToken cancellationToken = default)
     {
-        return new TenantThemeDto
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenantId = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
+        if (string.IsNullOrWhiteSpace(tenantId) || !currentUser.IsAuthenticated() ||
+            !string.Equals(currentUser.GetTenant(), tenantId, StringComparison.Ordinal))
         {
-            LightPalette = new PaletteDto
-            {
-                Primary = entity.PrimaryColor,
-                Secondary = entity.SecondaryColor,
-                Tertiary = entity.TertiaryColor,
-                Background = entity.BackgroundColor,
-                Surface = entity.SurfaceColor,
-                Error = entity.ErrorColor,
-                Warning = entity.WarningColor,
-                Success = entity.SuccessColor,
-                Info = entity.InfoColor
-            },
-            DarkPalette = new PaletteDto
-            {
-                Primary = entity.DarkPrimaryColor,
-                Secondary = entity.DarkSecondaryColor,
-                Tertiary = entity.DarkTertiaryColor,
-                Background = entity.DarkBackgroundColor,
-                Surface = entity.DarkSurfaceColor,
-                Error = entity.DarkErrorColor,
-                Warning = entity.DarkWarningColor,
-                Success = entity.DarkSuccessColor,
-                Info = entity.DarkInfoColor
-            },
-            BrandAssets = new BrandAssetsDto
-            {
-                LogoUrl = entity.LogoUrl,
-                LogoDarkUrl = entity.LogoDarkUrl,
-                FaviconUrl = entity.FaviconUrl
-            },
-            Typography = new TypographyDto
-            {
-                FontFamily = entity.FontFamily,
-                HeadingFontFamily = entity.HeadingFontFamily,
-                FontSizeBase = entity.FontSizeBase,
-                LineHeightBase = entity.LineHeightBase
-            },
-            Layout = new LayoutDto
-            {
-                BorderRadius = entity.BorderRadius,
-                DefaultElevation = entity.DefaultElevation
-            },
-            HasStoredTheme = true,
-            IsDefault = entity.IsDefault
-        };
+            return null;
+        }
+
+        var key = await dbContext.TenantThemes.AsNoTracking()
+            .Where(t => t.TenantId == tenantId).Select(t => t.LogoUrl)
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(key) || !StorageUploadKeys.IsUploadOf<TenantTheme>(key))
+        {
+            return null;
+        }
+
+        var file = await storageService.DownloadAsync(key, cancellationToken).ConfigureAwait(false);
+        if (file?.Stream is not { } stream)
+        {
+            return null;
+        }
+
+        await using var lifetime = stream.ConfigureAwait(false);
+        return await TenantLogoBytes.ReadAsync(stream, file.ContentLength, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void MapDtoToEntity(TenantThemeDto dto, TenantTheme entity)
+    private async Task<string[]> ChooseDefaultAsync(string tenantId, CancellationToken ct)
     {
-        // Light Palette
-        entity.PrimaryColor = dto.LightPalette.Primary;
-        entity.SecondaryColor = dto.LightPalette.Secondary;
-        entity.TertiaryColor = dto.LightPalette.Tertiary;
-        entity.BackgroundColor = dto.LightPalette.Background;
-        entity.SurfaceColor = dto.LightPalette.Surface;
-        entity.ErrorColor = dto.LightPalette.Error;
-        entity.WarningColor = dto.LightPalette.Warning;
-        entity.SuccessColor = dto.LightPalette.Success;
-        entity.InfoColor = dto.LightPalette.Info;
+        var choices = await dbContext.TenantThemes.Where(t => t.TenantId == tenantId || t.IsDefault)
+            .ToListAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var chosen = choices.SingleOrDefault(t => string.Equals(t.TenantId, tenantId, StringComparison.Ordinal))
+                ?? throw new NotFoundException().Localized<MultitenancyResources>("Multitenancy.TenantThemeNotFound", tenantId);
 
-        // Dark Palette
-        entity.DarkPrimaryColor = dto.DarkPalette.Primary;
-        entity.DarkSecondaryColor = dto.DarkPalette.Secondary;
-        entity.DarkTertiaryColor = dto.DarkPalette.Tertiary;
-        entity.DarkBackgroundColor = dto.DarkPalette.Background;
-        entity.DarkSurfaceColor = dto.DarkPalette.Surface;
-        entity.DarkErrorColor = dto.DarkPalette.Error;
-        entity.DarkWarningColor = dto.DarkPalette.Warning;
-        entity.DarkSuccessColor = dto.DarkPalette.Success;
-        entity.DarkInfoColor = dto.DarkPalette.Info;
+            var actor = Actor();
+            foreach (var previous in choices.Where(t => !ReferenceEquals(t, chosen)))
+            {
+                previous.IsDefault = false;
+                previous.Update(actor);
+            }
 
-        // Brand asset URLs are applied by HandleBrandAssetUploadsAsync and AdoptClientBrandAssetUrls.
+            if (choices.Count > 1 && dbContext.Database.IsRelational())
+            {
+                await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
 
-        // Typography
-        entity.FontFamily = dto.Typography.FontFamily;
-        entity.HeadingFontFamily = dto.Typography.HeadingFontFamily;
-        entity.FontSizeBase = dto.Typography.FontSizeBase;
-        entity.LineHeightBase = dto.Typography.LineHeightBase;
-
-        // Layout
-        entity.BorderRadius = dto.Layout.BorderRadius;
-        entity.DefaultElevation = dto.Layout.DefaultElevation;
+            chosen.IsDefault = true;
+            chosen.Update(actor);
+            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            return choices.Select(static t => t.TenantId).ToArray();
+        }
+        finally
+        {
+            foreach (var entity in choices)
+            {
+                dbContext.Entry(entity).State = EntityState.Detached;
+            }
+        }
     }
 
-    private string? GetCurrentUserId()
+    private void RequireOwner(string id)
     {
-        var userId = _currentUser.GetUserId();
-        return userId == Guid.Empty ? null : userId.ToString();
+        var scope = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
+        if (scope is not null && !string.Equals(scope, id, StringComparison.Ordinal))
+        {
+            throw new ForbiddenException();
+        }
     }
+
+    private string? Actor()
+    {
+        var id = currentUser.IsAuthenticated() ? currentUser.GetUserId() : Guid.Empty;
+        return id == Guid.Empty ? null : id.ToString("D");
+    }
+
+    private async Task InvalidateTenantAsync(string tenantId, CancellationToken ct)
+    {
+        await cache.RemoveAsync(CacheKeys.TenantTheme(tenantId), ct).ConfigureAwait(false);
+        await cache.RemoveByTagAsync(CacheKeys.Tags.Tenant(tenantId), ct).ConfigureAwait(false);
+    }
+
+    private static string[] StoredAssets(TenantTheme theme)
+        => new[] { theme.LogoUrl, theme.LogoDarkUrl, theme.FaviconUrl }
+            .OfType<string>().Where(StorageUploadKeys.IsUploadOf<TenantTheme>).Distinct(StringComparer.Ordinal).ToArray();
+
+    private async Task<string?> ResolveAssetAsync(string? current, FileUploadRequest? upload,
+        bool delete, string? supplied, List<string> staged, CancellationToken ct)
+    {
+        if (upload is not null)
+        {
+            var stored = await storageService.UploadAsync<TenantTheme>(upload, FileType.Image, ct).ConfigureAwait(false);
+            if (!StorageUploadKeys.IsUploadOf<TenantTheme>(stored))
+            {
+                throw new InvalidOperationException("Storage returned an invalid tenant theme asset.");
+            }
+
+            staged.Add(stored);
+            return stored;
+        }
+
+        if (delete)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(supplied) || string.Equals(supplied, current, StringComparison.Ordinal))
+        {
+            return current;
+        }
+
+        var value = supplied.Trim();
+        if (value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith(StorageUploadKeys.UploadBasePath + "/", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("/" + StorageUploadKeys.UploadBasePath + "/", StringComparison.OrdinalIgnoreCase) ||
+            StorageUploadKeys.IsUploadOf<TenantTheme>(value) || !ClientImageUrl.IsValid(value))
+        {
+            return current;
+        }
+
+        return value;
+    }
+
+    private async Task RemoveUnusedAsync(IEnumerable<string> keys, CancellationToken ct)
+    {
+        foreach (var key in keys)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                // Check the committed catalog, including other tenants and all
+                // three slots, before releasing a previously owned object.
+                if (!await dbContext.TenantThemes.AnyAsync(
+                    t => t.LogoUrl == key || t.LogoDarkUrl == key || t.FaviconUrl == key, ct).ConfigureAwait(false))
+                {
+                    await storageService.RemoveAsync(key, ct).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                CleanupFailed(logger, ex.GetType().Name);
+            }
+        }
+    }
+
+    [LoggerMessage(12004, LogLevel.Warning, "Could not release an unused theme asset ({ErrorType})")]
+    private static partial void CleanupFailed(ILogger logger, string errorType);
 }

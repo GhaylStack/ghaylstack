@@ -1,107 +1,79 @@
-using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Multitenancy.Data;
+using GhaylStack.Modules.Multitenancy.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace GhaylStack.Modules.Multitenancy;
 
-/// <summary>
-/// Readiness check: returns <c>Unhealthy</c> when any tenant's <c>TenantDbContext</c> has
-/// pending EF Core migrations, or when the per-tenant migration probe throws. Wired into
-/// <c>/health/ready</c>, which Kubernetes / load-balancer readiness probes key off — so
-/// a pod whose schema is behind the running build is kept out of rotation until the
-/// standalone <c>GhaylStack.DbMigrator</c> catches it up.
-/// </summary>
-public sealed class TenantMigrationsHealthCheck : IHealthCheck
+public sealed class TenantMigrationsHealthCheck(IServiceScopeFactory scopeFactory) : IHealthCheck
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-
-    public TenantMigrationsHealthCheck(IServiceScopeFactory scopeFactory)
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        _scopeFactory = scopeFactory;
-    }
-
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-    {
-        using IServiceScope scope = _scopeFactory.CreateScope();
-
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenants = await tenantStore.GetAllAsync().ConfigureAwait(false);
-
-        var details = new Dictionary<string, object>();
-        var tenantsWithPending = new List<string>();
-        var tenantsWithError = new List<string>();
-
-        foreach (var tenant in tenants)
+        cancellationToken.ThrowIfCancellationRequested();
+        var data = new Dictionary<string, object>(StringComparer.Ordinal);
+        IReadOnlyList<AppTenantInfo> catalog;
+        try
         {
+            var scope = scopeFactory.CreateAsyncScope();
+            await using var lifetime = scope.ConfigureAwait(false);
+            var store = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
+            catalog = (await store.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return HealthCheckResult.Unhealthy("Tenant catalog unavailable.");
+        }
+
+        var unhealthy = false;
+        foreach (var tenant in catalog)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                using IServiceScope tenantScope = scope.ServiceProvider.CreateScope();
-
-                tenantScope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-                    .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-                var dbContext = tenantScope.ServiceProvider.GetRequiredService<TenantDbContext>();
-
-                var pendingMigrations = (await dbContext.Database
-                    .GetPendingMigrationsAsync(cancellationToken)
-                    .ConfigureAwait(false))
-                    .ToArray();
-
-                bool hasPending = pendingMigrations.Length > 0;
-                if (hasPending)
-                {
-                    tenantsWithPending.Add(tenant.Id);
-                }
-
-                details[tenant.Id] = new
+                var pending = await InspectAsync(tenant, cancellationToken).ConfigureAwait(false);
+                unhealthy |= pending.Length != 0;
+                data[tenant.Id] = new
                 {
                     tenant.Name,
                     tenant.IsActive,
                     tenant.ValidUpto,
-                    HasPendingMigrations = hasPending,
-                    PendingMigrations = pendingMigrations
+                    HasPendingMigrations = pending.Length != 0,
+                    PendingMigrations = pending
                 };
             }
-            // Health checks must report errors, not throw — capture per-tenant failures as
-            // detail entries so the readiness payload tells the operator which tenant is broken.
-            catch (Exception ex)
+            catch (Exception error) when (error is not OperationCanceledException)
             {
-                tenantsWithError.Add(tenant.Id);
-                details[tenant.Id] = new
+                unhealthy = true;
+                data[tenant.Id] = new
                 {
                     tenant.Name,
                     tenant.IsActive,
                     tenant.ValidUpto,
-                    Error = ex.Message
+                    HasPendingMigrations = false,
+                    PendingMigrations = Array.Empty<string>(),
+                    Error = "Unable to read migration status."
                 };
             }
         }
 
-        if (tenantsWithError.Count > 0 || tenantsWithPending.Count > 0)
-        {
-            var description = BuildUnhealthyDescription(tenantsWithPending, tenantsWithError);
-            return HealthCheckResult.Unhealthy(description, data: details);
-        }
-
-        return HealthCheckResult.Healthy("All tenants are at the head migration.", details);
+        return unhealthy
+            ? HealthCheckResult.Unhealthy("Tenant migrations require attention.", data: data)
+            : HealthCheckResult.Healthy("Tenant migrations are current.", data);
     }
 
-    private static string BuildUnhealthyDescription(List<string> pending, List<string> errored)
+    private async Task<string[]> InspectAsync(AppTenantInfo tenant, CancellationToken ct)
     {
-        var parts = new List<string>(2);
-        if (pending.Count > 0)
-        {
-            parts.Add($"pending migrations for tenant(s): {string.Join(", ", pending)}");
-        }
-        if (errored.Count > 0)
-        {
-            parts.Add($"error probing tenant(s): {string.Join(", ", errored)}");
-        }
-        return "Tenant schema is not at head — " + string.Join("; ", parts) +
-               ". Run GhaylStack.DbMigrator to apply pending migrations.";
+        var scope = scopeFactory.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var services = scope.ServiceProvider;
+        using var lease = TenantContextLease<AppTenantInfo>.Enter(
+            services.GetRequiredService<IMultiTenantContextSetter>(), tenant);
+        var db = services.GetRequiredService<TenantDbContext>();
+        var migrations = await db.Database.GetPendingMigrationsAsync(ct).ConfigureAwait(false);
+        return migrations.ToArray();
     }
 }
