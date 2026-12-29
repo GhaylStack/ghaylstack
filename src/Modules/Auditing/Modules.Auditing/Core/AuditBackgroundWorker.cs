@@ -1,200 +1,141 @@
+using System.Diagnostics;
 using GhaylStack.Modules.Auditing.Contracts;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using System.Diagnostics;
-using System.Threading.Channels;
 
 namespace GhaylStack.Modules.Auditing;
 
-/// <summary>
-/// Drains the channel and writes to the configured sink in batches.
-/// </summary>
-public sealed class AuditBackgroundWorker : BackgroundService
+public sealed partial class AuditBackgroundWorker(
+    ChannelAuditPublisher publisher,
+    IAuditSink sink,
+    IAuditDlqSink dlq,
+    ILogger<AuditBackgroundWorker> logger,
+    int batchSize = 200,
+    int flushIntervalMs = 1000) : BackgroundService
 {
-    private readonly ChannelAuditPublisher _publisher;
-    private readonly IAuditSink _sink;
-    private readonly IAuditDlqSink _dlq;
-    private readonly ILogger<AuditBackgroundWorker> _logger;
-
-    private readonly int _batchSize;
-    private readonly TimeSpan _flushInterval;
-
-    /// <summary>Maximum primary-sink retry attempts per batch before DLQ.</summary>
-    private const int MaxRetries = 3;
-
-    /// <summary>Initial retry backoff. Doubled per attempt up to 2s ceiling.</summary>
-    private static readonly TimeSpan InitialBackoff = TimeSpan.FromMilliseconds(150);
-    private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(2);
-
-    public AuditBackgroundWorker(
-        ChannelAuditPublisher publisher,
-        IAuditSink sink,
-        IAuditDlqSink dlq,
-        ILogger<AuditBackgroundWorker> logger,
-        int batchSize = 200,
-        int flushIntervalMs = 1000)
-    {
-        _publisher = publisher;
-        _sink = sink;
-        _dlq = dlq;
-        _logger = logger;
-        _batchSize = Math.Max(1, batchSize);
-        _flushInterval = TimeSpan.FromMilliseconds(Math.Max(50, flushIntervalMs));
-    }
+    private const int Attempts = 3;
+    private readonly int _batchLimit = Math.Max(batchSize, 1);
+    private readonly TimeSpan _interval = TimeSpan.FromMilliseconds(Math.Max(flushIntervalMs, 50));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var batch = new List<AuditEnvelope>(_batchSize);
-        var delayTask = Task.Delay(_flushInterval, stoppingToken);
-
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var (shouldContinue, newDelayTask) = await ProcessBatchCycleAsync(batch, delayTask, stoppingToken);
-                delayTask = newDelayTask;
-
-                if (!shouldContinue)
-                {
-                    break;
-                }
+                var batch = await GatherAsync(stoppingToken).ConfigureAwait(false);
+                stoppingToken.ThrowIfCancellationRequested();
+                await FlushAsync(batch, stoppingToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Expected during graceful shutdown
+            // Stop does not acknowledge queued or in-flight records.
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Background worker must not crash the host — log and let final flush attempt to save remaining items
-            _logger.LogError(ex, "Audit background worker crashed.");
-        }
-
-        await FinalFlushAsync(batch, stoppingToken);
-    }
-
-    private async Task<(bool shouldContinue, Task delayTask)> ProcessBatchCycleAsync(
-        List<AuditEnvelope> batch,
-        Task delayTask,
-        CancellationToken stoppingToken)
-    {
-        // Security lane drained first so back-pressured publishers unblock fast, then the
-        // default lane fills the rest so one flush amortizes both lanes' I/O.
-        DrainAvailableItems(_publisher.SecurityReader, batch);
-        DrainAvailableItems(_publisher.Reader, batch);
-
-        if (batch.Count >= _batchSize)
-        {
-            await FlushAsync(batch, stoppingToken);
-            return (true, Task.Delay(_flushInterval, stoppingToken));
-        }
-
-        // Wait until either lane has data or the flush interval elapses. Channels are never
-        // closed (only stoppingToken signals), so any non-delay completion means data is ready.
-        var securityWait = _publisher.SecurityReader.WaitToReadAsync(stoppingToken).AsTask();
-        var defaultWait = _publisher.Reader.WaitToReadAsync(stoppingToken).AsTask();
-        var winner = await Task.WhenAny(securityWait, defaultWait, delayTask);
-
-        if (winner == securityWait || winner == defaultWait)
-        {
-            return (true, delayTask);
-        }
-
-        if (batch.Count > 0)
-        {
-            await FlushAsync(batch, stoppingToken);
-        }
-
-        return (true, Task.Delay(_flushInterval, stoppingToken));
-    }
-
-    private void DrainAvailableItems(ChannelReader<AuditEnvelope> reader, List<AuditEnvelope> batch)
-    {
-        while (batch.Count < _batchSize && reader.TryRead(out var item))
-        {
-            batch.Add(item);
+            WorkerFault(logger);
+            throw;
         }
     }
 
-    private async Task FinalFlushAsync(List<AuditEnvelope> batch, CancellationToken stoppingToken)
+    private async Task<IReadOnlyList<AuditEnvelope>> GatherAsync(CancellationToken ct)
     {
-        if (batch.Count > 0 && !stoppingToken.IsCancellationRequested)
+        var rows = new List<AuditEnvelope>(Math.Min(_batchLimit, 1024));
+        long started = 0;
+        while (rows.Count < _batchLimit)
         {
-            try
+            ct.ThrowIfCancellationRequested();
+            var remaining = rows.Count == 0 ? Timeout.InfiniteTimeSpan : _interval - Stopwatch.GetElapsedTime(started);
+            if (rows.Count != 0 && remaining <= TimeSpan.Zero)
             {
-                await FlushAsync(batch, stoppingToken).ConfigureAwait(false);
+                break;
             }
-            // Best-effort: final flush failure should not propagate during shutdown
-            catch (Exception ex)
+
+            if (publisher.SecurityReader.TryRead(out var item) || publisher.Reader.TryRead(out item))
             {
-                _logger.LogError(ex, "Final audit flush failed.");
+                if (rows.Count == 0)
+                {
+                    started = Stopwatch.GetTimestamp();
+                }
+
+                rows.Add(item);
+                continue;
             }
+
+            await WaitForInputAsync(remaining, ct).ConfigureAwait(false);
         }
+
+        // Pass one immutable view to the sink, all retries, and the dead-letter destination.
+        return rows.AsReadOnly();
     }
 
-    /// <summary>
-    /// Attempts to flush <paramref name="batch"/> via the primary sink with
-    /// bounded exponential backoff. On exhaustion, hands the batch to the
-    /// dead-letter sink so events survive a Postgres outage. Always clears
-    /// <paramref name="batch"/> before returning so the caller can re-fill.
-    /// </summary>
-    private async Task FlushAsync(List<AuditEnvelope> batch, CancellationToken ct)
+    private async Task WaitForInputAsync(TimeSpan remaining, CancellationToken ct)
     {
-        if (batch.Count == 0) return;
+        using var wake = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wake.CancelAfter(remaining);
+        var priority = publisher.SecurityReader.WaitToReadAsync(wake.Token).AsTask();
+        var normal = publisher.Reader.WaitToReadAsync(wake.Token).AsTask();
+        await Task.WhenAny(priority, normal).ConfigureAwait(false);
+        // Retire the other waiter before either reader is observed again.
+        await wake.CancelAsync().ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+    }
 
-        var sw = Stopwatch.StartNew();
-        var snapshot = batch.ToArray();
+    private async Task FlushAsync(IReadOnlyList<AuditEnvelope> batch, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
         try
         {
-            for (int attempt = 1; attempt <= MaxRetries; attempt++)
+            for (int attempt = 1; attempt <= Attempts; attempt++)
             {
+                ct.ThrowIfCancellationRequested();
                 try
                 {
-                    await _sink.WriteAsync(snapshot, ct).ConfigureAwait(false);
-                    AuditingTelemetry.Flushed.Add(snapshot.Length);
+                    await sink.WriteAsync(batch, ct).ConfigureAwait(false);
+                    AuditMeasurements.Flushed.Add(batch.Count);
                     return;
                 }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
                 {
-                    // Expected during shutdown — don't retry, don't DLQ. Items
-                    // are lost during forced termination; that's acceptable.
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    AuditingTelemetry.FlushFailed.Add(1,
-                        new KeyValuePair<string, object?>("attempt", attempt));
-
-                    if (attempt == MaxRetries)
+                    AuditMeasurements.FlushFailed.Add(1, new KeyValuePair<string, object?>("attempt", attempt));
+                    if (attempt == Attempts)
                     {
-                        _logger.LogError(ex, "Audit sink failed after {Attempts} attempts; sending {Count} events to DLQ.",
-                            attempt, snapshot.Length);
-                        await _dlq.WriteAsync(snapshot, ct).ConfigureAwait(false);
-                        return;
+                        break;
                     }
 
-                    _logger.LogWarning(ex,
-                        "Audit sink flush attempt {Attempt}/{Max} failed; retrying.",
-                        attempt, MaxRetries);
-
-                    var backoff = ComputeBackoff(attempt);
-                    try { await Task.Delay(backoff, ct).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { return; }
+                    Retrying(logger, batch.Count, attempt);
+                    await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt), ct).ConfigureAwait(false);
                 }
+            }
+
+            Failed(logger, batch.Count);
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await dlq.WriteAsync(batch, ct).ConfigureAwait(false);
+                AuditMeasurements.DeadLettered.Add(batch.Count);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+            {
+                DeadLetterFailed(logger, batch.Count);
             }
         }
         finally
         {
-            batch.Clear();
-            AuditingTelemetry.FlushDurationMs.Record(sw.Elapsed.TotalMilliseconds);
+            AuditMeasurements.Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
 
-    private static TimeSpan ComputeBackoff(int attempt)
-    {
-        var ms = Math.Min(
-            MaxBackoff.TotalMilliseconds,
-            InitialBackoff.TotalMilliseconds * Math.Pow(2, attempt - 1));
-        return TimeSpan.FromMilliseconds(ms);
-    }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Audit write of {Count} records failed on attempt {Attempt}. Retrying.")]
+    private static partial void Retrying(ILogger logger, int count, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Audit write exhausted retries for {Count} records. Sending to the dead-letter sink.")]
+    private static partial void Failed(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The dead-letter sink failed for {Count} audit records.")]
+    private static partial void DeadLetterFailed(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "The audit delivery worker exited unexpectedly.")]
+    private static partial void WorkerFault(ILogger logger);
 }

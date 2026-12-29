@@ -1,10 +1,8 @@
 using GhaylStack.Framework.Core.Context;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Auditing.Contracts;
-using GhaylStack.Modules.Auditing.Contracts.Authorization;
 using GhaylStack.Modules.Auditing.Contracts.Dtos;
 using GhaylStack.Modules.Auditing.Contracts.v1.GetAuditSummary;
-using GhaylStack.Modules.Auditing.Localization;
+using GhaylStack.Modules.Auditing.Features.v1.GetAudits;
 using GhaylStack.Modules.Auditing.Persistence;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using Mediator;
@@ -12,121 +10,53 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetAuditSummary;
 
-public sealed class GetAuditSummaryQueryHandler : IQueryHandler<GetAuditSummaryQuery, AuditSummaryAggregateDto>
+public sealed class GetAuditSummaryQueryHandler(
+    AuditDbContext dbContext,
+    ICurrentUser currentUser,
+    IUserPermissionService permissions,
+    TimeProvider timeProvider) : IQueryHandler<GetAuditSummaryQuery, AuditSummaryAggregateDto>
 {
-    public const int MaxWindowDays = 90;
-    public static readonly TimeSpan MaxWindow = TimeSpan.FromDays(MaxWindowDays);
-    public static readonly TimeSpan DefaultWindow = TimeSpan.FromDays(7);
-
-    private readonly AuditDbContext _dbContext;
-    private readonly ICurrentUser _currentUser;
-    private readonly IUserPermissionService _permissions;
-    private readonly TimeProvider _timeProvider;
-
-    public GetAuditSummaryQueryHandler(
-        AuditDbContext dbContext,
-        ICurrentUser currentUser,
-        IUserPermissionService permissions,
-        TimeProvider timeProvider)
-    {
-        _dbContext = dbContext;
-        _currentUser = currentUser;
-        _permissions = permissions;
-        _timeProvider = timeProvider;
-    }
+    public const int MaxWindowDays = GetAuditsQueryHandler.MaxWindowDays;
+    public static readonly TimeSpan MaxWindow = GetAuditsQueryHandler.MaxWindow;
+    public static readonly TimeSpan DefaultWindow = GetAuditsQueryHandler.DefaultWindow;
 
     public async ValueTask<AuditSummaryAggregateDto> Handle(GetAuditSummaryQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var read = new AuditRead(dbContext, currentUser, permissions, timeProvider);
+        var visible = await read.WindowAsync(query.TenantId, query.FromUtc, query.ToUtc,
+            summary: true, cancellationToken).ConfigureAwait(false);
 
-        var (fromUtc, toUtc) = ResolveWindow(query.FromUtc, query.ToUtc);
-        var baseQuery = await BuildBaseQueryAsync(query, cancellationToken).ConfigureAwait(false);
+        // A single grouped statement gives all four distributions the same database snapshot.
+        var counts = visible.GroupBy(row => new { row.EventType, row.Severity, row.Source, row.TenantId })
+            .Select(group => new { group.Key, Total = group.LongCount() });
+        var types = new Dictionary<AuditEventType, long>();
+        var severities = new Dictionary<AuditSeverity, long>();
+        var sources = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var tenants = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var entry in counts.AsAsyncEnumerable().WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            var eventType = (AuditEventType)entry.Key.EventType;
+            var severity = (AuditSeverity)entry.Key.Severity;
+            types[eventType] = types.GetValueOrDefault(eventType) + entry.Total;
+            severities[severity] = severities.GetValueOrDefault(severity) + entry.Total;
+            if (entry.Key.Source is { } source)
+            {
+                sources[source] = sources.GetValueOrDefault(source) + entry.Total;
+            }
 
-        var scoped = baseQuery.Where(a => a.OccurredAtUtc >= fromUtc && a.OccurredAtUtc <= toUtc);
-
-        // Four GROUP BYs pushed to SQL against the same filtered set (no materialization).
-        // Sequential because they share the DbContext; parallel would need four contexts.
-        var byType = await scoped
-            .GroupBy(a => a.EventType)
-            .Select(g => new { Key = g.Key, Count = (long)g.Count() })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        var bySeverity = await scoped
-            .GroupBy(a => a.Severity)
-            .Select(g => new { Key = g.Key, Count = (long)g.Count() })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        var bySource = await scoped
-            .Where(a => a.Source != null)
-            .GroupBy(a => a.Source!)
-            .Select(g => new { Key = g.Key, Count = (long)g.Count() })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        var byTenant = await scoped
-            .Where(a => a.TenantId != null)
-            .GroupBy(a => a.TenantId!)
-            .Select(g => new { Key = g.Key, Count = (long)g.Count() })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+            if (entry.Key.TenantId is { } tenant)
+            {
+                tenants[tenant] = tenants.GetValueOrDefault(tenant) + entry.Total;
+            }
+        }
 
         return new AuditSummaryAggregateDto
         {
-            EventsByType = byType.ToDictionary(x => (AuditEventType)x.Key, x => x.Count),
-            EventsBySeverity = bySeverity.ToDictionary(x => (AuditSeverity)x.Key, x => x.Count),
-            EventsBySource = bySource.ToDictionary(x => x.Key, x => x.Count, StringComparer.OrdinalIgnoreCase),
-            EventsByTenant = byTenant.ToDictionary(x => x.Key, x => x.Count, StringComparer.OrdinalIgnoreCase),
+            EventsByType = types,
+            EventsBySeverity = severities,
+            EventsBySource = sources,
+            EventsByTenant = tenants
         };
-    }
-
-    /// <summary>
-    /// Mirrors <c>GetAuditsQueryHandler.BuildBaseQueryAsync</c>: scoped to the
-    /// current tenant by default, opt-in cross-tenant via the explicit
-    /// ViewCrossTenant permission.
-    /// </summary>
-    private async Task<IQueryable<AuditRecord>> BuildBaseQueryAsync(GetAuditSummaryQuery query, CancellationToken ct)
-    {
-        var currentTenant = _currentUser.GetTenant();
-        var requested = string.IsNullOrWhiteSpace(query.TenantId) ? null : query.TenantId;
-
-        bool wantsCrossTenant =
-            requested is not null
-            && !string.Equals(requested, currentTenant, StringComparison.OrdinalIgnoreCase);
-
-        if (!wantsCrossTenant)
-        {
-            return _dbContext.AuditRecords.AsNoTracking();
-        }
-
-        var userId = _currentUser.GetUserId().ToString();
-        var allowed = await _permissions
-            .HasPermissionAsync(userId, AuditingPermissions.AuditTrails.ViewCrossTenant, ct)
-            .ConfigureAwait(false);
-        if (!allowed)
-        {
-            throw new ForbiddenException("Cross-tenant audit summary requires Permissions.AuditTrails.ViewCrossTenant.")
-                .Localized<AuditingResources>("Error.Auditing.CrossTenantSummaryForbidden");
-        }
-
-        return _dbContext.AuditRecords
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(a => a.TenantId == requested);
-    }
-
-    private (DateTime FromUtc, DateTime ToUtc) ResolveWindow(DateTime? from, DateTime? to)
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var resolvedTo = to ?? now;
-        var resolvedFrom = from ?? resolvedTo - DefaultWindow;
-
-        if (resolvedTo - resolvedFrom > MaxWindow)
-        {
-            resolvedFrom = resolvedTo - MaxWindow;
-        }
-
-        return (resolvedFrom, resolvedTo);
     }
 }
