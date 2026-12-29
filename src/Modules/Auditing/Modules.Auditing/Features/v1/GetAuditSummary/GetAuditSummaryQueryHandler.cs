@@ -25,7 +25,7 @@ public sealed class GetAuditSummaryQueryHandler(
         ArgumentNullException.ThrowIfNull(query);
         var read = new AuditRead(dbContext, currentUser, permissions, timeProvider);
         var visible = await read.WindowAsync(query.TenantId, query.FromUtc, query.ToUtc,
-            "Error.Auditing.CrossTenantSummaryForbidden", cancellationToken).ConfigureAwait(false);
+            summary: true, cancellationToken).ConfigureAwait(false);
 
         // A single grouped statement gives all four distributions the same database snapshot.
         var counts = visible.GroupBy(row => new { row.EventType, row.Severity, row.Source, row.TenantId })
