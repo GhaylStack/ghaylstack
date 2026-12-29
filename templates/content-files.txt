@@ -2760,6 +2760,7 @@ src/Tests/Chat.Tests/Localization/ChatResourcesTests.cs
 src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
+src/Tests/Files.Tests/DownloadOriginTests.cs
 src/Tests/Files.Tests/Events/FileStorageKeyChangedIntegrationEventTests.cs
 src/Tests/Files.Tests/Files.Tests.csproj
 src/Tests/Files.Tests/GlobalUsings.cs
