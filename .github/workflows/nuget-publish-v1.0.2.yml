@@ -19,7 +19,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  historical-approval:
+    # The immutable 1.0.2 release is complete. The current tree cannot become that release.
+    if: github.ref == 'refs/heads/main' && github.sha == 'c8b4c31e7d06aa97d5cd678dcf9ffc72e8ff6918'
+    uses: ./.github/workflows/ghayl-independence-gate.yml
+    with:
+      publish: true
+      version: '1.0.2'
+      manifest: ${{ vars.GHAYL_102_MANIFEST_SHA256 }}
+
   publish:
+    needs: historical-approval
     name: Publish GitHub release assets to NuGet.org
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

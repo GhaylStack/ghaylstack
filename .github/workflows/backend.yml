@@ -14,6 +14,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      dev_run_id:
+        description: 'For dev image promotion only, supply the approved staging run ID and leave version empty'
+        required: false
+        type: string
       version:
         description: 'Package version (e.g., 10.0.0-rc.1)'
         required: false
@@ -71,6 +75,8 @@ jobs:
               - 'global.json'
               - 'coverage.runsettings'
               - '.github/workflows/backend.yml'
+              - '.github/scripts/approved-dev-images.sh'
+              - 'tools/independence/gate/nuget.py'
 
   test:
     name: Unit Tests
@@ -108,20 +114,12 @@ jobs:
       - name: Verify remote PDF printing over HTTPS
         run: bash .github/scripts/pdf-worker.sh
 
-      # Gate on DIRECT vulnerable packages (the ones we control). Transitive
-      # advisories are surfaced but not blocking — they often can't be fixed
-      # without an upstream bump.
-      - name: Audit dependencies for known vulnerabilities
+      - name: Audit direct and transitive dependency inventory
         run: |
-          if dotnet list src/GhaylStack.slnx package --vulnerable 2>&1 | tee vuln-direct.txt | grep -q 'has the following vulnerable'; then
-            echo "::error::Direct package(s) with known vulnerabilities detected — see log."
-            cat vuln-direct.txt
-            exit 1
-          fi
-          echo "No direct vulnerable packages."
-          echo "::group::Transitive advisories (informational)"
-          dotnet list src/GhaylStack.slnx package --vulnerable --include-transitive 2>&1 | tee vuln-transitive.txt || true
-          echo "::endgroup::"
+          set -euo pipefail
+          dotnet package list --project src/GhaylStack.slnx --vulnerable --include-transitive \
+            --no-restore --format json > "$RUNNER_TEMP/vulnerable.json"
+          python3 -B tools/independence/gate/nuget.py "$RUNNER_TEMP/vulnerable.json"
 
       - name: Run unit tests with coverage
         run: |
@@ -331,65 +329,94 @@ jobs:
               raise SystemExit("Line coverage below the required floor")
           PY
 
-  independence-dev:
+  stage-dev-containers:
+    name: Build unsigned development archives for review
+    needs: backend-ci
     if: vars.ENABLE_DEV_CONTAINER_PUBLISH == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage OCI archives without registry credentials
+        run: bash .github/scripts/approved-dev-images.sh build
+      - name: Retain the exact pair for a separate review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-images-${{ github.sha }}
+          path: ${{ runner.temp }}/ghayl-reviewed
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  independence-dev:
+    if: >-
+      vars.ENABLE_DEV_CONTAINER_PUBLISH == 'true' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.dev_run_id != '' &&
+      inputs.approved_source_sha == github.sha && inputs.version == ''
     uses: ./.github/workflows/ghayl-independence-gate.yml
     with:
       publish: true
       version: dev-${{ github.sha }}
-      manifest: ${{ vars.GHAYL_DEV_MANIFEST_SHA256 }}
+      manifest: ${{ inputs.approved_checksums_sha256 }}
+      api: ${{ inputs.approved_api_digest }}
+      migrator: ${{ inputs.approved_migrator_digest }}
 
   publish-dev-containers:
     name: Publish Dev Containers
-    needs: [changes, test, integration-test, independence-dev]
+    needs: [backend-ci, independence-dev]
     permissions:
       contents: read
+      actions: read
       packages: write
-    if: vars.ENABLE_DEV_CONTAINER_PUBLISH == 'true' && needs.changes.outputs.backend == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: >-
+      vars.ENABLE_DEV_CONTAINER_PUBLISH == 'true' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.dev_run_id != '' &&
+      inputs.approved_source_sha == github.sha && inputs.version == ''
     runs-on: ubuntu-latest
+    env:
+      API_DIGEST: ${{ inputs.approved_api_digest }}
+      MIGRATOR_DIGEST: ${{ inputs.approved_migrator_digest }}
+      MANIFEST_SHA256: ${{ inputs.approved_checksums_sha256 }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          global-json-file: global.json
-
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          persist-credentials: false
+      - name: Require staging on this exact main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.dev_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_branch == "main" and .event == "push" and
+              .head_repository.full_name == $repo and .path == ".github/workflows/backend.yml" and
+              .conclusion == "success"' > /dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
-          restore-keys: ${{ runner.os }}-nuget-
-
+          name: dev-images-${{ github.sha }}
+          run-id: ${{ inputs.dev_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ghayl-reviewed
+      - name: Verify both approved manifests before registry login
+        run: bash .github/scripts/approved-dev-images.sh verify
       - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Publish API container image
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ghaylstack-api"
-          docker buildx build --platform linux/amd64 \
-            --file src/Host/GhaylStack.Api/Dockerfile \
-            --tag "$image:dev-$GITHUB_SHA" \
-            --tag "$image:dev-latest" \
-            --push .
-
-      - name: Publish DbMigrator container image
-        run: |
-          dotnet publish src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj \
-            -c Release -r linux-x64 \
-            /t:PublishContainer \
-            -p:ContainerRegistry=ghcr.io \
-            -p:ContainerRepository=${{ github.repository_owner }}/ghaylstack-db-migrator \
-            -p:ContainerImageTags='"dev-${{ github.sha }};dev-latest"'
+      - name: Copy both reviewed archives by immutable digest
+        env:
+          PUBLISH_APPROVED: ${{ needs.independence-dev.result == 'success' }}
+        run: bash .github/scripts/approved-dev-images.sh publish
 
   independence-release:
-    if: vars.ENABLE_RELEASE_PUBLISH == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: inputs.dev_run_id == '' && vars.ENABLE_RELEASE_PUBLISH == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ghayl-independence-gate.yml
     with:
       publish: true
@@ -402,7 +429,7 @@ jobs:
     name: Publish reviewed NuGet packages
     needs: [backend-ci, independence-release]
     if: |
-      vars.ENABLE_RELEASE_PUBLISH == 'true' &&
+      inputs.dev_run_id == '' && vars.ENABLE_RELEASE_PUBLISH == 'true' &&
       vars.NUGET_OWNER_USERNAME != '' &&
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

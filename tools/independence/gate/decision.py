@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from evidence import Incomplete, Failed, count, digest, label, passed, require, strict_json, validate
 from scan import BASE, git, scan
 
 VERIFIED = "VERIFIED INDEPENDENT"
@@ -40,39 +41,7 @@ CHECKS = (
 EVIDENCE = ("provenance", "sbom", "acceptance", "coverage", "performance", "security",
             "licenses", "migration", "quality", "compatibility", "repositories", "artifacts")
 SHA = re.compile(r"[a-f0-9]{40}")
-DIGEST = re.compile(r"[a-f0-9]{64}")
 SPKI = bytes.fromhex("302a300506032b6570032100")  # Standard DER SubjectPublicKeyInfo for Ed25519.
-
-
-class Incomplete(ValueError):
-    pass
-
-
-class Failed(ValueError):
-    pass
-
-
-def require(condition, field):
-    if not condition:
-        raise Incomplete(field)
-
-
-def passed(condition, field):
-    if not condition:
-        raise Failed(field)
-
-
-def strict_json(raw):
-    def pairs(values):
-        out = {}
-        for key, value in values:
-            require(key not in out, "duplicate JSON key")
-            out[key] = value
-        return out
-
-    def refuse(_):
-        raise Incomplete("non-finite JSON number")
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=refuse)
 
 
 def b64(value):
@@ -108,18 +77,12 @@ def signed(envelope, trust, require_owner):
     return strict_json(raw)
 
 
-def digest(s):
-    return isinstance(s, str) and DIGEST.fullmatch(s) and s != "0"*64
-
-
-def count(n):
-    return type(n) is int and n >= 0
-
-
 def review(doc, local, files, release=None):
-    require(doc["schema"] == "ghayl.independence.v1", "schema")
+    require(doc["schema"] == "ghayl.independence.v2", "schema")
     require(doc["repository"] == REPO and doc["commit"] == local["commit"] and doc["tree"] == local["tree"],
             "evidence targets a different repository, commit or tree")
+    require(isinstance(doc["references"], list) and all(SHA.fullmatch(h) for h in doc["references"])
+            and len(set(doc["references"])) == len(doc["references"]), "valid reference pins")
     require(doc["baseline"] == BASE and BASE_REFERENCES.issubset(set(doc["references"])), "comparison set")
     now = dt.datetime.now(dt.timezone.utc)
     start, end = (dt.datetime.fromisoformat(doc[key].replace("Z","+00:00")) for key in ("issuedAt","expiresAt"))
@@ -136,6 +99,8 @@ def review(doc, local, files, release=None):
     require(len(reviewers) == len(ROLES), "duplicate reviewer")
     require(type(doc["qualityTenths"]) is int and 0 <= doc["qualityTenths"] <= 100, "quality score")
     passed(doc["qualityTenths"] >= 95, "quality threshold")
+    require(set(doc["counts"]) == set(ZERO) and set(doc["reports"]) == set(EVIDENCE)
+            and set(people) == set(ROLES) and all(label(v) for v in people.values()), "committee or report scope")
     for k in ZERO:
         require(count(doc["counts"][k]), "count " + k)
         passed(doc["counts"][k] == 0, k)
@@ -144,12 +109,14 @@ def review(doc, local, files, release=None):
         require(digest(item["evidence"]) and count(item["executed"]) and item["executed"] > 0, "missing measurement " + k)
         require(item["result"] in ("pass","fail"), "incomplete " + k)
         passed(item["result"] == "pass", k)
+    require(set(doc["checks"]) == set(CHECKS), "check vocabulary")
     for k in EVIDENCE:
         require(digest(doc["reports"][k]), "report " + k)
     payloads = doc["attachments"]
     require(isinstance(payloads, dict), "attachments")
+    blobs = {}
     for h, data in payloads.items():
-        blob = b64(data)
+        blob = blobs[h] = b64(data)
         require(blob and digest(h) and hashlib.sha256(blob).hexdigest() == h, "invalid evidence digest")
     require(all(doc["reports"][k] in payloads for k in EVIDENCE), "missing report bytes")
     require(all(doc["checks"][k]["evidence"] in payloads for k in CHECKS), "missing check bytes")
@@ -189,6 +156,7 @@ def review(doc, local, files, release=None):
             require(count(total) and count(hit) and total > 0 and total >= hit, "invalid sensitive coverage")
             passed(10*hit >= 9*total, "sensitive coverage below 90%")
     require(sensitive, "no sensitive coverage")
+    validate(doc, blobs, release)
     return VERIFIED
 
 
@@ -206,7 +174,7 @@ def decide(local, files, bundle, trust, release=None):
         return REJECTED, str(e)
     except Incomplete as e:
         return UNKNOWN, str(e)
-    except (OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, subprocess.SubprocessError):
+    except (OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, RecursionError, OverflowError, subprocess.SubprocessError):
         return UNKNOWN, "invalid evidence or unavailable verifier"
 
 

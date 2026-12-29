@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 
+import evidence
 import decision as d
 import scan
 
@@ -139,6 +140,73 @@ class EvidenceTests(unittest.TestCase):
             ownerApproval=dict(self.release),
         )
 
+        self.create_records()
+
+    def create_records(self):
+        """Exercise only an ephemeral test project. No release evidence is generated."""
+        h = evidence.checksum
+        self.doc["attachments"] = {}
+        self.doc["schema"] = "ghayl.independence.v2"
+        self.doc["files"]["src/component.cs"]["contributors"] = ["test-author"]
+        plans = {}
+        outcomes = {}
+        for name, check in self.doc["checks"].items():
+            row = self.record("check", name, tool="unit", run=h(["run",name]),
+                              cases={"case":dict(observation=h(["observation",name]),result="pass")})
+            check["evidence"] = self.attach(row)
+            outcomes[name] = dict(required=1, passed=1, failed=0, skipped=0, receipt=check["evidence"])
+            plans[name] = h(["case"])
+        entries = {"src/component.cs": dict(decision="original", oid="c"*40, record=h("test-origin"),
+                                           rationale="Isolated verifier test")}
+        sbom = {"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"bom-ref":"root"}},
+                "components":[{"name":"test","version":"1","bom-ref":"library"}],
+                "dependencies":[{"ref":"root","dependsOn":["library"]},{"ref":"library","dependsOn":[]}]}
+        release = {name+".2.0.0.nupkg":dict(sha256=h(name),size=2,composition=h("list"),origin=h("o"),approved=True)
+                   for name in ("GhaylStack.CLI","GhaylStack.NET.StarterKit")}
+        samples = {name:dict(direction="min" if name=="throughput" else "max", baseline=4, limit=4, observed=4,
+                             pairs=2,record=h(name),metric=name,unit="test")
+                   for name in ("latency","throughput","memory")}
+        self.reports = dict(
+            provenance=dict(entries=entries),
+            sbom=dict(bom=sbom, schemaValidated=True, validation=h("validation")),
+            acceptance=dict(outcomes=outcomes),
+            coverage=dict(modules={"test":dict(lines=10,covered=9,report=h("coverage"),independent=True,unmeasured=0)}),
+            performance=dict(measurements=samples),
+            security=dict(scans={k:dict(scanned=1,complete=True,critical=0,high=0,record=h(k))
+                                 for k in ("direct","transitive","source","artifacts")}),
+            licenses=dict(sbom=h(sbom),components={k:dict(license="MIT",compliant=True,noticesPreserved=True,record=h(k))
+                                                 for k in ("root","library")}),
+            migration=dict(checkpoints={k:dict(record=h(k),isolated=True,
+                           **{field:dict(before=h(field),after=h(field),items=2)
+                              for field in ("records","files","permissions","users","protectedData","audit")})
+                                    for k in ("backup","restore","upgrade","rollback")}),
+            quality=dict(overallTenths=95,reviewer=self.doc["reviewers"]["30"],
+                         modules={"test":dict(scoreTenths=95,rubric=h("unit"),rationale="unit test")}),
+            compatibility=dict(contracts={k:dict(before=h(k),after=h(k),regressions=0,compared=1,comparison=h(k))
+                                         for k in ("api","cli","clients","storage","events")}),
+            repositories=dict(inventory={d.REPO:dict(files=1,ledger=h(entries),unverified=0,inherited=0,
+                                                     commit=self.local["commit"])}),
+            artifacts=dict(items=release,manifest=self.release["sha256"],version=self.release["version"]))
+        for name in self.reports:
+            self.replace_report(name)
+        self.doc["files"]["src/component.cs"]["evidence"] = self.doc["reports"]["provenance"]
+        plan = evidence.signed_plan(self.doc, plans, *(self.reports[k] for k in (
+            "provenance","coverage","performance","artifacts","sbom","repositories")))
+        self.enterContext(patch.dict(os.environ, GHAYL_REVIEW_POLICY_SHA256=h(plan)))
+
+    def record(self, kind, key, **fields):
+        return dict(evidence.subject(self.doc), schema="ghayl."+kind+".v2", name=key, **fields)
+
+    def attach(self, data):
+        raw = evidence.canonical(data)
+        h = hashlib.sha256(raw).hexdigest()
+        self.doc["attachments"][h] = encode(raw)
+        return h
+
+    def replace_report(self, name):
+        self.doc["attachments"].pop(self.doc["reports"][name], None)
+        self.doc["reports"][name] = self.attach(self.record("report",name,**self.reports[name]))
+
     def envelope(self):
         raw=json.dumps(self.doc,sort_keys=True).encode()
         (self.root/"test-data").write_bytes(raw)
@@ -148,6 +216,97 @@ class EvidenceTests(unittest.TestCase):
 
     def check(self,bundle,approval=None):
         return d.decide(self.local,self.files,bundle,self.trust,approval)[0]
+
+    def test_signed_placeholder_bytes_do_not_certify(self):
+        raw = b"no measurements"
+        h = hashlib.sha256(raw).hexdigest()
+        self.doc["attachments"] = {h:encode(raw)}
+        for k in self.doc["reports"]:
+            self.doc["reports"][k] = h
+        for entry in self.doc["checks"].values():
+            entry["evidence"] = h
+        self.doc["files"]["src/component.cs"]["evidence"] = h
+        self.assertEqual(self.check(self.envelope()), d.UNKNOWN)
+
+    def test_expired_plan_cannot_authorize_new_ownership_or_cases(self):
+        with patch.dict(os.environ, GHAYL_REVIEW_POLICY_SHA256=""):
+            with self.assertRaises(d.Incomplete):
+                d.review(self.doc,self.local,self.files)
+        file = self.doc["files"]["src/component.cs"]
+        file["contributors"].append(self.doc["reviewers"]["04"])
+        with self.assertRaisesRegex(d.Incomplete, "author on committee"):
+            d.review(self.doc,self.local,self.files)
+        file["contributors"][-1] = "other"
+        with self.assertRaisesRegex(d.Incomplete, "approved release plan"):
+            d.review(self.doc,self.local,self.files)
+
+    def test_measurements_cannot_be_replayed_across_scopes(self):
+        self.doc["reports"]["performance"] = self.doc["reports"]["security"]
+        with self.assertRaises(d.Incomplete):
+            d.review(self.doc,self.local,self.files)
+        self.replace_report("performance")
+        self.doc["reports"]["security"] = self.attach(self.record("report", "security",
+                                                                    **self.reports["security"]))
+        check = self.doc["checks"]["identity"]
+        old = d.strict_json(base64.b64decode(self.doc["attachments"].pop(check["evidence"])))
+        old["commit"] = "f"*40
+        check["evidence"] = self.attach(old)
+        with self.assertRaisesRegex(d.Incomplete, "subject"):
+            d.review(self.doc,self.local,self.files)
+
+    def test_one_result_cannot_satisfy_a_changed_acceptance_plan(self):
+        check = self.doc["checks"]["docker"]
+        row = d.strict_json(base64.b64decode(self.doc["attachments"].pop(check["evidence"])))
+        row["cases"]["other"] = row["cases"].pop("case")
+        check["evidence"] = self.attach(row)
+        self.reports["acceptance"]["outcomes"]["docker"]["receipt"] = check["evidence"]
+        self.replace_report("acceptance")
+        with self.assertRaisesRegex(d.Incomplete, "approved release plan"):
+            d.review(self.doc,self.local,self.files)
+
+    def test_security_licenses_performance_and_rollback_fail_closed(self):
+        for kind,path,value in (
+            ("security", ("scans","transitive","high"), 1),
+            ("licenses", ("components","library","noticesPreserved"), False),
+            ("performance", ("measurements","memory","observed"), 5),
+            ("performance", ("measurements","throughput","observed"), 3),
+            ("migration", ("checkpoints","rollback","permissions","after"), "5"*64),
+            ("compatibility", ("contracts","api","regressions"), 1),
+            ("repositories", ("inventory",d.REPO,"inherited"), 1),
+        ):
+            with self.subTest(kind=kind, field=path[-1]):
+                ref=self.reports[kind]
+                for key in path[:-1]:
+                    ref=ref[key]
+                original=ref[path[-1]]
+                ref[path[-1]]=value
+                self.replace_report(kind)
+                with self.assertRaises(d.Failed):
+                    d.review(self.doc,self.local,self.files)
+                ref[path[-1]]=original
+                self.replace_report(kind)
+
+    def test_sbom_graph_requires_a_complete_reachable_inventory(self):
+        self.reports["sbom"]["bom"]["dependencies"][0]["dependsOn"]=[]
+        self.replace_report("sbom")
+        with self.assertRaisesRegex(d.Incomplete,"unreachable"):
+            d.review(self.doc,self.local,self.files)
+
+    def test_coverage_cannot_hide_an_unmeasured_component(self):
+        self.reports["coverage"]["modules"]["test"]["unmeasured"] = 1
+        self.replace_report("coverage")
+        with self.assertRaisesRegex(d.Incomplete,"unmeasured"):
+            d.review(self.doc,self.local,self.files)
+
+    def test_container_must_be_in_the_reviewed_artifact_inventory(self):
+        approval = dict(self.release,api="sha256:"+"a"*64,migrator="sha256:"+"b"*64)
+        self.doc["ownerApproval"]=approval
+        self.assertEqual(self.check(self.envelope(),approval),d.UNKNOWN)
+
+    def test_disallow_invalid_numbers(self):
+        for value in ("1e999","-1e999"):
+            with self.assertRaises(d.Incomplete):
+                d.strict_json(value)
 
     def test_signatures_and_release_binding(self):
         bundle=self.envelope()

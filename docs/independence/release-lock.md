@@ -10,20 +10,20 @@ The required check name is `ghayl-independence-gate`. The check has no publicati
 4. Supply `GHAYL_REVIEW_KEYS` through a protected repository or organization variable. It is a JSON object keyed by `04`, `20`, `29`, `30` and `owner`. Values are base64 DER Ed25519 public keys (SubjectPublicKeyInfo). Keep all private keys offline. Set `GHAYL_REPOSITORY_SET_SHA256` to the SHA-256 of the sorted approved repository identifiers, UTF-8 with one LF after each identifier. For confidential work use opaque scoped identifiers and a detached restricted evidence store. Never attach restricted source or sensitive logs to public Git.
 5. Publish the signed, sanitized envelope for the audited source to `commits/<full SHA>.json` on the protected evidence branch `ghayl-independence-reviews`. There is no circular self-reference to the audit commit. Evidence must fit the [GitHub Contents API](https://docs.github.com/en/rest/repos/contents#get-repository-content) raw-file limit. No submission, missing keys, wrong commit, expired evidence or unavailable verifier blocks approval. This branch and these keys require independent administration.
 6. Protect the workflow, verifier, reusable publisher, review branch, scope and trust variables from self-approval. In repository rulesets make the check required for the release and protected development refs, including [merge queue checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks). Restrict release tags, deployment environments and bypass rights to the release authority. An ordinary workflow file cannot set server-side rules or stop administrators from using a separate channel. Confirm those settings with the owner before any certification.
-7. For a publication, have a distinct owner sign the same exact payload after the committee. Bind `ownerApproval` to `commit`, `version`, `sha256` (the approved checksums file), `api` and `migrator` (the two approved container manifest digests or empty strings). The independent check and the existing publisher must agree. The optional development container publisher additionally needs a reviewed `GHAYL_DEV_MANIFEST_SHA256` for its development revision. The historical v1.0.2-only workflows remain tied to their original version. No general publishing job may be added without the same review gate.
+7. For a publication, have a distinct owner sign the same exact payload after the committee. Bind `ownerApproval` to `commit`, `version`, `sha256` (the approved checksums file), `api` and `migrator` (the two approved container manifest digests or empty strings). The independent check and the existing publisher must agree. Development image distribution requires approval for the specific staged archive pair. The historical v1.0.2-only workflows remain tied to their original version. No general publishing job may be added without the same review gate.
 
 ## Detached evidence contract
 
 The JSON envelope has `payload` (base64 of exact signed UTF-8 JSON bytes) and `signatures` (an object of role to base64 raw Ed25519 signature). No JSON re-serialization occurs during signature verification. Reject repeated fields, malformed encodings, repeated keys and non-finite numbers.
 
-The payload schema is `ghayl.independence.v1`. The required fields and complete check vocabulary are enforced in [decision.py](../../tools/independence/gate/decision.py). Times are offset-aware ISO 8601.
+The payload schema is `ghayl.independence.v2`. The required fields and complete check vocabulary are enforced in [decision.py](../../tools/independence/gate/decision.py). Times are offset-aware ISO 8601.
 
 | Fields | Evidence |
 | --- | --- |
 | repository, commit, tree, baseline, references | Exact source and tree, frozen pre-change commit and all relevant original comparison commits |
 | issuedAt, expiresAt, decision, reviewers | Validity window, decision and four distinct identities corresponding to the controlled trust keys |
 | repositories, organizationCount, organizationComplete | Approved scope, each mapped to its full commit. Refresh the census before each decision |
-| files | One entry per tracked path keyed by exact path. Record Git oid, mode, origin, component, author and evidence digest |
+| files | One entry per tracked path keyed by exact path. Record Git oid, mode, origin, component, author, contributors and evidence digest |
 | reports, attachments | Named SHA-256 report references and an object mapping SHA-256 to base64 bytes of the sanitized evidence |
 | checks | Every required domain must have a pass result, positive executed count and digest of attached evidence |
 | counts | Every defect counter is a non-negative integer and must be zero. Missing, false or unknown does not mean zero |
@@ -31,6 +31,26 @@ The payload schema is `ghayl.independence.v1`. The required fields and complete 
 | ownerApproval | Required when invoking the reusable gate for publication. Owner signature must be distinct from all committee keys |
 
 Classify every path as original, licensed-third-party, generated, history, migration or attribution only after reviewing its evidence. An unverified path prevents certification. A checker cannot prove historical authorship from an identifier or a signed assertion alone. The committee is responsible for manual false-positive review, completeness and honesty of upstream comparison, performance, data and license conclusions.
+
+## Reconciliation of signed measurements
+
+A protected review authority stores `GHAYL_REVIEW_POLICY_SHA256` separately from the evidence bundle. [evidence.py](../../tools/independence/gate/evidence.py) specifies how to calculate it. The authority collects the approved acceptance case IDs, performance budgets, sensitive coverage denominators, contributor ledger, reviewer identities, comparison versions, organization scope, SBOM and artifact inventory independently. Reconcile the approved records against the generated plan before setting the commitment. A digest calculated solely from an applicant's submission does not establish that the plan was independent.
+
+Review bundled evidence in the following order.
+
+1. Check every record against the same source commit, tree, repository and frozen baseline. Each of the 41 checks requires a distinct `ghayl.check.v2` JSON document, case IDs with pass results and individual observation fingerprints, plus the execution tool and run digest. The acceptance report must reconcile each required case count. An omitted or replaced case changes the external commitment.
+2. Review twelve distinct `ghayl.report.v2` records. The provenance report must match the exact Git blob and classification for every path and its contributor record. Reconcile the other repository ledgers separately, using opaque identifiers if necessary. Match reviewer IDs to externally approved identities. The verifier blocks a declared contributor acting as a committee member.
+3. Validate the CycloneDX bill of materials with the applicable official schema outside this job. Record that verification. Check unique component references, dependency reachability and a rights decision for every component. Reconcile all package bytes with a reviewed origin and composition record. Confirm that every image selected for delivery is present with its complete registry digest.
+4. Reconcile raw test reports to observations. Confirm line counts and measurement coverage with the auditors, including paths classified as sensitive automatically. Review both direct and transitive audits, source and output scans, approvals and the actual data comparisons at backup, restore, upgrade and rollback. Require a separate regression comparison for every compatibility group. Compare paired performance with preapproved lower or upper bounds on latency, throughput and memory.
+5. Validate all referenced raw evidence in the approved evidence store before signing. The verifier checks the typed records and commitments. It cannot recreate an external scan, authenticate the truthfulness of a reviewer, or prove authorship from a digest. Missing, expired, unsupported or incomplete records keep the gate closed. Never use the ephemeral unit-test evidence for a release.
+
+## Development image distribution
+
+Only an explicitly enabled main push can stage the two unprivileged OCI archives. Staging retains them for one day and has no package write permission. Each staging job runs a separate credential-free build using the checked-in API and migrator Dockerfiles. Inspect both archives, their provenance and SBOM, and verify their image digests using [Skopeo inspect](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md). The canonical manifest has two LF-terminated lines, each beginning with the 64 lowercase SHA-256 digits followed by two spaces, then `ghaylstack-api` or `ghaylstack-db-migrator`, in that order.
+
+After independent review and owner approval, a separate manual run on the same main commit selects the successful staging run ID and leaves the release version empty. Supply the reviewed source SHA, checksums digest and both container digests. Both manifests must reconcile before registry login. The job rechecks both digests after login, refuses to change an existing immutable tag and uses [digest-preserving copy](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md) without rebuilding. Expired artifacts, unavailable tools or mismatched manifests block delivery. Any interrupted promotion requires evidence review before retrying.
+
+The two historical v1.0.2 writers require the frozen tag commit and independent approval. They cannot publish the new tree. Do not move the tag, delete notices, or alter that historical release.
 
 ## Scope of automation
 
