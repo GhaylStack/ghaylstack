@@ -2020,6 +2020,8 @@ src/Modules/Identity/Modules.Identity/Features/v1/Groups/GetGroupById/GetGroupBy
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/GetGroupMembers/GetGroupMembersQueryHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/GetGroups/GetGroupsQueryHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/GroupRules.cs
+src/Modules/Identity/Modules.Identity/Features/v1/Groups/GroupViews.cs
+src/Modules/Identity/Modules.Identity/Features/v1/Groups/GroupWrite.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/RemoveUserFromGroup/RemoveUserFromGroupCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/RemoveUserFromGroup/RemoveUserFromGroupCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/UpdateGroup/UpdateGroupCommandHandler.cs

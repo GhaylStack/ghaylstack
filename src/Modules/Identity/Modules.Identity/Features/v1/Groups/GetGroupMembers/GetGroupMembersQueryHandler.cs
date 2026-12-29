@@ -1,56 +1,41 @@
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.v1.Groups.GetGroupMembers;
 using GhaylStack.Modules.Identity.Data;
-using GhaylStack.Modules.Identity.Localization;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Groups.GetGroupMembers;
 
-public sealed class GetGroupMembersQueryHandler : IQueryHandler<GetGroupMembersQuery, IEnumerable<GroupMemberDto>>
+public sealed class GetGroupMembersQueryHandler(IdentityDbContext dbContext)
+    : IQueryHandler<GetGroupMembersQuery, IEnumerable<GroupMemberDto>>
 {
-    private readonly IdentityDbContext _dbContext;
-
-    public GetGroupMembersQueryHandler(IdentityDbContext dbContext)
+    public async ValueTask<IEnumerable<GroupMemberDto>> Handle(
+        GetGroupMembersQuery query, CancellationToken cancellationToken)
     {
-        _dbContext = dbContext;
-    }
-
-    public async ValueTask<IEnumerable<GroupMemberDto>> Handle(GetGroupMembersQuery query, CancellationToken cancellationToken)
-    {
-        // Validate group exists
-        var groupExists = await _dbContext.Groups
-            .AsNoTracking()
-            .AnyAsync(g => g.Id == query.GroupId, cancellationToken);
-
-        if (!groupExists)
+        ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
+        var selected = GroupViews.Visible(dbContext).Where(item => item.Id == query.GroupId);
+        if (!await selected.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
-            throw new NotFoundException($"Group with ID '{query.GroupId}' not found.")
-                .Localized<IdentityResources>("Identity.GroupNotFound", query.GroupId);
+            throw GroupViews.Missing(query.GroupId);
         }
 
-        // Get memberships with user info
-        var memberships = await _dbContext.UserGroups
-            .AsNoTracking()
-            .Where(ug => ug.GroupId == query.GroupId)
-            .Join(
-                _dbContext.Users,
-                ug => ug.UserId,
-                u => u.Id,
-                (ug, u) => new GroupMemberDto
-                {
-                    UserId = u.Id,
-                    UserName = u.UserName,
-                    Email = u.Email,
-                    FirstName = u.FirstName,
-                    LastName = u.LastName,
-                    AddedAt = ug.AddedAt,
-                    AddedBy = ug.AddedBy
-                })
-            .OrderBy(m => m.UserName)
-            .ToListAsync(cancellationToken);
+        var members =
+            from entry in dbContext.UserGroups.AsNoTracking()
+            join visible in selected on entry.GroupId equals visible.Id
+            join user in dbContext.Users.AsNoTracking() on entry.UserId equals user.Id
+            orderby user.UserName, user.Id
+            select new GroupMemberDto
+            {
+                UserId = user.Id,
+                UserName = user.UserName,
+                Email = user.Email,
+                FirstName = user.FirstName,
+                LastName = user.LastName,
+                AddedAt = entry.AddedAt,
+                AddedBy = entry.AddedBy
+            };
 
-        return memberships;
+        return await members.ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 }
