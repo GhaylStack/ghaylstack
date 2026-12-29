@@ -22,9 +22,10 @@ internal sealed class FileCleanupRun
         LoggerMessage.Define<int, int, int, int>(LogLevel.Information, new EventId(1860, "FileCleanup"),
             "File cleanup removed {Removed} rows and recovered {Recovered} staging sets. " +
             "{Deferred} pending decisions and {Failed} failures remain.");
-    private static readonly Action<ILogger, Guid, Exception?> Reconcile =
-        LoggerMessage.Define<Guid>(LogLevel.Warning, new EventId(1861, "ReconcileFile"),
-            "File {AssetId} retained for verified storage or quota reconciliation.");
+    private static readonly Action<ILogger, int, int, int, Exception?> Reconcile =
+        LoggerMessage.Define<int, int, int>(LogLevel.Warning, new EventId(1861, "ReconcileFiles"),
+            "Reconciliation includes pending uploads ({PendingCount}) and published files ({PublishedCount}). " +
+            "Cleanup failures awaiting retry ({RetryCount}).");
     private static readonly Action<ILogger, Exception?> TenantFailed =
         LoggerMessage.Define(LogLevel.Error, new EventId(1862, "TenantCleanupFailed"),
             "A tenant cleanup could not finish. Remaining work requires a retry.");
@@ -32,7 +33,8 @@ internal sealed class FileCleanupRun
     private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
     private int _removed;
     private int _recovered;
-    private int _deferred;
+    private int _pendingDeferred;
+    private int _publishedDeferred;
     private int _failed;
 
     [SuppressMessage("Design", "CA1031", Justification = "Continue other tenants and report aggregate failure to Hangfire.")]
@@ -47,7 +49,7 @@ internal sealed class FileCleanupRun
             token.ThrowIfCancellationRequested();
             try
             {
-                await run.InTenantAsync(scopes, tenant, logger, deletedRetentionDays, token).ConfigureAwait(false);
+                await run.InTenantAsync(scopes, tenant, deletedRetentionDays, token).ConfigureAwait(false);
             }
             catch (Exception) when (!token.IsCancellationRequested)
             {
@@ -57,7 +59,13 @@ internal sealed class FileCleanupRun
         }
 
         token.ThrowIfCancellationRequested();
-        Summary(logger, run._removed, run._recovered, run._deferred, run._failed, null);
+        var deferred = run._pendingDeferred + run._publishedDeferred;
+        Summary(logger, run._removed, run._recovered, deferred, run._failed, null);
+        if (deferred != 0 || run._failed != 0)
+        {
+            Reconcile(logger, run._pendingDeferred, run._publishedDeferred, run._failed, null);
+        }
+
         if (run._failed != 0)
         {
             throw new InvalidOperationException("One or more file cleanups require a retry.");
@@ -72,7 +80,7 @@ internal sealed class FileCleanupRun
         return (await store.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
     }
 
-    private async Task InTenantAsync(IServiceScopeFactory scopes, AppTenantInfo tenant, ILogger logger,
+    private async Task InTenantAsync(IServiceScopeFactory scopes, AppTenantInfo tenant,
         int? deletedRetentionDays, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenant.Id);
@@ -92,7 +100,7 @@ internal sealed class FileCleanupRun
                 services.GetRequiredService<IStorageService>(), services.GetService<IUploadSnapshotStore>(),
                 services.GetService<IUploadCleanupEvidence>(), _now, _now.AddDays(-days));
             worker.RequireTenant();
-            await ProcessAsync(worker, db, tenant.Id, logger, deletedRetentionDays.HasValue, token).ConfigureAwait(false);
+            await ProcessAsync(worker, db, tenant.Id, deletedRetentionDays.HasValue, token).ConfigureAwait(false);
         }
         finally
         {
@@ -101,7 +109,7 @@ internal sealed class FileCleanupRun
     }
 
     [SuppressMessage("Design", "CA1031", Justification = "Keep failed rows for retry and make progress on the rest of the page.")]
-    private async Task ProcessAsync(FileCleanupWorker worker, FilesDbContext db, string tenant, ILogger logger,
+    private async Task ProcessAsync(FileCleanupWorker worker, FilesDbContext db, string tenant,
         bool deleted, CancellationToken token)
     {
         const int pageSize = 100;
@@ -142,16 +150,15 @@ internal sealed class FileCleanupRun
                     {
                         case CleanupResult.Removed: _removed++; break;
                         case CleanupResult.Recovered: _recovered++; break;
-                        case CleanupResult.Deferred:
-                            _deferred++;
-                            Reconcile(logger, selection.Id, null);
+                        case CleanupResult.Deferred when selection.Status == FileAssetStatus.PendingUpload:
+                            _pendingDeferred++;
                             break;
+                        case CleanupResult.Deferred: _publishedDeferred++; break;
                     }
                 }
                 catch (Exception) when (!token.IsCancellationRequested)
                 {
                     _failed++;
-                    Reconcile(logger, selection.Id, null);
                 }
             }
 
