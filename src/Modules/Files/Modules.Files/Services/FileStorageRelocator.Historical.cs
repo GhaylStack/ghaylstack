@@ -35,7 +35,7 @@ public sealed partial class FileStorageRelocator
             ? _retirement as IHistoricalRetirementStore : null;
     }
 
-    private static string ProofKey(string tenant, Guid asset, Guid operation) =>
+    private static string BuildProofKey(string tenant, Guid asset, Guid operation) =>
         $"staging/tenants/{tenant}/retirements/{asset:N}/{operation:N}/proof.json";
 
     // Even a valid publication receipt is evidence of another lifecycle. A legacy pending PUT
@@ -49,7 +49,7 @@ public sealed partial class FileStorageRelocator
     {
         var provider = HistoricalProvider() ?? throw Deferred(row.Id);
         var source = change.OldStorageKey;
-        var proof = ProofKey(tenant, row.Id, change.Id);
+        var proof = BuildProofKey(tenant, row.Id, change.Id);
         RequireTenant(tenant);
         if (row.UploadDeadline is not null || string.IsNullOrWhiteSpace(row.CreatedByUserId) ||
             !await NoPublicationAsync(tenant, row.Id, token).ConfigureAwait(false) ||
@@ -107,7 +107,7 @@ public sealed partial class FileStorageRelocator
     {
         var id = change.FileAssetId;
         var source = previous.Key;
-        var proof = ProofKey(tenant, id, change.Id);
+        var proof = BuildProofKey(tenant, id, change.Id);
         var rows = _db.FileAssets.IgnoreQueryFilters([QueryFilters.SoftDelete]);
         if (await rows.AnyAsync(file => file.StorageKey == source, token).ConfigureAwait(false))
         {
