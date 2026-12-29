@@ -831,6 +831,10 @@ deploy/docker/maintenance/private-origin.sh
 deploy/docker/postgres-init/01-create-databases.sql
 deploy/docker/postgres/Dockerfile
 deploy/docker/postgres/README.md
+deploy/docker/scanner/Dockerfile
+deploy/docker/scanner/README.md
+deploy/docker/scanner/clamd.conf
+deploy/docker/scanner/ready.sh
 deploy/dokploy/.gitkeep
 deploy/terraform/.gitignore
 deploy/terraform/.terraform-version
@@ -1944,6 +1948,12 @@ src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
 src/Modules/Files/Modules.Files/Services/IFileScanner.cs
 src/Modules/Files/Modules.Files/Services/NoOpFileScanner.cs
+src/Modules/Files/Modules.Files/Services/Scanning/ClamAvConnectionSettings.cs
+src/Modules/Files/Modules.Files/Services/Scanning/ClamAvFileScanner.cs
+src/Modules/Files/Modules.Files/Services/Scanning/ClamAvHealthCheck.cs
+src/Modules/Files/Modules.Files/Services/Scanning/ClamAvProtocol.cs
+src/Modules/Files/Modules.Files/Services/Scanning/FileScanningExtensions.cs
+src/Modules/Files/Modules.Files/Services/Scanning/IContentBoundFileScanner.cs
 src/Modules/Files/Modules.Files/Services/StorageKeyBuilder.cs
 src/Modules/Files/Modules.Files/Services/Uploads/UploadBoundary.cs
 src/Modules/Files/Modules.Files/Services/Uploads/UploadLock.cs
@@ -2781,6 +2791,9 @@ src/Tests/Files.Tests/Files.Tests.csproj
 src/Tests/Files.Tests/GlobalUsings.cs
 src/Tests/Files.Tests/Localization/FilesResourcesTests.cs
 src/Tests/Files.Tests/ManagedTenantCatalogTests.cs
+src/Tests/Files.Tests/Scanning/ClamAvProtocolTests.cs
+src/Tests/Files.Tests/Scanning/ScannerBoundaryTests.cs
+src/Tests/Files.Tests/Scanning/ScannerFixture.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs

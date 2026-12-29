@@ -1,0 +1,12 @@
+# Private upload scanner
+
+The API is the sole application peer on the internal scan network. Only clamd runs in this image. There is no published daemon port, automatic network update or persistent file staging on the scanner. The API streams the bounded snapshot and checks the digest. Reject a missing or failed verdict. A positive result must remain quarantined. The image uses the vendor's Debian build and bundled signature database. Retain the vendor's notices and source obligations during distribution.
+
+## Operating the service
+
+1. Before installation and at least daily, inspect the [vendor database image](https://docs.clamav.net/manual/Installing/Docker.html) and check the tag, manifest digest, platform, signature timestamp, upstream security advisories, and license inventory. Review the updated immutable digest in the Dockerfile. A new scan service build is necessary for updated definitions.
+2. Check the service on an isolated network. Run the clean, quarantine and stale grant tests, then roll to an available instance with fresh signatures. Allow working memory for the signature database and concurrent scans. The volatile working directory is limited to 512 MiB. Provision replicas or schedule a maintenance window for a single Compose instance.
+3. Confirm health with `docker compose ps scanner` and read the [engine version and signature date](https://manpages.debian.org/trixie/clamdscan/clamdscan.1.en.html) with `docker compose exec scanner clamdscan --version`. Compare with UTC. Alarm well before seven days and investigate an unhealthy scanner immediately. Retire old instances after in-flight requests finish.
+4. Keep the previous known-good digest for rollback while its definitions are current. On expiry, supply a fresh compatible image. Do not switch production to a no-op, expose the TCP port or bypass isolation for updates. The [startup age limit](https://manpages.debian.org/trixie/clamav-daemon/clamd.conf.5.en.html) and running health probe stop stale service. An unknown status is unhealthy. A health check alone is insufficient evidence that a file has been scanned.
+
+The 50 MiB policy also requires reviewing every configured category when raising upload limits. Adjust the application stream bound, daemon scan and extraction limits, temporary storage, timeouts and resource budget together. The stream transport has no authentication or encryption. Place it only in the isolated trusted network and restrict access to the API. Multi-host deployments need separate authenticated transport protection.

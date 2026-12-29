@@ -21,6 +21,7 @@ using GhaylStack.Modules.Files.Features.v1.RequestUploadUrl;
 using GhaylStack.Modules.Files.Features.v1.RestoreFile;
 using GhaylStack.Modules.Files.Jobs;
 using GhaylStack.Modules.Files.Services;
+using GhaylStack.Modules.Files.Services.Scanning;
 using Hangfire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -57,7 +58,7 @@ public sealed class FilesModule : IModule
         builder.Services.AddTransient<MigrateLegacyPublicFileKeysJob>();
         // DeleteSupersededObjectHandler: durable removal of objects left behind by a storage move.
         builder.Services.AddIntegrationEventHandlers(typeof(FilesModule).Assembly);
-        builder.Services.AddSingleton<IFileScanner, NoOpFileScanner>();
+        builder.Services.AddFileScanning(builder.Configuration, builder.Environment);
         builder.Services.AddValidatorsFromAssembly(typeof(FilesModule).Assembly);
 
         // Default uploader-only policies for the built-in OwnerTypes. Owning modules register their

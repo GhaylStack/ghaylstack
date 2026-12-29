@@ -52,7 +52,9 @@ internal sealed record UploadPublication(UploadPath Path, string Candidate, Uplo
         var candidate = path.Candidate(operation);
         var transfer = new UploadTransfer(storage, snapshots, bytes, asset.ContentType);
         var digest = await transfer.CaptureAsync(path.Source, candidate, work, token).ConfigureAwait(false);
-        var verdict = await scanner.ScanAsync(candidate, token).ConfigureAwait(false);
+        var verdict = scanner is IContentBoundFileScanner verifier
+            ? await verifier.ScanAsync(candidate, Convert.FromHexString(digest), token).ConfigureAwait(false)
+            : await scanner.ScanAsync(candidate, token).ConfigureAwait(false);
         if (verdict is not (ScanStatus.Clean or ScanStatus.Infected))
         {
             throw UploadBoundary.Unverified();
