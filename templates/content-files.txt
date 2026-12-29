@@ -2992,6 +2992,7 @@ src/Tests/Integration.Tests/Infrastructure/DetailedTestExceptionHandler.cs
 src/Tests/Integration.Tests/Infrastructure/Dtos.cs
 src/Tests/Integration.Tests/Infrastructure/Extensions/HttpResponseExtensions.cs
 src/Tests/Integration.Tests/Infrastructure/Extensions/HubConnectionExtensions.cs
+src/Tests/Integration.Tests/Infrastructure/Extensions/ManagedUploadTestExtensions.cs
 src/Tests/Integration.Tests/Infrastructure/GhaylCollectionDefinition.cs
 src/Tests/Integration.Tests/Infrastructure/GhaylWebApplicationFactory.cs
 src/Tests/Integration.Tests/Infrastructure/NoOpMailService.cs

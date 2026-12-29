@@ -783,6 +783,7 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
                 Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 

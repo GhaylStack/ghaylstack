@@ -7,6 +7,7 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Shared.Storage;
 using GhaylStack.Framework.Storage.DTOs;
 using GhaylStack.Framework.Storage.Services;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -250,11 +251,39 @@ public sealed class S3StorageService : IStorageService
             ContentType = contentType
         };
 
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = contentType };
+        var pending = _keys.IsStaging(request.Key);
+        if (pending)
+        {
+            // Bind the conditional header into the signature. Omitting it must invalidate a client PUT.
+            request.Headers["If-None-Match"] = "*";
+            headers.Add("If-None-Match", "*");
+        }
+
         // S3 PUT grants cannot enforce a range of sizes. Finalization verifies the stored byte count.
         var url = await _signer.GetPreSignedURLAsync(request).WaitAsync(cancellationToken).ConfigureAwait(false);
-        return new PresignedUploadUrl(new Uri(url),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = contentType },
-            expires);
+        var signed = new Uri(url);
+        if (pending && !BindsPendingHeaders(signed))
+        {
+            throw new InvalidOperationException("The signing provider did not bind the required upload headers.");
+        }
+
+        return new PresignedUploadUrl(signed, headers, expires);
+    }
+
+    private static bool BindsPendingHeaders(Uri url)
+    {
+        var query = QueryHelpers.ParseQuery(url.Query);
+        if (!query.TryGetValue("X-Amz-SignedHeaders", out var fields) || fields.Count != 1 ||
+            !query.TryGetValue("X-Amz-Signature", out var signature) || signature.Count != 1 ||
+            string.IsNullOrWhiteSpace(signature[0]))
+        {
+            return false;
+        }
+
+        var names = fields.ToString().Split(';');
+        return names.Contains("content-type", StringComparer.Ordinal) &&
+            names.Contains("if-none-match", StringComparer.Ordinal) && names.Contains("host", StringComparer.Ordinal);
     }
 
     public async Task<Uri> GenerateDownloadUrlAsync(string storageKey, TimeSpan ttl,
