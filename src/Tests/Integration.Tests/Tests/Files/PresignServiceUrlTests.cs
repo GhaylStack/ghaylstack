@@ -58,6 +58,7 @@ public sealed class PresignServiceUrlTests
             var download = await storage.GenerateDownloadUrlAsync(key, TimeSpan.FromMinutes(5));
             download.Host.ShouldBe("localhost");
             download.Port.ShouldBe(port);
+            download.Query.Contains("X-Amz-Signature=", StringComparison.Ordinal).ShouldBeTrue();
 
             using var getResp = await raw.GetAsync(download);
             getResp.StatusCode.ShouldBe(HttpStatusCode.OK);

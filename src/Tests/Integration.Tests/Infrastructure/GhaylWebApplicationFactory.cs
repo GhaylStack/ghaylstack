@@ -198,6 +198,13 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
 
         builder.ConfigureServices(services =>
         {
+            // Resolve download capabilities on the same dedicated TestServer as their issuing API.
+            services.PostConfigure<GhaylStack.Modules.Files.Services.Delivery.ManagedFileDeliveryOptions>(delivery =>
+            {
+                delivery.Origin = "https://localhost";
+                delivery.PathPrefix = S3Bucket;
+            });
+
             // Stamp the connection IP from a test header so forwarded-headers trust checks are testable.
             services.AddSingleton<IStartupFilter, TestRemoteIpStartupFilter>();
             services.AddSingleton<IStartupFilter, TestPermissionEndpointStartupFilter>();

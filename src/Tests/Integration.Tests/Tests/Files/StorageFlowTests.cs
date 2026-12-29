@@ -6,20 +6,19 @@ using Integration.Tests.Infrastructure.Extensions;
 namespace Integration.Tests.Tests.Files;
 
 /// <summary>
-/// Exercises more of the S3 storage surface (S3StorageService) end-to-end through the Files
-/// endpoints: presigned-GET disposition overrides (inline vs attachment + original filename echo)
-/// and a real round-trip download that proves the bytes uploaded via the presigned PUT are served
-/// back intact by the presigned GET. Does not duplicate the existing finalize / soft-delete /
-/// visibility scenarios — it focuses on the download path and storage byte fidelity.
+/// Exercise real signed PUTs against RustFS, then issue and redeem first-party downloads.
+/// The reader uses an independent client with no session cookie or bearer header.
 /// </summary>
 [Collection(GhaylCollectionDefinition.Name)]
 public sealed class StorageFlowTests
 {
     private const string FilesBasePath = "/api/v1/files";
     private readonly AuthHelper _auth;
+    private readonly GhaylWebApplicationFactory _factory;
 
     public StorageFlowTests(GhaylWebApplicationFactory factory)
     {
+        _factory = factory;
         _auth = new AuthHelper(factory);
     }
 
@@ -34,12 +33,13 @@ public sealed class StorageFlowTests
         RandomNumberGenerator.Fill(bytes);
         var id = await UploadAndFinalizeAsync(client, "roundtrip.pdf", "application/pdf", bytes);
 
-        // Act — mint a presigned GET and fetch the bytes straight from RustFS.
+        // Redeem through the host so the current authorization decision is exercised.
         using var urlResp = await client.GetAsync($"{FilesBasePath}/{id}/url");
         urlResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         var download = await urlResp.DeserializeAsync<PresignedDownloadResponse>();
 
-        using var raw = new HttpClient();
+        AssertGatewayUrl(download);
+        using var raw = _factory.CreateClient();
         using var getResp = await raw.GetAsync(download.Url);
 
         // Assert — the bytes match exactly (presigned GET serves what the presigned PUT stored).
@@ -54,11 +54,12 @@ public sealed class StorageFlowTests
         using var client = await _auth.CreateRootAdminClientAsync();
         var id = await UploadAndFinalizeAsync(client, "report-final.pdf", "application/pdf", RandomBytes(512));
 
-        // Default (no ?inline) → S3 echoes Content-Disposition: attachment; filename="report-final.pdf".
+        // The default response must include the original name as an attachment.
         using var urlResp = await client.GetAsync($"{FilesBasePath}/{id}/url");
         var download = await urlResp.DeserializeAsync<PresignedDownloadResponse>();
 
-        using var raw = new HttpClient();
+        AssertGatewayUrl(download);
+        using var raw = _factory.CreateClient();
         using var getResp = await raw.GetAsync(download.Url);
         getResp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
@@ -79,13 +80,127 @@ public sealed class StorageFlowTests
         urlResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         var download = await urlResp.DeserializeAsync<PresignedDownloadResponse>();
 
-        using var raw = new HttpClient();
+        AssertGatewayUrl(download);
+        using var raw = _factory.CreateClient();
         using var getResp = await raw.GetAsync(download.Url);
         getResp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var disposition = getResp.Content.Headers.ContentDisposition;
         disposition.ShouldNotBeNull();
         disposition.DispositionType.ShouldBe("inline");
+    }
+
+    [Fact]
+    public async Task RedeemingAFileGrantRequiresTheCurrentVisibilityRevision()
+    {
+        using var owner = await _auth.CreateRootAdminClientAsync();
+        var data = RandomBytes(200);
+        var id = await UploadAndFinalizeAsync(owner, "visibility.pdf", "application/pdf", data);
+        using var reader = _factory.CreateClient();
+        var first = await GetTicketAsync(owner, id);
+        (await reader.GetByteArrayAsync(first)).ShouldBe(data);
+        foreach (var visibility in new[] { 0, 1 })
+        {
+            using var moved = await owner.PatchAsJsonAsync($"{FilesBasePath}/{id}/visibility", new { visibility });
+            moved.StatusCode.ShouldBe(HttpStatusCode.OK);
+            await RejectedAsync(reader, first);
+            var current = await GetTicketAsync(owner, id);
+            (await reader.GetByteArrayAsync(current)).ShouldBe(data);
+        }
+    }
+
+    [Fact]
+    public async Task RestoringAFileDoesNotReviveGrantsFromBeforeDeletion()
+    {
+        using var owner = await _auth.CreateRootAdminClientAsync();
+        var data = RandomBytes(320);
+        var id = await UploadAndFinalizeAsync(owner, "restore.pdf", "application/pdf", data);
+        using var reader = _factory.CreateClient();
+        var original = await GetTicketAsync(owner, id);
+        (await reader.GetByteArrayAsync(original)).ShouldBe(data);
+        using var deleted = await owner.DeleteAsync($"{FilesBasePath}/{id}");
+        deleted.EnsureSuccessStatusCode();
+        await RejectedAsync(reader, original);
+        using var restored = await owner.PostAsync($"{FilesBasePath}/{id}/restore", null);
+        restored.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await RejectedAsync(reader, original);
+        (await reader.GetByteArrayAsync(await GetTicketAsync(owner, id))).ShouldBe(data);
+    }
+
+    [Fact]
+    public async Task StandaloneDownloadEnforcesRangeHeadPrivacyAndSingleGrantBinding()
+    {
+        using var owner = await _auth.CreateRootAdminClientAsync();
+        var data = RandomBytes(173);
+        var id = await UploadAndFinalizeAsync(owner, "read.pdf", "application/pdf", data);
+        using var reader = _factory.CreateClient();
+        var url = await GetTicketAsync(owner, id);
+        using (var request = new HttpRequestMessage(HttpMethod.Head, url))
+        using (var head = await reader.SendAsync(request))
+        {
+            head.StatusCode.ShouldBe(HttpStatusCode.OK);
+            head.Content.Headers.ContentLength.ShouldBe((long)data.Length);
+            (await head.Content.ReadAsByteArrayAsync()).ShouldBeEmpty();
+            PrivateResponse(head);
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+        {
+            request.Headers.Range = new RangeHeaderValue(7, 22);
+            using var range = await reader.SendAsync(request);
+            range.StatusCode.ShouldBe(HttpStatusCode.PartialContent);
+            range.Content.Headers.ContentRange!.ToString().ShouldBe("bytes 7-22/173");
+            (await range.Content.ReadAsByteArrayAsync()).ShouldBe(data[7..23]);
+            PrivateResponse(range);
+        }
+
+        await RejectedAsync(reader, new Uri(url.AbsoluteUri + "&grant=second"));
+        await RejectedAsync(reader, new Uri(url.AbsoluteUri + "x"));
+        await RejectedAsync(reader, new Uri(url.GetLeftPart(UriPartial.Path)));
+        reader.DefaultRequestHeaders.Add("tenant", "different-tenant");
+        await RejectedAsync(reader, url);
+        reader.DefaultRequestHeaders.Remove("tenant");
+        (await reader.GetByteArrayAsync(url)).ShouldBe(data);
+    }
+
+    private static async Task<Uri> GetTicketAsync(HttpClient owner, Guid id)
+    {
+        using var issued = await owner.GetAsync($"{FilesBasePath}/{id}/url");
+        issued.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var ticket = await issued.DeserializeAsync<PresignedDownloadResponse>();
+        AssertGatewayUrl(ticket);
+        return ticket.Url;
+    }
+
+    internal static void AssertGatewayUrl(PresignedDownloadResponse ticket)
+    {
+        // Avoid embedding a live capability in assertion or test runner output.
+        var url = ticket.Url;
+        url.IsAbsoluteUri.ShouldBeTrue();
+        url.Scheme.ShouldBe("https");
+        url.Authority.ShouldBe("localhost");
+        url.AbsolutePath.ShouldBe("/_ghayl/file");
+        url.Query.StartsWith("?grant=", StringComparison.Ordinal).ShouldBeTrue();
+        (url.Query.Length > 7 && !url.Query.Contains('&')).ShouldBeTrue();
+        (ticket.ExpiresAt > DateTimeOffset.UtcNow).ShouldBeTrue();
+    }
+
+    private static async Task RejectedAsync(HttpClient reader, Uri url)
+    {
+        using var response = await reader.GetAsync(url);
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await response.Content.ReadAsByteArrayAsync()).ShouldBeEmpty();
+        response.Content.Headers.ContentDisposition.ShouldBeNull();
+        PrivateResponse(response);
+    }
+
+    private static void PrivateResponse(HttpResponseMessage response)
+    {
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        response.Headers.CacheControl.Private.ShouldBeTrue();
+        response.Headers.GetValues("Referrer-Policy").Single().ShouldBe("no-referrer");
+        response.Headers.ETag.ShouldBeNull();
+        response.Headers.Location.ShouldBeNull();
     }
 
     #endregion
