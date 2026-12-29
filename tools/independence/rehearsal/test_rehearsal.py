@@ -27,6 +27,20 @@ SIDECAR = {
 
 
 class RunnerTests(unittest.TestCase):
+    def test_seed_before_first_snapshot(self):
+        from unittest.mock import patch
+        from run import rehearse
+
+        with patch("run.stack") as launch:
+            source = launch.return_value.__enter__.return_value
+            source.observe.side_effect = RehearsalError("stop after the first snapshot request")
+            with self.assertRaisesRegex(RehearsalError, "first snapshot request"):
+                rehearse("base", "subject", ["one"])
+        self.assertEqual([c[0] for c in source.method_calls],
+                         ["migrate", "migrate", "check_catalog", "probe", "observe"])
+        self.assertEqual(source.probe.call_args.args[0::2], ("base", "seed"))
+        self.assertEqual(source.observe.call_args.args[-1], "baseline")
+
     def test_matching_driver(self):
         self.assertEqual(guard(ENVIRONMENT, []), "f" * 40)
 

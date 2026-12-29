@@ -225,6 +225,8 @@ def rehearse(old, new, expected):
     with stack() as source:
         source.migrate(old, credentials, "apply", "--seed")
         source.migrate(old, credentials, "seed-demo")
+        source.check_catalog()
+        source.probe(old, credentials, "seed")
         reference, files = source.observe(old, credentials, expected, "baseline")
         backup = source.backup(files)
         compare(reference, source.observe(old, credentials, expected, "after backup")[0])
