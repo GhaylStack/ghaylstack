@@ -95,6 +95,29 @@ class IdentityTests(unittest.TestCase):
                 self.assertGreater(line,0)
                 self.assertRegex(digest,r"^[0-9a-f]{64}$")
 
+    def test_control_register_rejects_tampering_and_foreign_baselines(self):
+        data = Path(scan.__file__).with_name("runtime-comparisons.tsv").read_bytes()
+        rows = [line.split("\t") for line in data.decode().splitlines()]
+        base = {p:("100644","blob",oid) for p,oid,*_ in rows}
+        self.assertEqual(len(scan.read_comparisons(data,base)),428)
+        self.assertEqual(len(scan.read_comparisons(data.replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"),base)),428)
+        for modified in (data+b"\n",data.splitlines(keepends=True)[0],data.replace(b".cs",b".sh",1)):
+            with self.assertRaises(ValueError):
+                scan.read_comparisons(modified,base)
+        with self.assertRaises(ValueError):
+            scan.read_comparisons(data,{})
+
+    def test_runtime_comparisons_survive_path_changes_and_aliases(self):
+        payload = b"namespace GhaylStack.Storage;\nclass A { int Measure() => 27; }"
+        control = {scan.lineage_digest(payload):"src/Storage/A.cs"}
+        items = [("docs/independence/changed.md",payload),
+                 ("b.dll",payload.replace(b"GhaylStack",b"FSH.Starter").replace(b"\n",b"\r\n")),
+                 ("x.cs",payload.replace(b"27",b"28"))]
+        found = []
+        self.assertEqual(list(scan.find_pending(iter(items),control,found)),items)
+        self.assertEqual([item["path"] for item in found],[items[0][0],items[1][0]])
+        self.assertEqual({item["control"] for item in found},{"src/Storage/A.cs"})
+
     def test_old_framework_composition_names_block_operational_release(self):
         for identifier in (b"AddHeroCaching", b"UseHeroPlatform", b"MapHeroRealtime", b"ConfigureHeroDatabase"):
             change={"src/P.cs":identifier}
@@ -144,7 +167,7 @@ class EvidenceTests(unittest.TestCase):
     def setUp(self):
         scope=hashlib.sha256((d.REPO+"\n").encode()).hexdigest()
         self.enterContext(patch.dict(os.environ, GHAYL_REPOSITORY_SET_SHA256=scope))
-        self.local=dict(inherited=[],operational=[],violations=[],commit="a"*40,tree="b"*40)
+        self.local=dict(inherited=[],operational=[],violations=[],comparisonControls=428,pendingComparisons=[],commit="a"*40,tree="b"*40)
         self.files={"src/component.cs":{"oid":"c"*40,"mode":"100644"}}
         example=b"isolated test verifier input"
         h=hashlib.sha256(example).hexdigest()
@@ -358,6 +381,16 @@ class EvidenceTests(unittest.TestCase):
         self.local["commit"]=self.doc["commit"]
         bundle["payload"]=encode(b'{"decision":"VERIFIED INDEPENDENT"}')
         self.assertEqual(self.check(bundle),d.UNKNOWN)
+
+    def test_unresolved_or_absent_comparisons_override_a_signed_bundle(self):
+        for key, value in (("pendingComparisons", [{"path":"src/area/handler.cs"}]),
+                           ("comparisonControls", 0), ("pendingComparisons", None)):
+            with self.subTest(key=key, value=value), patch.dict(self.local, {key:value}):
+                self.assertEqual(self.check(self.envelope()), d.UNKNOWN)
+        for key in ("comparisonControls", "pendingComparisons"):
+            with patch.dict(self.local):
+                self.local.pop(key)
+                self.assertEqual(self.check(self.envelope()), d.UNKNOWN)
 
     def test_missing_or_adverse_local_evidence(self):
         self.assertEqual(self.check(None),d.UNKNOWN)
