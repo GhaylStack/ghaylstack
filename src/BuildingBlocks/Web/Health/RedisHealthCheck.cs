@@ -7,6 +7,8 @@ public sealed class RedisHealthCheck(IDistributedCache cache) : IHealthCheck
 {
     private const string ProbeKey = "__health_check__";
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "The health contract returns Unhealthy with the captured provider exception for any failed probe.")]
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken = default)
     {
