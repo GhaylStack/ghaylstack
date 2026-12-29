@@ -7,35 +7,60 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Billing.Data;
 
-public sealed class BillingDbInitializer(
+public sealed partial class BillingDbInitializer(
     BillingDbContext dbContext,
     ILogger<BillingDbInitializer> logger,
     IOptions<BillingCurrencyOptions> currencyOptions) : IDbInitializer
 {
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
-        {
-            await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("[Billing] applied migrations");
-        }
-    }
-
-    public async Task SeedAsync(CancellationToken cancellationToken)
-    {
-        // Plans are a global catalogue (IGlobalEntity); seed defaults once. "free" backs the trial
-        // fallback; keys align with QuotaOptions plan keys so quota limits resolve.
-        if (await dbContext.Plans.AnyAsync(cancellationToken).ConfigureAwait(false))
+        cancellationToken.ThrowIfCancellationRequested();
+        var database = dbContext.Database;
+        var pending = await database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        if (!pending.Any())
         {
             return;
         }
 
-        var currency = currencyOptions.Value.DefaultCurrency;
-        dbContext.Plans.Add(BillingPlan.Create("free", "Free", currency, 0m, interval: PlanInterval.Monthly));
-        dbContext.Plans.Add(BillingPlan.Create("pro", "Pro", currency, 29m, interval: PlanInterval.Monthly));
-        dbContext.Plans.Add(BillingPlan.Create("pro-annual", "Pro (Annual)", currency, 29m,
-            interval: PlanInterval.Yearly, annualPrice: 290m));
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("[Billing] seeded default plans (free, pro, pro-annual)");
+        await database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        ReportMigration(logger);
     }
+
+    public async Task SeedAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var plans = dbContext.Plans;
+        if (plans.Local.Count != 0 || await plans.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        string currency = currencyOptions.Value.DefaultCurrency;
+        BillingPlan[] initial =
+        [
+            BillingPlan.Create("free", "Free", currency, 0m),
+            BillingPlan.Create("pro", "Pro", currency, 29m),
+            BillingPlan.Create("pro-annual", "Pro (Annual)", currency, 29m,
+                interval: PlanInterval.Yearly, annualPrice: 290m)
+        ];
+
+        plans.AddRange(initial);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A failed save must not leave unsaved defaults that look like an existing catalog.
+            foreach (var plan in initial)
+            {
+                dbContext.Entry(plan).State = EntityState.Detached;
+            }
+
+            throw;
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Information, "Applied pending billing migrations.")]
+    private static partial void ReportMigration(ILogger logger);
 }

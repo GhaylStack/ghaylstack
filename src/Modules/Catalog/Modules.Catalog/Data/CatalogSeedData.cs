@@ -3,45 +3,42 @@ using GhaylStack.Modules.Catalog.Domain;
 
 namespace GhaylStack.Modules.Catalog.Data;
 
-/// <summary>
-/// Demo seed data for the Catalog module — a small "what a catalogue looks like"
-/// dataset (4 brands, 11 categories, 10 products). Called from the DbMigrator's
-/// <c>seed-demo</c> command for the demo tenants only; fresh tenants get an
-/// empty catalogue and populate via the API / admin UI.
-/// </summary>
 public static class CatalogSeedData
 {
-    // Method (not static property) so each tenant gets fresh Brands with new Ids (Brand.Create mints
-    // a Guid per call); a shared static list would reuse Ids and PK-violate on the second tenant's seed.
+    private const string Acme = "Acme Goods";
+    private const string Contoso = "Contoso Studio";
+    private const string Northwind = "Northwind";
+    private const string Fabrikam = "Fabrikam";
+
     public static IReadOnlyList<Brand> BuildBrands() =>
     [
-        Brand.Create("Acme Goods",      "Quality essentials for the modern home.",            null),
-        Brand.Create("Northwind",       "Outdoor and adventure gear since 1985.",             null),
-        Brand.Create("Contoso Studio",  "Design-forward furniture and lighting.",             null),
-        Brand.Create("Fabrikam",        "Pro-grade tools for makers and builders.",           null),
+        Brand.Create(Acme, "Simple layers for changing weather.", null),
+        Brand.Create(Contoso, "Small-space furniture and lighting for the home.", null),
+        Brand.Create(Northwind, "Camping gear designed to travel light.", null),
+        Brand.Create(Fabrikam, "Hand and power tools for the home workshop.", null)
     ];
 
     public static (IReadOnlyList<Category> Roots, IReadOnlyList<Category> Children) BuildCategories()
     {
-        var apparel = Category.Create("Apparel", "Clothing and accessories.", null);
-        var home = Category.Create("Home & Living", "Furniture, decor, and home essentials.", null);
-        var outdoor = Category.Create("Outdoor", "Gear for the great outdoors.", null);
-        var tools = Category.Create("Tools", "Power tools, hand tools, and accessories.", null);
+        List<Category> roots = [];
+        List<Category> children = [];
 
-        var roots = new[] { apparel, home, outdoor, tools };
-
-        var children = new[]
-        {
-            Category.Create("Tops",         "Shirts, t-shirts, and tops.",          apparel.Id),
-            Category.Create("Outerwear",    "Jackets, coats, and shells.",          apparel.Id),
-            Category.Create("Furniture",    "Chairs, tables, and shelving.",        home.Id),
-            Category.Create("Lighting",     "Lamps and lighting fixtures.",         home.Id),
-            Category.Create("Camping",      "Tents, sleeping bags, and cookware.",  outdoor.Id),
-            Category.Create("Hand Tools",   "Hammers, screwdrivers, wrenches.",     tools.Id),
-            Category.Create("Power Tools",  "Drills, saws, sanders.",               tools.Id),
-        };
+        AddFamily("Apparel", "Everyday clothing", "Tops", "Outerwear");
+        AddFamily("Home & Living", "Furnishings for the home", "Furniture", "Lighting");
+        AddFamily("Outdoor", "Equipment for days outside", "Camping");
+        AddFamily("Tools", "Workshop essentials", "Hand Tools", "Power Tools");
 
         return (roots, children);
+
+        void AddFamily(string name, string description, params ReadOnlySpan<string> sections)
+        {
+            var parent = Category.Create(name, description, null);
+            roots.Add(parent);
+            foreach (string section in sections)
+            {
+                children.Add(Category.Create(section, $"{description} / {section}", parent.Id));
+            }
+        }
     }
 
     public static IReadOnlyList<Product> BuildProducts(
@@ -52,21 +49,33 @@ public static class CatalogSeedData
         ArgumentNullException.ThrowIfNull(brandsByName);
         ArgumentNullException.ThrowIfNull(categoriesByName);
 
-        Brand B(string name) => brandsByName[name];
-        Category C(string name) => categoriesByName[name];
-
         return
         [
-            Product.Create("ACM-TS-001", "Classic Cotton Tee",      "100% organic cotton crew-neck.",      B("Acme Goods").Id,     C("Tops").Id,         new Money(24.00m,  currency),  150),
-            Product.Create("ACM-HD-002", "Heavyweight Hoodie",      "450gsm fleece pullover hoodie.",      B("Acme Goods").Id,     C("Outerwear").Id,    new Money(68.00m,  currency),  60),
-            Product.Create("CON-CH-101", "Walnut Lounge Chair",     "Mid-century walnut frame, linen seat.", B("Contoso Studio").Id, C("Furniture").Id,    new Money(489.00m, currency),  12),
-            Product.Create("CON-LP-102", "Brass Pendant Lamp",      "Hand-finished brass dome pendant.",   B("Contoso Studio").Id, C("Lighting").Id,     new Money(189.00m, currency),  24),
-            Product.Create("NW-TN-201",  "Trailhead 2P Tent",       "3-season backpacking tent, 2.4kg.",   B("Northwind").Id,      C("Camping").Id,      new Money(279.00m, currency),  35),
-            Product.Create("NW-SB-202",  "Summit Sleeping Bag",     "Down-filled, comfort to -5°C.",       B("Northwind").Id,      C("Camping").Id,      new Money(219.00m, currency),  28),
-            Product.Create("FAB-DR-301", "20V Cordless Drill",      "Brushless, 2-speed, 2x batteries.",   B("Fabrikam").Id,       C("Power Tools").Id,  new Money(159.00m, currency),  80),
-            Product.Create("FAB-WS-302", "16-piece Wrench Set",     "Chrome vanadium, metric + imperial.", B("Fabrikam").Id,       C("Hand Tools").Id,   new Money(72.00m,  currency),  120),
-            Product.Create("FAB-CS-303", "7-1/4\" Circular Saw",    "15-amp corded, 5800 RPM.",            B("Fabrikam").Id,       C("Power Tools").Id,  new Money(129.00m, currency),  45),
-            Product.Create("ACM-JK-003", "All-Weather Shell",       "3-layer waterproof breathable shell.", B("Acme Goods").Id,    C("Outerwear").Id,    new Money(189.00m, currency),  40),
+            Item("ACM-TS-001", Acme, "Tops", 24m, 150,
+                "Harbor Pocket Tee", "A relaxed cotton T-shirt with a stitched chest pocket."),
+            Item("ACM-HD-002", Acme, "Outerwear", 68m, 60,
+                "Slate Pullover Hoodie", "Brushed fleece with a roomy hood and ribbed cuffs."),
+            Item("CON-CH-101", Contoso, "Furniture", 489m, 12,
+                "Alder Reading Chair", "A low oak frame with a deep upholstered seat."),
+            Item("CON-LP-102", Contoso, "Lighting", 189m, 24,
+                "Arc Desk Lamp", "A pivoting shade directs light across a small desk."),
+            Item("NW-TN-201", Northwind, "Camping", 279m, 35,
+                "Ridge Two-Person Tent", "A compact shelter with two mesh doors and a removable rainfly."),
+            Item("NW-SB-202", Northwind, "Camping", 219m, 28,
+                "Meadow Sleeping Bag", "A tapered sleeping bag with a soft lining and drawcord hood."),
+            Item("FAB-DR-301", Fabrikam, "Power Tools", 159m, 80,
+                "Compact Cordless Drill", "A two-speed drill with a keyless chuck for quick bit changes."),
+            Item("FAB-WS-302", Fabrikam, "Hand Tools", 72m, 120,
+                "Metric Wrench Set", "Combination wrenches in a roll with marked pockets."),
+            Item("FAB-CS-303", Fabrikam, "Power Tools", 129m, 45,
+                "Workshop Circular Saw", "A compact saw with adjustable depth for cutting timber panels."),
+            Item("ACM-JK-003", Acme, "Outerwear", 189m, 40,
+                "Breakwater Shell Jacket", "A light hooded shell with a storm flap and zipped side pockets.")
         ];
+
+        Product Item(string sku, string brand, string category, decimal amount, int stock,
+            string name, string description) =>
+            Product.Create(sku, name, description, brandsByName[brand].Id, categoriesByName[category].Id,
+                new Money(amount, currency), stock);
     }
 }
