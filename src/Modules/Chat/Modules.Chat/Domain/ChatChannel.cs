@@ -1,214 +1,132 @@
+using System.Text;
 using GhaylStack.Framework.Core.Domain;
-using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using GhaylStack.Modules.Chat.Domain.Events;
 
 namespace GhaylStack.Modules.Chat.Domain;
 
-/// <summary>
-/// A chat channel: a 1:1 DM, a group DM (3+), or a named channel (Slack-style).
-/// Soft-deletable so archived channels can be restored by admins.
-/// </summary>
 public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
 {
+    private readonly List<ChannelMember> _members = [];
+
+    private ChatChannel()
+    {
+    }
+
     public ChannelType Type { get; private set; }
     public string? Name { get; private set; }
     public string? Slug { get; private set; }
     public string? Description { get; private set; }
     public bool IsPrivate { get; private set; }
-
-    /// <summary>
-    /// For <see cref="ChannelType.DirectMessage"/>, a sorted "{userA}:{userB}" key that makes the
-    /// "find-or-create DM" lookup O(1) via a partial UNIQUE index. Null for non-DM channels.
-    /// Set once at creation and never updated, so no swap race.
-    /// </summary>
     public string? DirectKey { get; private set; }
-
-    public string CreatedByUserId { get; private set; } = default!;
+    public string CreatedByUserId { get; private set; } = string.Empty;
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
     public DateTime? LastMessageAtUtc { get; private set; }
-
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedOnUtc { get; private set; }
     public string? DeletedBy { get; private set; }
-
-    private readonly List<ChannelMember> _members = [];
-    public IReadOnlyList<ChannelMember> Members => _members;
-
-    /// <summary>
-    /// Soft-deletes (archives) the channel as an explicit state change rather than an EF
-    /// <c>Remove()</c>. Removing the aggregate cascades <see cref="Microsoft.EntityFrameworkCore.EntityState.Deleted"/>
-    /// onto the <see cref="Members"/> collection; the audit interceptor only un-deletes <em>owned</em>
-    /// references, so FK children like <see cref="ChannelMember"/> would be hard-deleted and lost on
-    /// restore. Flipping the flag here leaves members untouched so restore is lossless.
-    /// </summary>
-    public void Archive(string deletedByUserId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(deletedByUserId);
-        if (IsDeleted) return;
-        IsDeleted = true;
-        DeletedOnUtc = DateTimeOffset.UtcNow;
-        DeletedBy = deletedByUserId;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void Restore()
-    {
-        if (!IsDeleted) return;
-        IsDeleted = false;
-        DeletedOnUtc = null;
-        DeletedBy = null;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    private ChatChannel() { }
+    public IReadOnlyList<ChannelMember> Members => _members.AsReadOnly();
 
     public static ChatChannel CreateChannel(string name, string? description, bool isPrivate, string creatorUserId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(creatorUserId);
-
-        var c = new ChatChannel
-        {
-            Id = Guid.CreateVersion7(),
-            Type = ChannelType.Channel,
-            Name = name.Trim(),
-            Slug = Slugify(name),
-            Description = description?.Trim(),
-            IsPrivate = isPrivate,
-            CreatedByUserId = creatorUserId,
-            CreatedAtUtc = DateTime.UtcNow,
-        };
-        c._members.Add(ChannelMember.Create(c.Id, creatorUserId, ChannelMemberRole.Admin));
-        c.AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ChannelCreatedDomainEvent(c.Id, c.Type, c.Name, creatorUserId, id, ts)));
-        return c;
+        var channel = NewChannel(ChannelType.Channel, creatorUserId, isPrivate);
+        channel.ApplyName(name, description);
+        channel.Enroll(creatorUserId, ChannelMemberRole.Admin);
+        channel.RecordCreation();
+        return channel;
     }
 
     public static ChatChannel CreateDirect(string userAId, string userBId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userAId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userBId);
-        if (string.Equals(userAId, userBId, StringComparison.Ordinal))
+        int order = string.CompareOrdinal(userAId, userBId);
+        if (order == 0)
         {
-            throw new ArgumentException("Cannot start a DM with yourself.", nameof(userBId));
+            throw new ArgumentException("A direct conversation requires two different users.", nameof(userBId));
         }
 
-        var (lo, hi) = string.CompareOrdinal(userAId, userBId) < 0 ? (userAId, userBId) : (userBId, userAId);
-        var c = new ChatChannel
-        {
-            Id = Guid.CreateVersion7(),
-            Type = ChannelType.DirectMessage,
-            IsPrivate = true,
-            DirectKey = $"{lo}:{hi}",
-            CreatedByUserId = userAId,
-            CreatedAtUtc = DateTime.UtcNow,
-        };
-        c._members.Add(ChannelMember.Create(c.Id, userAId, ChannelMemberRole.Member));
-        c._members.Add(ChannelMember.Create(c.Id, userBId, ChannelMemberRole.Member));
-        c.AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ChannelCreatedDomainEvent(c.Id, c.Type, null, userAId, id, ts)));
-        return c;
+        var direct = NewChannel(ChannelType.DirectMessage, userAId, true);
+        direct.DirectKey = order < 0 ? $"{userAId}:{userBId}" : $"{userBId}:{userAId}";
+        direct.Enroll(userAId, ChannelMemberRole.Member);
+        direct.Enroll(userBId, ChannelMemberRole.Member);
+        direct.RecordCreation();
+        return direct;
     }
 
     public static ChatChannel CreateGroupDm(IReadOnlyList<string> userIds, string creatorUserId)
     {
         ArgumentNullException.ThrowIfNull(userIds);
         ArgumentException.ThrowIfNullOrWhiteSpace(creatorUserId);
+        // The input count is part of the factory contract. Enrollment itself is unique per subject.
         if (userIds.Count < 3)
         {
-            throw new ArgumentException("Group DM requires at least 3 distinct members.", nameof(userIds));
-        }
-        if (userIds.Any(string.IsNullOrWhiteSpace))
-        {
-            throw new ArgumentException("All user ids must be non-empty.", nameof(userIds));
+            throw new ArgumentException("A group conversation requires at least three entries.", nameof(userIds));
         }
 
-        var c = new ChatChannel
+        var group = NewChannel(ChannelType.GroupMessage, creatorUserId, true);
+        HashSet<string> enrolled = new(StringComparer.Ordinal);
+        foreach (string userId in userIds)
         {
-            Id = Guid.CreateVersion7(),
-            Type = ChannelType.GroupMessage,
-            IsPrivate = true,
-            CreatedByUserId = creatorUserId,
-            CreatedAtUtc = DateTime.UtcNow,
-        };
-        foreach (var uid in userIds.Distinct(StringComparer.Ordinal))
-        {
-            var role = string.Equals(uid, creatorUserId, StringComparison.Ordinal)
-                ? ChannelMemberRole.Admin
-                : ChannelMemberRole.Member;
-            c._members.Add(ChannelMember.Create(c.Id, uid, role));
+            ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+            if (enrolled.Add(userId))
+            {
+                var role = string.Equals(userId, creatorUserId, StringComparison.Ordinal)
+                    ? ChannelMemberRole.Admin
+                    : ChannelMemberRole.Member;
+                group.Enroll(userId, role);
+            }
         }
-        c.AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ChannelCreatedDomainEvent(c.Id, c.Type, null, creatorUserId, id, ts)));
-        return c;
+
+        group.RecordCreation();
+        return group;
     }
 
     public void Rename(string name, string? description)
     {
-        if (Type != ChannelType.Channel)
-        {
-            throw new InvalidOperationException("Only named Channels can be renamed.");
-        }
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        Name = name.Trim();
-        Slug = Slugify(name);
-        Description = description?.Trim();
+        RequireNamedChannel();
+        ApplyName(name, description);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
     public void SetPrivate(bool isPrivate)
     {
-        if (Type != ChannelType.Channel)
-        {
-            throw new InvalidOperationException("Only named Channels can change privacy.");
-        }
+        RequireNamedChannel();
         IsPrivate = isPrivate;
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public ChannelMember AddMember(string userId, string addedByUserId, ChannelMemberRole role = ChannelMemberRole.Member)
+    public ChannelMember AddMember(
+        string userId,
+        string addedByUserId,
+        ChannelMemberRole role = ChannelMemberRole.Member)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        if (Type == ChannelType.DirectMessage)
+        RequireMutableMembership(userId);
+        if (FindMember(userId) is not null)
         {
-            throw new InvalidOperationException("Direct messages have fixed membership.");
-        }
-        if (_members.Any(m => string.Equals(m.UserId, userId, StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException($"User {userId} is already a member.");
+            throw new InvalidOperationException("The user already belongs to this channel.");
         }
 
-        var member = ChannelMember.Create(Id, userId, role);
-        _members.Add(member);
-        UpdatedAtUtc = DateTime.UtcNow;
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ChannelMemberAddedDomainEvent(Id, userId, addedByUserId, id, ts)));
+        var member = Enroll(userId, role);
+        var now = DateTimeOffset.UtcNow;
+        UpdatedAtUtc = now.UtcDateTime;
+        AddDomainEvent(new ChannelMemberAddedDomainEvent(Id, userId, addedByUserId, Guid.CreateVersion7(), now));
         return member;
     }
 
     public void RemoveMember(string userId, string removedByUserId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        if (Type == ChannelType.DirectMessage)
-        {
-            throw new InvalidOperationException("Direct messages have fixed membership.");
-        }
-        var member = _members.FirstOrDefault(m => string.Equals(m.UserId, userId, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"User {userId} is not a member.");
+        RequireMutableMembership(userId);
+        var member = RequireMember(userId);
         _members.Remove(member);
-        UpdatedAtUtc = DateTime.UtcNow;
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ChannelMemberRemovedDomainEvent(Id, userId, removedByUserId, id, ts)));
+        var now = DateTimeOffset.UtcNow;
+        UpdatedAtUtc = now.UtcDateTime;
+        AddDomainEvent(new ChannelMemberRemovedDomainEvent(Id, userId, removedByUserId, Guid.CreateVersion7(), now));
     }
 
-    public void MarkRead(string userId, Guid messageId)
-    {
-        var member = _members.FirstOrDefault(m => string.Equals(m.UserId, userId, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"User {userId} is not a member.");
-        member.MarkRead(messageId);
-    }
+    public void MarkRead(string userId, Guid messageId) => RequireMember(userId).MarkRead(messageId);
 
     public void TouchLastMessage(DateTime utcNow)
     {
@@ -216,18 +134,106 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         UpdatedAtUtc = utcNow;
     }
 
-    private static string Slugify(string value)
+    public void Archive(string deletedByUserId)
     {
-        var trimmed = value.Trim();
-#pragma warning disable CA1308 // slug is canonical lowercase, not security-sensitive
-        var lower = trimmed.ToLowerInvariant();
-#pragma warning restore CA1308
-        var chars = lower.Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray();
-        var collapsed = new string(chars).Trim('-');
-        while (collapsed.Contains("--", StringComparison.Ordinal))
+        ArgumentException.ThrowIfNullOrWhiteSpace(deletedByUserId);
+        if (IsDeleted)
         {
-            collapsed = collapsed.Replace("--", "-", StringComparison.Ordinal);
+            return;
         }
-        return collapsed;
+
+        var now = DateTimeOffset.UtcNow;
+        IsDeleted = true;
+        DeletedBy = deletedByUserId;
+        DeletedOnUtc = now;
+        UpdatedAtUtc = now.UtcDateTime;
+    }
+
+    public void Restore()
+    {
+        if (!IsDeleted)
+        {
+            return;
+        }
+
+        IsDeleted = false;
+        DeletedBy = null;
+        DeletedOnUtc = null;
+        UpdatedAtUtc = DateTime.UtcNow;
+    }
+
+    private static ChatChannel NewChannel(ChannelType type, string creator, bool isPrivate) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Type = type,
+        CreatedByUserId = creator,
+        CreatedAtUtc = DateTime.UtcNow,
+        IsPrivate = isPrivate,
+    };
+
+    private void RecordCreation() =>
+        AddDomainEvent(new ChannelCreatedDomainEvent(
+            Id, Type, Name, CreatedByUserId, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+
+    private ChannelMember Enroll(string userId, ChannelMemberRole role)
+    {
+        var member = ChannelMember.Create(Id, userId, role);
+        _members.Add(member);
+        return member;
+    }
+
+    private ChannelMember? FindMember(string userId) =>
+        _members.Find(member => string.Equals(member.UserId, userId, StringComparison.Ordinal));
+
+    private ChannelMember RequireMember(string userId) =>
+        FindMember(userId) ?? throw new InvalidOperationException("The user does not belong to this channel.");
+
+    private void RequireMutableMembership(string userId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (Type == ChannelType.DirectMessage)
+        {
+            throw new InvalidOperationException("A direct conversation has a fixed pair of participants.");
+        }
+    }
+
+    private void RequireNamedChannel()
+    {
+        if (Type != ChannelType.Channel)
+        {
+            throw new InvalidOperationException("Only a named channel can change its details or privacy.");
+        }
+    }
+
+    private void ApplyName(string name, string? description)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        Name = name.Trim();
+        Description = description?.Trim();
+        Slug = BuildSlug(Name);
+    }
+
+    private static string BuildSlug(string name)
+    {
+        StringBuilder slug = new(name.Length);
+        bool separator = false;
+        foreach (Rune character in name.EnumerateRunes())
+        {
+            if (!Rune.IsLetterOrDigit(character))
+            {
+                separator = slug.Length > 0;
+                continue;
+            }
+
+            if (separator)
+            {
+                slug.Append('-');
+                separator = false;
+            }
+
+            slug.Append(Rune.ToLowerInvariant(character));
+        }
+
+        return slug.ToString();
     }
 }

@@ -1,36 +1,36 @@
+using System.Diagnostics.CodeAnalysis;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Modules.Chat.Domain.Events;
 
 namespace GhaylStack.Modules.Chat.Domain;
 
-/// <summary>
-/// A single chat message. NOT <c>ISoftDeletable</c> — soft delete is just a <see cref="DeletedAtUtc"/>
-/// stamp that the UI renders as a "[deleted]" tombstone so thread coherence is preserved.
-/// </summary>
 public sealed class Message : AggregateRoot<Guid>
 {
+    private readonly List<MessageAttachment> _attachments = [];
+    private readonly List<MessageMention> _mentions = [];
+    private readonly List<MessageReaction> _reactions = [];
+
+    private Message()
+    {
+    }
+
+    [SuppressMessage("Design", "CA1034", Justification = "Message.ParsedMention is the published command input type.")]
+    public readonly record struct ParsedMention(string MentionedUserId, int StartIndex, int Length);
+
     public Guid ChannelId { get; private set; }
-    public string AuthorUserId { get; private set; } = default!;
+    public string AuthorUserId { get; private set; } = string.Empty;
     public string? Body { get; private set; }
     public Guid? ParentMessageId { get; private set; }
     public int ReplyCount { get; private set; }
+    public DateTime CreatedAtUtc { get; private set; }
     public DateTime? EditedAtUtc { get; private set; }
     public DateTime? DeletedAtUtc { get; private set; }
-    public DateTime CreatedAtUtc { get; private set; }
     public bool IsPinned { get; private set; }
-    public string? PinnedByUserId { get; private set; }
     public DateTime? PinnedAtUtc { get; private set; }
-
-    private readonly List<MessageAttachment> _attachments = [];
-    public IReadOnlyList<MessageAttachment> Attachments => _attachments;
-
-    private readonly List<MessageMention> _mentions = [];
-    public IReadOnlyList<MessageMention> Mentions => _mentions;
-
-    private readonly List<MessageReaction> _reactions = [];
-    public IReadOnlyList<MessageReaction> Reactions => _reactions;
-
-    private Message() { }
+    public string? PinnedByUserId { get; private set; }
+    public IReadOnlyList<MessageAttachment> Attachments => _attachments.AsReadOnly();
+    public IReadOnlyList<MessageMention> Mentions => _mentions.AsReadOnly();
+    public IReadOnlyList<MessageReaction> Reactions => _reactions.AsReadOnly();
 
     public static Message Create(
         Guid channelId,
@@ -39,163 +39,168 @@ public sealed class Message : AggregateRoot<Guid>
         Guid? parentMessageId = null,
         IReadOnlyList<ParsedMention>? mentions = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(authorUserId);
         if (channelId == Guid.Empty)
         {
-            throw new ArgumentException("ChannelId is required.", nameof(channelId));
+            throw new ArgumentException("A message requires a channel.", nameof(channelId));
         }
 
-        // Body is optional here; the SendMessage validator enforces "body OR >=1 attachment"
-        // (attachments attach AFTER Create via AddAttachment).
-        var trimmed = string.IsNullOrWhiteSpace(body) ? null : body.Trim();
-
-        var m = new Message
+        ArgumentException.ThrowIfNullOrWhiteSpace(authorUserId);
+        var now = DateTimeOffset.UtcNow;
+        Message message = new()
         {
             Id = Guid.CreateVersion7(),
             ChannelId = channelId,
             AuthorUserId = authorUserId,
-            Body = trimmed,
+            Body = string.IsNullOrWhiteSpace(body) ? null : body.Trim(),
             ParentMessageId = parentMessageId,
-            CreatedAtUtc = DateTime.UtcNow,
+            CreatedAtUtc = now.UtcDateTime,
         };
+
         if (mentions is not null)
         {
-            foreach (var pm in mentions)
+            foreach (ParsedMention span in mentions)
             {
-                m._mentions.Add(MessageMention.Create(m.Id, pm.MentionedUserId, pm.StartIndex, pm.Length));
+                ArgumentException.ThrowIfNullOrWhiteSpace(span.MentionedUserId);
+                message._mentions.Add(MessageMention.Create(
+                    message.Id, span.MentionedUserId, span.StartIndex, span.Length));
             }
         }
-        m.AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new MessageCreatedDomainEvent(channelId, m.Id, authorUserId, parentMessageId, id, ts)));
-        return m;
-    }
 
-    /// <summary>
-    /// Input shape for <see cref="Create"/>: a resolved mention with the original position range
-    /// in the body so the UI can render the highlight without re-parsing.
-    /// </summary>
-    public readonly record struct ParsedMention(string MentionedUserId, int StartIndex, int Length);
+        message.AddDomainEvent(new MessageCreatedDomainEvent(
+            channelId, message.Id, authorUserId, parentMessageId, Guid.CreateVersion7(), now));
+        return message;
+    }
 
     public void Edit(string newBody, string editingUserId)
     {
-        if (DeletedAtUtc.HasValue)
-        {
-            throw new InvalidOperationException("Cannot edit a deleted message.");
-        }
-        if (!string.Equals(AuthorUserId, editingUserId, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("Only the author can edit a message.");
-        }
+        RequireLive();
+        RequireAuthor(editingUserId);
         ArgumentException.ThrowIfNullOrWhiteSpace(newBody);
-
+        var now = DateTimeOffset.UtcNow;
         Body = newBody.Trim();
-        EditedAtUtc = DateTime.UtcNow;
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new MessageEditedDomainEvent(ChannelId, Id, AuthorUserId, id, ts)));
+        EditedAtUtc = now.UtcDateTime;
+        AddDomainEvent(new MessageEditedDomainEvent(ChannelId, Id, AuthorUserId, Guid.CreateVersion7(), now));
     }
 
     public void SoftDelete(string deletingUserId, bool isModerator)
     {
-        if (DeletedAtUtc.HasValue) return;
-        if (!isModerator && !string.Equals(AuthorUserId, deletingUserId, StringComparison.Ordinal))
+        if (DeletedAtUtc.HasValue)
         {
-            throw new InvalidOperationException("Only the author or a moderator can delete.");
+            return;
         }
-        DeletedAtUtc = DateTime.UtcNow;
+
+        if (!isModerator)
+        {
+            RequireAuthor(deletingUserId);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        DeletedAtUtc = now.UtcDateTime;
         Body = null;
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new MessageDeletedDomainEvent(ChannelId, Id, AuthorUserId, id, ts)));
+        AddDomainEvent(new MessageDeletedDomainEvent(ChannelId, Id, AuthorUserId, Guid.CreateVersion7(), now));
     }
 
-    public MessageAttachment AddAttachment(Guid? fileAssetId, string url, string contentType, string fileName, long sizeBytes)
+    public MessageAttachment AddAttachment(
+        Guid? fileAssetId,
+        string url,
+        string contentType,
+        string fileName,
+        long sizeBytes)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         var attachment = MessageAttachment.Create(Id, fileAssetId, url, contentType, fileName, sizeBytes);
         _attachments.Add(attachment);
         return attachment;
     }
 
-    /// <summary>
-    /// Toggle-on a reaction. Returns the new <see cref="MessageReaction"/>, or <c>null</c> if the
-    /// (user, emoji) pair already exists — the unique index would reject the duplicate row.
-    /// </summary>
     public MessageReaction? AddReaction(string userId, string emoji)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(emoji);
-        if (DeletedAtUtc.HasValue)
-        {
-            throw new InvalidOperationException("Cannot react to a deleted message.");
-        }
-        var trimmed = emoji.Trim();
-        if (_reactions.Any(r => string.Equals(r.UserId, userId, StringComparison.Ordinal)
-                             && string.Equals(r.Emoji, trimmed, StringComparison.Ordinal)))
+        RequireLive();
+        string symbol = ValidateReaction(userId, emoji);
+        if (FindReaction(userId, symbol) is not null)
         {
             return null;
         }
-        var reaction = MessageReaction.Create(Id, userId, trimmed);
+
+        var reaction = MessageReaction.Create(Id, userId, symbol);
         _reactions.Add(reaction);
         return reaction;
     }
 
-    /// <summary>
-    /// Toggle-off a reaction. Returns <c>true</c> if a row was removed; <c>false</c> if the user
-    /// hadn't reacted with that emoji.
-    /// </summary>
     public bool RemoveReaction(string userId, string emoji)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(emoji);
-        var trimmed = emoji.Trim();
-        var existing = _reactions.FirstOrDefault(r =>
-            string.Equals(r.UserId, userId, StringComparison.Ordinal)
-            && string.Equals(r.Emoji, trimmed, StringComparison.Ordinal));
-        if (existing is null) return false;
-        _reactions.Remove(existing);
-        return true;
+        string symbol = ValidateReaction(userId, emoji);
+        var reaction = FindReaction(userId, symbol);
+        return reaction is not null && _reactions.Remove(reaction);
+    }
+
+    public void Pin(string pinningUserId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pinningUserId);
+        RequireLive();
+        if (IsPinned && string.Equals(PinnedByUserId, pinningUserId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        IsPinned = true;
+        PinnedAtUtc = now.UtcDateTime;
+        PinnedByUserId = pinningUserId;
+        AddDomainEvent(new MessagePinnedDomainEvent(ChannelId, Id, pinningUserId, Guid.CreateVersion7(), now));
+    }
+
+    public void Unpin(string unpinningUserId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(unpinningUserId);
+        if (!IsPinned)
+        {
+            return;
+        }
+
+        IsPinned = false;
+        PinnedAtUtc = null;
+        PinnedByUserId = null;
+        AddDomainEvent(new MessageUnpinnedDomainEvent(
+            ChannelId, Id, unpinningUserId, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
     }
 
     internal void IncrementReplyCount() => ReplyCount++;
 
-    internal void DecrementReplyCount() => ReplyCount = Math.Max(0, ReplyCount - 1);
-
-    /// <summary>
-    /// Pin the message to its channel. Idempotent — re-pinning by a different user updates the
-    /// PinnedByUserId / PinnedAtUtc stamp but doesn't produce a duplicate event. Pinning a
-    /// soft-deleted message is rejected; pinning a reply is permitted (channels can pin a
-    /// specific thread reply, e.g. an answer).
-    /// </summary>
-    public void Pin(string pinningUserId)
+    internal void DecrementReplyCount()
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(pinningUserId);
-        if (DeletedAtUtc.HasValue)
+        if (ReplyCount > 0)
         {
-            throw new InvalidOperationException("Cannot pin a deleted message.");
+            ReplyCount--;
         }
-        if (IsPinned && string.Equals(PinnedByUserId, pinningUserId, StringComparison.Ordinal))
-        {
-            // Already pinned by this user — no-op, no event.
-            return;
-        }
-
-        IsPinned = true;
-        PinnedByUserId = pinningUserId;
-        PinnedAtUtc = DateTime.UtcNow;
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new MessagePinnedDomainEvent(ChannelId, Id, pinningUserId, id, ts)));
     }
 
-    /// <summary>
-    /// Unpin the message. Idempotent — unpinning an already-unpinned message is a no-op.
-    /// </summary>
-    public void Unpin(string unpinningUserId)
+    private static string ValidateReaction(string userId, string emoji)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(unpinningUserId);
-        if (!IsPinned) return;
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(emoji);
+        return emoji.Trim();
+    }
 
-        IsPinned = false;
-        PinnedByUserId = null;
-        PinnedAtUtc = null;
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new MessageUnpinnedDomainEvent(ChannelId, Id, unpinningUserId, id, ts)));
+    private MessageReaction? FindReaction(string userId, string symbol) => _reactions.Find(reaction =>
+        string.Equals(reaction.UserId, userId, StringComparison.Ordinal) &&
+        string.Equals(reaction.Emoji, symbol, StringComparison.Ordinal));
+
+    private void RequireLive()
+    {
+        if (DeletedAtUtc.HasValue)
+        {
+            throw new InvalidOperationException("The message has been deleted.");
+        }
+    }
+
+    private void RequireAuthor(string userId)
+    {
+        if (!string.Equals(AuthorUserId, userId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Only the message author may perform this operation.");
+        }
     }
 }
