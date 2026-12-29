@@ -4,42 +4,60 @@ using Mediator;
 
 namespace GhaylStack.Framework.Web.Mediator.Behaviors;
 
+/// <summary>Validates a message before any downstream handler can act on it.</summary>
 public sealed class ValidationBehavior<TMessage, TResponse> : IPipelineBehavior<TMessage, TResponse>
     where TMessage : IMessage
 {
-    // Materialize once; this behavior runs for every command/query in the system and the common
-    // case is zero or one validator, so avoid the per-request Task.WhenAll array allocation.
     private readonly IValidator<TMessage>[] _validators;
 
     public ValidationBehavior(IEnumerable<IValidator<TMessage>> validators)
-        => _validators = validators as IValidator<TMessage>[] ?? validators.ToArray();
+    {
+        ArgumentNullException.ThrowIfNull(validators);
+        _validators = validators.ToArray();
+    }
 
-    public async ValueTask<TResponse> Handle(
+    public ValueTask<TResponse> Handle(
         TMessage message,
         MessageHandlerDelegate<TMessage, TResponse> next,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(next);
 
-        if (_validators.Length > 0)
+        return _validators.Length == 0
+            ? next(message, cancellationToken)
+            : ValidateAndDispatchAsync(message, next, cancellationToken);
+    }
+
+    private async ValueTask<TResponse> ValidateAndDispatchAsync(
+        TMessage message,
+        MessageHandlerDelegate<TMessage, TResponse> next,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        List<ValidationFailure>? failures = null;
+
+        // Validators can share scoped services. Await each one before using the next.
+        foreach (var validator in _validators)
         {
-            var context = new ValidationContext<TMessage>(message);
-            List<ValidationFailure> failures;
+            // Passing the instance lets FluentValidation create a separate context for each registration.
+            var result = await validator.ValidateAsync(message, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (result.IsValid)
+            {
+                continue;
+            }
 
             if (_validators.Length == 1)
             {
-                var result = await _validators[0].ValidateAsync(context, cancellationToken).ConfigureAwait(false);
-                failures = result.Errors;
-            }
-            else
-            {
-                var results = await Task.WhenAll(_validators.Select(v => v.ValidateAsync(context, cancellationToken))).ConfigureAwait(false);
-                failures = results.SelectMany(r => r.Errors).ToList();
+                throw new ValidationException(result.Errors);
             }
 
-            if (failures.Count > 0)
-                throw new ValidationException(failures);
+            (failures ??= []).AddRange(result.Errors);
+        }
+
+        if (failures is not null)
+        {
+            throw new ValidationException(failures);
         }
 
         return await next(message, cancellationToken).ConfigureAwait(false);

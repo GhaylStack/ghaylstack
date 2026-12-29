@@ -2710,6 +2710,10 @@ src/Tests/Framework.Tests/Mailing/MailingExtensionsTests.cs
 src/Tests/Framework.Tests/Mailing/SendGridMailServiceTests.cs
 src/Tests/Framework.Tests/Mailing/SmtpConnectionSecurityTests.cs
 src/Tests/Framework.Tests/Mailing/SmtpMailServiceTests.cs
+src/Tests/Framework.Tests/Mediator/DispatchTelemetryPrivacyTests.cs
+src/Tests/Framework.Tests/Mediator/MediatorRegistrationCompositionTests.cs
+src/Tests/Framework.Tests/Mediator/MediatorValidationIsolationTests.cs
+src/Tests/Framework.Tests/Mediator/PagedQueryRequestCultureTests.cs
 src/Tests/Framework.Tests/PermissionConstantsTests.cs
 src/Tests/Framework.Tests/Persistence/AmbientDbTransactionRegistryTests.cs
 src/Tests/Framework.Tests/Persistence/ConnectionStringValidatorTests.cs
