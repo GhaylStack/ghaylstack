@@ -1615,6 +1615,7 @@ src/Modules/Catalog/Modules.Catalog/Data/Configurations/CategoryConfiguration.cs
 src/Modules/Catalog/Modules.Catalog/Data/Configurations/ProductConfiguration.cs
 src/Modules/Catalog/Modules.Catalog/Data/Configurations/ProductImageConfiguration.cs
 src/Modules/Catalog/Modules.Catalog/Domain/Brand.cs
+src/Modules/Catalog/Modules.Catalog/Domain/CatalogName.cs
 src/Modules/Catalog/Modules.Catalog/Domain/Category.cs
 src/Modules/Catalog/Modules.Catalog/Domain/Events/ProductCreatedDomainEvent.cs
 src/Modules/Catalog/Modules.Catalog/Domain/Events/ProductPriceChangedDomainEvent.cs
@@ -1634,6 +1635,7 @@ src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCo
 src/Modules/Catalog/Modules.Catalog/Features/v1/BrandsOperations.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogErrors.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogPages.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CategoryChanges.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CreateCategory/CreateCategoryCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CreateCategory/CreateCategoryCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/DeleteCategory/DeleteCategoryCommandHandler.cs
@@ -1669,6 +1671,7 @@ src/Modules/Catalog/Modules.Catalog/Features/v1/Products/SetProductThumbnail/Set
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/UpdateProduct/UpdateProductCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/UpdateProduct/UpdateProductCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/ProductsOperations.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/TaxonomyQueries.cs
 src/Modules/Catalog/Modules.Catalog/IntegrationEventHandlers/FileStorageKeyChangedProductImageHandler.cs
 src/Modules/Catalog/Modules.Catalog/Localization/CatalogResources.ar-OM.resx
 src/Modules/Catalog/Modules.Catalog/Localization/CatalogResources.cs

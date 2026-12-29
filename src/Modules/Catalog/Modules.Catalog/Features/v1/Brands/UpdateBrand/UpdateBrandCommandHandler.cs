@@ -1,8 +1,6 @@
-using System.Net;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Catalog.Contracts.v1.Brands;
 using GhaylStack.Modules.Catalog.Data;
-using GhaylStack.Modules.Catalog.Localization;
+using GhaylStack.Modules.Catalog.Domain;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,27 +12,15 @@ public sealed class UpdateBrandCommandHandler(CatalogDbContext dbContext)
     public async ValueTask<Guid> Handle(UpdateBrandCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        var brand = await dbContext.Brands
-            .FirstOrDefaultAsync(b => b.Id == command.BrandId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Brand {command.BrandId} not found.")
-                .Localized<CatalogResources>("Catalog.BrandNotFound", command.BrandId);
-
-        brand.Update(command.Name, command.Description, command.LogoUrl);
-
-        bool slugTaken = await dbContext.Brands
-            .AnyAsync(b => b.Slug == brand.Slug && b.Id != brand.Id, cancellationToken)
-            .ConfigureAwait(false);
-        if (slugTaken)
+        var brand = await dbContext.Brands.RequireBrandAsync(command.BrandId, cancellationToken).ConfigureAwait(false);
+        var slug = CatalogName.Normalize(command.Name).Slug;
+        if (await dbContext.Brands.AnyAsync(b => b.Id != brand.Id && b.Slug == slug, cancellationToken)
+            .ConfigureAwait(false))
         {
-            throw new CustomException(
-                $"Another brand with name '{command.Name}' already exists.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<CatalogResources>("Catalog.AnotherBrandNameAlreadyExists", command.Name);
+            throw CatalogErrors.AnotherBrandNameAlreadyExists(command.Name);
         }
 
+        brand.Update(command.Name, command.Description, command.LogoUrl);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return brand.Id;
     }

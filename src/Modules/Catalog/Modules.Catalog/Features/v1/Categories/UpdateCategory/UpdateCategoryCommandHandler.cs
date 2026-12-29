@@ -1,8 +1,6 @@
-using System.Net;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Catalog.Contracts.v1.Categories;
 using GhaylStack.Modules.Catalog.Data;
-using GhaylStack.Modules.Catalog.Localization;
+using GhaylStack.Modules.Catalog.Domain;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,60 +12,59 @@ public sealed class UpdateCategoryCommandHandler(CatalogDbContext dbContext)
     public async ValueTask<Guid> Handle(UpdateCategoryCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        return await dbContext.ChangeHierarchyAsync(token => EditAsync(command, token), cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-        var category = await dbContext.Categories
-            .FirstOrDefaultAsync(c => c.Id == command.CategoryId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Category {command.CategoryId} not found.")
-                .Localized<CatalogResources>("Catalog.CategoryNotFound", command.CategoryId);
-
-        if (command.ParentCategoryId is { } parentId)
+    private async Task<Guid> EditAsync(UpdateCategoryCommand command, CancellationToken cancellationToken)
+    {
+        var category = await dbContext.Categories.RequireCategoryAsync(command.CategoryId, cancellationToken)
+            .ConfigureAwait(false);
+        if (command.ParentCategoryId is Guid parentId)
         {
-            if (parentId == category.Id)
-            {
-                throw new CustomException(
-                    "A category cannot be its own parent.",
-                    (IEnumerable<string>?)null,
-                    HttpStatusCode.BadRequest)
-                    .Localized<CatalogResources>("Catalog.CategoryCannotBeOwnParent");
-            }
+            await CheckAncestryAsync(category.Id, parentId, cancellationToken).ConfigureAwait(false);
+        }
 
-            // Walk parent chain to detect cycles (parent → ancestor of self)
-            var visited = new HashSet<Guid> { category.Id };
-            Guid? cursor = parentId;
-            while (cursor is { } cur)
-            {
-                if (!visited.Add(cur))
-                {
-                    throw new CustomException(
-                        "Setting this parent would create a cycle.",
-                        (IEnumerable<string>?)null,
-                        HttpStatusCode.BadRequest)
-                        .Localized<CatalogResources>("Catalog.CategoryParentCycle");
-                }
-                cursor = await dbContext.Categories
-                    .Where(c => c.Id == cur)
-                    .Select(c => c.ParentCategoryId)
-                    .FirstOrDefaultAsync(cancellationToken)
-                    .ConfigureAwait(false);
-            }
+        var slug = CatalogName.Normalize(command.Name).Slug;
+        var taken = await dbContext.Categories.AnyAsync(
+            c => c.Id != category.Id && c.Slug == slug, cancellationToken).ConfigureAwait(false);
+        if (taken)
+        {
+            throw CatalogErrors.AnotherCategoryNameAlreadyExists(command.Name);
         }
 
         category.Update(command.Name, command.Description, command.ParentCategoryId);
+        return category.Id;
+    }
 
-        bool slugTaken = await dbContext.Categories
-            .AnyAsync(c => c.Slug == category.Slug && c.Id != category.Id, cancellationToken)
-            .ConfigureAwait(false);
-        if (slugTaken)
+    private async Task CheckAncestryAsync(Guid target, Guid parent, CancellationToken cancellationToken)
+    {
+        if (parent == target)
         {
-            throw new CustomException(
-                $"Another category with name '{command.Name}' already exists.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<CatalogResources>("Catalog.AnotherCategoryNameAlreadyExists", command.Name);
+            throw CategoryChanges.SelfParent();
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return category.Id;
+        var visited = new HashSet<Guid> { target };
+        Guid? current = parent;
+        while (current is Guid id)
+        {
+            if (!visited.Add(id))
+            {
+                throw CategoryChanges.ParentCycle();
+            }
+
+            var link = await dbContext.Categories.AsNoTracking().Where(c => c.Id == id)
+                .Select(c => new { c.ParentCategoryId })
+                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+            // The new edge must stay in scope. An older, unreachable ancestor
+            // above the proposed parent ends traversal without revealing that row.
+            if (link == null && id == parent)
+            {
+                throw CategoryChanges.MissingParent(parent);
+            }
+
+            current = link?.ParentCategoryId;
+        }
     }
 }

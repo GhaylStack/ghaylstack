@@ -34,6 +34,26 @@ internal static class CatalogErrors
         Conflict($"A product with SKU '{sku}' already exists.")
             .Localized<CatalogResources>("Catalog.ProductSkuAlreadyExists", [sku]);
 
+    internal static CustomException AnotherBrandNameAlreadyExists(string name) =>
+        Conflict($"Another brand with name '{name}' already exists.")
+            .Localized<CatalogResources>("Catalog.AnotherBrandNameAlreadyExists", [name]);
+
+    internal static CustomException AnotherCategoryNameAlreadyExists(string name) =>
+        Conflict($"Another category with name '{name}' already exists.")
+            .Localized<CatalogResources>("Catalog.AnotherCategoryNameAlreadyExists", [name]);
+
+    internal static CustomException BrandNameAlreadyExists(string name) =>
+        Conflict($"A brand with name '{name}' already exists.")
+            .Localized<CatalogResources>("Catalog.BrandNameAlreadyExists", [name]);
+
+    internal static CustomException CategoryHasChildren() =>
+        Conflict("Cannot delete a category that has child categories. Move or remove the children first.")
+            .Localized<CatalogResources>("Catalog.CategoryHasChildren");
+
+    internal static CustomException CategoryNameAlreadyExists(string name) =>
+        Conflict($"A category with name '{name}' already exists.")
+            .Localized<CatalogResources>("Catalog.CategoryNameAlreadyExists", [name]);
+
     private static CustomException Conflict(string message) =>
         new(message, errors: null, HttpStatusCode.Conflict);
 }

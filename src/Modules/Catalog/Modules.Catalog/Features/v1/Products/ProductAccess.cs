@@ -1,3 +1,4 @@
+using GhaylStack.Framework.Persistence;
 using GhaylStack.Modules.Catalog.Data;
 using GhaylStack.Modules.Catalog.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -26,14 +27,20 @@ internal static class ProductAccess
     internal static async Task RequireReferencesAsync(
         this CatalogDbContext db, Guid brandId, Guid categoryId, Product? current, CancellationToken cancellationToken)
     {
-        if (brandId != current?.BrandId
-            && !await db.Brands.AnyAsync(b => b.Id == brandId, cancellationToken).ConfigureAwait(false))
+        // Existing links can point to archived labels, but must still belong to this
+        // tenant. New associations require visible labels.
+        var brands = brandId == current?.BrandId
+            ? db.Brands.IgnoreQueryFilters([QueryFilters.SoftDelete])
+            : db.Brands;
+        if (!await brands.AnyAsync(b => b.Id == brandId, cancellationToken).ConfigureAwait(false))
         {
             throw CatalogErrors.MissingBrand(brandId);
         }
 
-        if (categoryId != current?.CategoryId
-            && !await db.Categories.AnyAsync(c => c.Id == categoryId, cancellationToken).ConfigureAwait(false))
+        var categories = categoryId == current?.CategoryId
+            ? db.Categories.IgnoreQueryFilters([QueryFilters.SoftDelete])
+            : db.Categories;
+        if (!await categories.AnyAsync(c => c.Id == categoryId, cancellationToken).ConfigureAwait(false))
         {
             throw CatalogErrors.MissingCategory(categoryId);
         }
