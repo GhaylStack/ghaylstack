@@ -1,0 +1,50 @@
+name: GhaylStack public suite evidence
+
+on:
+  push:
+    branches: [codex/qa-measurements]
+    paths: ['.github/workflows/ghayl-unit-proof.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Linux / full test matrix and source coverage
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      CANDIDATE_SHA: '2817b6335dce91ab562cbf37d8a69cf5e2fdbe38'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Read the measurement driver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: driver
+      - name: Read the exact test subject and comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+          path: subject
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: subject/global.json
+      - name: Verify revision and build all components
+        working-directory: subject
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          dotnet build src/GhaylStack.slnx -c Release -warnaserror
+      - name: Prepare the PDF browser on this disposable runner
+        working-directory: subject
+        run: |
+          pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
+          bash .github/scripts/pdf-browser.sh
+      - name: Replay all suites and merge coverage by source line
+        working-directory: subject
+        run: python3 -B ../driver/.github/scripts/ghayl_test_proof.py
