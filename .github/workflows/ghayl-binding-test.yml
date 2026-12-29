@@ -1,0 +1,50 @@
+name: Isolated historical host API verification
+
+on:
+  push:
+    branches: [codex/historical-host-upgrade]
+    paths: ['tools/compatibility/host-v1/**', '.github/workflows/ghayl-binding-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility-check:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BEFORE: '02a67677ae16676f6a0ff0dbf7c957ed1f811454'
+      SUBJECT: '99df5f29bfb7eaaa69b02d1f62e8e05cae55ee42'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out only the historical test kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: kit
+          persist-credentials: false
+          sparse-checkout: |
+            global.json
+            tools/compatibility/host-v1/
+          sparse-checkout-cone-mode: false
+      - name: Pin previous consumers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: caller
+          ref: ${{ env.BEFORE }}
+          persist-credentials: false
+      - name: Pin isolated adapter build input
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: candidate
+          ref: ${{ env.SUBJECT }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: kit/global.json
+      - name: Check public shapes and replay unchanged caller binaries
+        working-directory: kit
+        run: |
+          set -euo pipefail
+          python3 -B tools/compatibility/host-v1/verify.py ../caller ../candidate "$SUBJECT"

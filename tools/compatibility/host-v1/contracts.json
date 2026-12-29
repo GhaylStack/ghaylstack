@@ -1,0 +1,208 @@
+{
+  "input": "02a67677ae16676f6a0ff0dbf7c957ed1f811454",
+  "contracts": [
+    {
+      "project": "Caching",
+      "type": "GhaylStack.Framework.Caching.Extensions",
+      "method": "AddHeroCaching",
+      "signature": "public static IServiceCollection AddHeroCaching(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylCaching"
+    },
+    {
+      "project": "Jobs",
+      "type": "GhaylStack.Framework.Jobs.Extensions",
+      "method": "AddHeroJobs",
+      "signature": "public static IServiceCollection AddHeroJobs(this IServiceCollection services)",
+      "target": "AddGhaylJobs"
+    },
+    {
+      "project": "Jobs",
+      "type": "GhaylStack.Framework.Jobs.Extensions",
+      "method": "UseHeroJobDashboard",
+      "signature": "public static IApplicationBuilder UseHeroJobDashboard(this IApplicationBuilder app, IConfiguration config)",
+      "target": "UseGhaylJobDashboard"
+    },
+    {
+      "project": "Persistence",
+      "type": "GhaylStack.Framework.Persistence.OptionsBuilderExtensions",
+      "method": "ConfigureHeroDatabase",
+      "signature": "public static DbContextOptionsBuilder ConfigureHeroDatabase(this DbContextOptionsBuilder builder, string dbProvider, string connectionString, string migrationsAssembly, bool isDevelopment)",
+      "target": "ConfigureGhaylDatabase"
+    },
+    {
+      "project": "Persistence",
+      "type": "GhaylStack.Framework.Persistence.OptionsBuilderExtensions",
+      "method": "ConfigureHeroDatabase",
+      "signature": "public static DbContextOptionsBuilder ConfigureHeroDatabase(this DbContextOptionsBuilder builder, string dbProvider, DbConnection connection, string migrationsAssembly, bool isDevelopment)",
+      "target": "ConfigureGhaylDatabase"
+    },
+    {
+      "project": "Persistence",
+      "type": "GhaylStack.Framework.Persistence.PersistenceExtensions",
+      "method": "AddHeroDatabaseOptions",
+      "signature": "public static IServiceCollection AddHeroDatabaseOptions(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylDatabaseOptions"
+    },
+    {
+      "project": "Persistence",
+      "type": "GhaylStack.Framework.Persistence.PersistenceExtensions",
+      "method": "AddHeroDbContext",
+      "signature": "public static IServiceCollection AddHeroDbContext<TContext>(this IServiceCollection services) where TContext : DbContext",
+      "target": "AddGhaylDbContext"
+    },
+    {
+      "project": "Quota",
+      "type": "GhaylStack.Framework.Quota.Extensions",
+      "method": "AddHeroQuotas",
+      "signature": "public static IServiceCollection AddHeroQuotas(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylQuotas"
+    },
+    {
+      "project": "Quota",
+      "type": "GhaylStack.Framework.Quota.Extensions",
+      "method": "UseHeroQuotas",
+      "signature": "public static IApplicationBuilder UseHeroQuotas(this IApplicationBuilder app)",
+      "target": "UseGhaylQuotas"
+    },
+    {
+      "project": "Storage",
+      "type": "GhaylStack.Framework.Storage.Extensions",
+      "method": "AddHeroLocalFileStorage",
+      "signature": "public static IServiceCollection AddHeroLocalFileStorage(this IServiceCollection services)",
+      "target": "AddGhaylLocalFileStorage"
+    },
+    {
+      "project": "Storage",
+      "type": "GhaylStack.Framework.Storage.Extensions",
+      "method": "AddHeroStorage",
+      "signature": "public static IServiceCollection AddHeroStorage(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylStorage"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Cors.Extensions",
+      "method": "AddHeroCors",
+      "signature": "public static IServiceCollection AddHeroCors(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylCors"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Cors.Extensions",
+      "method": "UseHeroCors",
+      "signature": "public static void UseHeroCors(this WebApplication app)",
+      "target": "UseGhaylCors"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.FeatureFlags.Extensions",
+      "method": "AddHeroFeatureFlags",
+      "signature": "public static IServiceCollection AddHeroFeatureFlags(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylFeatureFlags"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Health.HealthEndpoints",
+      "method": "MapHeroHealthEndpoints",
+      "signature": "public static IEndpointRouteBuilder MapHeroHealthEndpoints(this IEndpointRouteBuilder app)",
+      "target": "MapGhaylHealthEndpoints"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.HttpResilience.Extensions",
+      "method": "AddHeroResilience",
+      "signature": "public static IHttpClientBuilder AddHeroResilience(this IHttpClientBuilder builder, IConfiguration configuration)",
+      "target": "AddGhaylResilience"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Idempotency.Extensions",
+      "method": "AddHeroIdempotency",
+      "signature": "public static IServiceCollection AddHeroIdempotency(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylIdempotency"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Observability.Logging.Serilog.Extensions",
+      "method": "AddHeroLogging",
+      "signature": "public static IHostApplicationBuilder AddHeroLogging(this IHostApplicationBuilder builder)",
+      "target": "AddGhaylLogging"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Observability.OpenTelemetry.Extensions",
+      "method": "AddHeroOpenTelemetry",
+      "signature": "public static IHostApplicationBuilder AddHeroOpenTelemetry(this IHostApplicationBuilder builder)",
+      "target": "AddGhaylOpenTelemetry"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.OpenApi.Extensions",
+      "method": "AddHeroOpenApi",
+      "signature": "public static IServiceCollection AddHeroOpenApi(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylOpenApi"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.OpenApi.Extensions",
+      "method": "UseHeroOpenApi",
+      "signature": "public static void UseHeroOpenApi(this WebApplication app, string openApiPath = \"/openapi/{documentName}.json\")",
+      "target": "UseGhaylOpenApi"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Extensions",
+      "method": "AddHeroPlatform",
+      "signature": "public static IHostApplicationBuilder AddHeroPlatform(this IHostApplicationBuilder builder, Action<GhaylPlatformOptions>? configure = null)",
+      "target": "AddGhaylPlatform"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Extensions",
+      "method": "UseHeroPlatform",
+      "signature": "public static WebApplication UseHeroPlatform(this WebApplication app, Action<GhaylPipelineOptions>? configure = null)",
+      "target": "UseGhaylPlatform"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Realtime.HeroRealtimeExtensions",
+      "method": "AddHeroRealtime",
+      "signature": "public static IServiceCollection AddHeroRealtime(this IServiceCollection services, IConfiguration configuration)",
+      "target": "AddGhaylRealtime"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Realtime.HeroRealtimeExtensions",
+      "method": "MapHeroRealtime",
+      "signature": "public static IEndpointRouteBuilder MapHeroRealtime(this IEndpointRouteBuilder endpoints)",
+      "target": "MapGhaylRealtime"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Security.SecurityExtensions",
+      "method": "UseHeroSecurityHeaders",
+      "signature": "public static IApplicationBuilder UseHeroSecurityHeaders(this IApplicationBuilder app)",
+      "target": "UseGhaylSecurityHeaders"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Sse.Extensions",
+      "method": "AddHeroSse",
+      "signature": "public static IServiceCollection AddHeroSse(this IServiceCollection services)",
+      "target": "AddGhaylSse"
+    },
+    {
+      "project": "Web",
+      "type": "GhaylStack.Framework.Web.Sse.SseEndpoints",
+      "method": "MapHeroSseEndpoints",
+      "signature": "public static IEndpointRouteBuilder MapHeroSseEndpoints(this IEndpointRouteBuilder endpoints)",
+      "target": "MapGhaylSseEndpoints"
+    },
+    {
+      "project": "Modules.Multitenancy",
+      "type": "GhaylStack.Modules.Multitenancy.Extensions",
+      "method": "UseHeroMultiTenantDatabases",
+      "signature": "public static WebApplication UseHeroMultiTenantDatabases(this WebApplication app)",
+      "target": "UseGhaylMultiTenantDatabases"
+    }
+  ]
+}
