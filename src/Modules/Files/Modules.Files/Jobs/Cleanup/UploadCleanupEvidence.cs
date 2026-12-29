@@ -26,6 +26,11 @@ public interface IUploadCleanupEvidence
 /// </summary>
 public sealed class UploadCleanupOptions
 {
+    /// <summary>
+    /// Enable historical retirement only after closing every direct grant path and confirming
+    /// all service writers serialize changes through the tenant asset lock. Never infer this from age.
+    /// </summary>
+    public bool ExclusiveHistoricalWriters { get; set; }
     public bool CreateOnlyPendingUploads { get; set; }
     public DateTimeOffset? EnforcedSinceUtc { get; set; }
     public TimeSpan? MaximumGrantLifetime { get; set; }

@@ -18,13 +18,21 @@ public sealed class DeleteSupersededObjectHandler(FileStorageRelocator relocator
         if (string.IsNullOrWhiteSpace(tenant) || @event.OldStorageKey == @event.NewStorageKey ||
             !FileCleanupKeys.TryAsset(@event.OldStorageKey, tenant, id, @event.OwnerType, out var before) ||
             !FileCleanupKeys.TryAsset(@event.NewStorageKey, tenant, id, @event.OwnerType, out var after) ||
-            before != after || !FileCleanupKeys.UnderRoot(@event.NewStorageKey, @event.Visibility))
+            !FileCleanupKeys.UnderRoot(@event.NewStorageKey, @event.Visibility))
         {
             return Task.CompletedTask;
         }
 
         // The relocator rechecks the ambient tenant and current/restorable references under
         // the asset lock. A reversal can make the old object live again before any retry.
-        return relocator.DeleteIfUnreferencedAsync(id, @event.OldStorageKey, ct);
+        if (RelocationPolicy.Historical(@event.OldStorageKey))
+        {
+            // A pre-drain move can have an operation-specific destination name. Only the
+            // persisted move proof can authorize this exact successor.
+            return relocator.RetireHistoricalAsync(@event, ct);
+        }
+
+        return before == after ? relocator.DeleteIfUnreferencedAsync(id, @event.OldStorageKey, ct) :
+            Task.CompletedTask;
     }
 }

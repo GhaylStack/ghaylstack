@@ -282,7 +282,7 @@ public sealed class LocalStorageService : IStorageService
     {
         var item = _paths.Resolve(path, CurrentTenant);
         if (item is not null && LocalObjectPaths.IsStaging(item.Key) &&
-            (path != item.Key || !ManagedUploadKeys.IsStaging(item.Key, ActiveTenant())))
+            (path != item.Key || !ManagedUploadKeys.IsProtectedStaging(item.Key, ActiveTenant())))
         {
             throw new UnauthorizedAccessException("Invalid staging object reference.");
         }
@@ -336,7 +336,7 @@ internal sealed class LocalObjectPaths(string root)
         }
 
         StoragePath.RequireTenant(key, tenant);
-        if (IsStaging(key) && (tenant is null || key != path || !ManagedUploadKeys.IsStaging(key, tenant)))
+        if (IsStaging(key) && (tenant is null || key != path || !ManagedUploadKeys.IsProtectedStaging(key, tenant)))
         {
             throw new UnauthorizedAccessException("An exact tenant staging key is required.");
         }

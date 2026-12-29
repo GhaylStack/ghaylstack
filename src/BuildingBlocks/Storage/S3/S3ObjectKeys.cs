@@ -114,7 +114,7 @@ internal sealed class S3ObjectKeys
 
         StoragePath.RequireTenant(relative, tenantId);
         if (IsStagingRoot(relative) &&
-            (value != relative || tenantId is null || !ManagedUploadKeys.IsStaging(relative, tenantId)))
+            (value != relative || tenantId is null || !ManagedUploadKeys.IsProtectedStaging(relative, tenantId)))
         {
             return null;
         }

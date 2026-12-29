@@ -5,16 +5,34 @@ namespace GhaylStack.Framework.Storage.Local;
 
 /// <summary>Storage-only mutation of protected upload objects. Never performs quota operations.</summary>
 internal sealed class LocalUploadSnapshotStore(LocalStorageService storage, IOptions<LocalRetirementOptions>? retirement = null)
-    : IUploadSnapshotStore, IUploadRetirementStore
+    : IUploadSnapshotStore, IUploadRetirementStore, IHistoricalRetirementStore
 {
     public Task<bool> TryCreateAsync(string destinationKey, Stream content, long sizeBytes, string contentType,
+        CancellationToken cancellationToken) =>
+        CreateAsync(destinationKey, content, sizeBytes, contentType, false, cancellationToken);
+
+    async Task<bool> IHistoricalRetirementStore.TrySaveProofAsync(string key, ReadOnlyMemory<byte> proof,
         CancellationToken cancellationToken)
+    {
+        if (retirement?.Value.ExclusiveManagedWriters != true)
+        {
+            throw new InvalidOperationException("A historical move proof requires exclusive managed writers.");
+        }
+
+        using var stream = HistoricalObject.OpenProof(proof);
+        return await CreateAsync(key, stream, stream.Length, HistoricalObject.ProofMedia, true, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private Task<bool> CreateAsync(string destinationKey, Stream content, long sizeBytes, string contentType,
+        bool proof, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(content);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
         var tenant = storage.ActiveTenant();
-        if (!(ManagedUploadKeys.IsSnapshot(destinationKey, tenant) || ManagedUploadKeys.IsFinal(destinationKey, tenant)))
+        if (proof ? !ManagedUploadKeys.IsMoveProof(destinationKey, tenant) :
+            !ManagedUploadKeys.IsSnapshot(destinationKey, tenant) && !ManagedUploadKeys.IsFinal(destinationKey, tenant))
         {
             throw new UnauthorizedAccessException("Unsupported protected upload destination.");
         }
@@ -31,18 +49,25 @@ internal sealed class LocalUploadSnapshotStore(LocalStorageService storage, IOpt
             () => ValueTask.FromResult(storage.ActiveTenant() == tenant), cancellationToken);
     }
 
-    public async Task RemoveStagingAsync(string stagingKey, CancellationToken cancellationToken)
+    public Task RemoveStagingAsync(string stagingKey, CancellationToken cancellationToken) =>
+        DiscardAsync(stagingKey, false, cancellationToken);
+
+    Task IHistoricalRetirementStore.DiscardProofAsync(string key, CancellationToken cancellationToken) =>
+        DiscardAsync(key, true, cancellationToken);
+
+    private async Task DiscardAsync(string stagingKey, bool proof, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tenant = storage.ActiveTenant();
-        if (!ManagedUploadKeys.IsStaging(stagingKey, tenant))
+        if (proof ? !ManagedUploadKeys.IsMoveProof(stagingKey, tenant) : !ManagedUploadKeys.IsStaging(stagingKey, tenant))
         {
             throw new UnauthorizedAccessException("The object is outside this tenant's staging area.");
         }
 
         var target = storage.Paths.Resolve(stagingKey, tenant) ??
             throw new UnauthorizedAccessException("Invalid staging destination.");
-        using var fence = await LocalObjectFence.EnterAsync(storage.Paths, target, cancellationToken).ConfigureAwait(false);
+        using var fence = proof ? await LockAsync(target, cancellationToken).ConfigureAwait(false) :
+            await LocalObjectFence.EnterAsync(storage.Paths, target, cancellationToken).ConfigureAwait(false);
         if (storage.Paths.HasRegularFile(target))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -60,12 +85,85 @@ internal sealed class LocalUploadSnapshotStore(LocalStorageService storage, IOpt
         }
     }
 
-    public async Task<bool> TryRetireAsync(string key, long sizeBytes, ReadOnlyMemory<byte> sha256,
+    Task<string?> IHistoricalRetirementStore.GenerationAsync(string key, long sizeBytes,
+        CancellationToken cancellationToken) => InspectGenerationAsync(key, sizeBytes, false, cancellationToken);
+
+    Task<string?> IHistoricalRetirementStore.SuccessorGenerationAsync(string key, long sizeBytes,
+        CancellationToken cancellationToken) => InspectGenerationAsync(key, sizeBytes, true, cancellationToken);
+
+    private async Task<string?> InspectGenerationAsync(string key, long sizeBytes, bool successor,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
         var tenant = storage.ActiveTenant();
-        var expected = RetirementContent.Validate(key, tenant, sizeBytes, sha256);
+        HistoricalObject.RequireKey(key, tenant, successor);
+        var target = storage.Paths.Resolve(key, tenant) ??
+            throw new UnauthorizedAccessException("Invalid historical object path.");
+        if (retirement?.Value.ExclusiveManagedWriters != true)
+        {
+            return null;
+        }
+
+        using var fence = await LockAsync(target, cancellationToken).ConfigureAwait(false);
+        if (storage.ActiveTenant() != tenant || !storage.Paths.HasRegularFile(target))
+        {
+            return null;
+        }
+
+        return Generation(target, sizeBytes);
+    }
+
+    private static string? Generation(LocalObject target, long sizeBytes)
+    {
+        var file = new FileInfo(target.Path);
+        return file.Length == sizeBytes ? HistoricalObject.Generation(target.Path, sizeBytes,
+            file.LastWriteTimeUtc.Ticks, null, null, file.CreationTimeUtc.Ticks) : null;
+    }
+
+    private async Task<FileStream> LockAsync(LocalObject target, CancellationToken token)
+    {
+        var volume = OperatingSystem.IsWindows() ? Path.GetPathRoot(target.Path)! : Path.GetDirectoryName(target.Path)!;
+        if (retirement?.Value.ExclusiveManagedWriters != true || new DriveInfo(volume).DriveType != DriveType.Fixed)
+        {
+            throw new InvalidOperationException("Retirement requires exclusive managed writers on a trusted local volume.");
+        }
+
+        var fence = await LocalObjectFence.EnterAsync(storage.Paths, target, token).ConfigureAwait(false) ??
+            throw new InvalidOperationException("Protected storage fencing is unavailable.");
+        try
+        {
+            LocalObjectFence.RequireExclusive(fence);
+            return fence;
+        }
+        catch
+        {
+            await fence.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public Task<bool> TryRetireAsync(string key, long sizeBytes, ReadOnlyMemory<byte> sha256,
+        CancellationToken cancellationToken) => RetireAsync(key, null, sizeBytes, sha256, cancellationToken);
+
+    Task<bool> IHistoricalRetirementStore.TryRetireHistoricalAsync(string key, string generation, long sizeBytes,
+        ReadOnlyMemory<byte> sha256, CancellationToken cancellationToken)
+    {
+        HistoricalObject.RequireGeneration(generation);
+        return RetireAsync(key, generation, sizeBytes, sha256, cancellationToken);
+    }
+
+    private async Task<bool> RetireAsync(string key, string? generation, long sizeBytes,
+        ReadOnlyMemory<byte> sha256, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = storage.ActiveTenant();
+        if (generation is not null)
+        {
+            HistoricalObject.RequireKey(key, tenant);
+        }
+
+        var expected = RetirementContent.Validate(generation is null ? key : "public/" + key, tenant, sizeBytes, sha256);
         var paths = storage.Paths;
         var target = paths.Resolve(key, tenant) ??
             throw new UnauthorizedAccessException("Invalid protected retirement path.");
@@ -74,21 +172,18 @@ internal sealed class LocalUploadSnapshotStore(LocalStorageService storage, IOpt
             return true;
         }
 
-        var volume = OperatingSystem.IsWindows() ? Path.GetPathRoot(target.Path)! : Path.GetDirectoryName(target.Path)!;
-        if (retirement?.Value.ExclusiveManagedWriters != true || new DriveInfo(volume).DriveType != DriveType.Fixed)
-        {
-            throw new InvalidOperationException("Retirement requires exclusive managed writers on a trusted local volume.");
-        }
-
-        using var fence = await LocalObjectFence.EnterAsync(paths, target, cancellationToken).ConfigureAwait(false) ??
-            throw new InvalidOperationException("Protected storage fencing is unavailable.");
-        LocalObjectFence.RequireExclusive(fence);
+        using var fence = await LockAsync(target, cancellationToken).ConfigureAwait(false);
         if (!paths.HasRegularFile(target))
         {
             return true;
         }
 
-        var stamp = File.GetLastWriteTimeUtc(target.Path);
+        var stamp = Generation(target, sizeBytes);
+        if (stamp is null || generation is not null && generation != stamp)
+        {
+            return false;
+        }
+
         using (var input = new FileStream(target.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
             64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
         {
@@ -110,7 +205,7 @@ internal sealed class LocalUploadSnapshotStore(LocalStorageService storage, IOpt
             return true;
         }
 
-        if (new FileInfo(target.Path).Length != sizeBytes || File.GetLastWriteTimeUtc(target.Path) != stamp)
+        if (Generation(target, sizeBytes) != stamp)
         {
             return false;
         }
