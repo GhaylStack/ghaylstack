@@ -64,17 +64,19 @@ public sealed class SessionService : ISessionService
     private static IQueryable<UserSessionDto> Devices(
         IQueryable<UserSession> rows, DateTime now, Guid? current, IQueryable<GhaylUser>? accounts = null)
     {
-        var devices = accounts is null
-            ? rows.Select(s => new { Session = s, Name = (string?)null, Email = (string?)null })
-            : from s in rows
-              join account in accounts on s.UserId equals account.Id into users
-              from user in users.DefaultIfEmpty()
-              select new
-              {
-                  Session = s,
-                  Name = user == null ? null : user.UserName,
-                  Email = user == null ? null : user.Email
-              };
+        var devices = rows.Select(s => new { Session = s, Name = (string?)null, Email = (string?)null });
+        if (accounts is not null)
+        {
+            devices = from s in rows
+                      join account in accounts on s.UserId equals account.Id into users
+                      from user in users.DefaultIfEmpty()
+                      select new
+                      {
+                          Session = s,
+                          Name = user == null ? null : user.UserName,
+                          Email = user == null ? null : user.Email
+                      };
+        }
 
         return devices.Select(d => new UserSessionDto
         {
@@ -316,7 +318,7 @@ public sealed class SessionService : ISessionService
         DateTime newExpiresAt, CancellationToken cancellationToken = default) =>
         UpdateMatchAsync(oldRefreshTokenHash, row => row.UpdateRefreshToken(newRefreshTokenHash, newExpiresAt), cancellationToken);
 
-    private Task UpdateMatchAsync(string fingerprint, Action<UserSession> update, CancellationToken cancellationToken) =>
+    private Task<bool> UpdateMatchAsync(string fingerprint, Action<UserSession> update, CancellationToken cancellationToken) =>
         _scope.WriteAsync(async (write, ct) =>
         {
             var ids = await write.Sessions.Where(s => s.RefreshTokenHash == fingerprint)
@@ -331,7 +333,7 @@ public sealed class SessionService : ISessionService
             return true;
         }, cancellationToken);
 
-    private static CustomException Revoked() =>
+    private static CustomException InvalidSession() =>
         new UnauthorizedException("Session revoked.").Localized<IdentityResources>("Identity.SessionRevoked");
 
     public Task RotateAsync(string userId, string oldToken, TokenResponse replacement, Guid sessionId,
@@ -342,7 +344,7 @@ public sealed class SessionService : ISessionService
                 string.IsNullOrWhiteSpace(replacement.RefreshToken) || oldToken == replacement.RefreshToken ||
                 (upgradeLegacy && oldToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
             {
-                throw Revoked();
+                throw InvalidSession();
             }
 
             var previous = BoundSession.Fingerprint(oldToken);
@@ -358,7 +360,7 @@ public sealed class SessionService : ISessionService
                     : ids.Length != 1 || ids[0] != sessionId || session is null || session.UserId != userId ||
                       session.IsRevoked || session.ExpiresAt <= now || session.RefreshTokenHash != previous))
             {
-                throw Revoked();
+                throw InvalidSession();
             }
 
             // The fingerprint never authenticates a refresh. Compare the complete account
@@ -373,7 +375,7 @@ public sealed class SessionService : ISessionService
             if (_db.Database.IsRelational())
             {
                 previousExpiry = await account.Select(u => (DateTime?)u.RefreshTokenExpiryTime)
-                    .SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw Revoked();
+                    .SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw InvalidSession();
                 var changed = await account.Where(u => u.RefreshTokenExpiryTime == previousExpiry)
                     .ExecuteUpdateAsync(setters => setters
                     .SetProperty(u => u.RefreshToken, newHash)
@@ -381,12 +383,12 @@ public sealed class SessionService : ISessionService
                     .SetProperty(u => u.ConcurrencyStamp, stamp), token).ConfigureAwait(false);
                 if (changed != 1)
                 {
-                    throw Revoked();
+                    throw InvalidSession();
                 }
             }
             else
             {
-                var user = await account.AsTracking().SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw Revoked();
+                var user = await account.AsTracking().SingleOrDefaultAsync(token).ConfigureAwait(false) ?? throw InvalidSession();
                 previousExpiry = user.RefreshTokenExpiryTime;
                 user.RefreshToken = newHash;
                 user.RefreshTokenExpiryTime = expires;
@@ -397,7 +399,7 @@ public sealed class SessionService : ISessionService
             var confirmedAt = Now;
             if (previousExpiry <= confirmedAt || expires <= confirmedAt || session?.ExpiresAt <= confirmedAt)
             {
-                throw Revoked();
+                throw InvalidSession();
             }
 
             if (session is null)
@@ -429,7 +431,7 @@ public sealed class SessionService : ISessionService
                 .SingleOrDefaultAsync(ct).ConfigureAwait(false);
             if (original is null || expiry <= Now)
             {
-                throw Revoked();
+                throw InvalidSession();
             }
 
             write.RefreshAccount(subject);
@@ -444,7 +446,7 @@ public sealed class SessionService : ISessionService
                 if (!await account.AnyAsync(u => u.RefreshToken == expected && u.RefreshTokenExpiryTime == expiry, ct)
                     .ConfigureAwait(false))
                 {
-                    throw Revoked();
+                    throw InvalidSession();
                 }
             }
             catch when (!_db.Database.IsRelational())
