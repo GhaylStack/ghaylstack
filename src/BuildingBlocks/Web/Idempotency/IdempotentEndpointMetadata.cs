@@ -1,23 +1,28 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
 namespace GhaylStack.Framework.Web.Idempotency;
 
-/// <summary>
-/// Marks an endpoint as idempotent. Applied by <c>WithIdempotency()</c> so the wiring can be asserted
-/// from the endpoint map: an endpoint filter itself is invisible in metadata.
-/// </summary>
-public sealed class IdempotentEndpointMetadata
+public sealed class IdempotentEndpointMetadata(TimeSpan? ttl)
 {
-    /// <summary>The endpoint takes the configured <c>IdempotencyOptions.DefaultTtl</c>.</summary>
-    public static IdempotentEndpointMetadata Instance { get; } = new(ttl: null);
+    public static IdempotentEndpointMetadata Instance { get; } = new(null);
+    public TimeSpan? Ttl { get; } = ttl;
+}
 
-    public IdempotentEndpointMetadata(TimeSpan? ttl)
+public static class IdempotencyEndpointExtensions
+{
+    public static RouteHandlerBuilder WithIdempotency(this RouteHandlerBuilder builder)
     {
-        Ttl = ttl;
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.WithMetadata(IdempotentEndpointMetadata.Instance)
+            .AddEndpointFilter<IdempotencyEndpointFilter>();
     }
 
-    /// <summary>
-    /// How long a replay of this endpoint stays valid, or <c>null</c> to take the configured default.
-    /// An endpoint whose response goes stale on its own (a presigned URL, a short-lived token) must
-    /// not out-live it here: replaying a dead payload with a 200 is worse than running again.
-    /// </summary>
-    public TimeSpan? Ttl { get; }
+    public static RouteHandlerBuilder WithIdempotency(this RouteHandlerBuilder builder, TimeSpan ttl)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+        return builder.WithMetadata(new IdempotentEndpointMetadata(ttl))
+            .AddEndpointFilter<IdempotencyEndpointFilter>();
+    }
 }

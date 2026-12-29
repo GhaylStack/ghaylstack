@@ -10,12 +10,39 @@ public sealed class CreateWebhookSubscriptionCommandValidator : AbstractValidato
 {
     public CreateWebhookSubscriptionCommandValidator(IStringLocalizer<WebhooksResources> localizer)
     {
-        RuleFor(x => x.Url).NotEmpty()
-            .Must(url => Uri.TryCreate(url, UriKind.Absolute, out var uri)
-                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(command => command.Url)
+            .Cascade(CascadeMode.Stop)
+            .Must(url => url is { Length: <= 2048 } && WebhookUrlGuard.IsHttpTarget(url))
             .WithMessage(_ => localizer["Validation.WebhookUrlInvalid"])
-            .Must(url => !Uri.TryCreate(url, UriKind.Absolute, out var uri) || !WebhookUrlGuard.IsBlockedHost(uri.Host))
+            .Must(WebhookUrlGuard.IsAllowedDestination)
             .WithMessage(_ => localizer["Validation.WebhookUrlBlockedTarget"]);
-        RuleFor(x => x.Events).NotEmpty().WithMessage(_ => localizer["Validation.WebhookEventsRequired"]);
+
+        RuleFor(command => command.Events)
+            .Must(IsStorable)
+            .WithMessage(_ => localizer["Validation.WebhookEventsRequired"]);
+    }
+
+    private static bool IsStorable(string[]? events)
+    {
+        if (events is not { Length: > 0 and <= 4096 })
+        {
+            return false;
+        }
+
+        // Include CSV separators in the field budget without constructing a second copy.
+        var remaining = 4096 - events.Length + 1;
+        foreach (var name in events)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > remaining)
+            {
+                return false;
+            }
+
+            remaining -= name.Length;
+        }
+
+        return true;
     }
 }

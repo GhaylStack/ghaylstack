@@ -1,40 +1,43 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Http.Resilience;
 
 namespace GhaylStack.Framework.Web.HttpResilience;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724", Justification = "Existing callers use the fully qualified Extensions class.")]
 public static class Extensions
 {
-    /// <summary>
-    /// Adds a standard resilience handler (retry, circuit breaker, timeout) to the HTTP client builder.
-    /// Configuration is read from the "HttpResilienceOptions" section.
-    /// </summary>
-    public static IHttpClientBuilder AddHeroResilience(this IHttpClientBuilder builder, IConfiguration configuration)
+    public static IHttpClientBuilder AddGhaylResilience(this IHttpClientBuilder builder, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var options = configuration.GetSection(nameof(HttpResilienceOptions)).Get<HttpResilienceOptions>() ?? new HttpResilienceOptions();
-
-        if (!options.Enabled)
+        var policy = new HttpResilienceOptions();
+        configuration.GetSection(nameof(HttpResilienceOptions)).Bind(policy);
+        if (!policy.Enabled)
         {
             return builder;
         }
 
-        builder.AddStandardResilienceHandler(pipeline =>
+        builder.AddStandardResilienceHandler(options =>
         {
-            pipeline.Retry.MaxRetryAttempts = options.MaxRetryAttempts;
-            pipeline.Retry.Delay = options.MedianFirstRetryDelay;
-
-            pipeline.TotalRequestTimeout.Timeout = options.TotalTimeout;
-            pipeline.AttemptTimeout.Timeout = options.AttemptTimeout;
-
-            pipeline.CircuitBreaker.BreakDuration = options.CircuitBreakerBreakDuration;
-            pipeline.CircuitBreaker.FailureRatio = options.CircuitBreakerFailureRatio;
-            pipeline.CircuitBreaker.MinimumThroughput = options.CircuitBreakerMinimumThroughput;
+            options.Retry.MaxRetryAttempts = policy.MaxRetryAttempts;
+            options.Retry.Delay = policy.MedianFirstRetryDelay;
+            options.TotalRequestTimeout.Timeout = policy.TotalTimeout;
+            options.AttemptTimeout.Timeout = policy.AttemptTimeout;
+            options.CircuitBreaker.BreakDuration = policy.CircuitBreakerBreakDuration;
+            options.CircuitBreaker.FailureRatio = policy.CircuitBreakerFailureRatio;
+            options.CircuitBreaker.MinimumThroughput = policy.CircuitBreakerMinimumThroughput;
+            // A circuit sample must span at least two attempts.
+            var minimumWindow = policy.AttemptTimeout * 2;
+            if (options.CircuitBreaker.SamplingDuration < minimumWindow)
+            {
+                options.CircuitBreaker.SamplingDuration = minimumWindow;
+            }
         });
-
         return builder;
     }
+
+    // Public compatibility entry point for existing clients.
+    public static IHttpClientBuilder AddHeroResilience(this IHttpClientBuilder builder, IConfiguration configuration)
+        => builder.AddGhaylResilience(configuration);
 }

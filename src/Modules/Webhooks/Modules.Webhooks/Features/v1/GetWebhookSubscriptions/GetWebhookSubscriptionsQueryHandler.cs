@@ -1,48 +1,36 @@
-using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Webhooks.Contracts.Dtos;
 using GhaylStack.Modules.Webhooks.Contracts.v1.GetWebhookSubscriptions;
 using GhaylStack.Modules.Webhooks.Data;
+using GhaylStack.Modules.Webhooks.Domain;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Webhooks.Features.v1.GetWebhookSubscriptions;
 
 public sealed class GetWebhookSubscriptionsQueryHandler(
-    WebhookDbContext dbContext) : IQueryHandler<GetWebhookSubscriptionsQuery, PagedResponse<WebhookSubscriptionDto>>
+    WebhookDbContext dbContext)
+    : IQueryHandler<GetWebhookSubscriptionsQuery, PagedResponse<WebhookSubscriptionDto>>
 {
     public async ValueTask<PagedResponse<WebhookSubscriptionDto>> Handle(
         GetWebhookSubscriptionsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var dbQuery = dbContext.Subscriptions
-            .AsNoTracking()
-            .OrderByDescending(s => s.CreatedAtUtc);
-
-        var totalCount = await dbQuery.CountAsync(cancellationToken).ConfigureAwait(false);
-
-        var items = await dbQuery
-            .Skip(PaginationExtensions.GetOffset(query.PageNumber, query.PageSize))
-            .Take(query.PageSize)
-            .Select(s => new WebhookSubscriptionDto
+        var rows = dbContext.Subscriptions.AsNoTracking()
+            .OrderByDescending(row => row.CreatedAtUtc)
+            .ThenByDescending(row => row.Id)
+            .Select(row => new WebhookSubscriptionDto
             {
-                Id = s.Id,
-                Url = s.Url,
-                Events = s.EventsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                IsActive = s.IsActive,
-                CreatedAtUtc = s.CreatedAtUtc
-            })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+                Id = row.Id,
+                Url = row.Url,
+                Events = WebhookSubscription.ParseEvents(row.EventsCsv),
+                IsActive = row.IsActive,
+                CreatedAtUtc = row.CreatedAtUtc
+            });
 
-        return new PagedResponse<WebhookSubscriptionDto>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            PageNumber = query.PageNumber,
-            PageSize = query.PageSize,
-            TotalPages = (int)Math.Ceiling(totalCount / (double)query.PageSize)
-        };
+        return await WebhookDbContext.ReadPageAsync(rows, query.PageNumber, query.PageSize, cancellationToken)
+            .ConfigureAwait(false);
     }
 }

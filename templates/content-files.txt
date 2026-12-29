@@ -2697,6 +2697,8 @@ src/Tests/Framework.Tests/Eventing/OutboxDispatcherHostedServiceTests.cs
 src/Tests/Framework.Tests/Eventing/SingleDatabaseDrainTargetProviderTests.cs
 src/Tests/Framework.Tests/Framework.Tests.csproj
 src/Tests/Framework.Tests/GlobalUsings.cs
+src/Tests/Framework.Tests/IndependentIntegrationOptionsTests.cs
+src/Tests/Framework.Tests/IndependentReservationTests.cs
 src/Tests/Framework.Tests/Localization/FallbackProbeResources.cs
 src/Tests/Framework.Tests/Localization/FallbackProbeResources.pt-BR.resx
 src/Tests/Framework.Tests/Localization/FallbackProbeResources.resx
@@ -2924,6 +2926,7 @@ src/Tests/Integration.Tests/Tests/Health/TenantMigrationsHealthCheckTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyCancellationBindingTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyFilterTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyWiringTests.cs
+src/Tests/Integration.Tests/Tests/Idempotency/ReservationAvailabilityTests.cs
 src/Tests/Integration.Tests/Tests/Impersonation/ImpersonationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/AdjustTenantValidityTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationTests.cs
@@ -3015,6 +3018,7 @@ src/Tests/Webhooks.Tests/CreateWebhookSubscriptionSsrfValidatorTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookDeliveryTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookSubscriptionTests.cs
 src/Tests/Webhooks.Tests/GlobalUsings.cs
+src/Tests/Webhooks.Tests/IndependentWebhookProtocolTests.cs
 src/Tests/Webhooks.Tests/Localization/WebhooksResourcesTests.cs
 src/Tests/Webhooks.Tests/Services/WebhookFanoutHandlerTests.cs
 src/Tests/Webhooks.Tests/Services/WebhookPayloadSignerTests.cs
@@ -3022,6 +3026,8 @@ src/Tests/Webhooks.Tests/Services/WebhookSecretProtectorTests.cs
 src/Tests/Webhooks.Tests/Support/TestUiCulture.cs
 src/Tests/Webhooks.Tests/Support/WebhooksResourcesLocalizerFactory.cs
 src/Tests/Webhooks.Tests/Validators/WebhookValidatorTests.cs
+src/Tests/Webhooks.Tests/WebhookBoundaryContractTests.cs
+src/Tests/Webhooks.Tests/WebhookExecutionContractTests.cs
 src/Tests/Webhooks.Tests/Webhooks.Tests.csproj
 src/Tests/Workflows.Tests/WorkflowValidationTests.cs
 src/Tests/Workflows.Tests/Workflows.Tests.csproj

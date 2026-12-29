@@ -241,8 +241,8 @@ public sealed class IdempotencyEndpointFilterReplayTests
         };
         var db = Substitute.For<IDatabase>();
         TimeSpan? capturedTtl = null;
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
-            .Returns(ci => { capturedTtl = ci.ArgAt<TimeSpan?>(2); return Task.FromResult(true); });
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
+            .Returns(ci => { capturedTtl = ci.ArgAt<TimeSpan>(2); return Task.FromResult(true); });
         var provider = BuildProvider(options, RedisMultiplexer(db));
         var filter = new IdempotencyEndpointFilter();
 
@@ -264,7 +264,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
         // so the filter must apply CachingOptions.KeyPrefix itself or two apps share lock keys.
         var db = Substitute.For<IDatabase>();
         RedisKey? capturedKey = null;
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
             .Returns(ci => { capturedKey = ci.ArgAt<RedisKey>(0); return Task.FromResult(true); });
         var services = new ServiceCollection();
         services.AddLogging();
@@ -283,29 +283,34 @@ public sealed class IdempotencyEndpointFilterReplayTests
         capturedKey.Value.ToString().ShouldStartWith("MyApp:prod:lock:");
     }
 
-    // ─── MEDIUM + nit: a Redis fault on reserve/release fails open, never 500s ───────────
+    // ─── MEDIUM + nit: a reservation failure prevents mutation ───────────
 
     [Fact]
-    public async Task Filter_Should_ProceedWithoutThrowing_When_RedisReservationFaults()
+    public async Task ReservationFailure_RejectsTheWriteAndAdvisesRetry()
     {
         var db = Substitute.For<IDatabase>();
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
-            .Returns(Task.FromException<bool>(new RedisException("reserve blip")));
-        db.KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-            .Returns(Task.FromException<bool>(new RedisException("release blip")));
-        var provider = BuildProvider(new IdempotencyOptions(), RedisMultiplexer(db));
-        var filter = new IdempotencyEndpointFilter();
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
+            .Returns(Task.FromException<bool>(new RedisException("reservation unavailable")));
+        await using var provider = BuildProvider(new IdempotencyOptions(), RedisMultiplexer(db));
+        var http = NewContext(provider, new MemoryStream());
+        await AssertRejectedBeforeDispatchAsync(http);
+        await db.DidNotReceive().LockReleaseAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>());
+    }
 
-        int executions = 0;
-        var result = await filter.InvokeAsync(
-            new TestFilterContext(NewContext(provider)),
-            _ => { executions++; return ValueTask.FromResult<object?>(TypedResults.Ok(new SampleDto(Guid.NewGuid(), "widget"))); });
-
-        executions.ShouldBe(
-            1,
-            "a transient Redis error on the reservation must fail open — the handler still runs. On main " +
-            "idempotency degraded gracefully; treating the reservation as authoritative would 500 the request.");
-        result.ShouldNotBeNull("the request must complete normally, not throw out of the filter");
+    private static async Task AssertRejectedBeforeDispatchAsync(HttpContext http)
+    {
+        var calls = 0;
+        var result = await new IdempotencyEndpointFilter().InvokeAsync(new TestFilterContext(http), _ =>
+        {
+            calls++;
+            return ValueTask.FromResult<object?>(TypedResults.Ok("unexpected"));
+        });
+        calls.ShouldBe(0);
+        var response = result.ShouldBeOfType<ProblemHttpResult>();
+        await response.ExecuteAsync(http);
+        http.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        http.Response.Headers.RetryAfter.ToString().ShouldBe("1");
+        http.Response.Headers.ContainsKey("Idempotency-Replayed").ShouldBeFalse();
     }
 
     // ─── MEDIUM: replay must carry the headers the IResult set (Location on 201) ─────────
@@ -351,7 +356,6 @@ public sealed class IdempotencyEndpointFilterReplayTests
         var id = Guid.NewGuid();
 
         using var aborted = new CancellationTokenSource();
-        await aborted.CancelAsync();
         var first = NewContext(provider, new MemoryStream());
         first.RequestAborted = aborted.Token;
 
@@ -359,7 +363,13 @@ public sealed class IdempotencyEndpointFilterReplayTests
         {
             await filter.InvokeAsync(
                 new TestFilterContext(first),
-                _ => ValueTask.FromResult<object?>(TypedResults.Ok(new SampleDto(id, "widget"))));
+                async _ =>
+                {
+                    // The operation completed before the client abandoned its reply.
+                    var committed = TypedResults.Ok(new SampleDto(id, "widget"));
+                    await aborted.CancelAsync();
+                    return committed;
+                });
         }
         catch (OperationCanceledException)
         {
@@ -530,7 +540,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
         // A root operator scoping one request to tenant "acme" via header: the claim stays "root",
         // Finbuckle resolves the target, and the handler writes into acme's data.
         var onAcme = NewContext(BuildProviderWith(cache, TenantContext("acme")), new MemoryStream());
-        onAcme.User = TenantPrincipal("root");
+        onAcme.User = CallerPrincipal("root", "operator-42");
         await filter.InvokeAsync(
             new TestFilterContext(onAcme),
             _ => ValueTask.FromResult<object?>(TypedResults.Ok(new SampleDto(Guid.NewGuid(), "acme-order"))));
@@ -538,7 +548,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
         // Same operator, same key, now scoped to a different tenant.
         int executions = 0;
         var onGlobex = NewContext(BuildProviderWith(cache, TenantContext("globex")), new MemoryStream());
-        onGlobex.User = TenantPrincipal("root");
+        onGlobex.User = CallerPrincipal("root", "operator-42");
         await filter.InvokeAsync(
             new TestFilterContext(onGlobex),
             _ =>
@@ -615,7 +625,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
     {
         // Entries and locks share one Redis keyspace in production (IDistributedCache writes the entry
         // under its raw key — RedisCacheOptions.InstanceName is empty by default — and the reservation
-        // is a StringSet on the same connection), so the fake shares one dictionary between the two.
+        // is a conditional Redis lock on the same connection), so the fake shares one dictionary between the two.
         var keyspace = new SharedKeyspace();
         var provider = BuildProviderWith(new KeyspaceCache(keyspace), KeyspaceMultiplexer(keyspace));
         var filter = new IdempotencyEndpointFilter();
@@ -651,10 +661,11 @@ public sealed class IdempotencyEndpointFilterReplayTests
     {
         var db = Substitute.For<IDatabase>();
         RedisValue storedToken = RedisValue.Null;
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
-            .Returns(ci => { storedToken = ci.ArgAt<RedisValue>(1); return Task.FromResult(true); });
-        db.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>(), Arg.Any<CommandFlags>())
-            .Returns(Task.FromResult(RedisResult.Create(1)));
+        RedisKey heldKey = default;
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
+            .Returns(ci => { heldKey = ci.ArgAt<RedisKey>(0); storedToken = ci.ArgAt<RedisValue>(1); return Task.FromResult(true); });
+        db.LockReleaseAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
+            .Returns(Task.FromResult(true));
         var provider = BuildProvider(new IdempotencyOptions(), RedisMultiplexer(db));
         var filter = new IdempotencyEndpointFilter();
 
@@ -662,33 +673,24 @@ public sealed class IdempotencyEndpointFilterReplayTests
             new TestFilterContext(NewContext(provider, new MemoryStream())),
             _ => ValueTask.FromResult<object?>(TypedResults.Ok(new SampleDto(Guid.NewGuid(), "widget"))));
 
-        // The script text is asserted, not just the fact that a script ran: an unconditional
-        // `del` passed through the same call would satisfy a script-agnostic assertion while
-        // deleting a lock a second request now owns.
-        await db.Received(1).ScriptEvaluateAsync(
-            Arg.Is<string>(script =>
-                script.Contains("get", StringComparison.Ordinal) &&
-                script.Contains("ARGV[1]", StringComparison.Ordinal) &&
-                script.Contains("del", StringComparison.Ordinal)),
-            Arg.Any<RedisKey[]>(),
-            Arg.Is<RedisValue[]>(values => values.Length == 1 && values[0] == storedToken),
-            Arg.Any<CommandFlags>());
+        // The provider compares both the acquired key and the unique owner on release.
+        storedToken.IsNullOrEmpty.ShouldBeFalse();
+        heldKey.ToString().ShouldNotBeNullOrWhiteSpace();
+        await db.Received(1).LockReleaseAsync(heldKey, storedToken, Arg.Any<CommandFlags>());
+        await db.DidNotReceive().ScriptEvaluateAsync(
+            Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>(), Arg.Any<CommandFlags>());
         await db.DidNotReceive().KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>());
     }
 
     [Fact]
-    public async Task Release_Should_DeleteNothing_When_ReservationFailedOpen()
+    public async Task Release_Should_DeleteNothing_When_ReservationWasNotAcquired()
     {
         var db = Substitute.For<IDatabase>();
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
             .Returns(Task.FromException<bool>(new RedisException("reserve blip")));
         var provider = BuildProvider(new IdempotencyOptions(), RedisMultiplexer(db));
-        var filter = new IdempotencyEndpointFilter();
-
-        await filter.InvokeAsync(
-            new TestFilterContext(NewContext(provider, new MemoryStream())),
-            _ => ValueTask.FromResult<object?>(TypedResults.Ok(new SampleDto(Guid.NewGuid(), "widget"))));
-
+        await AssertRejectedBeforeDispatchAsync(NewContext(provider, new MemoryStream()));
+        await db.DidNotReceive().LockReleaseAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>());
         await db.DidNotReceive().ScriptEvaluateAsync(
             Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>(), Arg.Any<CommandFlags>());
         await db.DidNotReceive().KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>());
@@ -699,7 +701,9 @@ public sealed class IdempotencyEndpointFilterReplayTests
     [Fact]
     public async Task Reservation_Should_BeRetaken_When_TheHolderOutlivesTheReservationTtl()
     {
-        var provider = BuildProvider(new IdempotencyOptions { ReservationTtl = TimeSpan.Zero }, multiplexer: null);
+        var clock = new LeaseClock();
+        await using var provider = BuildProvider(
+            new IdempotencyOptions { ReservationTtl = TimeSpan.FromSeconds(60) }, null, clock);
         var filter = new IdempotencyEndpointFilter();
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -715,6 +719,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
             }).AsTask();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        clock.ExpireReservation();
         int executions = 0;
         var result = await filter.InvokeAsync(
             new TestFilterContext(NewContext(provider, new MemoryStream())),
@@ -812,29 +817,11 @@ public sealed class IdempotencyEndpointFilterReplayTests
             "captured status on an already-started response throws.");
     }
 
-    // ─── a cache that is down degrades idempotency, it does not 500 the request ─────────
-
     [Fact]
-    public async Task Filter_Should_RunHandler_When_TheProbeItselfFails()
+    public async Task UnavailableReplayStorePreventsASecondMutation()
     {
-        var provider = BuildProviderWith(new FaultyCache());
-        var filter = new IdempotencyEndpointFilter();
-
-        int executions = 0;
-        var result = await filter.InvokeAsync(
-            new TestFilterContext(NewContext(provider, new MemoryStream())),
-            _ =>
-            {
-                executions++;
-                return ValueTask.FromResult<object?>(TypedResults.Ok(new SampleDto(Guid.NewGuid(), "widget")));
-            });
-
-        executions.ShouldBe(
-            1,
-            "the reservation and the store both fail open, so the probe must too: it runs on every keyed " +
-            "request, and letting a connection error escape takes every idempotent endpoint down for the " +
-            "clients that send a key while the ones that don't keep working.");
-        result.ShouldNotBeNull();
+        await using var provider = BuildProviderWith(new FaultyCache());
+        await AssertRejectedBeforeDispatchAsync(NewContext(provider, new MemoryStream()));
     }
 
     // ─── same key, different resource: the second request must still run ────────────────
@@ -982,11 +969,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
         }
     }
 
-    // Every other concurrency test runs with `multiplexer: null`, i.e. against the in-process
-    // dictionary. The Redis branch — `StringSetAsync(..., When.NotExists)` coming back false — is the
-    // one that actually refuses a duplicate in a multi-instance deployment, which is the whole reason
-    // the reservation exists, and nothing exercised it. A wrong `When`, a swapped overload or a
-    // swallowed exception there would have left every test green.
+    // One shared keyspace represents independent hosts contending for the same Redis lease.
     [Fact]
     public async Task Conflict_Should_BeRefusedByRedis_When_ADuplicateIsStillInFlight()
     {
@@ -1190,10 +1173,10 @@ public sealed class IdempotencyEndpointFilterReplayTests
     public async Task Filter_Should_NotThrow_When_TheReleaseFaults()
     {
         var db = Substitute.For<IDatabase>();
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
             .Returns(Task.FromResult(true));
-        db.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>(), Arg.Any<CommandFlags>())
-            .Returns(Task.FromException<RedisResult>(new RedisException("release blip")));
+        db.LockReleaseAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
+            .Returns(Task.FromException<bool>(new RedisException("release blip")));
         var provider = BuildProvider(new IdempotencyOptions(), RedisMultiplexer(db));
         var filter = new IdempotencyEndpointFilter();
 
@@ -1297,11 +1280,25 @@ public sealed class IdempotencyEndpointFilterReplayTests
 
     // ─── harness ─────────────────────────────────────────────────────
 
+    private sealed class LeaseClock : TimeProvider
+    {
+        private long _offset;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _offset);
+        internal void ExpireReservation() => Interlocked.Add(ref _offset, TimeSpan.FromSeconds(61).Ticks);
+    }
+
     private static ServiceProvider BuildProvider() => BuildProvider(new IdempotencyOptions(), multiplexer: null);
 
-    private static ServiceProvider BuildProvider(IdempotencyOptions options, IConnectionMultiplexer? multiplexer)
+    private static ServiceProvider BuildProvider(
+        IdempotencyOptions options, IConnectionMultiplexer? multiplexer, TimeProvider? clock = null)
     {
         var services = new ServiceCollection();
+        if (clock is not null)
+        {
+            services.AddSingleton(clock);
+        }
+
         services.AddLogging();
         services.AddLocalization(o => o.ResourcesPath = "");
         services.AddDistributedMemoryCache();
@@ -1377,19 +1374,12 @@ public sealed class IdempotencyEndpointFilterReplayTests
     private static IConnectionMultiplexer KeyspaceMultiplexer(SharedKeyspace keyspace)
     {
         var db = Substitute.For<IDatabase>();
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>())
+        db.LockTakeAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan>(), Arg.Any<CommandFlags>())
             .Returns(ci => Task.FromResult(
-                ci.ArgAt<When>(3) == When.NotExists
-                    ? keyspace.TryAdd(ci.ArgAt<RedisKey>(0).ToString(), ((byte[])ci.ArgAt<RedisValue>(1))!)
-                    : keyspace.Set(ci.ArgAt<RedisKey>(0).ToString(), ((byte[])ci.ArgAt<RedisValue>(1))!)));
-        db.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>(), Arg.Any<CommandFlags>())
-            .Returns(ci =>
-            {
-                keyspace.RemoveIfValueMatches(
-                    ci.ArgAt<RedisKey[]>(1)[0].ToString(),
-                    ((byte[])ci.ArgAt<RedisValue[]>(2)[0])!);
-                return Task.FromResult(RedisResult.Create(1));
-            });
+                keyspace.TryAdd(ci.ArgAt<RedisKey>(0).ToString(), ((byte[])ci.ArgAt<RedisValue>(1))!)));
+        db.LockReleaseAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
+            .Returns(ci => Task.FromResult(
+                keyspace.RemoveIfValueMatches(ci.ArgAt<RedisKey>(0).ToString(), ((byte[])ci.ArgAt<RedisValue>(1))!)));
         return RedisMultiplexer(db);
     }
 
@@ -1443,8 +1433,14 @@ public sealed class IdempotencyEndpointFilterReplayTests
         return new DefaultHttpContext(features) { RequestServices = provider };
     }
 
-    private static ClaimsPrincipal TenantPrincipal(string tenantId) =>
-        new(new ClaimsIdentity([new Claim(ClaimConstants.Tenant, tenantId)], "test"));
+    [Fact]
+    public async Task TenantClaimAloneCannotAuthorizeSharedAnonymousReplay()
+    {
+        await using var provider = BuildProvider();
+        var http = NewContext(provider, new MemoryStream());
+        http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimConstants.Tenant, "root")], "test"));
+        await AssertRejectedBeforeDispatchAsync(http);
+    }
 
     private static ClaimsPrincipal CallerPrincipal(string tenantId, string userId) =>
         new(new ClaimsIdentity(
@@ -1606,14 +1602,12 @@ public sealed class IdempotencyEndpointFilterReplayTests
             }
         }
 
-        public void RemoveIfValueMatches(string key, byte[] expected)
+        public bool RemoveIfValueMatches(string key, byte[] expected)
         {
             lock (_values)
             {
-                if (_values.TryGetValue(key, out var value) && value.AsSpan().SequenceEqual(expected))
-                {
-                    _values.Remove(key);
-                }
+                return _values.TryGetValue(key, out var value) && value.AsSpan().SequenceEqual(expected) &&
+                       _values.Remove(key);
             }
         }
     }

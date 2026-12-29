@@ -1,4 +1,4 @@
 namespace GhaylStack.Modules.Webhooks.Localization;
 
-/// <summary>Marker type binding <c>IStringLocalizer&lt;WebhooksResources&gt;</c> to the Webhooks resx catalog.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "S2094", Justification = "Resource lookup uses this marker type and namespace.")]
 public sealed class WebhooksResources;
