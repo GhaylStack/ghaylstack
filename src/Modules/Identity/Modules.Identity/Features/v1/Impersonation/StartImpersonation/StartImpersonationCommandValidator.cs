@@ -7,27 +7,15 @@ namespace GhaylStack.Modules.Identity.Features.v1.Impersonation.StartImpersonati
 
 public sealed class StartImpersonationCommandValidator : AbstractValidator<StartImpersonationCommand>
 {
-    /// <summary>
-    /// Upper bound on impersonation token lifetime — the server will silently
-    /// cap to this even if the validator passes, but we reject obvious abuse
-    /// (negative, zero, or absurd values) up front.
-    /// </summary>
     public const int MaxImpersonationMinutes = 60;
 
     public StartImpersonationCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(p => p.TargetUserId)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty();
-
-        RuleFor(p => p.TargetTenantId)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty();
-
-        RuleFor(p => p.DurationMinutes!.Value)
+        RuleFor(grant => grant.TargetUserId).Cascade(CascadeMode.Stop).NotEmpty();
+        RuleFor(grant => grant.TargetTenantId).Cascade(CascadeMode.Stop).NotEmpty();
+        RuleFor(grant => grant.DurationMinutes)
             .GreaterThan(0)
             .LessThanOrEqualTo(MaxImpersonationMinutes)
-            .WithMessage(_ => localizer["Validation.ImpersonationDurationRange", MaxImpersonationMinutes])
-            .When(p => p.DurationMinutes.HasValue);
+            .WithMessage(_ => localizer["Validation.ImpersonationDurationRange", MaxImpersonationMinutes]);
     }
 }

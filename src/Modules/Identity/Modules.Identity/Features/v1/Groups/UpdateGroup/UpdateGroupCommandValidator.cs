@@ -9,14 +9,7 @@ public sealed class UpdateGroupCommandValidator : AbstractValidator<UpdateGroupC
 {
     public UpdateGroupCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.Id)
-            .NotEmpty().WithMessage(_ => localizer["Validation.GroupIdRequired"]);
-
-        RuleFor(x => x.Name)
-            .NotEmpty().WithMessage(_ => localizer["Validation.GroupNameRequired"])
-            .MaximumLength(256).WithMessage(_ => localizer["Validation.GroupNameMaxLength"]);
-
-        RuleFor(x => x.Description)
-            .MaximumLength(1024).WithMessage(_ => localizer["Validation.DescriptionMaxLength"]);
+        RuleFor(group => group.Id).RequireGroupId(localizer);
+        this.CheckGroupDetails(localizer, group => group.Name, group => group.Description);
     }
 }

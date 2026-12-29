@@ -9,10 +9,8 @@ public sealed class AssignUserRolesCommandValidator : AbstractValidator<AssignUs
 {
     public AssignUserRolesCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.UserIdRequired"]);
-
-        RuleFor(x => x.UserRoles)
+        RuleFor(assignment => assignment.UserId).RequireUserId(localizer);
+        RuleFor(assignment => assignment.UserRoles)
             .NotNull().WithMessage(_ => localizer["Validation.UserRolesRequired"]);
     }
 }
