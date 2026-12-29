@@ -1,3 +1,6 @@
+using System.Data;
+using System.Net;
+using System.Runtime.ExceptionServices;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
@@ -11,145 +14,213 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Groups.UpdateGroup;
 
-public sealed class UpdateGroupCommandHandler : ICommandHandler<UpdateGroupCommand, GroupDto>
+public sealed class UpdateGroupCommandHandler(
+    IdentityDbContext dbContext,
+    ICurrentUser currentUser,
+    IUserPermissionService userPermissionService) : ICommandHandler<UpdateGroupCommand, GroupDto>
 {
-    private readonly IdentityDbContext _dbContext;
-    private readonly ICurrentUser _currentUser;
-    private readonly IUserPermissionService _userPermissionService;
-
-    public UpdateGroupCommandHandler(IdentityDbContext dbContext, ICurrentUser currentUser, IUserPermissionService userPermissionService)
-    {
-        _dbContext = dbContext;
-        _currentUser = currentUser;
-        _userPermissionService = userPermissionService;
-    }
-
     public async ValueTask<GroupDto> Handle(UpdateGroupCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
+        string[] requested = command.RoleIds?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
+        var change = await SaveGroupAsync(command, requested, cancellationToken).ConfigureAwait(false);
 
-        var group = await GetGroupAsync(command.Id, cancellationToken);
+        if (change.Members.Length != 0)
+        {
+            await InvalidateMembersAsync(change.Members, cancellationToken).ConfigureAwait(false);
+        }
 
-        // System groups are framework-managed — name, description, default flag, and role
-        // assignments are all part of the seed contract that the startup syncer relies on.
+        return change.Result;
+    }
+
+    private async Task<(GroupDto Result, string[] Members)> SaveGroupAsync(
+        UpdateGroupCommand command,
+        string[] requested,
+        CancellationToken ct)
+    {
+        var database = dbContext.Database;
+        if (!database.IsRelational() || database.CurrentTransaction is not null ||
+            System.Transactions.Transaction.Current is not null)
+        {
+            return await ApplyAsync(command, requested, ct).ConfigureAwait(false);
+        }
+
+        // The name index is nonunique. Keep the duplicate check and the role
+        // snapshot in the same serializable unit as the aggregate write.
+        bool retry = false;
+        string[] previousMembers = [];
+        return await database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            if (retry)
+            {
+                ForgetAttempt(command.Id);
+            }
+
+            retry = true;
+            var transaction = await database.BeginTransactionAsync(IsolationLevel.Serializable, token)
+                .ConfigureAwait(false);
+            await using var lifetime = transaction.ConfigureAwait(false);
+            var change = await ApplyAsync(command, requested, token).ConfigureAwait(false);
+            // A lost acknowledgement of the first commit can turn the retry
+            // into a metadata-only change. Keep its invalidation obligations.
+            previousMembers = previousMembers.Length == 0
+                ? change.Members
+                : previousMembers.Union(change.Members, StringComparer.Ordinal).ToArray();
+            await transaction.CommitAsync(token).ConfigureAwait(false);
+            return (change.Result, previousMembers);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private void ForgetAttempt(Guid id)
+    {
+        foreach (var link in dbContext.ChangeTracker.Entries<GroupRole>()
+            .Where(entry => entry.Entity.GroupId == id).ToArray())
+        {
+            link.State = EntityState.Detached;
+        }
+
+        var group = dbContext.Groups.Local.FindEntry(id);
+        if (group is not null)
+        {
+            group.State = EntityState.Detached;
+        }
+    }
+
+    private async Task<(GroupDto Result, string[] Members)> ApplyAsync(
+        UpdateGroupCommand command,
+        string[] requested,
+        CancellationToken ct)
+    {
+        var group = await dbContext.Groups.SingleOrDefaultAsync(item => item.Id == command.Id, ct)
+            .ConfigureAwait(false);
+        if (group is null)
+        {
+            throw new NotFoundException("Identity.GroupNotFound").Localized<IdentityResources>("Identity.GroupNotFound", command.Id);
+        }
+
         if (group.IsSystemGroup)
         {
-            throw new ForbiddenException("System groups cannot be modified.")
-                .Localized<IdentityResources>("Identity.SystemGroupsCannotBeModified");
+            throw new ForbiddenException("Identity.SystemGroupsCannotBeModified").Localized<IdentityResources>("Identity.SystemGroupsCannotBeModified");
         }
 
-        await ValidateUniqueNameAsync(command.Id, command.Name, cancellationToken);
-        await ValidateRoleIdsAsync(command.RoleIds, cancellationToken);
-
-        var userId = _currentUser.GetUserId().ToString();
-        group.Update(command.Name, command.Description, userId);
-        group.SetAsDefault(command.IsDefault, userId);
-
-        var currentRoleIdsBefore = group.GroupRoles.Select(gr => gr.RoleId).ToHashSet();
-        var newRoleIds = UpdateRoleAssignments(group, command.RoleIds);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // If the set of group→role assignments actually changed, every member's
-        // effective permission set may have shifted — invalidate each.
-        if (!currentRoleIdsBefore.SetEquals(newRoleIds))
+        if (await dbContext.Groups.AnyAsync(item => item.Id != command.Id && item.Name == command.Name, ct)
+            .ConfigureAwait(false))
         {
-            var memberIds = await _dbContext.UserGroups
-                .Where(ug => ug.GroupId == command.Id)
-                .Select(ug => ug.UserId)
-                .ToListAsync(cancellationToken);
-            foreach (var memberId in memberIds)
-            {
-                await _userPermissionService.InvalidatePermissionCacheAsync(memberId, cancellationToken).ConfigureAwait(false);
-            }
+            throw new CustomException("Identity.GroupNameAlreadyExists", errors: null, statusCode: HttpStatusCode.Conflict)
+                .Localized<IdentityResources>("Identity.GroupNameAlreadyExists", command.Name);
         }
 
-        return await BuildResponseAsync(group, newRoleIds, cancellationToken);
-    }
+        var names = await ValidateRolesAsync(requested, ct).ConfigureAwait(false);
+        string modifier = currentUser.GetUserId().ToString();
+        bool changed = await ReplaceLinksAsync(group.Id, requested, ct).ConfigureAwait(false);
+        group.Update(command.Name, command.Description, modifier);
+        group.SetAsDefault(command.IsDefault, modifier);
+        await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
 
-    private async Task<Group> GetGroupAsync(Guid id, CancellationToken cancellationToken)
-    {
-        return await _dbContext.Groups
-            .Include(g => g.GroupRoles)
-            .FirstOrDefaultAsync(g => g.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Group with ID '{id}' not found.")
-                .Localized<IdentityResources>("Identity.GroupNotFound", id);
-    }
-
-    private async Task ValidateUniqueNameAsync(Guid excludeId, string name, CancellationToken cancellationToken)
-    {
-        var nameExists = await _dbContext.Groups
-            .AnyAsync(g => g.Name == name && g.Id != excludeId, cancellationToken);
-
-        if (nameExists)
-        {
-            throw new CustomException($"Group with name '{name}' already exists.", (IEnumerable<string>?)null, System.Net.HttpStatusCode.Conflict)
-                .Localized<IdentityResources>("Identity.GroupNameAlreadyExists", name);
-        }
-    }
-
-    private async Task ValidateRoleIdsAsync(IReadOnlyList<string>? roleIds, CancellationToken cancellationToken)
-    {
-        if (roleIds is not { Count: > 0 })
-        {
-            return;
-        }
-
-        var existingRoleIds = await _dbContext.Roles
-            .Where(r => roleIds.Contains(r.Id))
-            .Select(r => r.Id)
-            .ToListAsync(cancellationToken);
-
-        var invalidRoleIds = roleIds.Except(existingRoleIds).ToList();
-        if (invalidRoleIds.Count > 0)
-        {
-            throw new NotFoundException($"Roles not found: {string.Join(", ", invalidRoleIds)}")
-                .Localized<IdentityResources>("Identity.RolesNotFoundWithIds", string.Join(", ", invalidRoleIds));
-        }
-    }
-
-    private static HashSet<string> UpdateRoleAssignments(Group group, IReadOnlyList<string>? roleIds)
-    {
-        var currentRoleIds = group.GroupRoles.Select(gr => gr.RoleId).ToHashSet();
-        var newRoleIds = roleIds?.ToHashSet() ?? [];
-
-        var rolesToRemove = group.GroupRoles.Where(gr => !newRoleIds.Contains(gr.RoleId)).ToList();
-        foreach (var role in rolesToRemove)
-        {
-            group.GroupRoles.Remove(role);
-        }
-
-        foreach (var roleId in newRoleIds.Where(id => !currentRoleIds.Contains(id)))
-        {
-            group.GroupRoles.Add(GroupRole.Create(group.Id, roleId));
-        }
-
-        return newRoleIds;
-    }
-
-    private async Task<GroupDto> BuildResponseAsync(Group group, HashSet<string> roleIds, CancellationToken cancellationToken)
-    {
-        var memberCount = await _dbContext.UserGroups
-            .AsNoTracking()
-            .CountAsync(ug => ug.GroupId == group.Id, cancellationToken);
-
-        var roleNames = roleIds.Count > 0
-            ? await _dbContext.Roles
-                .Where(r => roleIds.Contains(r.Id))
-                .Select(r => r.Name!)
-                .ToListAsync(cancellationToken)
-            : [];
-
-        return new GroupDto
+        var members = dbContext.UserGroups.Where(item => item.GroupId == group.Id).Select(item => item.UserId);
+        string[] affected = changed ? await members.Distinct().ToArrayAsync(ct).ConfigureAwait(false) : [];
+        int count = changed ? affected.Length : await members.CountAsync(ct).ConfigureAwait(false);
+        var dto = new GroupDto
         {
             Id = group.Id,
             Name = group.Name,
             Description = group.Description,
             IsDefault = group.IsDefault,
             IsSystemGroup = group.IsSystemGroup,
-            MemberCount = memberCount,
-            RoleIds = roleIds.ToList().AsReadOnly(),
-            RoleNames = roleNames.AsReadOnly(),
-            CreatedAt = group.CreatedOnUtc
+            CreatedAt = group.CreatedOnUtc,
+            RoleIds = Array.AsReadOnly(requested),
+            RoleNames = Array.AsReadOnly(names),
+            MemberCount = count
         };
+        return (dto, affected);
+    }
+
+    private async Task<string[]> ValidateRolesAsync(string[] requested, CancellationToken ct)
+    {
+        if (requested.Length == 0)
+        {
+            return [];
+        }
+
+        var visible = await dbContext.Roles
+            .Where(role => requested.Contains(role.Id))
+            .Select(role => new { role.Id, role.Name })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        string[] missing = requested.Except(visible.Select(role => role.Id), StringComparer.Ordinal).ToArray();
+        if (missing.Length != 0)
+        {
+            throw new NotFoundException("Identity.RolesNotFoundWithIds").Localized<IdentityResources>("Identity.RolesNotFoundWithIds", string.Join(", ", missing));
+        }
+
+        return visible.Select(role => role.Name).OfType<string>().ToArray();
+    }
+
+    private async Task<bool> ReplaceLinksAsync(Guid groupId, string[] requested, CancellationToken ct)
+    {
+        var existing = await dbContext.GroupRoles.Where(link => link.GroupId == groupId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var additions = requested.ToHashSet(StringComparer.Ordinal);
+        bool removed = false;
+        foreach (var link in existing)
+        {
+            if (!additions.Remove(link.RoleId))
+            {
+                dbContext.GroupRoles.Remove(link);
+                removed = true;
+            }
+        }
+
+        foreach (string roleId in additions)
+        {
+            dbContext.GroupRoles.Add(GroupRole.Create(groupId, roleId));
+        }
+
+        return removed || additions.Count != 0;
+    }
+
+    private async Task InvalidateMembersAsync(string[] members, CancellationToken ct)
+    {
+        // The write has committed. Visit every member before retrying a failed
+        // eviction once. A persistent failure remains visible to the caller.
+        var failures = await EvictAsync(members, ct).ConfigureAwait(false);
+        if (failures.Count == 0)
+        {
+            return;
+        }
+
+        var unresolved = await EvictAsync(failures.Select(item => item.Member), ct).ConfigureAwait(false);
+        if (unresolved.Count == 1)
+        {
+            ExceptionDispatchInfo.Throw(unresolved[0].Error);
+        }
+
+        if (unresolved.Count > 1)
+        {
+            throw new AggregateException(unresolved.Select(item => item.Error));
+        }
+    }
+
+    private async Task<List<(string Member, Exception Error)>> EvictAsync(
+        IEnumerable<string> members,
+        CancellationToken ct)
+    {
+        List<(string, Exception)> failures = [];
+        foreach (string member in members)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await userPermissionService.InvalidatePermissionCacheAsync(member, ct).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                failures.Add((member, error));
+            }
+        }
+
+        return failures;
     }
 }
