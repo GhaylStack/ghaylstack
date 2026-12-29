@@ -238,6 +238,7 @@ public sealed class StorageFlowTests
                 Headers = { ContentType = new MediaTypeHeaderValue(contentType) }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 

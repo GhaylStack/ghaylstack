@@ -188,6 +188,7 @@ public sealed class ProductFileAccessPolicyTests
                 Headers = { ContentType = new MediaTypeHeaderValue("image/png") }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 

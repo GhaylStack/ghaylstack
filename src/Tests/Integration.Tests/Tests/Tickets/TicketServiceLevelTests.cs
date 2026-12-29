@@ -127,7 +127,9 @@ public sealed class TicketServiceLevelTests(GhaylWebApplicationFactory factory)
         using var content = new StringContent("note");
         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
         using var storage = new HttpClient();
-        using var uploaded = await storage.PutAsync(grant.UploadUrl, content);
+        using var put = new HttpRequestMessage(HttpMethod.Put, grant.UploadUrl) { Content = content };
+        put.BindPendingUpload(grant);
+        using var uploaded = await storage.SendAsync(put);
         uploaded.EnsureSuccessStatusCode();
         using var finalized = await scoped.PostAsync($"/api/v1/files/{grant.FileAssetId}/finalize", null);
         finalized.EnsureSuccessStatusCode();

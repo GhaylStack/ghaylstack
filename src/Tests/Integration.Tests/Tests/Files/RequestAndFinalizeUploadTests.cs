@@ -10,9 +10,11 @@ public sealed class RequestAndFinalizeUploadTests
 {
     private const string FilesBasePath = "/api/v1/files";
     private readonly AuthHelper _auth;
+    private readonly GhaylWebApplicationFactory _factory;
 
     public RequestAndFinalizeUploadTests(GhaylWebApplicationFactory factory)
     {
+        _factory = factory;
         _auth = new AuthHelper(factory);
     }
 
@@ -34,6 +36,7 @@ public sealed class RequestAndFinalizeUploadTests
                 Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
@@ -47,6 +50,49 @@ public sealed class RequestAndFinalizeUploadTests
         dto.SizeBytes.ShouldBe(bytes.Length);
         dto.OriginalFileName.ShouldBe("doc.pdf");
         dto.ContentType.ShouldBe("application/pdf");
+    }
+
+    [Fact]
+    public async Task Managed_upload_requires_the_signed_condition_and_never_allows_replacing_the_final_bytes()
+    {
+        using var client = await _auth.CreateRootAdminClientAsync();
+        var original = RandomNumberGenerator.GetBytes(512);
+        var other = RandomNumberGenerator.GetBytes(original.Length);
+        var upload = await RequestPresignedUploadAsync(client, "once.pdf", "application/pdf", original.Length, "Document");
+        using var raw = new HttpClient();
+        var denied = await WriteAsync(other, false);
+        denied.ShouldBeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.Forbidden);
+        (await WriteAsync(original, true)).ShouldBe(HttpStatusCode.OK);
+        (await WriteAsync(other, true)).ShouldBe(HttpStatusCode.PreconditionFailed);
+
+        using var finalize = await client.PostAsync($"{FilesBasePath}/{upload.FileAssetId}/finalize", null);
+        finalize.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await WriteAsync(other, true)).ShouldBe(HttpStatusCode.PreconditionFailed);
+
+        using var response = await client.GetAsync($"{FilesBasePath}/{upload.FileAssetId}/url");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var grant = await response.DeserializeAsync<PresignedDownloadResponse>();
+        StorageFlowTests.AssertGatewayUrl(grant);
+        using var reader = _factory.CreateClient();
+        using var download = await reader.GetAsync(grant.Url);
+        download.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await download.Content.ReadAsByteArrayAsync()).ShouldBe(original);
+
+        async Task<HttpStatusCode> WriteAsync(byte[] bytes, bool bind)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, upload.UploadUrl)
+            {
+                Content = new ByteArrayContent(bytes)
+            };
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+            if (bind)
+            {
+                request.BindPendingUpload(upload);
+            }
+
+            using var result = await raw.SendAsync(request);
+            return result.StatusCode;
+        }
     }
 
     [Fact]
@@ -139,6 +185,7 @@ public sealed class RequestAndFinalizeUploadTests
                 Headers = { ContentType = new MediaTypeHeaderValue(contentType) }
             }
         };
+        put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
 
