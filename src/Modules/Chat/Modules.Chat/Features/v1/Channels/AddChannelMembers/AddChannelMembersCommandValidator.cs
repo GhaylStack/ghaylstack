@@ -7,8 +7,8 @@ public sealed class AddChannelMembersCommandValidator : AbstractValidator<AddCha
 {
     public AddChannelMembersCommandValidator()
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
-        RuleFor(x => x.UserIds).NotNull().NotEmpty();
-        RuleForEach(x => x.UserIds).NotEmpty().MaximumLength(64);
+        RuleFor(members => members.ChannelId).NotEmpty();
+        RuleFor(members => members.UserIds).NotNull().NotEmpty();
+        RuleForEach(members => members.UserIds).RequireUserId();
     }
 }

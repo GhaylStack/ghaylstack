@@ -1421,6 +1421,7 @@ src/Modules/Auditing/Modules.Auditing/Core/DefaultAuditClient.cs
 src/Modules/Auditing/Modules.Auditing/Core/DefaultAuditScope.cs
 src/Modules/Auditing/Modules.Auditing/Core/HttpAuditScope.cs
 src/Modules/Auditing/Modules.Auditing/Core/SecurityAudit.cs
+src/Modules/Auditing/Modules.Auditing/Features/v1/AuditPeriodRules.cs
 src/Modules/Auditing/Modules.Auditing/Features/v1/AuditingOperations.cs
 src/Modules/Auditing/Modules.Auditing/Features/v1/GetAuditById/GetAuditByIdQueryHandler.cs
 src/Modules/Auditing/Modules.Auditing/Features/v1/GetAuditSummary/GetAuditSummaryQueryHandler.cs
@@ -1633,6 +1634,7 @@ src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/SearchBrands/SearchBrands
 src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/BrandsOperations.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogRules.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CreateCategory/CreateCategoryCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CreateCategory/CreateCategoryCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/DeleteCategory/DeleteCategoryCommandHandler.cs
@@ -1734,6 +1736,7 @@ src/Modules/Chat/Modules.Chat/Features/v1/Channels/AddChannelMembers/AddChannelM
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/AddChannelMembers/AddChannelMembersCommandValidator.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/ArchiveChannel/ArchiveChannelCommandHandler.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/ArchiveChannel/ArchiveChannelCommandValidator.cs
+src/Modules/Chat/Modules.Chat/Features/v1/Channels/ChannelRules.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/CreateChannel/CreateChannelCommandHandler.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/CreateChannel/CreateChannelCommandValidator.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/DiscoverChannels/DiscoverChannelsQueryHandler.cs

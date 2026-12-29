@@ -7,8 +7,7 @@ public sealed class UpdateCategoryCommandValidator : AbstractValidator<UpdateCat
 {
     public UpdateCategoryCommandValidator()
     {
-        RuleFor(x => x.CategoryId).NotEmpty();
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(128);
-        RuleFor(x => x.Description).MaximumLength(1024);
+        RuleFor(category => category.CategoryId).NotEmpty();
+        this.CheckListing(category => category.Name, category => category.Description);
     }
 }
