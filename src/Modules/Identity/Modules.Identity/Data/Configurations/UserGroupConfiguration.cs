@@ -11,39 +11,24 @@ public class UserGroupConfiguration : IEntityTypeConfiguration<UserGroup>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder
-            .ToTable("UserGroups", IdentityModuleConstants.SchemaName)
-            .IsMultiTenant();
+        builder.ToTable("UserGroups", "identity");
+        builder.HasKey(row => new { row.UserId, row.GroupId });
+        builder.IsMultiTenant();
 
-        builder.HasKey(ug => new { ug.UserId, ug.GroupId });
+        builder.Property(row => row.UserId).HasMaxLength(450).IsRequired();
+        builder.Property(row => row.AddedBy).HasMaxLength(450);
+        builder.Property(row => row.AddedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-        builder
-            .Property(ug => ug.UserId)
-            .IsRequired()
-            .HasMaxLength(450);
-
-        builder
-            .Property(ug => ug.AddedBy)
-            .HasMaxLength(450);
-
-        builder
-            .Property(ug => ug.AddedAt)
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-        builder
-            .HasOne(ug => ug.User)
+        builder.HasOne(row => row.Group)
+            .WithMany(group => group.UserGroups)
+            .HasForeignKey(row => row.GroupId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(row => row.User)
             .WithMany()
-            .HasForeignKey(ug => ug.UserId)
+            .HasForeignKey(row => row.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder
-            .HasOne(ug => ug.Group)
-            .WithMany(g => g.UserGroups)
-            .HasForeignKey(ug => ug.GroupId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        // Indexes
-        builder.HasIndex(ug => ug.UserId);
-        builder.HasIndex(ug => ug.GroupId);
+        builder.HasIndex(row => row.UserId);
+        builder.HasIndex(row => row.GroupId);
     }
 }

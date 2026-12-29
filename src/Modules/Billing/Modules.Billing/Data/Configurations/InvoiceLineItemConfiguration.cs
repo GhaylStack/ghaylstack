@@ -9,23 +9,25 @@ public sealed class InvoiceLineItemConfiguration : IEntityTypeConfiguration<Invo
     public void Configure(EntityTypeBuilder<InvoiceLineItem> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("InvoiceLineItems");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.InvoiceId).IsRequired();
-        builder.Property(x => x.Kind).HasConversion<int>();
-        builder.Property(x => x.Resource).HasConversion<int?>();
-        builder.Property(x => x.Description).IsRequired().HasMaxLength(512);
-        builder.Property(x => x.Quantity).HasPrecision(18, 4);
-        builder.Property(x => x.UnitPrice).HasPrecision(18, 4);
-        builder.OwnsOne(x => x.Amount, m =>
+
+        builder.ToTable("InvoiceLineItems", "billing");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
+
+        builder.Property(row => row.InvoiceId).IsRequired();
+        builder.Property(row => row.Kind).HasConversion<int>();
+        builder.Property(row => row.Resource).HasConversion<int?>();
+        builder.Property(row => row.Description).HasMaxLength(512).IsRequired();
+        builder.Property(row => row.Quantity).HasPrecision(18, 4);
+        builder.Property(row => row.UnitPrice).HasPrecision(18, 4);
+
+        builder.OwnsOne(row => row.Amount, money =>
         {
-            m.Property(p => p.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
-            m.Property(p => p.Currency).HasColumnName("AmountCurrency").HasMaxLength(8).IsRequired();
+            money.Property(row => row.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
+            money.Property(row => row.Currency).HasColumnName("AmountCurrency").HasMaxLength(8).IsRequired();
         });
-        builder.Navigation(x => x.Amount).IsRequired();
+        builder.Navigation(row => row.Amount).IsRequired();
 
-        builder.HasIndex(x => x.InvoiceId);
-
-        builder.Ignore(x => x.DomainEvents);
+        builder.HasIndex(row => row.InvoiceId);
     }
 }

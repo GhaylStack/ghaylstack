@@ -1,3 +1,4 @@
+using GhaylStack.Modules.Billing.Contracts;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -9,42 +10,39 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
     public void Configure(EntityTypeBuilder<Invoice> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Invoices");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.InvoiceNumber).IsRequired().HasMaxLength(64);
-        builder.Ignore(x => x.Currency);
-        builder.OwnsOne(x => x.SubtotalAmount, m =>
+
+        builder.ToTable("Invoices", "billing");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.Currency);
+        builder.Ignore(row => row.DomainEvents);
+
+        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.InvoiceNumber).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Status).HasConversion<int>();
+        builder.Property(row => row.Purpose).HasConversion<int>().HasDefaultValue(InvoicePurpose.Usage);
+        builder.Property(row => row.PeriodStartUtc).IsRequired(false);
+        builder.Property(row => row.PeriodEndUtc).IsRequired(false);
+        builder.Property(row => row.Notes).HasMaxLength(2048);
+
+        builder.OwnsOne(row => row.SubtotalAmount, money =>
         {
-            m.Property(p => p.Amount).HasColumnName("SubtotalAmount").HasPrecision(18, 4).IsRequired();
-            m.Property(p => p.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
+            money.Property(row => row.Amount).HasColumnName("SubtotalAmount").HasPrecision(18, 4).IsRequired();
+            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
         });
-        builder.Navigation(x => x.SubtotalAmount).IsRequired();
-        builder.Property(x => x.Status).HasConversion<int>();
-        builder.Property(x => x.Purpose).HasConversion<int>().HasDefaultValue(Contracts.InvoicePurpose.Usage);
-        builder.Property(x => x.PeriodStartUtc);
-        builder.Property(x => x.PeriodEndUtc);
-        builder.Property(x => x.Notes).HasMaxLength(2048);
+        builder.Navigation(row => row.SubtotalAmount).IsRequired();
 
-        // One invoice per tenant per month *per purpose* — subscription (term base fee) and usage
-        // (metered overage) are separate streams that may both fall in the same calendar month.
-        // Recurring invoices are unique per tenant/period/purpose; Topup invoices (Purpose=2) are
-        // ad-hoc and may repeat within a period, so exclude them from the uniqueness filter.
-        builder.HasIndex(x => new { x.TenantId, x.PeriodYear, x.PeriodMonth, x.Purpose })
-            .IsUnique()
-            .HasFilter($"\"Purpose\" <> {(int)Contracts.InvoicePurpose.Topup}")
-            .HasDatabaseName("ux_invoices_tenant_period_purpose");
-        builder.HasIndex(x => x.Status);
-        builder.HasIndex(x => x.InvoiceNumber).IsUnique();
-
-        builder.HasMany(x => x.LineItems)
+        builder.HasMany(row => row.LineItems)
             .WithOne()
-            .HasForeignKey(l => l.InvoiceId)
+            .HasForeignKey(item => item.InvoiceId)
             .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(row => row.LineItems).UsePropertyAccessMode(PropertyAccessMode.Field);
 
-        builder.Metadata.FindNavigation(nameof(Invoice.LineItems))!
-            .SetPropertyAccessMode(PropertyAccessMode.Field);
-
-        builder.Ignore(x => x.DomainEvents);
+        builder.HasIndex(row => new { row.TenantId, row.PeriodYear, row.PeriodMonth, row.Purpose })
+            .IsUnique()
+            .HasFilter("\"Purpose\" <> 2")
+            .HasDatabaseName("ux_invoices_tenant_period_purpose");
+        builder.HasIndex(row => row.Status);
+        builder.HasIndex(row => row.InvoiceNumber)
+            .IsUnique();
     }
 }

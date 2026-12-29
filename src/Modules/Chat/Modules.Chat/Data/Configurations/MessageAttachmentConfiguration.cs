@@ -9,15 +9,17 @@ public sealed class MessageAttachmentConfiguration : IEntityTypeConfiguration<Me
     public void Configure(EntityTypeBuilder<MessageAttachment> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("MessageAttachments");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).ValueGeneratedNever();
 
-        builder.Property(x => x.MessageId).IsRequired();
-        builder.Property(x => x.Url).IsRequired().HasMaxLength(2048);
-        builder.Property(x => x.ContentType).IsRequired().HasMaxLength(255);
-        builder.Property(x => x.OriginalFileName).IsRequired().HasMaxLength(512);
-        builder.Property(x => x.SizeBytes).IsRequired();
-        builder.HasIndex(x => x.MessageId);
+        builder.ToTable("MessageAttachments", "chat");
+        builder.HasKey(row => row.Id);
+
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.MessageId).IsRequired();
+        builder.Property(row => row.Url).HasMaxLength(2048).IsRequired();
+        builder.Property(row => row.ContentType).HasMaxLength(255).IsRequired();
+        builder.Property(row => row.OriginalFileName).HasMaxLength(512).IsRequired();
+        builder.Property(row => row.SizeBytes).IsRequired();
+
+        builder.HasIndex(row => row.MessageId);
     }
 }

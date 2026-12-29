@@ -1,9 +1,9 @@
-using System.Text.Json;
 using GhaylStack.Framework.Shared.Multitenancy;
-using GhaylStack.Framework.Shared.Quota;
+using Limits = System.Collections.Generic.Dictionary<GhaylStack.Framework.Shared.Quota.QuotaResource, long>;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using System.Text.Json;
 
 namespace GhaylStack.Modules.Multitenancy.Data.Configurations;
 
@@ -13,21 +13,44 @@ public class AppTenantInfoConfiguration : IEntityTypeConfiguration<AppTenantInfo
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("Tenants", MultitenancyConstants.Schema);
+        builder.ToTable("Tenants", "tenant");
 
-        builder.Property(t => t.Plan).HasMaxLength(64);
+        builder.Property(row => row.Plan).HasMaxLength(64);
 
-        builder.Property(t => t.QuotaLimits)
-            .HasConversion(
-                v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-                v => string.IsNullOrWhiteSpace(v)
-                    ? new Dictionary<QuotaResource, long>()
-                    : JsonSerializer.Deserialize<Dictionary<QuotaResource, long>>(v, (JsonSerializerOptions?)null)
-                        ?? new Dictionary<QuotaResource, long>())
+        // A mutable quota map needs its own snapshot. Entry order is part of its comparison.
+        var changes = new ValueComparer<Limits>(
+            (left, right) => ReferenceEquals(left, right)
+                || (left != null && right != null && left.SequenceEqual(right)),
+            limits => OrderedHash(limits),
+            limits => new Limits(limits));
+
+        builder.Property(row => row.QuotaLimits)
             .HasColumnType("jsonb")
-            .Metadata.SetValueComparer(new ValueComparer<Dictionary<QuotaResource, long>>(
-                (a, b) => ReferenceEquals(a, b) || (a != null && b != null && a.SequenceEqual(b)),
-                v => v.Aggregate(0, (h, kv) => HashCode.Combine(h, (int)kv.Key, kv.Value.GetHashCode())),
-                v => new Dictionary<QuotaResource, long>(v)));
+            .HasConversion(
+                limits => JsonSerializer.Serialize(limits, (JsonSerializerOptions?)null),
+                payload => ReadLimits(payload),
+                changes);
+    }
+
+    private static Limits ReadLimits(string? payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return [];
+        }
+
+        return JsonSerializer.Deserialize<Limits>(payload) ?? [];
+    }
+
+    private static int OrderedHash(Limits limits)
+    {
+        var hash = new HashCode();
+        foreach (var entry in limits)
+        {
+            hash.Add(entry.Key);
+            hash.Add(entry.Value);
+        }
+
+        return hash.ToHashCode();
     }
 }

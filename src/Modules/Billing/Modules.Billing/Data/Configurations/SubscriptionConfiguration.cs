@@ -1,4 +1,3 @@
-using GhaylStack.Modules.Billing.Contracts;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,18 +9,19 @@ public sealed class SubscriptionConfiguration : IEntityTypeConfiguration<Subscri
     public void Configure(EntityTypeBuilder<Subscription> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Subscriptions");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.PlanId).IsRequired();
-        builder.Property(x => x.Status).HasConversion<int>();
 
-        builder.HasIndex(x => new { x.TenantId, x.Status });
-        builder.HasIndex(x => x.TenantId)
-            .HasFilter($"\"Status\" = {(int)SubscriptionStatus.Active}")
+        builder.ToTable("Subscriptions", "billing");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
+
+        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.PlanId).IsRequired();
+        builder.Property(row => row.Status).HasConversion<int>();
+
+        builder.HasIndex(row => new { row.TenantId, row.Status });
+        builder.HasIndex(row => row.TenantId)
             .IsUnique()
+            .HasFilter("\"Status\" = 0")
             .HasDatabaseName("ux_subscriptions_tenantid_active");
-
-        builder.Ignore(x => x.DomainEvents);
     }
 }

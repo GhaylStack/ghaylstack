@@ -9,20 +9,18 @@ public sealed class MessageMentionConfiguration : IEntityTypeConfiguration<Messa
     public void Configure(EntityTypeBuilder<MessageMention> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("MessageMentions");
-        builder.HasKey(x => x.Id);
-        // Child reached only via parent nav collection — EF would otherwise track Modified
-        // instead of Added when the parent's factory assigns a non-default Id.
-        builder.Property(x => x.Id).ValueGeneratedNever();
 
-        builder.Property(x => x.MessageId).IsRequired();
-        builder.Property(x => x.MentionedUserId).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.StartIndex).IsRequired();
-        builder.Property(x => x.Length).IsRequired();
+        builder.ToTable("MessageMentions", "chat");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
 
-        builder.HasIndex(x => x.MentionedUserId);
-        builder.HasIndex(x => x.MessageId);
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.MessageId).IsRequired();
+        builder.Property(row => row.MentionedUserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.StartIndex).IsRequired();
+        builder.Property(row => row.Length).IsRequired();
 
-        builder.Ignore(x => x.DomainEvents);
+        builder.HasIndex(row => row.MentionedUserId);
+        builder.HasIndex(row => row.MessageId);
     }
 }
