@@ -317,6 +317,24 @@ class Safeguards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 upload_path(address, asset)
 
+    def test_download_grant_is_first_party_without_header_credentials_or_argument_leaks(self):
+        from managed import API, TICKET, exchange
+        signed = API + TICKET + "?grant=" + "aB-_"*40
+        run = Mock(return_value=b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        exchange(run, "edge", "GET", TICKET, ticket=signed)
+        self.assertNotIn("grant=", " ".join(run.call_args.args))
+        self.assertIn(signed.encode(), run.call_args.kwargs["data"])
+        self.assertNotIn("Authorization", " ".join(run.call_args.args))
+        for address in (signed.replace("api.localhost", "s3.localhost"), signed + "&grant=xyz",
+                        signed.replace("api.localhost", "api.localhost@another.invalid"),
+                        signed + "#x", signed + '"', signed + "\n", signed + "y"*3072):
+            with self.assertRaises(ValueError):
+                exchange(run, "edge", "GET", TICKET, ticket=address)
+        for option in ({"token": "a.b.c"}, {"origin": True}, {"payload": {}}, {"upload": signed}):
+            with self.assertRaises(ValueError):
+                exchange(run, "edge", "GET", TICKET, ticket=signed, **option)
+        self.assertEqual(run.call_count, 1)
+
     def test_bearer_and_upload_capability_never_appear_in_process_arguments(self):
         from managed import exchange
         run = Mock(return_value=b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")

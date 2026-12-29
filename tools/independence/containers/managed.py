@@ -12,6 +12,7 @@ BUCKET = "/ghaylstack-uploads/"
 RAW = "https://s3.localhost"
 API = "https://api.localhost"
 CA = "/data/caddy/pki/authorities/local/root.crt"
+TICKET = "/_ghayl/file"
 
 
 def check(value):
@@ -29,12 +30,17 @@ def upload_path(address, asset):
     return parts.path
 
 
-def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, origin=False, extra=None):
+def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, origin=False, extra=None, ticket=None):
     check(verb in ("PUT", "POST", "GET", "PATCH", "HEAD"))
-    check(re.fullmatch(r"/[A-Za-z0-9/-]+(?:[.]pdf)?", path) and "//" not in path)
+    if ticket is not None:
+        check(path == TICKET and verb in ("GET", "HEAD") and not origin)
+        check(token is None and payload is None and upload is None and isinstance(ticket, str))
+        check(re.fullmatch(re.escape(API + TICKET + "?grant=") + r"[A-Za-z0-9_-]{32,3072}", ticket))
+    else:
+        check(re.fullmatch(r"/[A-Za-z0-9/-]+(?:[.]pdf)?", path) and "//" not in path)
     is_api = path.startswith(ROOT + "/")
     check(is_api == (token is not None) and not (is_api and origin))
-    if not is_api:
+    if not is_api and ticket is None:
         check(path.startswith(BUCKET))
     check((verb == "PUT") == (upload is not None))
     host = "s3.localhost" if origin else "api.localhost"
@@ -48,7 +54,7 @@ def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, or
         argv += ["--header", extra]
     if token is not None:
         check(re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", token, re.ASCII))
-        check(re.fullmatch(r"/api/v1/files/(?:upload-url|[0-9a-f-]{36}(?:/(?:finalize|visibility))?)", path))
+        check(re.fullmatch(r"/api/v1/files/(?:upload-url|[0-9a-f-]{36}(?:/(?:finalize|visibility|url))?)", path))
         argv += ["--header", "@-", "--header", "tenant: root"]
         data = ("Authorization: Bearer " + token + "\n").encode()
     if payload is not None:
@@ -59,6 +65,9 @@ def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, or
         check(re.fullmatch(r"[a-zA-Z0-9.:?=&%_+~/\-]+", upload))
         data = ('url = "' + upload + '"\n').encode("ascii")
         argv += ["--header", "Content-Type: application/pdf", "--data-binary", DOCUMENT.decode(), "--config", "-"]
+    elif ticket is not None:
+        data = ('url = "' + ticket + '"\n').encode("ascii")
+        argv += ["--config", "-"]
     else:
         argv.append("https://" + host + path)
     raw = run(*argv, data=data, timeout=20)
@@ -120,6 +129,26 @@ class Delivery:
         code, fields, body = self.call("GET", self.public, extra="Range: bytes=1-8")
         check(code == 206 and body == DOCUMENT[1:9] and fields["content-range"] == f"bytes 1-8/{len(DOCUMENT)}")
 
+    def authorized_link(self):
+        code, _, body = self.call("GET", self.path + "/url", token=self.token)
+        check(code == 200)
+        ticket = json.loads(body)["url"]
+        for method, header in (("GET", None), ("HEAD", None), ("GET", "Range: bytes=1-8")):
+            code, fields, content = self.call(method, TICKET, ticket=ticket, extra=header)
+            check(code == (206 if header else 200))
+            check("no-store" in fields.get("cache-control", "") and "location" not in fields)
+            check(fields.get("referrer-policy") == "no-referrer")
+            check(content == (b"" if method == "HEAD" else DOCUMENT[1:9] if header else DOCUMENT))
+            expected = 8 if header else len(DOCUMENT)
+            check(int(fields["content-length"]) == expected)
+        self.ticket = ticket
+
+    def stale_link(self):
+        for method, header in (("GET", None), ("HEAD", None), ("GET", "Range: bytes=1-8")):
+            code, fields, body = self.call(method, TICKET, ticket=self.ticket, extra=header)
+            check(code == 404 and not body and "no-store" in fields.get("cache-control", ""))
+            check(not {"etag", "location", "content-disposition", "content-range", "last-modified"} & fields.keys())
+
     def privatize(self):
         code, _, body = self.call("PATCH", self.path + "/visibility", token=self.token, payload={"visibility":1})
         check(code == 200 and json.loads(body).get("publicUrl") is None)
@@ -135,6 +164,9 @@ class Delivery:
         yield "file-finalize", self.finalize
         yield "file-origin-denies-public", self.raw_private
         yield "file-gateway-reads", self.positive
+        yield "file-grant-reads", self.authorized_link
         yield "file-privatize", self.privatize
         yield "file-origin-denies-private", self.raw_private
         yield "file-gateway-revoked", self.denied
+        yield "file-grant-revoked", self.stale_link
+        yield "file-private-grant-reads", self.authorized_link
