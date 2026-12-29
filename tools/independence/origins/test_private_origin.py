@@ -63,7 +63,7 @@ aws() {{
     printf 'call' >&3
     printf '|%s' "$@" >&3
     printf '\\n' >&3
-    if [ "$AWS_MAX_ATTEMPTS" != 1 ] || [ "$AWS_CLI_AUTO_PROMPT" != off ] ||
+    if [ "$AWS_CLI_ERROR_FORMAT" != legacy ] || [ "$AWS_MAX_ATTEMPTS" != 1 ] || [ "$AWS_CLI_AUTO_PROMPT" != off ] ||
        [ -n "$AWS_PAGER" ] || [ "$AWS_EC2_METADATA_DISABLED" != true ] ||
        [ "$AWS_CONFIG_FILE" != /dev/null ] || [ "$AWS_SHARED_CREDENTIALS_FILE" != /dev/null ] ||
        [ -n "${{AWS_ENDPOINT_URL_S3:-}}${{AWS_ENDPOINT_URL:-}}${{HTTP_PROXY:-}}" ]; then
@@ -89,6 +89,7 @@ class OriginTests(unittest.TestCase):
             AWS_ENDPOINT_URL="https://override.invalid",
             HTTP_PROXY="https://proxy.invalid",
             AWS_MAX_ATTEMPTS="10",
+            AWS_CLI_ERROR_FORMAT="yaml",
             AWS_CLI_AUTO_PROMPT="on",
             AWS_PAGER="interactive",
         )
@@ -124,6 +125,13 @@ class OriginTests(unittest.TestCase):
                        (CREATE, 0, "created"), READY, PRIVATE])
         self.simulate([(HEAD, 254, MISSING.replace("404", "NoSuchBucket")),
                        (CREATE, 0, "created"), READY, (GET, 254, ABSENT.lstrip())])
+
+    def test_cli_error_prefix_and_legacy_output(self):
+        error = "aws: [ERROR]: "
+        self.simulate([(HEAD, 254, "\n" + error + MISSING), (CREATE, 0, "created"),
+                       READY, (GET, 254, error + ABSENT.lstrip())])
+        for prefix in ("aws: [INFO]: ", error * 2, "unexpected " + error):
+            self.simulate([READY, (GET, 254, prefix + ABSENT.lstrip())], "Policy lookup failed.")
 
     def test_parallel_creator_requires_positive_confirmation(self):
         self.simulate([(HEAD, 254, MISSING), (CREATE, 254, "peer won"), READY, PRIVATE])
