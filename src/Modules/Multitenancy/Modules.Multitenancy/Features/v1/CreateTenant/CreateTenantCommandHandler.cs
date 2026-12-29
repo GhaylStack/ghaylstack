@@ -20,52 +20,49 @@ public sealed class CreateTenantCommandHandler(
     TimeProvider timeProvider)
     : ICommandHandler<CreateTenantCommand, CreateTenantCommandResponse>
 {
-    public async ValueTask<CreateTenantCommandResponse> Handle(CreateTenantCommand command, CancellationToken cancellationToken)
+    public async ValueTask<CreateTenantCommandResponse> Handle(
+        CreateTenantCommand command,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // Resolve the plan (falls back to trial) and read its term to set the tenant validity
-        // window. A bad plan key throws NotFound (400) before any tenant is created.
-        var planKey = string.IsNullOrWhiteSpace(command.PlanKey)
+        var requestedKey = string.IsNullOrWhiteSpace(command.PlanKey)
             ? billingOptions.Value.DefaultPlanKey
             : command.PlanKey;
-        var term = await mediator.Send(new GetPlanTermQuery(planKey), cancellationToken).ConfigureAwait(false);
+        var term = await mediator.Send(new GetPlanTermQuery(requestedKey), cancellationToken).ConfigureAwait(false);
+        if (term is null || term.PlanId == Guid.Empty || term.TermMonths <= 0 || string.IsNullOrWhiteSpace(term.Key))
+        {
+            throw new InvalidOperationException("Multitenancy.InvalidBillingTerm");
+        }
 
-        var periodStart = timeProvider.GetUtcNow().UtcDateTime;
-        var periodEnd = periodStart.AddMonths(term.TermMonths);
+        cancellationToken.ThrowIfCancellationRequested();
+        var start = timeProvider.GetUtcNow().UtcDateTime;
+        var end = start.AddMonths(term.TermMonths);
+        var owner = await tenantService.CreateAsync(
+            command.Id, command.Name, command.ConnectionString, command.AdminEmail,
+            command.Issuer, term.Key, end, cancellationToken).ConfigureAwait(false);
 
-        var tenantId = await tenantService.CreateAsync(
-            command.Id,
-            command.Name,
-            command.ConnectionString,
-            command.AdminEmail,
-            command.Issuer,
-            term.Key,
-            periodEnd,
-            cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        passwordBuffer.Store(owner, command.AdminPassword);
+        var run = await provisioningService.StartAsync(owner, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(owner, run.TenantId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(run.CorrelationId))
+        {
+            throw new InvalidOperationException("Multitenancy.InvalidProvisioningRun");
+        }
 
-        // Buffer the admin password for IdentityDbInitializer's background seed step,
-        // storing it before StartAsync so the seed never runs ahead of the buffer.
-        passwordBuffer.Store(tenantId, command.AdminPassword);
-
-        var provisioning = await provisioningService.StartAsync(tenantId, cancellationToken).ConfigureAwait(false);
-
-        // Drive the billing side-effects (subscription + term invoice) via an integration event so
-        // Multitenancy stays decoupled from the Billing runtime.
-        await outbox.AddAsync(new TenantSubscribedIntegrationEvent(
+        var subscription = new TenantSubscribedIntegrationEvent(
             Id: Guid.NewGuid(),
-            OccurredOnUtc: periodStart,
-            TenantId: tenantId,
-            CorrelationId: provisioning.CorrelationId,
+            OccurredOnUtc: start,
+            TenantId: owner,
+            CorrelationId: run.CorrelationId,
             Source: "Multitenancy",
             PlanId: term.PlanId,
             PlanKey: term.Key,
-            PeriodStartUtc: periodStart,
-            PeriodEndUtc: periodEnd), cancellationToken).ConfigureAwait(false);
+            PeriodStartUtc: start,
+            PeriodEndUtc: end);
+        await outbox.AddAsync(subscription, cancellationToken).ConfigureAwait(false);
 
-        return new CreateTenantCommandResponse(
-            tenantId,
-            provisioning.CorrelationId,
-            provisioning.Status.ToString());
+        return new CreateTenantCommandResponse(owner, run.CorrelationId, run.Status.ToString());
     }
 }

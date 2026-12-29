@@ -5,37 +5,28 @@ using Mediator;
 
 namespace GhaylStack.Modules.Multitenancy.Features.v1.ChangeTenantActivation;
 
-public sealed class ChangeTenantActivationCommandHandler : ICommandHandler<ChangeTenantActivationCommand, TenantLifecycleResultDto>
+public sealed class ChangeTenantActivationCommandHandler(ITenantService tenantService)
+    : ICommandHandler<ChangeTenantActivationCommand, TenantLifecycleResultDto>
 {
-    private readonly ITenantService _tenantService;
-
-    public ChangeTenantActivationCommandHandler(ITenantService tenantService)
-    {
-        _tenantService = tenantService;
-    }
-
-    public async ValueTask<TenantLifecycleResultDto> Handle(ChangeTenantActivationCommand command, CancellationToken cancellationToken)
+    public async ValueTask<TenantLifecycleResultDto> Handle(
+        ChangeTenantActivationCommand command,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        string message;
-
-        if (command.IsActive)
-        {
-            message = await _tenantService.ActivateAsync(command.TenantId, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            message = await _tenantService.DeactivateAsync(command.TenantId, cancellationToken).ConfigureAwait(false);
-        }
-
-        var status = await _tenantService.GetStatusAsync(command.TenantId, cancellationToken).ConfigureAwait(false);
+        var tenantId = command.TenantId;
+        var transition = command.IsActive
+            ? tenantService.ActivateAsync(tenantId, cancellationToken)
+            : tenantService.DeactivateAsync(tenantId, cancellationToken);
+        var message = await transition.ConfigureAwait(false);
+        var status = await tenantService.GetStatusAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
         return new TenantLifecycleResultDto
         {
             TenantId = status.Id,
-            IsActive = status.IsActive,
             ValidUpto = status.ValidUpto,
+            IsActive = status.IsActive,
             Message = message
         };
     }
