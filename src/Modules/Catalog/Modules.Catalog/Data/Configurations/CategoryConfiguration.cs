@@ -21,7 +21,7 @@ public sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
 
         builder.HasIndex(row => row.Slug)
             .IsUnique()
-            .HasFilter("\"IsDeleted\" = false");
+            .HasFilter("\"IsDeleted\" = FALSE");
         builder.HasIndex(row => row.ParentCategoryId);
         builder.HasIndex(row => row.IsDeleted);
     }

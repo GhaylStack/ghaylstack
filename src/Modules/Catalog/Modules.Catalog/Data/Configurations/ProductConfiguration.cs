@@ -40,10 +40,10 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.HasIndex(row => row.Sku)
             .IsUnique()
-            .HasFilter("\"IsDeleted\" = false");
+            .HasFilter("\"IsDeleted\" = FALSE");
         builder.HasIndex(row => row.Slug)
             .IsUnique()
-            .HasFilter("\"IsDeleted\" = false");
+            .HasFilter("\"IsDeleted\" = FALSE");
         builder.HasIndex(row => row.BrandId);
         builder.HasIndex(row => row.CategoryId);
         builder.HasIndex(row => row.IsDeleted);

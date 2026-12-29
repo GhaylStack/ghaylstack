@@ -36,10 +36,10 @@ public sealed class ChatChannelConfiguration : IEntityTypeConfiguration<ChatChan
 
         builder.HasIndex(row => row.Slug)
             .IsUnique()
-            .HasFilter("\"Slug\" IS NOT NULL AND \"IsDeleted\" = false");
+            .HasFilter("\"Slug\" IS NOT NULL AND \"IsDeleted\" = FALSE");
         builder.HasIndex(row => row.DirectKey)
             .IsUnique()
-            .HasFilter("\"Type\" = 0 AND \"IsDeleted\" = false");
+            .HasFilter("\"Type\" = 0 AND \"IsDeleted\" = FALSE");
         builder.HasIndex(row => row.IsDeleted);
     }
 }

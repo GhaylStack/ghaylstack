@@ -29,7 +29,7 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
 
         builder.HasIndex(row => row.Number)
             .IsUnique()
-            .HasFilter("\"IsDeleted\" = false");
+            .HasFilter("\"IsDeleted\" = FALSE");
         builder.HasIndex(row => row.Status);
         builder.HasIndex(row => row.AssignedToUserId);
         builder.HasIndex(row => row.ReporterUserId);
