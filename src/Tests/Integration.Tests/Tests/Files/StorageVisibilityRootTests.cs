@@ -536,7 +536,7 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
     }
 
     // Public URLs are built from the S3 endpoint + bucket in the test host (no PublicBaseUrl).
-    private string PublicUrlFor(string key) => $"{_factory.S3ServiceUrl}/{Bucket}/{key}";
+    private static string PublicUrlFor(string key) => $"https://localhost/{Bucket}/{key}";
 
     private async Task RunMigrationJobAsync(int batchSize = 100)
     {

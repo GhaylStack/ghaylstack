@@ -49,7 +49,8 @@ public sealed class S3StorageService : IStorageService
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1055",
         Justification = "The storage contract returns a durable string reference.")]
-    public string BuildPublicUrl(string storageKey) => _keys.PublicReference(Require(storageKey));
+    public string BuildPublicUrl(string storageKey) =>
+        _keys.PublicReference(Require(storageKey), StoragePath.TenantId(TenantContext));
 
     public async Task<string> UploadAsync<T>(FileUploadRequest request, FileType fileType,
         CancellationToken cancellationToken = default) where T : class
@@ -167,7 +168,7 @@ public sealed class S3StorageService : IStorageService
     internal async Task<bool> TryRemoveAsync(string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (Resolve(path) is not { } key)
+        if (Resolve(path) is not { } key || _keys.IsStaging(key))
         {
             return false;
         }
@@ -196,14 +197,41 @@ public sealed class S3StorageService : IStorageService
     public async Task CopyAsync(string sourceKey, string destinationKey, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var source = Require(sourceKey);
+        var destination = Require(destinationKey);
+        if (_keys.IsStaging(source) || _keys.IsStaging(destination))
+        {
+            throw new InvalidOperationException("Staging objects cannot be copied through ordinary storage.");
+        }
+
         var response = await _objects.CopyObjectAsync(new CopyObjectRequest
         {
             SourceBucket = _keys.Bucket,
-            SourceKey = Require(sourceKey),
+            SourceKey = source,
             DestinationBucket = _keys.Bucket,
-            DestinationKey = Require(destinationKey)
+            DestinationKey = destination
         }, cancellationToken).ConfigureAwait(false);
         EnsureSuccess(response.HttpStatusCode);
+    }
+
+    private string RequireUnmanaged(string storageKey)
+    {
+        var key = Require(storageKey);
+        return !_keys.IsManaged(key) ? key :
+            throw new InvalidOperationException("Direct grants are not permitted for managed objects.");
+    }
+
+    private string UploadTarget(string storageKey, string contentType, long maxBytes, TimeSpan ttl)
+    {
+        var tenantId = StoragePath.TenantId(TenantContext);
+        if (tenantId is not null && ManagedUploadKeys.IsPending(storageKey, tenantId, maxBytes))
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+            S3UploadSnapshotStore.ValidateMediaType(storageKey, contentType);
+            return Require(storageKey);
+        }
+
+        return RequireUnmanaged(storageKey);
     }
 
     public async Task<PresignedUploadUrl> GenerateUploadUrlAsync(string storageKey, string contentType, long maxBytes,
@@ -215,7 +243,7 @@ public sealed class S3StorageService : IStorageService
         var request = new GetPreSignedUrlRequest
         {
             BucketName = _keys.Bucket,
-            Key = Require(storageKey),
+            Key = UploadTarget(storageKey, contentType, maxBytes, ttl),
             Protocol = _protocol,
             Verb = HttpVerb.PUT,
             Expires = expires.UtcDateTime,
@@ -236,7 +264,7 @@ public sealed class S3StorageService : IStorageService
         var request = new GetPreSignedUrlRequest
         {
             BucketName = _keys.Bucket,
-            Key = Require(storageKey),
+            Key = RequireUnmanaged(storageKey),
             Protocol = _protocol,
             Verb = HttpVerb.GET,
             Expires = DateTime.UtcNow.Add(ttl)

@@ -84,6 +84,7 @@ public static partial class Extensions
             .Validate(o => S3StorageOptions.ValidBase(o.PublicBaseUrl), "Storage:S3:PublicBaseUrl is invalid.")
             .ValidateOnStart();
 
+        services.AddScoped<IUploadSnapshotStore, S3UploadSnapshotStore>();
         services.AddSingleton<IAmazonS3>(provider => CreateClient(provider, presign: false));
         services.AddKeyedSingleton<IAmazonS3>(S3StorageService.PresignClientKey,
             (provider, _) => CreateClient(provider, presign: true));

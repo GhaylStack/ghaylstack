@@ -1128,6 +1128,7 @@ src/BuildingBlocks/Storage/QuotaMeteredStorageService.cs
 src/BuildingBlocks/Storage/S3/S3ObjectKeys.cs
 src/BuildingBlocks/Storage/S3/S3StorageOptions.cs
 src/BuildingBlocks/Storage/S3/S3StorageService.cs
+src/BuildingBlocks/Storage/S3/S3UploadSnapshotStore.cs
 src/BuildingBlocks/Storage/Services/IStorageService.cs
 src/BuildingBlocks/Storage/Services/IUploadSnapshotStore.cs
 src/BuildingBlocks/Storage/Storage.csproj

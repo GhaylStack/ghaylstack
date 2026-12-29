@@ -128,8 +128,14 @@ public sealed class S3StorageAcceptanceTests
         Assert.Same(signing, provider.GetRequiredKeyedService<IAmazonS3>(signerKey));
         var service = provider.GetRequiredService<IStorageService>();
         Assert.NotSame(service, provider.GetRequiredService<IStorageService>());
-        const string key = "private/tenants/alpha/original.pdf";
+        const string managed = "private/tenants/alpha/original.pdf";
         var ttl = TimeSpan.FromMinutes(4);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.GenerateUploadUrlAsync(managed, "application/pdf", 80, ttl, Stop));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.GenerateDownloadUrlAsync(managed, ttl, cancellationToken: Stop));
+        Assert.Throws<InvalidOperationException>(() => service.BuildPublicUrl(managed));
+        const string key = "private/exports/original.pdf";
         var upload = await service.GenerateUploadUrlAsync(key, "application/pdf", 80, ttl, Stop);
         Assert.Equal("application/pdf", upload.RequiredHeaders["Content-Type"]);
         Assert.Equal(protocol, upload.Url.Scheme);
