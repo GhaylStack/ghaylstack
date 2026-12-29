@@ -1,114 +1,106 @@
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using Hangfire.Dashboard;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
-using System.Net.Http.Headers;
 
 namespace GhaylStack.Framework.Jobs;
 
 public sealed class HangfireCustomBasicAuthenticationFilter : IDashboardAuthorizationFilter
 {
-    private const string AuthenticationScheme = "Basic";
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly ILogger<HangfireCustomBasicAuthenticationFilter> _logger;
-    public string User { get; set; } = default!;
-    public string Pass { get; set; } = default!;
 
     public HangfireCustomBasicAuthenticationFilter()
-        : this(new NullLogger<HangfireCustomBasicAuthenticationFilter>())
+        : this(NullLogger<HangfireCustomBasicAuthenticationFilter>.Instance)
     {
     }
 
-    public HangfireCustomBasicAuthenticationFilter(ILogger<HangfireCustomBasicAuthenticationFilter> logger) => _logger = logger;
+    public HangfireCustomBasicAuthenticationFilter(ILogger<HangfireCustomBasicAuthenticationFilter> logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        _logger = logger;
+    }
+
+    public string User { get; set; } = string.Empty;
+    public string Pass { get; set; } = string.Empty;
 
     public bool Authorize(DashboardContext context)
     {
-        var httpContext = context.GetHttpContext();
-        var header = httpContext.Request.Headers.Authorization;
-
-        if (MissingAuthorizationHeader(header))
+        ArgumentNullException.ThrowIfNull(context);
+        var http = context.GetHttpContext();
+        if (!string.IsNullOrWhiteSpace(User) && !string.IsNullOrWhiteSpace(Pass)
+            && ReadCredentials(http.Request.Headers.Authorization) is { } credentials
+            && !credentials.AreInvalid() && credentials.CredentialsMatch(User, Pass))
         {
-            _logger.LogInformation("Request is missing Authorization Header");
-            SetChallengeResponse(httpContext);
-            return false;
-        }
-
-        var authValues = AuthenticationHeaderValue.Parse(header.ToString());
-
-        if (NotBasicAuthentication(authValues))
-        {
-            _logger.LogInformation("Request is NOT BASIC authentication");
-            SetChallengeResponse(httpContext);
-            return false;
-        }
-
-        var tokens = ExtractAuthenticationTokens(authValues);
-
-        if (tokens.AreInvalid())
-        {
-            _logger.LogInformation("Authentication tokens are invalid (empty, null, whitespace)");
-            SetChallengeResponse(httpContext);
-            return false;
-        }
-
-        if (tokens.CredentialsMatch(User, Pass))
-        {
-            _logger.LogInformation("Awesome, authentication tokens match configuration!");
+            _logger.LogInformation("Hangfire dashboard access granted.");
             return true;
         }
 
-        _logger.LogInformation("Hangfire dashboard authentication failed — credentials do not match configuration");
-
-        SetChallengeResponse(httpContext);
+        http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        http.Response.Headers.WWWAuthenticate = "Basic realm=\"Hangfire Dashboard\"";
+        _logger.LogInformation("Hangfire dashboard access denied.");
         return false;
     }
 
-    private static bool MissingAuthorizationHeader(StringValues header)
+    private static BasicAuthenticationTokens? ReadCredentials(StringValues headers)
     {
-        return string.IsNullOrWhiteSpace(header);
-    }
+        if (headers.Count != 1 || !AuthenticationHeaderValue.TryParse(headers[0], out var authorization)
+            || !authorization.Scheme.Equals("Basic", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(authorization.Parameter)
+            || authorization.Parameter.Any(char.IsWhiteSpace))
+        {
+            return null;
+        }
 
-    private static BasicAuthenticationTokens ExtractAuthenticationTokens(AuthenticationHeaderValue authValues)
-    {
-        string? parameter = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(authValues.Parameter!));
-        string[]? parts = parameter.Split(':');
-        return new BasicAuthenticationTokens(parts);
-    }
+        var bytes = new byte[authorization.Parameter.Length];
+        try
+        {
+            if (!Convert.TryFromBase64String(authorization.Parameter, bytes, out var count))
+            {
+                return null;
+            }
 
-    private static bool NotBasicAuthentication(AuthenticationHeaderValue authValues)
-    {
-        return !AuthenticationScheme.Equals(authValues.Scheme, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static void SetChallengeResponse(HttpContext httpContext)
-    {
-        httpContext.Response.StatusCode = 401;
-        httpContext.Response.Headers.Append("WWW-Authenticate", "Basic realm=\"Hangfire Dashboard\"");
+            var fields = StrictUtf8.GetString(bytes, 0, count).Split(':', 3);
+            return new BasicAuthenticationTokens(fields);
+        }
+        catch (DecoderFallbackException)
+        {
+            return null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
     }
 }
 
 public sealed class BasicAuthenticationTokens
 {
-    private readonly string[] _tokens;
-
-    public string? Username => _tokens.Length > 0 ? _tokens[0] : null;
-    public string? Password => _tokens.Length > 1 ? _tokens[1] : null;
+    private readonly bool _hasPair;
 
     public BasicAuthenticationTokens(string[] tokens)
     {
-        _tokens = tokens;
+        ArgumentNullException.ThrowIfNull(tokens);
+        Username = tokens.Length > 0 ? tokens[0] : null;
+        Password = tokens.Length > 1 ? tokens[1] : null;
+        _hasPair = tokens.Length == 2;
     }
 
-    public bool AreInvalid()
-    {
-        return _tokens.Length != 2
-            || string.IsNullOrWhiteSpace(_tokens[0])
-            || string.IsNullOrWhiteSpace(_tokens[1]);
-    }
+    public string? Username { get; }
+    public string? Password { get; }
 
-    public bool CredentialsMatch(string user, string pass)
-    {
-        return string.Equals(Username, user, StringComparison.Ordinal)
-            && string.Equals(Password, pass, StringComparison.Ordinal);
-    }
+    public bool AreInvalid() =>
+        !_hasPair || string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password);
+
+    public bool CredentialsMatch(string user, string pass) =>
+        Username is not null && Password is not null && user is not null && pass is not null
+        && (SameText(Username, user) & SameText(Password, pass));
+
+    private static bool SameText(string left, string right) => CryptographicOperations.FixedTimeEquals(
+        MemoryMarshal.AsBytes(left.AsSpan()), MemoryMarshal.AsBytes(right.AsSpan()));
 }

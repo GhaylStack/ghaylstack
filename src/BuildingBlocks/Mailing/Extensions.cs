@@ -1,5 +1,7 @@
 using GhaylStack.Framework.Mailing.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SendGrid;
 
@@ -7,32 +9,44 @@ namespace GhaylStack.Framework.Mailing;
 
 public static class Extensions
 {
-    public static IServiceCollection AddHeroMailing(this IServiceCollection services)
+    public static IServiceCollection AddGhaylMailing(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        if (services.Any(entry => entry.ServiceType == typeof(MailingRegistration)))
+        {
+            return services;
+        }
+
         services.AddOptions<MailOptions>()
             .BindConfiguration(nameof(MailOptions))
+            .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        // One SendGrid client (and its HttpClient) shared process-wide — per-send construction leaks
-        // sockets under load. The factory is lazy, so it's only built when SendGrid is actually used.
-        services.AddSingleton<ISendGridClient>(sp =>
+        services.TryAddSingleton<ISendGridClient>(provider =>
         {
-            var options = sp.GetRequiredService<IOptions<MailOptions>>().Value;
-            return new SendGridClient(options.SendGrid?.ApiKey ?? string.Empty);
+            var settings = provider.GetRequiredService<IOptions<MailOptions>>();
+            var key = settings.Value.SendGrid?.ApiKey;
+            // The string constructor rejects an empty key. Keep the client uncredentialed
+            // until the transport's missing-configuration guard rejects delivery.
+            return string.IsNullOrWhiteSpace(key)
+                ? new SendGridClient(new SendGridClientOptions())
+                : new SendGridClient(key);
         });
 
-        services.AddTransient<IMailService>(sp =>
+        services.TryAddTransient<IMailService>(provider =>
         {
-            var options = sp.GetRequiredService<IOptions<MailOptions>>().Value;
-            if (options.UseSendGrid)
+            var settings = provider.GetRequiredService<IOptions<MailOptions>>();
+            if (settings.Value.UseSendGrid)
             {
-                return new SendGridMailService(
-                    sp.GetRequiredService<IOptions<MailOptions>>(),
-                    sp.GetRequiredService<ISendGridClient>(),
-                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SendGridMailService>>());
+                return new SendGridMailService(settings, provider.GetRequiredService<ISendGridClient>(),
+                    provider.GetRequiredService<ILogger<SendGridMailService>>());
             }
-            return new SmtpMailService(sp.GetRequiredService<IOptions<MailOptions>>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SmtpMailService>>());
+
+            return new SmtpMailService(settings, provider.GetRequiredService<ILogger<SmtpMailService>>());
         });
-        return services;
+
+        return services.AddSingleton(new MailingRegistration());
     }
+
+    private sealed class MailingRegistration;
 }
