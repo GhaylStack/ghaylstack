@@ -39,3 +39,9 @@ The scanner reads committed blobs and paths. Release verification always checks 
 Preserved notices, historical release notes, state-compatibility documentation, audit reports and the checker vocabulary are distinct from production code. Historical negative tests are allowed only by original path and line fingerprint. Binary assets, archives, generated output and dependencies require separate signed evidence. Renaming files or obfuscating strings cannot establish independence. The small fingerprint list is a positive rejection control derived from manually compared implementations. An empty result never permits a release by itself.
 
 `VERIFIED INDEPENDENT` is the only successful exit. Confirmed inherited implementations or a negative mandatory result return `NOT INDEPENDENT`. Incomplete or unverifiable evidence returns `VERIFICATION INCOMPLETE`. Both block the publisher. All source and approval evidence must be reassessed after corrections. No current certification or deployment is asserted by this document.
+
+## Scanner calibration and transition
+
+The only census diagnostic allowance is one exact normalized line in the census detector. An altered line, second copy, path change or occurrence in a runtime package fails the check. Historical migrations are bound to their Git objects. A new migration receives no historical exemption. Audit material is excluded from generated projects and must still be included in inventoried sources.
+
+Existing framework extension names using the old brand remain outstanding operational identifiers. Compatibility forwarding methods keep older hosts building in transition drafts. They must move outside the release or be retired with the owner and downstream consumers before a passing production verdict. A transitional draft can therefore be rejected even when the application builds and acceptance tests pass.

@@ -17,6 +17,11 @@ PATTERN = re.compile(
     re.IGNORECASE,
 )
 COMPOUND = re.compile(r"(?<![A-Z])FSH(?=[A-Z_])|(?<![a-z])Fsh(?=[A-Z])|(?<=\w)FSH(?![a-z])")
+# Single reviewed negative control. It is not a directory or a wildcard exception.
+DETECTOR = ("tools/independence/census/census.py",
+            "16e61439f411b1642b5e19133629868eaddb118b0a0cd14975a9b87526c5575c")
+# Existing public extension methods are compatibility debt even if they are still needed in a draft.
+EXTENSION = re.compile(r"\b(?:Add|Use|Map|Configure)Hero[A-Z]\w*")
 HISTORY = re.compile(r"^(?:CHANGELOG|RELEASE-NOTES-v[0-9][\w.-]*)\.md$")
 SELF = {
     "tools/independence/gate/scan.py", "tools/independence/gate/test_gate.py",
@@ -72,7 +77,7 @@ def marker(line):
         line = html.unescape(line)
     line = unicodedata.normalize("NFKC", line).translate({8203:None,8204:None,8205:None,65279:None})
     line = re.sub(r"""['"]\s*(?:\+|\.)\s*['"]""", "", line)
-    return bool(PATTERN.search(line) or COMPOUND.search(line))
+    return bool(PATTERN.search(line) or COMPOUND.search(line) or EXTENSION.search(line))
 
 
 def notice(p):
@@ -125,6 +130,7 @@ def compare(base, candidate, history, contents):
         if group in ("operational", "test", "negative-check"):
             old.update((path, key) for _, key in matches(path, data))
     problems, debt, ignored = [], [], collections.Counter()
+    detector_available = True
     for p, meta in old_migrations.items():
         if candidate.get(p) != meta:
             problems.append({"path":p, "reason":"historical migration changed or missing"})
@@ -143,6 +149,10 @@ def compare(base, candidate, history, contents):
         if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
             problems.append({"path":path,"reason":"LFS object not verified"})
         for n, key in matches(path, data):
+            if detector_available and (path, key) == DETECTOR:
+                detector_available = False
+                ignored["census detector"] += 1
+                continue
             loc = {"path":path, "line":n, "fingerprint":key}
             if old[path,key] > 0:
                 old[path,key] -= 1

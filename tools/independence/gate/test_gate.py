@@ -40,6 +40,21 @@ class IdentityTests(unittest.TestCase):
         for now in ({"src/b.env":v},{"src/a.env":v+b"\n"+v},{"src/a.env":b"key=FSH_B"}):
             self.assertTrue(self.snapshots(old,now)["violations"])
 
+    def test_scanner_allowance_is_bound_to_exact_path_line_and_quantity(self):
+        path, digest = scan.DETECTOR
+        line = b'LEGACY = re.compile(rb"fullstackhero|(?<![a-z0-9])fsh(?:user|role|[^a-z0-9]|$)|herorealtimeextensions", re.I)'
+        self.assertEqual(hashlib.sha256(line).hexdigest(),digest)
+        self.assertFalse(self.snapshots({}, {path:line})["violations"])
+        for name, value in ((path,line+b"\n"+line),(path,line+b" # change"),("src/check.py",line)):
+            self.assertEqual(1,len(self.snapshots({}, {name:value})["violations"]))
+
+    def test_old_framework_composition_names_block_operational_release(self):
+        for identifier in (b"AddHeroCaching", b"UseHeroPlatform", b"MapHeroRealtime", b"ConfigureHeroDatabase"):
+            change={"src/P.cs":identifier}
+            self.assertEqual(1,len(self.snapshots(change,change)["operational"]))
+            self.assertEqual(1,len(self.snapshots({},change)["violations"]))
+        self.assertFalse(self.snapshots({},{"src/P.cs":b"AddGhaylCaching"})["violations"])
+
     def test_paths_and_metadata_not_just_contents(self):
         for name in ("src/FSH/Web.cs","src/FshUser.cs","templates/FSH_API.xml"):
             self.assertTrue(self.snapshots({}, {name:b"ok"})["violations"])
