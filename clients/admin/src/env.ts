@@ -1,69 +1,66 @@
-import { configureRegional, type RegionalSettings } from "@/lib/regional";
-// Runtime config — fetched once at boot from /config.json (served by the
-// frontend's own nginx in production, by Vite from public/config.json in
-// dev). One image works for every deploy; the operator wires API_URL /
-// DASHBOARD_URL into the JSON file via envsubst at container start.
-type RuntimeConfig = {
-  apiBase: string;
-  defaultTenant: string;
-  dashboardUrl: string;
-  /** Idle time (ms) before the inactivity warning appears. Admin = sensitive operator console. */
-  inactivityIdleMs: number;
-  /** Warning-countdown length (ms) before auto sign-out. */
-  inactivityWarningMs: number;
-  /** Per-deployment default UI language (BCP 47); the i18n fallback when nothing is persisted/detected. */
-  defaultLanguage: string;
-  brandingAssetOrigins: string[];
-  regional?: Partial<RegionalSettings>;
-};
+import { configureRegional, type RegionalSettings } from "@/lib/regional"
 
-// Admin defaults: 10 minutes idle, then a 60-second warning.
-const DEFAULT_INACTIVITY_IDLE_MS = 10 * 60_000;
-const DEFAULT_INACTIVITY_WARNING_MS = 60_000;
-
-/** Accept a positive finite number from config, else fall back. */
-function positiveOr(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+interface Runtime {
+  apiBase: string
+  dashboardUrl: string
+  brandingAssetOrigins: readonly string[]
+  defaultTenant: string
+  defaultLanguage: string
+  inactivityIdleMs: number
+  inactivityWarningMs: number
 }
 
-let cached: RuntimeConfig | null = null;
-
-export async function loadRuntimeConfig(): Promise<void> {
-  if (cached !== null) return;
-  const res = await fetch("/config.json", { cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`Failed to load /config.json: ${res.status} ${res.statusText}`);
-  }
-  const cfg = (await res.json()) as Partial<RuntimeConfig>;
-  configureRegional(cfg.regional);
-  cached = {
-    apiBase: (cfg.apiBase ?? "").replace(/\/$/, ""),
-    defaultTenant: cfg.defaultTenant ?? "root",
-    // Dashboard origin used by the impersonation handoff. Dev default
-    // mirrors clients/dashboard/package.json's vite port.
-    dashboardUrl: (cfg.dashboardUrl ?? "http://localhost:5174").replace(/\/$/, ""),
-    inactivityIdleMs: positiveOr(cfg.inactivityIdleMs, DEFAULT_INACTIVITY_IDLE_MS),
-    inactivityWarningMs: positiveOr(cfg.inactivityWarningMs, DEFAULT_INACTIVITY_WARNING_MS),
-    defaultLanguage: cfg.defaultLanguage ?? "en-US",
-    brandingAssetOrigins: Array.isArray(cfg.brandingAssetOrigins) ? cfg.brandingAssetOrigins : [],
-  };
-}
-
-function get(): RuntimeConfig {
-  if (cached === null) {
-    throw new Error(
-      "Runtime config not loaded. main.tsx must await loadRuntimeConfig() before mounting React.",
-    );
-  }
-  return cached;
+let boot: Promise<void> | undefined
+let resolved: Runtime | undefined
+function config() {
+  if (!resolved) throw new Error("Runtime configuration unavailable")
+  return resolved
 }
 
 export const env = {
-  get brandingAssetOrigins(): readonly string[] { return get().brandingAssetOrigins; },
-  get apiBase(): string { return get().apiBase; },
-  get defaultTenant(): string { return get().defaultTenant; },
-  get dashboardUrl(): string { return get().dashboardUrl; },
-  get inactivityIdleMs(): number { return get().inactivityIdleMs; },
-  get inactivityWarningMs(): number { return get().inactivityWarningMs; },
-  get defaultLanguage(): string { return get().defaultLanguage; },
-};
+  get apiBase() { return config().apiBase },
+  get dashboardUrl() { return config().dashboardUrl },
+  get brandingAssetOrigins() { return config().brandingAssetOrigins },
+  get defaultTenant() { return config().defaultTenant },
+  get defaultLanguage() { return config().defaultLanguage },
+  get inactivityIdleMs() { return config().inactivityIdleMs },
+  get inactivityWarningMs() { return config().inactivityWarningMs },
+}
+
+function duration(value: unknown, fallback: number) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+function baseUrl(input: string | undefined, fallback: string) {
+  const value = (input?.trim() || fallback).replace(/\/+$/, "")
+  if (!value) return ""
+  const url = new URL(value, location.origin)
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash ||
+      /[\\\s]/u.test(value) || value.startsWith("//")) throw new Error("Invalid application URL")
+  return value
+}
+
+async function readDeployment() {
+  const response = await fetch("/config.json", { cache: "no-store", mode: "same-origin" })
+  if (!response.ok) throw new Error("Configuration request failed (" + response.status + ")")
+  const data: Partial<Runtime & RegionalSettings> & { regional?: Partial<RegionalSettings> } = await response.json()
+  configureRegional(data.regional ?? data)
+  resolved = {
+    apiBase: baseUrl(data.apiBase, ""),
+    dashboardUrl: baseUrl(data.dashboardUrl, "http://localhost:5174"),
+    defaultLanguage: data.defaultLanguage || "en-US",
+    defaultTenant: data.defaultTenant || "root",
+    inactivityIdleMs: duration(data.inactivityIdleMs, 600000),
+    inactivityWarningMs: duration(data.inactivityWarningMs, 60000),
+    brandingAssetOrigins: Array.isArray(data.brandingAssetOrigins)
+      ? data.brandingAssetOrigins.filter(value => typeof value === "string") : [],
+  }
+}
+
+export function loadRuntimeConfig(): Promise<void> {
+  boot ??= readDeployment().catch(error => {
+    boot = undefined
+    throw error
+  })
+  return boot
+}

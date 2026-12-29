@@ -1,26 +1,27 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "@/App";
-import { env, loadRuntimeConfig } from "@/env";
-import { initI18n } from "@/i18n";
-import "@/styles/globals.css";
+import { createRoot } from "react-dom/client"
+import { loadRuntimeConfig, env } from "@/env"
+import { initI18n } from "@/i18n"
+import common from "./locales/en-US/common.json"
+import "@/styles/globals.css"
 
-// Runtime config must be in-memory BEFORE any module that reads env.*
-// runs in a render or hook. Top-level await is supported in Vite's ESM
-// output and is the simplest shape that guarantees ordering.
-await loadRuntimeConfig();
+const target = document.getElementById("root")
+if (!target) throw new Error("Application mount unavailable")
+const root = createRoot(target)
 
-// i18n boots AFTER config so fallbackLng can read the per-deployment default;
-// the persisted/detected locale still wins over it.
-await initI18n(env.defaultLanguage);
-
-const rootElement = document.getElementById("root");
-if (!rootElement) {
-  throw new Error("Root element '#root' not found");
+async function launch() {
+  try {
+    await loadRuntimeConfig()
+    await initI18n(env.defaultLanguage)
+    const { App } = await import("@/App")
+    root.render(<App />)
+  } catch {
+    root.render(<main className="ghayl-auth-shell">
+      <section className="ghayl-auth-card auth-column" role="alert">
+        <h1>{common["routeError.unexpected"]}</h1>
+        <button className="button primary" type="button" onClick={() => location.reload()}>{common["routeError.reload"]}</button>
+      </section>
+    </main>)
+  }
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+void launch()

@@ -1,53 +1,26 @@
-import type { ReactNode } from "react";
-import { SectionRule, type SectionCrumb } from "@/components/section-rule";
-import { cn } from "@/lib/cn";
+import type { ReactNode } from "react"
+import { cn } from "@/lib/cn"
+import { SectionRule, type SectionCrumb } from "@/components/section-rule"
 
 type PageHeaderProps = {
-  crumbs: SectionCrumb[];
-  trailing?: ReactNode;
-  title: string;
-  badge?: ReactNode;
-  description?: ReactNode;
-  actions?: ReactNode;
-  className?: string;
+    crumbs: SectionCrumb[];
+    trailing?: ReactNode;
+    title: string;
+    badge?: ReactNode;
+    description?: ReactNode;
+    actions?: ReactNode;
+    className?: string;
 };
 
-/**
- * PageHeader — the editorial top stack used by every Console page that
- * isn't a list-of-things with a built-in search bar. Pairs a SectionRule
- * (with its chartreuse hairline) with a display title and an actions
- * cluster. Lists use ListHeader instead, which adds the search row.
- */
-export function PageHeader({
-  crumbs,
-  trailing,
-  title,
-  badge,
-  description,
-  actions,
-  className,
-}: PageHeaderProps) {
-  return (
-    <div className={cn("space-y-6 ghayl-enter", className)}>
-      <SectionRule crumbs={crumbs} trailing={trailing} />
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h1 className="font-display text-4xl font-semibold tracking-tight md:text-5xl">
-              {title}
-            </h1>
-            {badge}
-          </div>
-          {description && (
-            <p className="mt-2 max-w-2xl text-sm text-[var(--color-muted-foreground)]">
-              {description}
-            </p>
-          )}
-        </div>
-        {actions && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
-        )}
+export function PageHeader({ crumbs, trailing, title, badge, description, actions, className }: PageHeaderProps) {
+  return <header className={cn("stack", className)}>
+    {(crumbs.length > 0 || trailing) && <SectionRule crumbs={crumbs} trailing={trailing} />}
+    <div className="entity-header">
+      <div className="grow">
+        <div className="inline"><h1>{title}</h1>{badge}</div>
+        {description && <div className="muted">{description}</div>}
       </div>
+      <div className="inline actions">{actions}</div>
     </div>
-  );
+  </header>
 }

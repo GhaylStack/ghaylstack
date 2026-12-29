@@ -1,0 +1,65 @@
+.workspace { display: flex; min-block-size: 100dvh; }
+.desk { flex: 1; min-inline-size: 0; }
+.content { padding: clamp(22px,3.4vw,46px); max-inline-size: 1520px; margin-inline: auto; }
+.content.stack { gap: 1.5rem; }
+.sidebar { inline-size: 244px; position: sticky; inset-block-start: 0; block-size: 100dvh; display: flex; flex-direction: column; background: var(--surface); border-inline-end: 1px solid var(--border); padding: 0 14px 16px; }
+.sidebar[data-collapsed="true"] { inline-size: 74px; }
+.sidebar[data-collapsed="true"] :is(.wordmark,.nav-section button) { display: none; }
+.sidebar[data-collapsed="true"] :is(a,.collapse) { padding-inline: 0; justify-content: center; }
+.rail-brand { display: flex; align-items: center; padding-inline: 8px; min-block-size: 74px; }
+.rail-brand:hover { text-decoration: none; }
+.rail-nav { display: flex; flex-direction: column; gap: .8rem; padding: 1rem 3px; flex: 1; overflow-y: auto; }
+.rail-nav a,.rail-nav button {
+  display: flex; align-items: center; gap: .75rem; inline-size: 100%; min-block-size: 42px; padding-inline: .85rem;
+  background: transparent; color: var(--muted); font-weight: 550; border-radius: 9px; text-decoration: none;
+}
+.rail-nav a:hover { background: var(--inset); color: var(--ink); }
+.rail-nav a[aria-current="page"] { color: var(--strong); background: var(--soft); font-weight: 700; }
+.rail-nav button { justify-content: space-between; font-size: .82rem; font-weight: 650; }
+.rail-nav button:hover { color: var(--ink); }
+.rail-nav button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.nav-end { margin-block-start: auto; border-block-start: 1px solid var(--border); padding-block-start: .8rem; }
+.nav-section { padding-block-start: .15rem; }
+.sidebar .collapse { color: var(--muted); justify-content: start; }
+.topbar {
+  min-block-size: 66px; padding: 9px clamp(18px,3.4vw,46px); display: flex; align-items: center; gap: .45rem;
+  position: sticky; inset-block-start: 0; z-index: 20; background: var(--surface); border-block-end: 1px solid var(--border);
+}
+.scope { display: flex; align-items: center; gap: .65rem; color: var(--muted); font-size: .9rem; }
+.scope bdi { color: var(--ink); font: .85rem var(--mono); max-inline-size: 17ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.connection { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.connection[data-connection="connected"] { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb,var(--success) 10%,transparent); }
+.connection[data-connection="error"] { background: var(--warning); }
+.topbar .drawer-button { display: none; }
+.sheet.mobile-rail { inline-size: min(315px,91vw); display: flex; flex-direction: column; padding-inline: 18px; }
+.profile-trigger { padding-inline: 8px; }
+.profile-trigger > span:last-child { max-inline-size: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bell { position: relative; }
+.bell > span { position: absolute; top: 0; inset-inline-end: 0; border-radius: 20px; min-inline-size: 17px; padding: 2px 4px; background: var(--strong); color: var(--on-strong); font-size: 10px; }
+.bell-menu { inline-size: 335px; }
+.bell-menu p { padding: .65rem; }
+.notification-title { display: grid; gap: .2rem; }
+.notification-title[data-unread="true"] { color: var(--strong); }
+.notification-title small { max-block-size: 4.5em; overflow: hidden; }
+.tabs { border-block-end: 1px solid var(--border); gap: .4rem; }
+.tabs a { display: inline-flex; align-items: center; gap: .4rem; padding: .75rem .95rem; color: var(--muted); border-block-end: 3px solid transparent; }
+.tabs a[aria-current] { color: var(--strong); border-color: var(--strong); }
+.tabs a:hover { background: var(--inset); text-decoration: none; }
+.busy-bar { height: 2px; background: var(--strong); }
+@media(max-width: 900px) {
+  .sidebar { display: none; }
+  .topbar .drawer-button { display: inline-flex; }
+  .content { padding: 1.4rem; }
+}
+@media(max-width: 620px) {
+  .content { padding: 1.15rem .95rem; }
+  .topbar { gap: .1rem; padding: 6px 10px; min-block-size: 58px; }
+  .profile-trigger > span:last-child, .scope > span:not(.connection) { display: none; }
+  .scope bdi { max-inline-size: 10ch; }
+  .tabs { gap: .15rem; }
+  .tabs a { padding: .6rem .45rem; font-size: .89rem; }
+  .tabs a > svg { display: none; }
+}
+@media(max-width: 355px) {
+  .topbar .scope { display: none; }
+}

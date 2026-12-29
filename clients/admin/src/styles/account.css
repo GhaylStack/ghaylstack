@@ -1,0 +1,41 @@
+.brand-mark { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-size: 22px; }
+.brand-mark img { object-fit: contain; }
+.wordmark { font: 700 1em/1.1 Outfit, Figtree, sans-serif; letter-spacing: -.04em; }
+.wordmark > span { color: var(--strong); }
+.brand-xl { display: flex; justify-content: center; align-items: center; gap: 13px; }
+.brand-xl .brand-mark { font-size: 25px; }
+.brand-caption { border-inline-start: 1px solid var(--line); padding-inline-start: 13px; font-size: 13px; line-height: 20px; color: var(--muted); font-weight: 600; }
+.ghayl-auth-shell { display: flex; min-block-size: 100dvh; padding: 24px 16px; background: var(--canvas); font-family: var(--type); }
+.auth-column { display: grid; gap: 21px; margin: auto; inline-size: min(420px,100%); min-inline-size: 0; }
+.ghayl-auth-card {
+  border: 1px solid var(--border); background: var(--surface); padding: 30px 32px;
+  box-shadow: var(--elevation); border-radius: 18px; min-inline-size: 0;
+}
+.ghayl-auth-card form { display: grid; gap: 15px; }
+.ghayl-auth-card h1 { font-size: 22px; font-weight: 650; font-family: var(--type); }
+.ghayl-auth-card p { font-size: 14px; }
+.ghayl-auth-card label { font-size: 13px; font-weight: 600; }
+.ghayl-auth-card .field { gap: 6px; }
+.ghayl-auth-card input:not([type="checkbox"]) { height: 44px; font-size: 14px; }
+.ghayl-auth-card input:not(:placeholder-shown) { unicode-bidi: plaintext; }
+.ghayl-auth-card footer { margin-block-start: 19px; padding-block-start: 16px; border-block-start: 1px solid var(--border); font-size: .93rem; }
+.ghayl-auth-card .button[type="submit"] { min-block-size: 44px; margin-block-start: 3px; }
+.ghayl-auth-card [role="alert"] { overflow-wrap: anywhere; }
+.ghayl-auth-card [data-strength="weak"] { color: var(--danger); }
+.ghayl-auth-card [data-strength="fair"] { color: var(--warning); }
+.ghayl-auth-card [data-strength="strong"] { color: var(--success); }
+.password-block { position: relative; }
+.password-block > a { position: absolute; inset-inline-end: 0; inset-block-start: 0; font-size: 13px; }
+.secure { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; color: var(--muted); font-size: 12.5px; }
+:root:lang(ar) .ghayl-auth-shell { font-family: Tajawal, sans-serif; }
+:root:lang(ar) .ghayl-auth-card label { font-size: 12.5px; font-weight: 500; }
+.qrcode { display: block; width: min(220px,80%); margin-inline: auto; border-radius: 9px; }
+.image-preview { width: 80px; height: 80px; border: 1px solid var(--border); object-fit: cover; border-radius: 12px; }
+.image-preview.circle { border-radius: 50%; }
+@media(max-width: 470px) {
+  .ghayl-auth-shell { padding: 22px 12px; }
+  .ghayl-auth-card { padding: 23px 20px; }
+  .brand-xl .brand-mark { font-size: 22px; }
+  .auth-column { gap: 17px; }
+  .brand-xl .brand-caption { font-size: 12px; }
+}

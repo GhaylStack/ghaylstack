@@ -1,203 +1,58 @@
-import { Link } from "react-router-dom";
-import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  Building2,
-  FileText,
-  LayoutDashboard,
-  Receipt,
-  UsersRound,
-} from "lucide-react";
-import { listTenants } from "@/api/tenants";
-import { listInvoices, getPlans } from "@/api/billing";
-import { Skeleton } from "@/components/ui/skeleton";
-import { EntityPageHeader, Stat, StatStrip, ToneIconTile, type ToneIconTileTone } from "@/components/list";
-import { useAuth } from "@/auth/use-auth";
-import { formatNumber } from "@/lib/format";
-import { cn } from "@/lib/cn";
+import { ArrowUpRight, Building2, CircleDollarSign, ReceiptText, UsersRound } from "lucide-react"
+import { Link } from "react-router-dom"
+import { useAuth, useGrants } from "@/auth/use-auth"
+import { listTenants } from "@/api/tenants"
+import { getPlans, listInvoices } from "@/api/billing"
+import { KpiTile } from "@/components/kpi-tile"
+import { PageHeader, StatStrip, ToneIconTile } from "@/components/list"
+import { Failure } from "@/components/controls"
+import { useRead } from "@/hooks/operations"
+import { formatNumber } from "@/lib/format"
+import { BillingPermissions, MultitenancyPermissions, IdentityPermissions } from "@/lib/permissions"
+import { useLabels } from "@/lib/text"
 
-/**
- * DashboardPage — the operator overview. EntityPageHeader greeting,
- * four KPI stat tiles drawing from real data, then pivot cards into
- * the rest of the app. No fake "Coming soon" filler.
- */
 export function DashboardPage() {
-  const { t } = useTranslation("dashboard");
-  const { user } = useAuth();
-
-  const tenantsQuery = useQuery({
-    queryKey: ["tenants", { pageNumber: 1, pageSize: 1 }],
-    queryFn: () => listTenants({ pageNumber: 1, pageSize: 1 }),
-  });
-  const plansQuery = useQuery({
-    queryKey: ["billing", "plans", { includeInactive: true }],
-    queryFn: () => getPlans(true),
-  });
-  const invoicesQuery = useQuery({
-    queryKey: ["billing", "invoices", { pageNumber: 1, pageSize: 50 }],
-    queryFn: () => listInvoices({ pageNumber: 1, pageSize: 50 }),
-  });
-
-  const tenantsTotal = tenantsQuery.data?.totalCount;
-  const plans = plansQuery.data ?? [];
-  const activePlans = plans.filter((p) => p.isActive).length;
-  const invoicesPage = invoicesQuery.data;
-  const outstandingCount =
-    invoicesPage?.items.filter((i) => i.status === "Issued").length ?? 0;
-
-  const firstName = user?.name?.split(" ")[0];
-
-  return (
-    <div className="space-y-6">
-      {/* ── Page header ──────────────────────────────────────────────── */}
-      <div className="ghayl-enter">
-        <EntityPageHeader
-          icon={LayoutDashboard}
-          title={
-            <>
-              {t("title")}{firstName ? (
-                <span className="text-[var(--color-muted-foreground)]">{t("greeting", { name: firstName })}</span>
-              ) : null}
-            </>
-          }
-          tone="primary"
-          description={t("description")}
-        />
-      </div>
-
-      {/* ── KPI stat strip ───────────────────────────────────────────── */}
-      <StatStrip cols={4} className="ghayl-enter ghayl-enter-2">
-        <Stat
-          label={t("stat.tenants")}
-          value={
-            tenantsQuery.isLoading ? (
-              <Skeleton className="h-7 w-16" />
-            ) : (
-              tenantsTotal != null ? formatNumber(tenantsTotal) : "—"
-            )
-          }
-          hint={t("stat.tenantsHint")}
-        />
-        <Stat
-          label={t("stat.plans")}
-          value={
-            plansQuery.isLoading ? (
-              <Skeleton className="h-7 w-16" />
-            ) : (
-              formatNumber(plans.length)
-            )
-          }
-          hint={t("stat.plansActive", { count: activePlans })}
-        />
-        <Stat
-          label={t("stat.invoices")}
-          value={
-            invoicesQuery.isLoading ? (
-              <Skeleton className="h-7 w-16" />
-            ) : (
-              invoicesPage != null ? formatNumber(invoicesPage.items.length) : "—"
-            )
-          }
-          hint={
-            invoicesPage
-              ? t("stat.invoicesHint", { count: invoicesPage.totalCount })
-              : t("stat.invoicesLoading")
-          }
-        />
-        <Stat
-          label={t("stat.outstanding")}
-          value={
-            invoicesQuery.isLoading ? (
-              <Skeleton className="h-7 w-16" />
-            ) : (
-              formatNumber(outstandingCount)
-            )
-          }
-          hint={t("stat.outstandingHint")}
-          tone={outstandingCount > 0 ? "warning" : "default"}
-        />
-      </StatStrip>
-
-      {/* ── Quick pivots ─────────────────────────────────────────────── */}
-      <section className="ghayl-enter ghayl-enter-3 space-y-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)]">
-          {t("entryPoints")}
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <PivotCard
-            to="/tenants"
-            icon={Building2}
-            tone="info"
-            title={t("pivot.tenants.title")}
-            description={t("pivot.tenants.description")}
-          />
-          <PivotCard
-            to="/users"
-            icon={UsersRound}
-            tone="primary"
-            title={t("pivot.users.title")}
-            description={t("pivot.users.description")}
-          />
-          <PivotCard
-            to="/billing/plans"
-            icon={Receipt}
-            tone="success"
-            title={t("pivot.billing.title")}
-            description={t("pivot.billing.description")}
-          />
-          <PivotCard
-            to="/billing/invoices"
-            icon={FileText}
-            tone="warning"
-            title={t("pivot.invoices.title")}
-            description={t("pivot.invoices.description")}
-          />
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ─── subcomponents ───────────────────────────────────────────────────
-
-function PivotCard({
-  to,
-  icon: Icon,
-  tone,
-  title,
-  description,
-}: {
-  to: string;
-  icon: typeof Building2;
-  tone: ToneIconTileTone;
-  title: string;
-  description: string;
-}) {
-  return (
-    <Link to={to} className="group block focus:outline-none">
-      <div
-        className={cn(
-          "flex h-full flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-4 shadow-xs",
-          "transition-colors duration-200 hover:border-[var(--color-border-strong)] hover:bg-[var(--color-accent)]",
-        )}
-      >
-        <div className="flex items-start justify-between">
-          <ToneIconTile icon={Icon} tone={tone} size="md" />
-          <ArrowRight
-            aria-hidden
-            className="size-3.5 text-[var(--color-muted-foreground)] opacity-0 transition-all duration-200 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 group-hover:opacity-100 rtl:-scale-x-100"
-          />
-        </div>
-        <div>
-          <div className="font-display text-[14px] font-semibold tracking-tight text-[var(--color-foreground)]">
-            {title}
+  const text = useLabels("dashboard")
+  const { user } = useAuth()
+  const can = useGrants()
+  const tenantsAllowed = can(MultitenancyPermissions.Tenants.View)
+  const billingAllowed = can(BillingPermissions.View)
+  const tenants = useRead("tenants", "count", () => listTenants({ pageSize: 1 }), { enabled: tenantsAllowed })
+  const plans = useRead("plans", { includeInactive: true }, () => getPlans(true), { enabled: billingAllowed })
+  const invoices = useRead("invoices", "summary", () => listInvoices({ pageSize: 50 }), { enabled: billingAllowed })
+  const firstName = user?.name?.trim().split(/\s+/)[0]
+  const number = (n?: number) => n == null ? "—" : formatNumber(n)
+  const entries = [
+    { key: "tenants", to: "/tenants", icon: Building2, visible: tenantsAllowed },
+    { key: "users", to: "/users", icon: UsersRound, visible: can(IdentityPermissions.Users.View) },
+    { key: "billing", to: "/billing/plans", icon: CircleDollarSign, visible: billingAllowed },
+    { key: "invoices", to: "/billing/invoices", icon: ReceiptText, visible: billingAllowed },
+  ].filter(entry => entry.visible)
+  return <>
+    <PageHeader crumbs={[]} title={text("title") + (firstName ? text("greeting", { name: firstName }) : "")}
+      description={text("description")} />
+    <StatStrip>
+      <KpiTile label={text("stat.tenants")} value={number(tenants.data?.totalCount)} subtitle={text("stat.tenantsHint")} />
+      <KpiTile label={text("stat.plans")} value={number(plans.data?.length)}
+        subtitle={plans.data && text("stat.plansActive", { count: plans.data.filter(plan => plan.isActive).length })} />
+      <KpiTile label={text("stat.invoices")} value={number(invoices.data?.totalCount)}
+        subtitle={invoices.data ? text("stat.invoicesHint", { count: invoices.data.totalCount })
+          : invoices.isFetching && text("stat.invoicesLoading")} />
+      <KpiTile label={text("stat.outstanding")} value={number(invoices.data?.items.filter(item => item.status === "Issued").length)}
+        subtitle={<>{text("stat.outstandingHint")}{invoices.data?.hasNext && <bdi> · 1–50</bdi>}</>} />
+    </StatStrip>
+    {[tenants, plans, invoices].map((result, i) => result.error && <Failure key={i} error={result.error} retry={() => void result.refetch()} />)}
+    {entries.length > 0 && <section className="stack">
+      <h2>{text("entryPoints")}</h2>
+      <div className="tiles">
+        {entries.map(entry => <Link key={entry.key} to={entry.to} className="card interactive inline">
+          <ToneIconTile icon={entry.icon} />
+          <div className="grow">
+            <h3>{text("pivot." + entry.key + ".title")}</h3><p>{text("pivot." + entry.key + ".description")}</p>
           </div>
-          <p className="mt-0.5 text-[12px] leading-snug text-[var(--color-muted-foreground)]">
-            {description}
-          </p>
-        </div>
+          <ArrowUpRight size={18} className="mirror" />
+        </Link>)}
       </div>
-    </Link>
-  );
+    </section>}
+  </>
 }

@@ -1,254 +1,137 @@
-import { ApiRequestError, apiFetch } from "@/lib/api-client";
-import type { PagedResponse } from "@/lib/api-types";
+import type { PagedResponse } from "@/lib/api-types"
+import { apiFetch } from "@/lib/api-client"
+import { post, segment, search } from "./transport"
+import { ApiRequestError } from "@/lib/api-client"
+import { currentSession } from "@/auth/token-store"
 
 export type UserDto = {
-  id: string;
-  userName?: string | null;
-  firstName?: string | null;
-  lastName?: string | null;
-  email?: string | null;
-  isActive: boolean;
-  emailConfirmed: boolean;
-  phoneNumber?: string | null;
-  imageUrl?: string | null;
-  twoFactorEnabled?: boolean;
-  /** Persisted BCP 47 UI language tag (e.g. "ar-OM"); null when the user never chose. */
-  locale?: string | null;
+    id: string;
+    userName?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    email?: string | null;
+    isActive: boolean;
+    emailConfirmed: boolean;
+    phoneNumber?: string | null;
+    imageUrl?: string | null;
+    twoFactorEnabled?: boolean;
+    locale?: string | null;
 };
-
 export type UserRoleDto = {
-  roleId: string;
-  roleName: string;
-  description?: string | null;
-  enabled: boolean;
+    roleId: string;
+    roleName: string;
+    description?: string | null;
+    enabled: boolean;
 };
-
 export type SearchUsersParams = {
-  pageNumber?: number;
-  pageSize?: number;
-  sort?: string;
-  search?: string;
-  isActive?: boolean;
-  emailConfirmed?: boolean;
-  roleId?: string;
-  /**
-   * When set, sends a `tenant` header overriding the operator's active tenant
-   * for this request only. Used by impersonation flows so a root operator can
-   * browse another tenant's users without flipping their global session.
-   */
-  tenantId?: string;
+    pageNumber?: number;
+    pageSize?: number;
+    sort?: string;
+    search?: string;
+    isActive?: boolean;
+    emailConfirmed?: boolean;
+    roleId?: string;
+    tenantId?: string;
 };
-
 export type RegisterUserInput = {
-  firstName: string;
-  lastName: string;
-  email: string;
-  userName: string;
-  password: string;
-  confirmPassword: string;
-  phoneNumber?: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    userName: string;
+    password: string;
+    confirmPassword: string;
+    phoneNumber?: string;
 };
-
 export type RegisterUserResponse = {
-  userId: string;
-  message?: string;
+    userId: string;
+    message?: string;
 };
-
-const BASE = "/api/v1/identity/users";
-const IDENTITY = "/api/v1/identity";
-
-/**
- * Returns the permission strings the current user holds. The JWT only carries
- * role names — permissions are resolved server-side per role on this endpoint,
- * so client-side route guards must call it after login (and after a refresh
- * if grants may have changed).
- */
-export async function getMyPermissions(): Promise<string[]> {
-  return (await apiFetch<string[] | null>(`${IDENTITY}/permissions`)) ?? [];
-}
-
-export async function getMyProfile(): Promise<UserDto> {
-  return apiFetch<UserDto>(`${IDENTITY}/profile`);
-}
-
-export async function setProfileImage(imageUrl: string | null): Promise<void> {
-  await apiFetch<void>(`${IDENTITY}/profile/image`, {
-    method: "PUT",
-    body: JSON.stringify({ imageUrl }),
-  });
-}
-
 export type UpdateMyProfileInput = {
-  firstName?: string | null;
-  lastName?: string | null;
-  phoneNumber?: string | null;
-  /** BCP 47 UI language tag persisted on the user (drives the JWT locale claim). */
-  locale?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    phoneNumber?: string | null;
+    locale?: string | null;
 };
 
-/**
- * Self-update of the authenticated user's profile (PUT /identity/profile,
- * server forces the id to the caller). The backend sets FirstName/LastName
- * unconditionally from the command, so a partial update (e.g. the language
- * switcher sending only `locale`) would wipe the others. Reads the current
- * profile from the server first and merges, so any field the caller omits
- * keeps its persisted value.
- *
- * The PUT echoes the read's ETag in `If-Match`, so a profile edit that lands
- * between the read and the write makes the server answer 412 instead of being
- * silently overwritten. On 412 the read-merge-write runs once more against the
- * fresh profile; the caller only sends the fields it means to change.
- */
+const profile = "/identity/profile"
+const userPath = (id: string) => "/identity/users/" + segment(id)
+
+export async function getMyPermissions(): Promise<string[]> {
+  const grants = await apiFetch<unknown>("/identity/permissions")
+  return Array.isArray(grants) && grants.every(p => typeof p === "string") ? grants : []
+}
+
+export function getMyProfile() {
+  return apiFetch<UserDto>(profile)
+}
+
+export function setProfileImage(imageUrl: string | null) {
+  return apiFetch<void>(profile + "/image", { method: "PUT", body: JSON.stringify({ imageUrl }) })
+}
+
+// Always read the version we are about to edit. A locale-only change must even
+// preserve phone numbers which a new contact form would no longer accept.
 export async function updateMyProfile(input: UpdateMyProfileInput): Promise<void> {
-  try {
-    await putMyProfile(input);
-  } catch (err) {
-    if (!(err instanceof ApiRequestError) || err.status !== 412) throw err;
-    await putMyProfile(input);
+  const session = currentSession()
+  for (let round = 0; round < 2; round++) {
+    const headers = new Headers()
+    const base = await apiFetch<UserDto>(profile, {
+      signal: session,
+      onResponse: response => {
+        const etag = response.headers.get("ETag")
+        if (etag) headers.set("If-Match", etag.replace(/^W\//i, ""))
+      },
+    })
+    const body = {
+      id: base.id,
+      firstName: input.firstName === undefined ? base.firstName : input.firstName,
+      lastName: input.lastName === undefined ? base.lastName : input.lastName,
+      phoneNumber: input.phoneNumber === undefined ? base.phoneNumber : input.phoneNumber,
+      locale: input.locale === undefined ? base.locale : input.locale,
+      deleteCurrentImage: false,
+    }
+    try {
+      return await apiFetch<void>(profile, { signal: session, method: "PUT", headers, body: JSON.stringify(body) })
+    } catch (error) {
+      if (round || !(error instanceof ApiRequestError && error.status === 412)) throw error
+    }
   }
 }
 
-async function putMyProfile(input: UpdateMyProfileInput): Promise<void> {
-  let etag: string | null = null;
-  const profile = await apiFetch<UserDto>(`${IDENTITY}/profile`, {
-    onResponse: (response) => {
-      // The endpoint emits a strong validator; a compressing proxy can downgrade it to W/,
-      // which the server's strong If-Match comparison would never match.
-      const header = response.headers.get("ETag");
-      etag = header ? header.replace(/^W\//, "") : null;
-    },
-  });
-  await apiFetch<void>(`${IDENTITY}/profile`, {
-    method: "PUT",
-    headers: etag ? { "If-Match": etag } : undefined,
-    body: JSON.stringify({
-      id: profile.id,
-      firstName: input.firstName ?? profile.firstName ?? null,
-      lastName: input.lastName ?? profile.lastName ?? null,
-      phoneNumber: input.phoneNumber ?? profile.phoneNumber ?? null,
-      locale: input.locale ?? profile.locale ?? null,
-      deleteCurrentImage: false,
-    }),
-  });
+export function changePassword(input: { password: string, newPassword: string, confirmNewPassword: string }) {
+  return post<string>("/identity/change-password", input)
 }
 
-export async function changePassword(input: {
-  password: string;
-  newPassword: string;
-  confirmNewPassword: string;
-}): Promise<string> {
-  return apiFetch<string>(`${IDENTITY}/change-password`, {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+export function searchUsers(params: SearchUsersParams = {}) {
+  const { pageNumber = 1, pageSize = 10, tenantId } = params
+  const path = search("/identity/users/search", {
+    PageNumber: pageNumber, PageSize: pageSize, Sort: params.sort, Search: params.search?.trim(),
+    IsActive: params.isActive, EmailConfirmed: params.emailConfirmed, RoleId: params.roleId,
+  })
+  return apiFetch<PagedResponse<UserDto>>(path, { headers: tenantId ? { tenant: tenantId } : undefined })
 }
 
-export async function searchUsers(params: SearchUsersParams = {}): Promise<PagedResponse<UserDto>> {
-  const q = new URLSearchParams();
-  q.set("PageNumber", String(params.pageNumber ?? 1));
-  q.set("PageSize", String(params.pageSize ?? 10));
-  if (params.sort) q.set("Sort", params.sort);
-  if (params.search?.trim()) q.set("Search", params.search.trim());
-  if (params.isActive !== undefined) q.set("IsActive", String(params.isActive));
-  if (params.emailConfirmed !== undefined) q.set("EmailConfirmed", String(params.emailConfirmed));
-  if (params.roleId) q.set("RoleId", params.roleId);
-  return apiFetch<PagedResponse<UserDto>>(`${BASE}/search?${q.toString()}`, {
-    headers: params.tenantId ? { tenant: params.tenantId } : undefined,
-  });
+export const getUser = (id: string) => apiFetch<UserDto>(userPath(id))
+export const getUserRoles = (id: string) => apiFetch<UserRoleDto[]>(userPath(id) + "/roles")
+export const registerUser = (input: RegisterUserInput) => post<RegisterUserResponse>("/identity/register", input)
+
+export function toggleUserStatus(id: string, activateUser: boolean) {
+  return apiFetch<void>(userPath(id), { method: "PATCH", body: JSON.stringify({ userId: id, activateUser }) })
 }
 
-export async function getUser(id: string): Promise<UserDto> {
-  return apiFetch<UserDto>(`${BASE}/${encodeURIComponent(id)}`);
+export function assignUserRoles(id: string, roles: UserRoleDto[]) {
+  return post<string>(userPath(id) + "/roles", { userId: id, userRoles: roles })
 }
 
-export async function getUserRoles(id: string): Promise<UserRoleDto[]> {
-  return apiFetch<UserRoleDto[]>(`${BASE}/${encodeURIComponent(id)}/roles`);
+type Mailbox = { email: string, tenant: string }
+export function requestPasswordReset({ email, tenant }: Mailbox) {
+  return post<void>("/identity/forgot-password", { email }, { skipAuth: true, headers: { tenant } })
 }
 
-export async function registerUser(input: RegisterUserInput): Promise<RegisterUserResponse> {
-  return apiFetch<RegisterUserResponse>(`${IDENTITY}/register`, {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+export function resetPassword({ tenant, ...body }: Mailbox & { password: string, token: string }) {
+  return post<void>("/identity/reset-password", body, { skipAuth: true, headers: { tenant } })
 }
 
-export async function toggleUserStatus(id: string, activateUser: boolean): Promise<void> {
-  await apiFetch<void>(`${BASE}/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ userId: id, activateUser }),
-  });
-}
-
-export async function assignUserRoles(id: string, roles: UserRoleDto[]): Promise<string> {
-  return apiFetch<string>(`${BASE}/${encodeURIComponent(id)}/roles`, {
-    method: "POST",
-    body: JSON.stringify({ userId: id, userRoles: roles }),
-  });
-}
-
-// -----------------------------
-// Anonymous password-reset trio
-//   forgot-password → reset-password → confirm-email
-// -----------------------------
-
-/**
- * Step 1 of the forgot-password flow. Server resolves the user by
- * (email, tenant), generates a reset token, and emails them the link.
- * Server always returns 200 regardless of whether the email exists —
- * never leak account presence to the UI.
- */
-export async function requestPasswordReset(input: {
-  email: string;
-  tenant: string;
-}): Promise<void> {
-  await apiFetch<string>(`${IDENTITY}/forgot-password`, {
-    method: "POST",
-    skipAuth: true,
-    headers: { tenant: input.tenant },
-    body: JSON.stringify({ email: input.email }),
-  });
-}
-
-/**
- * Step 2 — caller carries (token, email, tenant) from the emailed link
- * plus a new password from the form. Existing JWTs stay valid until
- * natural expiry; the UI should bounce to /login after success.
- */
-export async function resetPassword(input: {
-  email: string;
-  password: string;
-  token: string;
-  tenant: string;
-}): Promise<void> {
-  await apiFetch<string>(`${IDENTITY}/reset-password`, {
-    method: "POST",
-    skipAuth: true,
-    headers: { tenant: input.tenant },
-    body: JSON.stringify({
-      email: input.email,
-      password: input.password,
-      token: input.token,
-    }),
-  });
-}
-
-/**
- * Confirm-email link landing. Server expects (userId, code, tenant) as
- * query parameters from the registration email.
- */
-export async function confirmEmail(input: {
-  userId: string;
-  code: string;
-  tenant: string;
-}): Promise<string> {
-  const qs = new URLSearchParams({
-    userId: input.userId,
-    code: input.code,
-    tenant: input.tenant,
-  }).toString();
-  return apiFetch<string>(`${IDENTITY}/confirm-email?${qs}`, {
-    method: "GET",
-    skipAuth: true,
-    headers: { tenant: input.tenant },
-  });
+export function confirmEmail(input: { userId: string, code: string, tenant: string }) {
+  return apiFetch<string>(search("/identity/confirm-email", input), { skipAuth: true, headers: { tenant: input.tenant } })
 }

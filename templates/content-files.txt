@@ -47,6 +47,8 @@ clients/admin/.dockerignore
 clients/admin/.gitignore
 clients/admin/Dockerfile
 clients/admin/README.md
+clients/admin/checks/browser.test.mjs
+clients/admin/checks/contracts.test.mjs
 clients/admin/components.json
 clients/admin/docker/config.json.template
 clients/admin/docker/docker-entrypoint.sh
@@ -107,6 +109,7 @@ clients/admin/src/api/notifications.ts
 clients/admin/src/api/roles.ts
 clients/admin/src/api/sessions.ts
 clients/admin/src/api/tenants.ts
+clients/admin/src/api/transport.ts
 clients/admin/src/api/two-factor.ts
 clients/admin/src/api/users.ts
 clients/admin/src/api/wallet.ts
@@ -125,8 +128,12 @@ clients/admin/src/components/auth/demo-accounts-dialog.tsx
 clients/admin/src/components/auth/inactivity-dialog.tsx
 clients/admin/src/components/auth/inactivity-guard.tsx
 clients/admin/src/components/auth/two-factor-step.tsx
+clients/admin/src/components/billing/amounts.tsx
+clients/admin/src/components/billing/invoice-status.tsx
 clients/admin/src/components/billing/plan-form-dialog.tsx
 clients/admin/src/components/brand-mark.tsx
+clients/admin/src/components/controls.tsx
+clients/admin/src/components/data.tsx
 clients/admin/src/components/empty-state.tsx
 clients/admin/src/components/file/image-input.tsx
 clients/admin/src/components/forbidden-view.tsx
@@ -156,6 +163,7 @@ clients/admin/src/components/list/stat.tsx
 clients/admin/src/components/list/tone-icon-tile.tsx
 clients/admin/src/components/monogram.tsx
 clients/admin/src/components/notifications/notification-bell.tsx
+clients/admin/src/components/notifications/use-actions.ts
 clients/admin/src/components/roles/create-role-dialog.tsx
 clients/admin/src/components/route-error.tsx
 clients/admin/src/components/section-rule.tsx
@@ -180,8 +188,10 @@ clients/admin/src/components/ui/skeleton.tsx
 clients/admin/src/components/ui/switch.tsx
 clients/admin/src/components/ui/table.tsx
 clients/admin/src/components/users/create-user-dialog.tsx
+clients/admin/src/components/webhooks/actions.tsx
 clients/admin/src/components/webhooks/create-webhook-dialog.tsx
 clients/admin/src/env.ts
+clients/admin/src/hooks/operations.ts
 clients/admin/src/hooks/use-file-upload.ts
 clients/admin/src/i18n.ts
 clients/admin/src/i18next.d.ts
@@ -192,10 +202,12 @@ clients/admin/src/lib/branding-assets.ts
 clients/admin/src/lib/cn.ts
 clients/admin/src/lib/format.ts
 clients/admin/src/lib/i18n-fallback.ts
+clients/admin/src/lib/operator-terms.ts
 clients/admin/src/lib/permissions.ts
 clients/admin/src/lib/query-client.ts
 clients/admin/src/lib/regional.ts
 clients/admin/src/lib/status-keys.ts
+clients/admin/src/lib/text.ts
 clients/admin/src/locales/ar-OM.ts
 clients/admin/src/locales/ar-OM/audits.json
 clients/admin/src/locales/ar-OM/auth.json
@@ -279,7 +291,10 @@ clients/admin/src/pages/webhooks/detail.tsx
 clients/admin/src/pages/webhooks/list.tsx
 clients/admin/src/realtime/realtime-context.tsx
 clients/admin/src/routes.tsx
+clients/admin/src/styles/account.css
+clients/admin/src/styles/controls.css
 clients/admin/src/styles/globals.css
+clients/admin/src/styles/navigation.css
 clients/admin/tests/audits/audits.spec.ts
 clients/admin/tests/auth/auth-typography.spec.ts
 clients/admin/tests/auth/confirm-email.spec.ts

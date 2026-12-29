@@ -1,221 +1,68 @@
-import * as React from "react";
-import { useDirection } from "@radix-ui/react-direction";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/cn";
-
-/**
- * Dialog primitives — Radix-based, styled to the GhaylStack design system.
- * Usage:
- *   <Dialog open={open} onOpenChange={setOpen}>
- *     <DialogContent>
- *       <DialogHeader>
- *         <DialogTitle>...</DialogTitle>
- *         <DialogDescription>...</DialogDescription>
- *       </DialogHeader>
- *       <DialogBody>...</DialogBody>
- *       <DialogFooter>...</DialogFooter>
- *     </DialogContent>
- *   </Dialog>
- *
- * Open/close transitions are driven by [data-state] attributes Radix
- * sets on the overlay and content, paired with the keyframes in
- * globals.css.
- */
-
-export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogPortal = DialogPrimitive.Portal;
-export const DialogClose = DialogPrimitive.Close;
-
-export const DialogOverlay = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    data-slot="dialog-overlay"
-    className={cn(
-      "fixed inset-0 z-50 bg-[oklch(0_0_0_/_0.4)] backdrop-blur-[6px]",
-      "data-[state=open]:animate-ghayl-overlay-in data-[state=closed]:animate-ghayl-overlay-out",
-      className,
-    )}
-    {...props}
-  />
-));
-DialogOverlay.displayName = "DialogOverlay";
-
-export const DialogContent = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
-    /**
-     * Max width — defaults to `md`. Preserved for admin call-site compat.
-     * `sm` = max-w-sm, `md` = max-w-lg (≈ dashboard default), `lg` = max-w-2xl, `xl` = max-w-4xl.
-     */
-    size?: "sm" | "md" | "lg" | "xl";
-  }
->(({ className, children, size = "md", ...props }, ref) => {
-  const { t } = useTranslation("common");
-  const sizeClass: Record<NonNullable<typeof size>, string> = {
-    sm: "sm:max-w-sm",
-    md: "sm:max-w-lg",
-    lg: "sm:max-w-2xl",
-    xl: "sm:max-w-4xl",
-  };
-  return (
-    <DialogPortal>
-      <DialogOverlay />
-      <DialogPrimitive.Content
-        ref={ref}
-        data-slot="dialog-content"
-        className={cn(
-          "fixed left-1/2 top-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2",
-          // Cap height to the viewport and scroll when content overflows so the footer
-          // (submit/cancel) stays reachable on short viewports and tall forms.
-          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
-          sizeClass[size],
-          "rounded-xl border border-[var(--color-border)] bg-[var(--color-card)]",
-          "shadow-xl outline-none",
-          "data-[state=open]:animate-ghayl-dialog-in data-[state=closed]:animate-ghayl-dialog-out",
-          className,
-        )}
-        {...props}
-      >
-        {children}
-        <DialogPrimitive.Close
-          data-slot="dialog-close"
-          aria-label={t("dialog.close")}
-          className={cn(
-            "absolute top-3.5 inset-e-3.5 size-9 rounded-lg flex items-center justify-center",
-            "text-[oklch(from_var(--color-muted-foreground)_l_c_h_/_0.6)] hover:text-[var(--color-foreground)]",
-            "hover:bg-[var(--color-accent)] transition-colors cursor-pointer outline-none",
-            "focus-visible:border-[var(--color-ring)] focus-visible:ring-[3px] focus-visible:ring-[oklch(from_var(--color-ring)_l_c_h_/_0.5)]",
-            "[&_svg]:pointer-events-none [&_svg]:shrink-0",
-          )}
-        >
-          <X className="size-4" />
-        </DialogPrimitive.Close>
-      </DialogPrimitive.Content>
-    </DialogPortal>
-  );
-});
-DialogContent.displayName = "DialogContent";
-
-export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn("flex flex-col gap-1.5 px-6 pb-3 pt-6 text-start", className)}
-      {...props}
-    />
-  );
-}
-
-export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col-reverse gap-2 border-t border-[var(--color-border)] px-6 py-4",
-        "sm:flex-row sm:justify-end",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export const DialogTitle = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    className={cn("font-display text-lg font-semibold leading-tight tracking-tight", className)}
-    {...props}
-  />
-));
-DialogTitle.displayName = "DialogTitle";
-
-export const DialogDescription = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    className={cn("text-sm leading-relaxed text-[var(--color-muted-foreground)]", className)}
-    {...props}
-  />
-));
-DialogDescription.displayName = "DialogDescription";
-
-export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("px-6 pb-5 pt-1", className)} {...props} />;
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// Sheet — edge-anchored Dialog variant. Same Radix primitive (so it gets
-// focus-trap, scroll-lock, ESC dismissal, overlay click-to-close for free)
-// but slides in from a side instead of centering.
-// ─────────────────────────────────────────────────────────────────────────
+import { forwardRef, useRef, type HTMLAttributes } from "react"
+import * as Modal from "@radix-ui/react-dialog"
+import { X } from "lucide-react"
+import { cn } from "@/lib/cn"
+import { useLabels } from "@/lib/text"
 
 type PhysicalSheetSide = "left" | "right" | "top" | "bottom";
 type SheetSide = PhysicalSheetSide | "start" | "end";
 
-const sheetSideClasses: Record<PhysicalSheetSide, string> = {
-  left: "inset-y-0 left-0 h-full w-[min(20rem,85vw)] border-r data-[state=open]:animate-ghayl-sheet-in-left data-[state=closed]:animate-ghayl-sheet-out-left",
-  right: "inset-y-0 right-0 h-full w-[min(20rem,85vw)] border-l data-[state=open]:animate-ghayl-sheet-in-right data-[state=closed]:animate-ghayl-sheet-out-right",
-  top: "inset-x-0 top-0 w-full max-h-[85vh] border-b data-[state=open]:animate-ghayl-sheet-in-top data-[state=closed]:animate-ghayl-sheet-out-top",
-  bottom: "inset-x-0 bottom-0 w-full max-h-[85vh] border-t data-[state=open]:animate-ghayl-sheet-in-bottom data-[state=closed]:animate-ghayl-sheet-out-bottom",
-};
+export const Dialog = Modal.Root
+export const DialogTrigger = Modal.Trigger
+export const DialogPortal = Modal.Portal
+export const DialogClose = Modal.Close
+export const Sheet = Dialog
+export const SheetTrigger = DialogTrigger
+export const SheetClose = DialogClose
 
-export const SheetContent = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
-    side?: SheetSide;
-    /** Render the built-in close button. Defaults to true. */
-    showClose?: boolean;
-  }
->(({ className, children, side = "end", showClose = true, ...props }, ref) => {
-  const { t } = useTranslation("common");
-  const dir = useDirection();
-  const physicalSide: PhysicalSheetSide = side === "start"
-    ? (dir === "rtl" ? "right" : "left")
-    : side === "end"
-      ? (dir === "rtl" ? "left" : "right")
-      : side;
-  return (
-    <DialogPortal>
+export const DialogOverlay = forwardRef<HTMLDivElement, Modal.DialogOverlayProps>(
+  function DialogOverlay({ className, ...props }, ref) {
+    return <Modal.Overlay {...props} ref={ref} className={cn("overlay", className)} />
+  },
+)
+
+type PanelProps = Modal.DialogContentProps & { showClose?: boolean }
+
+const Panel = forwardRef<HTMLDivElement, PanelProps>(
+  function Panel({ children, showClose, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) {
+    const text = useLabels()
+    const anchor = useRef<HTMLElement | null>(null)
+    return <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Content
-        ref={ref}
-        className={cn(
-          "fixed z-50 flex flex-col bg-[var(--color-surface-1)] border-[var(--color-border)] shadow-[var(--shadow-lift)]",
-          sheetSideClasses[physicalSide],
-          className,
-        )}
-        {...props}
-      >
+      <Modal.Content {...props} ref={ref} dir={document.documentElement.dir}
+        onOpenAutoFocus={event => {
+          anchor.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={event => {
+          onCloseAutoFocus?.(event)
+          if (!event.defaultPrevented && anchor.current?.isConnected) anchor.current.focus()
+        }}>
         {children}
-        {showClose && (
-          <DialogPrimitive.Close
-            aria-label={t("dialog.close")}
-            className={cn(
-              "absolute inset-e-3 top-3 grid h-7 w-7 place-items-center rounded-md",
-              "text-[var(--color-muted-foreground)] transition-colors",
-              "hover:bg-[var(--color-accent)] hover:text-[var(--color-foreground)]",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring)]",
-            )}
-          >
-            <X className="h-4 w-4" />
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
+        {showClose && <DialogClose className="panel-close" aria-label={text("dialog.close")}><X size={17} /></DialogClose>}
+      </Modal.Content>
     </DialogPortal>
-  );
-});
-SheetContent.displayName = "SheetContent";
+  },
+)
 
-// Aliases for call-site clarity when using sheet semantics.
-export const Sheet = DialogPrimitive.Root;
-export const SheetTrigger = DialogPrimitive.Trigger;
-export const SheetClose = DialogPrimitive.Close;
+export const DialogContent = forwardRef<HTMLDivElement, PanelProps & { size?: "sm" | "md" | "lg" | "xl" }>(
+  function DialogContent({ size = "md", className, ...props }, ref) {
+    return <Panel {...props} ref={ref} data-size={size} className={cn("panel modal", className)} />
+  },
+)
+export const SheetContent = forwardRef<HTMLDivElement, PanelProps & { side?: SheetSide }>(
+  function SheetContent({ side = "end", showClose = true, className, ...props }, ref) {
+    return <Panel {...props} showClose={showClose} ref={ref} data-side={side} className={cn("panel sheet", className)} />
+  },
+)
+
+function container(name: string) {
+  return function Container({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+    return <div className={cn(name, className)} {...props} />
+  }
+}
+export const DialogBody = container("panel-body")
+export const DialogHeader = container("panel-head")
+export const DialogFooter = container("panel-foot")
+export const DialogTitle = Modal.Title
+export const DialogDescription = Modal.Description
