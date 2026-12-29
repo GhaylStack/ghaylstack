@@ -281,6 +281,7 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
     {
         services.RemoveAll<GhaylStack.Framework.Storage.Services.IStorageService>();
         services.RemoveAll<GhaylStack.Framework.Storage.Services.IUploadSnapshotStore>();
+        services.RemoveAll<GhaylStack.Framework.Storage.Services.IUploadRetirementStore>();
         services.RemoveAll<GhaylStack.Framework.Storage.Local.LocalStorageService>();
         services.RemoveAll<GhaylStack.Framework.Storage.S3.S3StorageService>();
         services.RemoveAll<IAmazonS3>();

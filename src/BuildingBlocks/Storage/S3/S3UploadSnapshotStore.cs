@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace GhaylStack.Framework.Storage.S3;
 
 /// <summary>Unmetered, server-only publication and staging cleanup for an authorized Files operation.</summary>
-internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore
+internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetirementStore
 {
     private const string AttemptHeader = "x-amz-meta-ghayl-write-id";
     private readonly IAmazonS3 _objects;
@@ -106,12 +106,78 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore
             return;
         }
 
-        if (!EntityTagHeaderValue.TryParse(current.ETag, out var validator) ||
-            validator.IsWeak || validator.Tag == "*")
+        if (!await DeleteVersionAsync(key, tenant, RequireValidator(current), null, cancellationToken).ConfigureAwait(false))
         {
-            throw new IOException("The staging object has no conditional deletion validator.");
+            throw new IOException("The staging object changed before removal.");
+        }
+    }
+
+    public async Task<bool> TryRetireAsync(string key, long sizeBytes, ReadOnlyMemory<byte> sha256,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = CurrentTenant();
+        var digest = RetirementContent.Validate(key, tenant, sizeBytes, sha256);
+        var physical = Resolve(key, tenant);
+        var current = await InspectAsync(physical, tenant, cancellationToken).ConfigureAwait(false);
+        if (current is null)
+        {
+            return true;
         }
 
+        if (current.ContentLength != sizeBytes)
+        {
+            return false;
+        }
+
+        var tag = RequireValidator(current);
+        RequireCurrent(tenant, cancellationToken);
+        try
+        {
+            using var response = await _objects.GetObjectAsync(new GetObjectRequest
+            {
+                BucketName = _keys.Bucket,
+                Key = physical,
+                EtagToMatch = tag,
+                VersionId = current.VersionId
+            }, cancellationToken).ConfigureAwait(false);
+            if (response.HttpStatusCode != HttpStatusCode.OK)
+            {
+                throw new IOException("The retirement read was not acknowledged.");
+            }
+
+            if (response.ContentLength != sizeBytes || response.ETag != tag ||
+                response.VersionId != current.VersionId ||
+                !await RetirementContent.MatchesAsync(response.ResponseStream, sizeBytes, digest, cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+        catch (AmazonS3Exception ex) when (MissingObject(ex) || PreconditionFailed(ex))
+        {
+            return await InspectAsync(physical, tenant, cancellationToken).ConfigureAwait(false) is null;
+        }
+
+        return await DeleteVersionAsync(physical, tenant, tag, current.VersionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string RequireValidator(GetObjectMetadataResponse current)
+    {
+        if (!EntityTagHeaderValue.TryParse(current.ETag, out var validator) || validator.IsWeak || validator.Tag == "*")
+        {
+            throw new IOException("The object has no strong conditional deletion validator.");
+        }
+
+        return validator.Tag;
+    }
+
+    private static bool PreconditionFailed(AmazonS3Exception ex) =>
+        ex.StatusCode == HttpStatusCode.PreconditionFailed && ex.ErrorCode == "PreconditionFailed";
+
+    private async Task<bool> DeleteVersionAsync(string key, string tenant, string tag, string? version,
+        CancellationToken cancellationToken)
+    {
         RequireCurrent(tenant, cancellationToken);
         try
         {
@@ -119,23 +185,31 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore
             {
                 BucketName = _keys.Bucket,
                 Key = key,
-                IfMatch = validator.Tag
+                IfMatch = tag,
+                VersionId = version
             }, cancellationToken).ConfigureAwait(false);
             if (result.HttpStatusCode is not (HttpStatusCode.NoContent or HttpStatusCode.OK))
             {
-                throw new IOException("The staging deletion was not acknowledged.");
+                throw new IOException("The conditional deletion was not acknowledged.");
             }
         }
-        catch (AmazonS3Exception ex) when (MissingObject(ex) ||
-            (ex.StatusCode == HttpStatusCode.PreconditionFailed && ex.ErrorCode == "PreconditionFailed"))
+        catch (AmazonS3Exception ex) when (MissingObject(ex) || PreconditionFailed(ex))
         {
-            // A concurrent cleanup may have won. Check the key again before retiring the debt.
+            return await InspectAsync(key, tenant, cancellationToken).ConfigureAwait(false) is null;
         }
 
-        if (await InspectAsync(key, tenant, cancellationToken).ConfigureAwait(false) is not null)
+        var remaining = await InspectAsync(key, tenant, cancellationToken).ConfigureAwait(false);
+        if (remaining is null)
         {
-            throw new IOException("Staging removal could not be verified.");
+            return true;
         }
+
+        if (remaining.ETag != tag || (version is not null && remaining.VersionId != version))
+        {
+            return false;
+        }
+
+        throw new IOException("Conditional removal could not be verified.");
     }
 
     private async Task<GetObjectMetadataResponse?> InspectAsync(string key, string tenant, CancellationToken token)

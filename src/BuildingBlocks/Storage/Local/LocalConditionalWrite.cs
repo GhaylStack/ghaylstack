@@ -35,7 +35,7 @@ internal static class LocalConditionalWrite
                 await output.FlushAsync(token).ConfigureAwait(false);
             }
 
-            token.ThrowIfCancellationRequested();
+            using var fence = await LocalObjectFence.EnterAsync(paths, target, token).ConfigureAwait(false);
             if (!await authorized().ConfigureAwait(false))
             {
                 throw new UnauthorizedAccessException("Upload authorization is no longer valid.");
