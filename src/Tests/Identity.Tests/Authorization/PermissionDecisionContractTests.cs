@@ -85,7 +85,7 @@ public sealed class PermissionDecisionContractTests
         var users = Substitute.For<IUserService>();
         var http = new DefaultHttpContext { RequestAborted = abort.Token };
         http.SetEndpoint(Route(new RequiredPermissionAttribute(First, Second)));
-        users.GetPermissionsAsync(Subject, abort.Token).Returns(async _ =>
+        users.GetPermissionsAsync(Subject, abort.Token).Returns(async Task<List<string>?> (_) =>
         {
             await abort.CancelAsync();
             return new List<string> { First, Second };
