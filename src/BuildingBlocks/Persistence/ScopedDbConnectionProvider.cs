@@ -5,70 +5,60 @@ using Npgsql;
 
 namespace GhaylStack.Framework.Persistence;
 
-/// <summary>
-/// Default <see cref="IScopedDbConnectionProvider"/>: caches one connection per connection string
-/// for the lifetime of the DI scope and disposes them all at scope end.
-///
-/// Connections are handed to EF Core unopened and un-owned, so EF keeps its usual open/close
-/// behaviour around each operation and the underlying pooled connection is returned as normal.
-/// What changes is only the identity of the <see cref="DbConnection"/> object: contexts in the same
-/// scope now share one, which is what makes a cross-context transaction possible.
-/// </summary>
 public sealed class ScopedDbConnectionProvider : IScopedDbConnectionProvider, IAsyncDisposable, IDisposable
 {
-    private readonly Dictionary<string, DbConnection> _connections = new(StringComparer.Ordinal);
-    private bool _disposed;
+    private readonly Lock _gate = new();
+    private Dictionary<(string Provider, string Target), DbConnection>? _pool = [];
 
     public DbConnection GetConnection(string dbProvider, string connectionString)
     {
-        ArgumentNullException.ThrowIfNullOrWhiteSpace(dbProvider);
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dbProvider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        if (_connections.TryGetValue(connectionString, out var existing))
+        // Normalize only the provider. Database names and credentials can be case sensitive.
+        var key = (Provider: dbProvider.ToUpperInvariant(), Target: connectionString);
+        lock (_gate)
         {
-            return existing;
+            ObjectDisposedException.ThrowIf(_pool is null, this);
+            if (_pool.TryGetValue(key, out var current))
+            {
+                return current;
+            }
+
+            DbConnection connection = key.Provider switch
+            {
+                DbProviders.PostgreSQL => new NpgsqlConnection(connectionString),
+                DbProviders.MSSQL => new SqlConnection(connectionString),
+                _ => throw new InvalidOperationException("Unsupported database provider.")
+            };
+            _pool.Add(key, connection);
+            return connection;
         }
-
-        DbConnection connection = dbProvider.ToUpperInvariant() switch
-        {
-            DbProviders.PostgreSQL => new NpgsqlConnection(connectionString),
-            DbProviders.MSSQL => new SqlConnection(connectionString),
-            _ => throw new InvalidOperationException($"Database Provider {dbProvider} is not supported."),
-        };
-
-        _connections[connectionString] = connection;
-        return connection;
     }
 
     public void Dispose()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        foreach (var connection in _connections.Values)
+        foreach (var connection in Release())
         {
             connection.Dispose();
         }
-
-        _connections.Clear();
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        foreach (var connection in _connections.Values)
+        foreach (var connection in Release())
         {
             await connection.DisposeAsync().ConfigureAwait(false);
         }
+    }
 
-        _connections.Clear();
+    private DbConnection[] Release()
+    {
+        lock (_gate)
+        {
+            var connections = _pool;
+            _pool = null;
+            return connections?.Values.ToArray() ?? [];
+        }
     }
 }
