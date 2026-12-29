@@ -22,7 +22,17 @@ env:
   RELEASE_VERSION: '1.0.2'
 
 jobs:
+  historical-approval:
+    # The immutable 1.0.2 release is complete. The current tree cannot become that release.
+    if: github.ref == 'refs/heads/main' && github.sha == 'c8b4c31e7d06aa97d5cd678dcf9ffc72e8ff6918'
+    uses: ./.github/workflows/ghayl-independence-gate.yml
+    with:
+      publish: true
+      version: '1.0.2'
+      manifest: ${{ vars.GHAYL_102_MANIFEST_SHA256 }}
+
   acceptance-gates:
+    needs: historical-approval
     name: Require main-branch acceptance checks
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -152,7 +162,7 @@ jobs:
 
   github-release:
     name: Create GitHub v1.0.2 release
-    needs: package-validation
+    needs: [historical-approval, package-validation]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,7 +195,7 @@ jobs:
 
   nuget-publish:
     name: Publish v1.0.2 to NuGet (trusted owner)
-    needs: [package-validation, github-release]
+    needs: [historical-approval, package-validation, github-release]
     # Never attempt to publish using an inherited upstream package owner's login.
     # Configure the owning NuGet username and a matching Trusted Publishing policy
     # for GhaylStack/ghaylstack / release-v1.0.2.yml / environment nuget.
