@@ -10,13 +10,13 @@ public sealed class WebhookDeliveryConfiguration : IEntityTypeConfiguration<Webh
     public void Configure(EntityTypeBuilder<WebhookDelivery> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Deliveries", "webhooks");
+        builder.ToTable("Deliveries", WebhookDbContext.Schema);
         builder.IsMultiTenant();
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.EventType).IsRequired().HasMaxLength(256);
-        builder.Property(x => x.PayloadJson).IsRequired();
-        builder.Property(x => x.ErrorMessage).HasMaxLength(4096);
-        builder.HasIndex(x => x.SubscriptionId);
-        builder.HasIndex(x => x.AttemptedAtUtc);
+        builder.HasKey(row => row.Id);
+        builder.Property(row => row.EventType).IsRequired().HasMaxLength(256);
+        builder.Property(row => row.PayloadJson).IsRequired();
+        builder.Property(row => row.ErrorMessage).HasMaxLength(4096);
+        builder.HasIndex(row => row.SubscriptionId);
+        builder.HasIndex(row => row.AttemptedAtUtc);
     }
 }

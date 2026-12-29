@@ -4,7 +4,7 @@ public sealed class WebhookDeliveryDto
 {
     public Guid Id { get; init; }
     public Guid SubscriptionId { get; init; }
-    public string EventType { get; init; } = default!;
+    public string EventType { get; init; } = string.Empty;
     public int HttpStatusCode { get; init; }
     public bool Success { get; init; }
     public int AttemptCount { get; init; }

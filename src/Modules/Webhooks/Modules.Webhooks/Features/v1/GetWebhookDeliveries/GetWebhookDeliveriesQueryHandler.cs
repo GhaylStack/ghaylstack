@@ -1,4 +1,3 @@
-using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Webhooks.Contracts.Dtos;
 using GhaylStack.Modules.Webhooks.Contracts.v1.GetWebhookDeliveries;
@@ -9,44 +8,32 @@ using Microsoft.EntityFrameworkCore;
 namespace GhaylStack.Modules.Webhooks.Features.v1.GetWebhookDeliveries;
 
 public sealed class GetWebhookDeliveriesQueryHandler(
-    WebhookDbContext dbContext) : IQueryHandler<GetWebhookDeliveriesQuery, PagedResponse<WebhookDeliveryDto>>
+    WebhookDbContext dbContext)
+    : IQueryHandler<GetWebhookDeliveriesQuery, PagedResponse<WebhookDeliveryDto>>
 {
     public async ValueTask<PagedResponse<WebhookDeliveryDto>> Handle(
         GetWebhookDeliveriesQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var dbQuery = dbContext.Deliveries
-            .AsNoTracking()
-            .Where(d => d.SubscriptionId == query.SubscriptionId)
-            .OrderByDescending(d => d.AttemptedAtUtc);
-
-        var totalCount = await dbQuery.CountAsync(cancellationToken).ConfigureAwait(false);
-
-        var items = await dbQuery
-            .Skip(PaginationExtensions.GetOffset(query.PageNumber, query.PageSize))
-            .Take(query.PageSize)
-            .Select(d => new WebhookDeliveryDto
+        var rows = dbContext.Deliveries.AsNoTracking()
+            .Where(row => row.SubscriptionId == query.SubscriptionId)
+            .OrderByDescending(row => row.AttemptedAtUtc)
+            .ThenByDescending(row => row.Id)
+            .Select(row => new WebhookDeliveryDto
             {
-                Id = d.Id,
-                SubscriptionId = d.SubscriptionId,
-                EventType = d.EventType,
-                HttpStatusCode = d.HttpStatusCode,
-                Success = d.Success,
-                AttemptCount = d.AttemptCount,
-                AttemptedAtUtc = d.AttemptedAtUtc,
-                ErrorMessage = d.ErrorMessage
-            })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+                Id = row.Id,
+                SubscriptionId = row.SubscriptionId,
+                EventType = row.EventType,
+                HttpStatusCode = row.HttpStatusCode,
+                Success = row.Success,
+                AttemptCount = row.AttemptCount,
+                AttemptedAtUtc = row.AttemptedAtUtc,
+                ErrorMessage = row.ErrorMessage
+            });
 
-        return new PagedResponse<WebhookDeliveryDto>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            PageNumber = query.PageNumber,
-            PageSize = query.PageSize,
-            TotalPages = (int)Math.Ceiling(totalCount / (double)query.PageSize)
-        };
+        return await WebhookDbContext.ReadPageAsync(rows, query.PageNumber, query.PageSize, cancellationToken)
+            .ConfigureAwait(false);
     }
 }

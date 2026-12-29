@@ -7,8 +7,8 @@ public sealed class GetWebhookDeliveriesQueryValidator : AbstractValidator<GetWe
 {
     public GetWebhookDeliveriesQueryValidator()
     {
-        RuleFor(x => x.SubscriptionId).NotEmpty();
-        RuleFor(x => x.PageNumber).GreaterThan(0);
-        RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
+        RuleFor(query => query.SubscriptionId).NotEmpty();
+        RuleFor(query => query.PageNumber).GreaterThan(0);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, 100);
     }
 }

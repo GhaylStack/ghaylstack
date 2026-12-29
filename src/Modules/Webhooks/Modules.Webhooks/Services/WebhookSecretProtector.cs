@@ -1,13 +1,8 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace GhaylStack.Modules.Webhooks.Services;
 
-/// <summary>
-/// Encrypts/decrypts webhook signing secrets at rest. The secret is the HMAC key used to sign
-/// outbound payloads (<see cref="WebhookPayloadSigner"/>), so it must be recoverable — a one-way
-/// hash would make signing impossible. We therefore protect it with ASP.NET Data Protection
-/// (key ring persisted to Redis in production) rather than hashing it.
-/// </summary>
 public interface IWebhookSecretProtector
 {
     string? Protect(string? plaintext);
@@ -21,7 +16,7 @@ public sealed class WebhookSecretProtector : IWebhookSecretProtector
     public WebhookSecretProtector(IDataProtectionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        _protector = provider.CreateProtector("FSH.Webhooks.SubscriptionSecret.v1");
+        _protector = PersistedWebhookSecrets.Open(provider);
     }
 
     public string? Protect(string? plaintext) =>
@@ -29,4 +24,24 @@ public sealed class WebhookSecretProtector : IWebhookSecretProtector
 
     public string? Unprotect(string? ciphertext) =>
         string.IsNullOrEmpty(ciphertext) ? null : _protector.Unprotect(ciphertext);
+}
+
+internal static class PersistedWebhookSecrets
+{
+    // A purpose change requires a coordinated key-ring and ciphertext migration.
+    internal static IDataProtector Open(IDataProtectionProvider provider) =>
+        provider.CreateProtector("FSH.Webhooks.SubscriptionSecret.v1");
+
+    internal static string? Read(IWebhookSecretProtector protector, string? stored)
+    {
+        if (string.IsNullOrEmpty(stored))
+        {
+            return null;
+        }
+
+        var secret = protector.Unprotect(stored);
+        return !string.IsNullOrEmpty(secret)
+            ? secret
+            : throw new CryptographicException("The saved webhook secret is invalid.");
+    }
 }

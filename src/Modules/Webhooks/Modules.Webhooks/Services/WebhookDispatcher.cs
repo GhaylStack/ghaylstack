@@ -2,21 +2,28 @@ using Hangfire;
 
 namespace GhaylStack.Modules.Webhooks.Services;
 
-public sealed class WebhookDispatcher : IWebhookDispatcher
+public sealed class WebhookDispatcher(IBackgroundJobClient jobs) : IWebhookDispatcher
 {
-    private readonly IBackgroundJobClient _jobs;
+    public Task EnqueueAsync(
+        string tenantId,
+        Guid subscriptionId,
+        string eventType,
+        string payloadJson,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(tenantId, eventType, payloadJson);
+        cancellationToken.ThrowIfCancellationRequested();
 
-    public WebhookDispatcher(IBackgroundJobClient jobs) => _jobs = jobs;
+        // Hangfire supplies both context and cancellation when it starts the job.
+        jobs.Enqueue<WebhookDispatchJob>(job => job.DispatchAsync(
+            subscriptionId, tenantId, eventType, payloadJson, null, CancellationToken.None));
+        return Task.CompletedTask;
+    }
 
-    public Task EnqueueAsync(string tenantId, Guid subscriptionId, string eventType, string payloadJson, CancellationToken cancellationToken = default)
+    internal static void Validate(string tenantId, string eventType, string payloadJson)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
         ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
-
-        // Hangfire injects PerformContext and CancellationToken at execution time.
-        _jobs.Enqueue<WebhookDispatchJob>(j =>
-            j.DispatchAsync(subscriptionId, tenantId, eventType, payloadJson, null!, CancellationToken.None));
-        return Task.CompletedTask;
     }
 }

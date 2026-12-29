@@ -11,20 +11,15 @@ namespace GhaylStack.Modules.Webhooks.Features.v1.CreateWebhookSubscription;
 
 public static class CreateWebhookSubscriptionEndpoint
 {
-    internal static RouteHandlerBuilder MapCreateWebhookSubscriptionEndpoint(this IEndpointRouteBuilder endpoints)
-    {
-        return endpoints.MapPost("/subscriptions", async (
-            CreateWebhookSubscriptionCommand command,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            var id = await mediator.Send(command, ct);
-            return TypedResults.Created($"/api/v1/webhooks/subscriptions/{id}", id);
-        })
-        .WithName("CreateWebhookSubscription")
-        .WithSummary("Create a webhook subscription")
-        .RequirePermission(WebhooksPermissions.Subscriptions.Create)
-        .WithIdempotency()
-        .Produces<Guid>(StatusCodes.Status201Created);
-    }
+    internal static RouteHandlerBuilder MapCreateWebhookSubscriptionEndpoint(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost("/subscriptions",
+            static async (CreateWebhookSubscriptionCommand command, ISender sender, CancellationToken cancellationToken) =>
+            {
+                var id = await sender.Send(command, cancellationToken).ConfigureAwait(false);
+                return TypedResults.Created($"/api/v1/webhooks/subscriptions/{id:D}", id);
+            })
+            .WithName("CreateWebhookSubscription")
+            .WithSummary("Create a webhook subscription")
+            .RequirePermission(WebhooksPermissions.Subscriptions.Create)
+            .WithIdempotency();
 }

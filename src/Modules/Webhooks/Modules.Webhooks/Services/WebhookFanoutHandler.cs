@@ -2,112 +2,77 @@ using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Webhooks.Data;
+using GhaylStack.Modules.Webhooks.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Webhooks.Services;
 
-/// <summary>
-/// Open-generic bridge that fans every published integration event out to the
-/// tenant's active webhook subscriptions, then enqueues a delivery job per
-/// subscription via <see cref="IWebhookDispatcher"/>.
-///
-/// Registered as an open generic in <c>WebhooksModule</c> so DI materializes
-/// a closed handler for any <typeparamref name="TEvent"/> the event bus
-/// publishes — no per-event wiring required.
-///
-/// Tenant scoping is two-layer: the event's own <c>TenantId</c> selects the
-/// row scope, and the DbContext's Finbuckle query filter then constrains the
-/// subscription read to that tenant. Events with a null <c>TenantId</c> are
-/// skipped — webhook subscriptions are tenant-only by design.
-/// </summary>
-public sealed class WebhookFanoutHandler<TEvent> : IIntegrationEventHandler<TEvent>
+public sealed partial class WebhookFanoutHandler<TEvent>(
+    WebhookDbContext db,
+    IWebhookDispatcher dispatcher,
+    IEventSerializer serializer,
+    IMultiTenantContextAccessor<AppTenantInfo> tenantContextAccessor,
+    ILogger<WebhookFanoutHandler<TEvent>> logger) : IIntegrationEventHandler<TEvent>
     where TEvent : IIntegrationEvent
 {
-    private readonly WebhookDbContext _db;
-    private readonly IWebhookDispatcher _dispatcher;
-    private readonly IEventSerializer _serializer;
-    private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantContextAccessor;
-    private readonly ILogger<WebhookFanoutHandler<TEvent>> _logger;
-
-    public WebhookFanoutHandler(
-        WebhookDbContext db,
-        IWebhookDispatcher dispatcher,
-        IEventSerializer serializer,
-        IMultiTenantContextAccessor<AppTenantInfo> tenantContextAccessor,
-        ILogger<WebhookFanoutHandler<TEvent>> logger)
-    {
-        _db = db;
-        _dispatcher = dispatcher;
-        _serializer = serializer;
-        _tenantContextAccessor = tenantContextAccessor;
-        _logger = logger;
-    }
-
     public async Task HandleAsync(TEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-
-        if (string.IsNullOrWhiteSpace(@event.TenantId))
+        ct.ThrowIfCancellationRequested();
+        var tenantId = @event.TenantId;
+        if (string.IsNullOrWhiteSpace(tenantId))
         {
-            // Global events are not deliverable via tenant-scoped subscriptions.
             return;
         }
 
-        // Install the tenant context for the subscription read — the WebhookDbContext Finbuckle filter needs
-        // it, and the background event pumps (OutboxDispatcher / event bus) carry no HTTP context.
-        var prev = _tenantContextAccessor.MultiTenantContext;
-        try
+        // IEventTenantScope resolves the catalog entry before constructing the handler.
+        // Never retarget this already-bound DbContext or replace its ambient tenant.
+        var current = tenantContextAccessor.MultiTenantContext.TenantInfo;
+        if (!string.Equals(current?.Id, tenantId, StringComparison.Ordinal)
+            || !string.Equals(db.TenantInfo?.Id, tenantId, StringComparison.Ordinal))
         {
-            // Keep a complete context (e.g. a dedicated-database connection) the bus already resolved.
-            if (prev.TenantInfo?.Id != @event.TenantId || string.IsNullOrWhiteSpace(prev.TenantInfo.ConnectionString))
-            {
-                var info = new AppTenantInfo(@event.TenantId, @event.TenantId);
-                ((IMultiTenantContextSetter)_tenantContextAccessor).MultiTenantContext =
-                    new MultiTenantContext<AppTenantInfo>(info);
-            }
-
-            var eventType = typeof(TEvent).Name;
-
-            // Pull active subscriptions, then match event type in memory: EventsCsv is a CSV blob (no join
-            // table), and there are typically 0–20 subscriptions per tenant so in-memory matching is fine.
-            var subscriptions = await _db.Subscriptions
-                .AsNoTracking()
-                .Where(s => s.IsActive)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            var matching = subscriptions.Where(s => s.MatchesEvent(eventType)).ToList();
-            if (matching.Count == 0)
-            {
-                return;
-            }
-
-            var payload = _serializer.Serialize(@event);
-            foreach (var subscription in matching)
-            {
-                try
-                {
-                    await _dispatcher
-                        .EnqueueAsync(@event.TenantId, subscription.Id, eventType, payload, ct)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // One bad subscription must not abort fan-out to others; this catches synchronous
-                    // enqueue-side failures (Hangfire transient errors etc), not delivery (the job retries).
-                    _logger.LogWarning(
-                        ex,
-                        "Failed to enqueue webhook delivery for subscription {SubscriptionId} (tenant {TenantId}, event {EventType})",
-                        subscription.Id,
-                        @event.TenantId,
-                        eventType);
-                }
-            }
+            WrongScope(logger, @event.Id);
+            return;
         }
-        finally
+
+        var eventType = typeof(TEvent).Name;
+        var active = db.Subscriptions.AsNoTracking()
+            .Where(row => row.IsActive)
+            .Select(row => new { row.Id, row.EventsCsv });
+
+        string? payload = null;
+        await foreach (var target in active.AsAsyncEnumerable().WithCancellation(ct).ConfigureAwait(false))
         {
-            ((IMultiTenantContextSetter)_tenantContextAccessor).MultiTenantContext = prev;
+            if (!WebhookSubscription.Accepts(target.EventsCsv, eventType))
+            {
+                continue;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            payload ??= serializer.Serialize(@event);
+            await TryEnqueueAsync(tenantId, target.Id, eventType, payload, ct).ConfigureAwait(false);
         }
     }
+
+    private async Task TryEnqueueAsync(
+        string tenantId, Guid subscriptionId, string eventType, string payload, CancellationToken ct)
+    {
+        try
+        {
+            await dispatcher.EnqueueAsync(tenantId, subscriptionId, eventType, payload, ct).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            ct.ThrowIfCancellationRequested();
+            // A broken queue entry must not suppress delivery to the remaining subscriptions.
+            EnqueueFailed(logger, subscriptionId);
+        }
+    }
+
+    [LoggerMessage(3, LogLevel.Warning, "Skipping webhook fanout for event {EventId} outside its database scope.")]
+    private static partial void WrongScope(ILogger logger, Guid eventId);
+
+    [LoggerMessage(4, LogLevel.Error, "Webhook enqueue failed for subscription {SubscriptionId}.")]
+    private static partial void EnqueueFailed(ILogger logger, Guid subscriptionId);
 }
