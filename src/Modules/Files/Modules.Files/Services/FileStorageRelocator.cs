@@ -23,7 +23,7 @@ namespace GhaylStack.Modules.Files.Services;
 /// Serialize the authorization decision, conditional publication and metadata transition against a tenant row.
 /// The callback authorizes the operation. Retiring the prior bytes requires a separate proof under a fresh lock.
 /// </summary>
-public sealed class FileStorageRelocator
+public sealed partial class FileStorageRelocator
 {
     private static readonly Action<ILogger, Guid, string, string, Exception?> Moved = LoggerMessage.Define<Guid, string, string>(
         LogLevel.Information, new EventId(1820, nameof(Moved)),
@@ -90,14 +90,22 @@ public sealed class FileStorageRelocator
         var outcome = await execution.ExecuteAsync(
             token => TryMoveAsync(fileAssetId, tenantId, mutate, token), cancellationToken).ConfigureAwait(false);
 
-        if (outcome is { Asset: { } asset, PreviousKey: { } previous })
+        if (outcome is { Asset: { } asset, Change: { } change })
         {
+            var previous = change.OldStorageKey;
             Moved(_logger, fileAssetId, RelocationPolicy.Fingerprint(previous),
                 RelocationPolicy.Fingerprint(asset.StorageKey), null);
             try
             {
                 // Reacquire the lock. A later change may already have reversed this move.
-                await DeleteIfUnreferencedAsync(fileAssetId, previous, CancellationToken.None).ConfigureAwait(false);
+                if (RelocationPolicy.Historical(previous))
+                {
+                    await RetireHistoricalAsync(change, CancellationToken.None).ConfigureAwait(false);
+                }
+                else
+                {
+                    await DeleteIfUnreferencedAsync(fileAssetId, previous, CancellationToken.None).ConfigureAwait(false);
+                }
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -139,7 +147,7 @@ public sealed class FileStorageRelocator
             var observed = await ResolveFailureAsync(id, tenant, attempt).ConfigureAwait(false);
             if (observed is not null && failure is not OperationCanceledException)
             {
-                return new MoveResult(observed, attempt.Source);
+                return new MoveResult(observed, attempt.Change);
             }
 
             throw;
@@ -182,6 +190,11 @@ public sealed class FileStorageRelocator
 
         var path = RelocationPolicy.RequireCurrent(asset, tenant);
         var transfer = new RelocationTransfer(_storage, asset.SizeBytes, asset.ContentType);
+        if (RelocationPolicy.Historical(source) && HistoricalProvider() is { } historical)
+        {
+            attempt.Generation = await historical.GenerationAsync(source, asset.SizeBytes, token).ConfigureAwait(false);
+        }
+
         attempt.Digest = await transfer.DigestAsync(source, token).ConfigureAwait(false);
         var verified = await RelocationPolicy.VerifiedPublicationAsync(_storage, asset, tenant, priorVisibility,
             priorStamp, attempt.Digest, token).ConfigureAwait(false);
@@ -230,16 +243,21 @@ public sealed class FileStorageRelocator
             }
         }
 
-        var change = new FileStorageKeyChangedIntegrationEvent(
+        var change = attempt.Change = new FileStorageKeyChangedIntegrationEvent(
             attempt.Operation, _clock.GetUtcNow().UtcDateTime, tenant,
             Activity.Current?.Id ?? Guid.NewGuid().ToString("N"), "Files",
             asset.Id, asset.OwnerType, asset.OwnerId, source, destination, asset.Visibility, reference);
 
         await _db.SaveChangesAsync(token).ConfigureAwait(false);
         await _outbox.AddAsync(change, token).ConfigureAwait(false);
-        RequireTenant(tenant);
         attempt.SavedRevision = FileGrant.Version(asset);
-        return new MoveResult(asset, source);
+        if (attempt.Generation is not null)
+        {
+            await RecordHistoricalMoveAsync(tenant, asset, change, attempt, token).ConfigureAwait(false);
+        }
+
+        RequireTenant(tenant);
+        return new MoveResult(asset, change);
     }
 
     private Task<bool> ConflictingOwnerAsync(Guid id, string source, string destination, string snapshot,
@@ -360,9 +378,24 @@ public sealed class FileStorageRelocator
             if (attempt.SavedRevision is not null)
             {
                 // A commit acknowledgement can be lost. Never compensate a committed destination.
-                var observed = await UnderLockAsync(id, tenant, (row, _) => Task.FromResult(row is not null &&
-                    row.StorageKey == attempt.Destination && FileGrant.Version(row) == attempt.SavedRevision
-                        ? row : null), CancellationToken.None).ConfigureAwait(false);
+                var observed = await UnderLockAsync(id, tenant, async (row, ct) =>
+                {
+                    if (row is not null && row.StorageKey == attempt.Destination &&
+                        FileGrant.Version(row) == attempt.SavedRevision)
+                    {
+                        return row;
+                    }
+
+                    if (row is not null && row.StorageKey == attempt.Source &&
+                        FileGrant.Version(row) == attempt.PriorRevision && attempt.ProofKey is { } proof &&
+                        HistoricalProvider() is { } provider)
+                    {
+                        RequireTenant(tenant);
+                        await provider.DiscardProofAsync(proof, ct).ConfigureAwait(false);
+                    }
+
+                    return null;
+                }, CancellationToken.None).ConfigureAwait(false);
                 if (observed is not null)
                 {
                     return observed;
@@ -525,10 +558,13 @@ public sealed class FileStorageRelocator
         internal string? Destination { get; set; }
         internal string? PriorRevision { get; set; }
         internal string? SavedRevision { get; set; }
+        internal FileStorageKeyChangedIntegrationEvent? Change { get; set; }
+        internal string? Generation { get; set; }
+        internal string? ProofKey { get; set; }
         internal ReadOnlyMemory<byte> Digest { get; set; }
         internal bool Created { get; set; }
         internal bool Unconfirmed { get; set; }
     }
 
-    private sealed record MoveResult(FileAsset? Asset, string? PreviousKey);
+    private sealed record MoveResult(FileAsset? Asset, FileStorageKeyChangedIntegrationEvent? Change);
 }

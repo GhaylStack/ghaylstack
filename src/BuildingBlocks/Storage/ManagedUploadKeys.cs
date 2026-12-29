@@ -19,6 +19,15 @@ public static class ManagedUploadKeys
     public static bool IsStaging(string key, string tenantId) =>
         key is not null && ValidParts(key, tenantId, out var parts) && (Pending(parts) || Snapshot(parts));
 
+    // A move proof is private staging, outside the public snapshot and pending mutation surfaces.
+    internal static bool IsMoveProof(string key, string tenantId) =>
+        key is not null && ValidParts(key, tenantId, out var parts) && parts.Length == 7 &&
+        parts[0] == "staging" && parts[3] == "retirements" && Identifier(parts[4]) &&
+        Identifier(parts[5]) && parts[4] != parts[5] && parts[6] == "proof.json";
+
+    internal static bool IsProtectedStaging(string key, string tenantId) =>
+        IsStaging(key, tenantId) || IsMoveProof(key, tenantId);
+
     private static bool ValidParts(string key, string tenantId, out string[] parts)
     {
         parts = [];

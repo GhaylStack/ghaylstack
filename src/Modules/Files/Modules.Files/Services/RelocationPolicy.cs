@@ -19,7 +19,8 @@ internal enum WriterHistory
 
 internal static class RelocationPolicy
 {
-    internal static WriterHistory Classify(FileAsset asset, UploadCleanupOptions? options, DateTimeOffset now)
+    internal static WriterHistory Classify(FileAsset asset, UploadCleanupOptions? options, DateTimeOffset now,
+        bool historicalSource = false)
     {
         if (options is not { CreateOnlyPendingUploads: true, EnforcedSinceUtc: { } cutover,
             MaximumGrantLifetime: { } lifetime, MaximumRequestDuration: { } request, ClockSkewAllowance: { } skew } ||
@@ -35,7 +36,7 @@ internal static class RelocationPolicy
             return WriterHistory.Unknown;
         }
 
-        if (created - cutover > skew && !Historical(asset.StorageKey))
+        if (!historicalSource && created - cutover > skew && !Historical(asset.StorageKey))
         {
             return WriterHistory.CreateOnly;
         }

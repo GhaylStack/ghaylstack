@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace GhaylStack.Framework.Storage.S3;
 
 /// <summary>Unmetered, server-only publication and staging cleanup for an authorized Files operation.</summary>
-internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetirementStore
+internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetirementStore, IHistoricalRetirementStore
 {
     private const string AttemptHeader = "x-amz-meta-ghayl-write-id";
     private readonly IAmazonS3 _objects;
@@ -28,14 +28,27 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetir
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
     }
 
-    public async Task<bool> TryCreateAsync(string destinationKey, Stream content, long sizeBytes, string contentType,
+    public Task<bool> TryCreateAsync(string destinationKey, Stream content, long sizeBytes, string contentType,
+        CancellationToken cancellationToken) =>
+        CreateAsync(destinationKey, content, sizeBytes, contentType, false, cancellationToken);
+
+    async Task<bool> IHistoricalRetirementStore.TrySaveProofAsync(string key, ReadOnlyMemory<byte> proof,
         CancellationToken cancellationToken)
+    {
+        using var stream = HistoricalObject.OpenProof(proof);
+        return await CreateAsync(key, stream, stream.Length, HistoricalObject.ProofMedia, true, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<bool> CreateAsync(string destinationKey, Stream content, long sizeBytes, string contentType,
+        bool proof, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(content);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
         var tenant = CurrentTenant();
-        if (!ManagedUploadKeys.IsSnapshot(destinationKey, tenant) && !ManagedUploadKeys.IsFinal(destinationKey, tenant))
+        if (proof ? !ManagedUploadKeys.IsMoveProof(destinationKey, tenant) :
+            !ManagedUploadKeys.IsSnapshot(destinationKey, tenant) && !ManagedUploadKeys.IsFinal(destinationKey, tenant))
         {
             throw new ArgumentException("Invalid protected upload destination.", nameof(destinationKey));
         }
@@ -90,11 +103,17 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetir
         }
     }
 
-    public async Task RemoveStagingAsync(string stagingKey, CancellationToken cancellationToken)
+    public Task RemoveStagingAsync(string stagingKey, CancellationToken cancellationToken) =>
+        DiscardAsync(stagingKey, false, cancellationToken);
+
+    Task IHistoricalRetirementStore.DiscardProofAsync(string key, CancellationToken cancellationToken) =>
+        DiscardAsync(key, true, cancellationToken);
+
+    private async Task DiscardAsync(string stagingKey, bool proof, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tenant = CurrentTenant();
-        if (!ManagedUploadKeys.IsStaging(stagingKey, tenant))
+        if (proof ? !ManagedUploadKeys.IsMoveProof(stagingKey, tenant) : !ManagedUploadKeys.IsStaging(stagingKey, tenant))
         {
             throw new ArgumentException("Invalid staging object.", nameof(stagingKey));
         }
@@ -106,18 +125,64 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetir
             return;
         }
 
-        if (!await DeleteVersionAsync(key, tenant, RequireValidator(current), null, cancellationToken).ConfigureAwait(false))
+        if (!await DeleteVersionAsync(key, tenant, RequireValidator(current), proof ? current.VersionId : null,
+            cancellationToken).ConfigureAwait(false))
         {
             throw new IOException("The staging object changed before removal.");
         }
     }
 
-    public async Task<bool> TryRetireAsync(string key, long sizeBytes, ReadOnlyMemory<byte> sha256,
+    Task<string?> IHistoricalRetirementStore.GenerationAsync(string key, long sizeBytes,
+        CancellationToken cancellationToken) => InspectGenerationAsync(key, sizeBytes, false, cancellationToken);
+
+    Task<string?> IHistoricalRetirementStore.SuccessorGenerationAsync(string key, long sizeBytes,
+        CancellationToken cancellationToken) => InspectGenerationAsync(key, sizeBytes, true, cancellationToken);
+
+    private async Task<string?> InspectGenerationAsync(string key, long sizeBytes, bool successor,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
         var tenant = CurrentTenant();
-        var digest = RetirementContent.Validate(key, tenant, sizeBytes, sha256);
+        HistoricalObject.RequireKey(key, tenant, successor);
+        var physical = Resolve(key, tenant);
+        var current = await InspectAsync(physical, tenant, cancellationToken).ConfigureAwait(false);
+        return current?.ContentLength == sizeBytes ? Generation(physical, current, sizeBytes) : null;
+    }
+
+    private string Generation(string physical, GetObjectMetadataResponse current, long sizeBytes)
+    {
+        if (current.LastModified is not { } modified || modified == default ||
+            current.VersionId is not null && string.IsNullOrWhiteSpace(current.VersionId))
+        {
+            throw new IOException("Historical object metadata is incomplete.");
+        }
+
+        return HistoricalObject.Generation(_keys.Bucket + "/" + physical, sizeBytes,
+            modified.ToUniversalTime().Ticks, RequireValidator(current), current.VersionId);
+    }
+
+    public Task<bool> TryRetireAsync(string key, long sizeBytes, ReadOnlyMemory<byte> sha256,
+        CancellationToken cancellationToken) => RetireAsync(key, null, sizeBytes, sha256, cancellationToken);
+
+    Task<bool> IHistoricalRetirementStore.TryRetireHistoricalAsync(string key, string generation, long sizeBytes,
+        ReadOnlyMemory<byte> sha256, CancellationToken cancellationToken)
+    {
+        HistoricalObject.RequireGeneration(generation);
+        return RetireAsync(key, generation, sizeBytes, sha256, cancellationToken);
+    }
+
+    private async Task<bool> RetireAsync(string key, string? generation, long sizeBytes,
+        ReadOnlyMemory<byte> sha256, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = CurrentTenant();
+        if (generation is not null)
+        {
+            HistoricalObject.RequireKey(key, tenant);
+        }
+
+        var digest = RetirementContent.Validate(generation is null ? key : "public/" + key, tenant, sizeBytes, sha256);
         var physical = Resolve(key, tenant);
         var current = await InspectAsync(physical, tenant, cancellationToken).ConfigureAwait(false);
         if (current is null)
@@ -125,7 +190,8 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetir
             return true;
         }
 
-        if (current.ContentLength != sizeBytes)
+        if (current.ContentLength != sizeBytes ||
+            generation is not null && generation != Generation(physical, current, sizeBytes))
         {
             return false;
         }
@@ -157,6 +223,21 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetir
         catch (AmazonS3Exception ex) when (MissingObject(ex) || PreconditionFailed(ex))
         {
             return await InspectAsync(physical, tenant, cancellationToken).ConfigureAwait(false) is null;
+        }
+
+        if (generation is not null)
+        {
+            // A versioned GET can succeed after a newer version has become current.
+            var latest = await InspectAsync(physical, tenant, cancellationToken).ConfigureAwait(false);
+            if (latest is null)
+            {
+                return true;
+            }
+
+            if (latest.ContentLength != sizeBytes || generation != Generation(physical, latest, sizeBytes))
+            {
+                return false;
+            }
         }
 
         return await DeleteVersionAsync(physical, tenant, tag, current.VersionId, cancellationToken).ConfigureAwait(false);
@@ -236,8 +317,9 @@ internal sealed class S3UploadSnapshotStore : IUploadSnapshotStore, IUploadRetir
     private static bool MissingObject(AmazonS3Exception error) =>
         error.StatusCode == HttpStatusCode.NotFound && error.ErrorCode is "NoSuchKey" or "NotFound" or "404";
 
-    private string CurrentTenant() => StoragePath.TenantId(_tenants) ??
-        throw new UnauthorizedAccessException("An active tenant is required for protected storage.");
+    private string CurrentTenant() =>
+        _tenants.MultiTenantContext.TenantInfo is { IsActive: true } tenant && !string.IsNullOrWhiteSpace(tenant.Id)
+            ? tenant.Id : throw new UnauthorizedAccessException("An active tenant is required for protected storage.");
 
     private void RequireCurrent(string tenant, CancellationToken token)
     {
