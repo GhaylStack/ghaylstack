@@ -60,6 +60,7 @@ jobs:
       - name: Require independent evidence and release-specific owner approval for publication
         if: always() && !cancelled()
         env:
+          GHAYL_REVIEW_POLICY_SHA256: ${{ vars.GHAYL_REVIEW_POLICY_SHA256 }}
           GHAYL_REVIEW_KEYS: ${{ vars.GHAYL_REVIEW_KEYS }}
           GHAYL_REPOSITORY_SET_SHA256: ${{ vars.GHAYL_REPOSITORY_SET_SHA256 }}
           REQUIRE_OWNER: ${{ inputs.publish || false }}
