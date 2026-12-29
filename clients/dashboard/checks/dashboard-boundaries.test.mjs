@@ -152,6 +152,7 @@ test("a single shared refresh rotates and replays protected calls once",async()=
   signIn();
   let rotations=0,reads=0;
   replace("fetch",async(url,{headers,body})=>{
+    assert.equal(headers.has("x-ghayl-app"),false);
     assert.equal(headers.get("tenant"),"unit");
     assert.equal(headers.get("Accept-Language"),"en-US");
     if(url.endsWith("/token/refresh")) {
@@ -219,6 +220,7 @@ test("anonymous challenge carries explicit dashboard tenant and never replays",a
     count++;
     assert.equal(url,"/api/v1/identity/token/issue");assert.equal(method,"POST");
     assert.equal(headers.get("x-ghayl-app"),"dashboard");assert.equal(headers.get("tenant"),"chosen");
+    assert.deepEqual([...headers.keys()].filter(key=>key.startsWith("x-")),["x-ghayl-app"]);
     assert.equal(headers.has("Authorization"),false);
     assert.deepEqual(Object.keys(JSON.parse(body)).sort(),["email","password"]);
     return Response.json({code:"Identity.TwoFactorRequired"},{status:401});
