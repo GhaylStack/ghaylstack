@@ -50,7 +50,7 @@ public sealed class FindOrCreateDmCommandHandler(
             var dm = ChatChannel.CreateDirect(currentUserId, otherIds[0]);
             db.Channels.Add(dm);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await NotifyChannelAddedAsync(dm.Id, otherIds, cancellationToken).ConfigureAwait(false);
+            await NotifyChannelAddedAsync(audienceTenant, dm.Id, otherIds, cancellationToken).ConfigureAwait(false);
             return dm.Id;
         }
 
@@ -60,7 +60,7 @@ public sealed class FindOrCreateDmCommandHandler(
         var group = ChatChannel.CreateGroupDm(allUserIds, currentUserId);
         db.Channels.Add(group);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await NotifyChannelAddedAsync(group.Id, otherIds, cancellationToken).ConfigureAwait(false);
+        await NotifyChannelAddedAsync(audienceTenant, group.Id, otherIds, cancellationToken).ConfigureAwait(false);
         return group.Id;
     }
 
@@ -71,7 +71,7 @@ public sealed class FindOrCreateDmCommandHandler(
     /// <c>channel:{id}</c> group yet; the client joins that on demand when it opens the conversation.
     /// The caller's own rail refreshes via the mutation's <c>onSuccess</c> on the client.
     /// </summary>
-    private async Task NotifyChannelAddedAsync(Guid channelId, IEnumerable<string> otherUserIds, CancellationToken cancellationToken)
+    private async Task NotifyChannelAddedAsync(string audienceTenant, Guid channelId, IEnumerable<string> otherUserIds, CancellationToken cancellationToken)
     {
         foreach (var uid in otherUserIds)
         {

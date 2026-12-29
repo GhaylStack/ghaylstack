@@ -76,7 +76,7 @@ public sealed class MentionedInChannelIntegrationEventHandler(
             }, ct)
             .ConfigureAwait(false);
 
-        if (push is not null) await push.NotifyAsync(ambientTenantId!, notification.UserId, ct).ConfigureAwait(false);
+        if (push is not null) await push.NotifyAsync(ambientTenantId, notification.UserId, ct).ConfigureAwait(false);
 
         if (logger.IsEnabled(LogLevel.Debug))
         {
