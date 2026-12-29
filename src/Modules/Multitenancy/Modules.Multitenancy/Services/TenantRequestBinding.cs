@@ -3,6 +3,7 @@ using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
 using Finbuckle.MultiTenant.Stores;
+using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Identity.Authorization;
@@ -75,7 +76,7 @@ internal static class TenantRequestBinding
 
                 if (IsRoot(home) && ReferenceEquals(original.TenantInfo, effective) &&
                     TenantRequestIdentity.Header(context) is { } target && !IsRoot(target) &&
-                    await CanOperateAsync(context).ConfigureAwait(false))
+                    await CanOperateAsync(context, effective).ConfigureAwait(false))
                 {
                     var selected = await LookupAsync(store, target, context.RequestAborted).ConfigureAwait(false);
                     if (selected is not null)
@@ -139,18 +140,30 @@ internal static class TenantRequestBinding
         }
     }
 
-    private static async Task<bool> CanOperateAsync(HttpContext context)
+    private static async Task<bool> CanOperateAsync(HttpContext context, AppTenantInfo home)
     {
-        if (string.IsNullOrWhiteSpace(context.User.GetUserId()) ||
-            context.RequestServices.GetService<IAuthorizationService>() is not { } authorization)
+        if (string.IsNullOrWhiteSpace(context.User.GetUserId()))
         {
             return false;
         }
 
-        // Use the ordinary permission policy in the home context, before
-        // switching any database. Do not modify this request's own endpoint.
+        // Authorization can construct Identity repositories, including on
+        // cache misses. Keep those home-bound instances out of RequestServices.
+        context.RequestAborted.ThrowIfCancellationRequested();
+        var scope = context.RequestServices.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var services = scope.ServiceProvider;
+        using var lease = TenantContextLease<AppTenantInfo>.Enter(
+            services.GetRequiredService<IMultiTenantContextSetter>(), home);
+        services.GetService<ICurrentUserInitializer>()?.SetCurrentUser(context.User);
+        if (services.GetService<IAuthorizationService>() is not { } authorization)
+        {
+            return false;
+        }
+
         var decision = await authorization.AuthorizeAsync(context.User, OperatorPermission,
             PermissionConstants.RequiredPermissionPolicyName).ConfigureAwait(false);
+        context.RequestAborted.ThrowIfCancellationRequested();
         return decision.Succeeded;
     }
 
