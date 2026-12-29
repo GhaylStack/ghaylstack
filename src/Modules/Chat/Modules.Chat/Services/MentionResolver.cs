@@ -2,14 +2,6 @@ using GhaylStack.Modules.Identity.Contracts.Services;
 
 namespace GhaylStack.Modules.Chat.Services;
 
-/// <summary>
-/// Default mention resolver. Pulls the full user list once and filters in memory — fine for
-/// the scale this starter kit targets and avoids adding a by-username lookup to
-/// <see cref="IUserService"/> (Identity contract stays unchanged).
-///
-/// For larger tenants, swap to a targeted lookup via a new IUserService method or a dedicated
-/// Identity endpoint.
-/// </summary>
 public sealed class MentionResolver(IUserService users) : IMentionResolver
 {
     public async Task<IReadOnlyDictionary<string, string>> ResolveUserIdsAsync(
@@ -17,25 +9,24 @@ public sealed class MentionResolver(IUserService users) : IMentionResolver
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(usernames);
+        var resolved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (usernames.Count == 0)
         {
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            return resolved;
         }
 
-        // Normalize to a set so repeated mentions in one message hit the lookup only once.
-        var lookup = new HashSet<string>(usernames, StringComparer.OrdinalIgnoreCase);
-
-        var all = await users.GetListAsync(cancellationToken).ConfigureAwait(false);
-
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var u in all)
+        var requested = usernames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var directory = await users.GetListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var user in directory)
         {
-            if (string.IsNullOrEmpty(u.UserName) || string.IsNullOrEmpty(u.Id)) continue;
-            if (lookup.Contains(u.UserName) && u.IsActive)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (user.IsActive && !string.IsNullOrEmpty(user.UserName)
+                && !string.IsNullOrEmpty(user.Id) && requested.Contains(user.UserName))
             {
-                result[u.UserName] = u.Id;
+                resolved[user.UserName] = user.Id;
             }
         }
-        return result;
+
+        return resolved;
     }
 }

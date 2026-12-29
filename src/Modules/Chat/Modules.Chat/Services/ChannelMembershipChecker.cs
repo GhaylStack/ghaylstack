@@ -1,20 +1,17 @@
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Data;
+using GhaylStack.Modules.Chat.Features.v1.Internal;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Services;
 
-/// <summary>
-/// Chat module's adapter that satisfies the realtime hub's membership probe. Scoped — the
-/// hub instantiates one per call.
-/// </summary>
 public sealed class ChannelMembershipChecker(ChatDbContext db) : IChannelMembershipChecker
 {
-    public async ValueTask<bool> IsMemberAsync(Guid channelId, string userId, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrEmpty(userId)) return false;
-        return await db.Channels
-            .AnyAsync(c => c.Id == channelId && c.Members.Any(m => m.UserId == userId), cancellationToken)
-            .ConfigureAwait(false);
-    }
+    public async ValueTask<bool> IsMemberAsync(
+        Guid channelId,
+        string userId,
+        CancellationToken cancellationToken = default) =>
+        !string.IsNullOrEmpty(userId)
+        && await db.Channels.ForMember(userId)
+            .AnyAsync(c => c.Id == channelId, cancellationToken).ConfigureAwait(false);
 }
