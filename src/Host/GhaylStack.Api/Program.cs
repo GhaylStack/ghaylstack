@@ -1,5 +1,6 @@
 using GhaylStack.Api;
 using GhaylStack.Framework.Eventing;
+using GhaylStack.Framework.Storage.Local;
 using GhaylStack.Framework.Web;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Auditing;
@@ -103,7 +104,7 @@ var moduleAssemblies = new Assembly[]
     typeof(GhaylStack.Modules.Notifications.NotificationsModule).Assembly,
 };
 
-builder.AddHeroPlatform(o =>
+builder.AddGhaylPlatform(o =>
 {
     o.EnableCaching = true;
     o.EnableMailing = true;
@@ -129,10 +130,11 @@ builder.Services.AddHostedService<GhaylStack.Api.OrphanedOutboxRecurringJobClean
 var app = builder.Build();
 
 app.UseHeroMultiTenantDatabases();
-app.UseHeroPlatform(p =>
+app.UseGhaylPlatform(p =>
 {
     p.MapModules = true;
     p.ServeStaticFiles = true;
+    p.BeforeStaticFiles = static pipeline => pipeline.UseLocalDownloadProtection();
     p.UseQuotas = true;
     p.MapSseEndpoints = true;
     p.MapRealtime = true;
