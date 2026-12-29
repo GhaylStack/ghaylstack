@@ -7,13 +7,10 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Notifications.IntegrationEventHandlers;
 
-/// <summary>Emails the tenant admin when an invoice is issued. Resolves the admin email from the tenant
-/// store (the event only carries the tenant id).</summary>
 public sealed class InvoiceIssuedEmailHandler(
     IMultiTenantStore<AppTenantInfo> tenantStore,
     IMailService mailService,
-    ILogger<InvoiceIssuedEmailHandler> logger)
-    : IIntegrationEventHandler<InvoiceIssuedIntegrationEvent>
+    ILogger<InvoiceIssuedEmailHandler> logger) : IIntegrationEventHandler<InvoiceIssuedIntegrationEvent>
 {
     public async Task HandleAsync(InvoiceIssuedIntegrationEvent @event, CancellationToken ct = default)
     {
@@ -29,9 +26,9 @@ public sealed class InvoiceIssuedEmailHandler(
             return;
         }
 
-        var (subject, body, textBody) = BillingEmailBodies.InvoiceIssued(
+        var (subject, html, text) = BillingEmailBodies.InvoiceIssued(
             @event.InvoiceNumber, @event.Amount, @event.Currency, @event.DueAtUtc);
-        await BillingEmailSender.SendAsync(mailService, logger, tenant.AdminEmail, subject, body, textBody, "invoice-issued", ct)
-            .ConfigureAwait(false);
+        await BillingEmailSender.SendAsync(
+            mailService, logger, tenant.AdminEmail, subject, html, text, "invoice-issued", ct).ConfigureAwait(false);
     }
 }
