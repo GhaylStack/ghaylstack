@@ -375,6 +375,19 @@ class Deployment:
         require(set(found) == SERVICES)
         return found
 
+    def report_states(self):
+        ids = self.docker(*self.compose, "ps", "-a", "-q").decode().split()
+        require(ids and len(ids) <= len(SERVICES) and all(re.fullmatch("[0-9a-f]{12,64}", x) for x in ids))
+        for item in json.loads(self.docker("container", "inspect", *ids)):
+            labels = item["Config"]["Labels"]
+            name = labels["com.docker.compose.service"]
+            require(labels["com.docker.compose.project"] == self.project and name in SERVICES)
+            state = item["State"]
+            status, code = state["Status"], state["ExitCode"]
+            require(status in ("created", "running", "paused", "restarting", "removing", "exited", "dead"))
+            require(type(code) is int and 0 <= code <= 255)
+            emit("diagnostic-" + name, False, status=status, exit=code)
+
     def deploy(self):
         self.phase = "startup"
         self.docker(*self.compose, "up", "-d", "--pull", "never", "--no-build", timeout=480)
@@ -401,6 +414,12 @@ class Deployment:
         self.ensure_unused()
         try:
             self.deploy()
+        except Exception:
+            try:
+                self.report_states()
+            except Exception:
+                emit("diagnostic-unavailable", False)
+            raise
         finally:
             failed_at = self.phase
             self.phase = "cleanup"
