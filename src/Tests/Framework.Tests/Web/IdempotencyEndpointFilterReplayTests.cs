@@ -306,7 +306,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
             return ValueTask.FromResult<object?>(TypedResults.Ok("unexpected"));
         });
         calls.ShouldBe(0);
-        var response = result.ShouldBeAssignableTo<IResult>();
+        var response = result.ShouldBeOfType<ProblemHttpResult>();
         await response.ExecuteAsync(http);
         http.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         http.Response.Headers.RetryAfter.ToString().ShouldBe("1");
