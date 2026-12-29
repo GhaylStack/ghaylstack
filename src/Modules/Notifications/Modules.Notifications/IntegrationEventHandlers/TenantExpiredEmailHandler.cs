@@ -5,17 +5,17 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Notifications.IntegrationEventHandlers;
 
-/// <summary>Emails the tenant admin that their subscription expired and access is suspended.</summary>
 public sealed class TenantExpiredEmailHandler(
     IMailService mailService,
-    ILogger<TenantExpiredEmailHandler> logger)
-    : IIntegrationEventHandler<TenantExpiredIntegrationEvent>
+    ILogger<TenantExpiredEmailHandler> logger) : IIntegrationEventHandler<TenantExpiredIntegrationEvent>
 {
-    public async Task HandleAsync(TenantExpiredIntegrationEvent @event, CancellationToken ct = default)
+    public Task HandleAsync(TenantExpiredIntegrationEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        var (subject, body, textBody) = BillingEmailBodies.Expired(@event.TenantName, @event.PlanKey, @event.ValidUpto);
-        await BillingEmailSender.SendAsync(mailService, logger, @event.AdminEmail, subject, body, textBody, "expired", ct)
-            .ConfigureAwait(false);
+
+        var (subject, html, text) = BillingEmailBodies.Expired(
+            @event.TenantName, @event.PlanKey, @event.ValidUpto);
+        return BillingEmailSender.SendAsync(
+            mailService, logger, @event.AdminEmail, subject, html, text, "expired", ct);
     }
 }

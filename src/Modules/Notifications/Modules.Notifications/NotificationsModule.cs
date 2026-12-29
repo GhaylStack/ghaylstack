@@ -19,49 +19,41 @@ using Microsoft.Extensions.Hosting;
 
 namespace GhaylStack.Modules.Notifications;
 
-/// <summary>
-/// Notifications module: per-user inbox driven by integration events from other modules. Module
-/// Order 750 places it BEFORE Chat (800) so its integration-event handlers are registered
-/// before Chat starts publishing — handler registration is order-sensitive.
-/// </summary>
 public sealed class NotificationsModule : IModule
 {
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
         PermissionConstants.Register(NotificationPermissions.All);
 
-        builder.Services.AddHeroDbContext<NotificationsDbContext>();
-        builder.Services.AddScoped<IDbInitializer, NotificationsDbInitializer>();
-        builder.Services.AddValidatorsFromAssembly(typeof(NotificationsModule).Assembly);
-
-        // Subscribe to cross-module integration events handled by this assembly.
-        builder.Services.AddIntegrationEventHandlers(typeof(NotificationsModule).Assembly);
-
-        builder.Services.AddHealthChecks().AddDbContextCheck<NotificationsDbContext>(
-            name: "db:notifications",
-            failureStatus: HealthStatus.Unhealthy);
+        var services = builder.Services;
+        var module = typeof(NotificationsModule).Assembly;
+        services.AddGhaylDbContext<NotificationsDbContext>();
+        services.AddScoped<IDbInitializer, NotificationsDbInitializer>();
+        services.AddValidatorsFromAssembly(module);
+        services.AddIntegrationEventHandlers(module);
+        services.AddHealthChecks()
+            .AddDbContextCheck<NotificationsDbContext>("db:notifications", HealthStatus.Unhealthy);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-
-        var versionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
+        var version = new ApiVersion(1, 0);
+        var versions = endpoints.NewApiVersionSet()
+            .HasApiVersion(version)
             .ReportApiVersions()
             .Build();
 
-        var group = endpoints.MapGroup("api/v{version:apiVersion}/notifications")
+        var inbox = endpoints.MapGroup("api/v{version:apiVersion}/notifications")
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(version)
             .WithTags("Notifications")
-            .WithApiVersionSet(versionSet)
             .RequireAuthorization();
 
-        // Literal routes first; /{id:guid}/read is the only param-route and lives last.
-        group.MapListNotificationsEndpoint();              // GET /
-        group.MapGetUnreadCountEndpoint();                 // GET /unread-count
-        group.MapMarkAllNotificationsReadEndpoint();       // POST /read-all
-        group.MapMarkNotificationReadEndpoint();           // POST /{id:guid}/read
+        inbox.MapListNotificationsEndpoint();
+        inbox.MapGetUnreadCountEndpoint();
+        inbox.MapMarkAllNotificationsReadEndpoint();
+        inbox.MapMarkNotificationReadEndpoint();
     }
 }
