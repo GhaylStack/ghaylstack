@@ -200,7 +200,7 @@ internal sealed class ManagedFileDeliveryMiddleware(
     {
         var scope = scopes.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
-        var store = scope.ServiceProvider.GetServices<IMultiTenantStore<AppTenantInfo>>().Single();
+        var store = ManagedTenantCatalog.Resolve(scope.ServiceProvider);
         return await store.GetAsync(id).ConfigureAwait(false);
     }
 }
