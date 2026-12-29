@@ -15,11 +15,19 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import type { Language } from "./labels";
 import { api, call } from "./native";
 import { foreground, useUI } from "./provider";
 import { ApiError } from "./session";
 
 export { Provider, useUI } from "./provider";
+
+export function supportedLanguages(options: readonly (readonly [string, string])[]) {
+  return options.filter((option): option is readonly [Language, string] => {
+    const [code] = option;
+    return ["ar", "en"].includes(code);
+  });
+}
 
 const textStyles = {
   body: { fontFamily: "Tajawal", fontSize: 17 },

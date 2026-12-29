@@ -2,8 +2,23 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { api, call } from "../native";
 import { enroll, pushEnabled } from "../push-navigation";
-import { Button, Card, Feedback, Field, Row, Txt, useAction, useUI } from "../ui";
+import {
+  Button,
+  Card,
+  Feedback,
+  Field,
+  Row,
+  Txt,
+  supportedLanguages,
+  useAction,
+  useUI,
+} from "../ui";
 import { Status } from "./shared";
+
+const languageOptions = supportedLanguages([
+  ["ar", "العربية"],
+  ["en", "English"],
+]);
 
 export function Languages() {
   const { prefs, lang, mode, t, preferenceError } = useUI();
@@ -11,8 +26,14 @@ export function Languages() {
     <>
       <Txt variant="label">{t("language")}</Txt>
       <Row>
-        <Button title="العربية" primary={lang === "ar"} onPress={() => prefs("ar", mode)} />
-        <Button title="English" primary={lang === "en"} onPress={() => prefs("en", mode)} />
+        {languageOptions.map(([code, title]) => (
+          <Button
+            key={code}
+            title={title}
+            primary={lang === code}
+            onPress={() => prefs(code, mode)}
+          />
+        ))}
       </Row>
       <Status text={preferenceError ? t("error") : ""} />
     </>
