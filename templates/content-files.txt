@@ -3062,8 +3062,11 @@ src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyCancellationBindingTest
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyFilterTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyWiringTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/ReservationAvailabilityTests.cs
+src/Tests/Integration.Tests/Tests/Impersonation/GrantStoreFixture.cs
 src/Tests/Integration.Tests/Tests/Impersonation/GrantTransitionConcurrencyTests.cs
 src/Tests/Integration.Tests/Tests/Impersonation/ImpersonationTests.cs
+src/Tests/Integration.Tests/Tests/Impersonation/PostgreSqlImpersonationTests.Concurrency.cs
+src/Tests/Integration.Tests/Tests/Impersonation/PostgreSqlImpersonationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/AdjustTenantValidityTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/MissingTenantTests.cs
