@@ -4,25 +4,21 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-/// <summary>
-/// Handles the SessionRevokedEvent domain event.
-/// </summary>
-public sealed class SessionRevokedHandler(
-    ILogger<SessionRevokedHandler> logger)
+public sealed class SessionRevokedHandler(ILogger<SessionRevokedHandler> logger)
     : INotificationHandler<SessionRevokedEvent>
 {
+    private static readonly Action<ILogger, bool, bool, Exception?> Report = LoggerMessage.Define<bool, bool>(
+        LogLevel.Information, new EventId(6104, "SessionRevoked"),
+        "Session revoked. Actor recorded {HasActor}. Reason recorded {HasReason}.");
+
     public ValueTask Handle(SessionRevokedEvent notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
-
+        cancellationToken.ThrowIfCancellationRequested();
         if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation(
-                "Session {SessionId} revoked for user {UserId} by {RevokedBy}: {Reason}",
-                notification.SessionId,
-                notification.UserId,
-                notification.RevokedBy,
-                notification.Reason);
+            Report(logger, !string.IsNullOrWhiteSpace(notification.RevokedBy),
+                !string.IsNullOrWhiteSpace(notification.Reason), null);
         }
 
         return ValueTask.CompletedTask;

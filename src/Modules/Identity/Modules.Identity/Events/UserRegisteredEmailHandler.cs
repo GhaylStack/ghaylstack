@@ -1,3 +1,4 @@
+using System.Net;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
@@ -6,27 +7,15 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-/// <summary>
-/// Sends a welcome email when a new user registers.
-/// </summary>
-public sealed class UserRegisteredEmailHandler
+public sealed class UserRegisteredEmailHandler(IMailService mailService, ILogger<UserRegisteredEmailHandler> logger)
     : IIntegrationEventHandler<UserRegisteredIntegrationEvent>
 {
-    private readonly IMailService _mailService;
-    private readonly ILogger<UserRegisteredEmailHandler> _logger;
-
-    public UserRegisteredEmailHandler(
-        IMailService mailService,
-        ILogger<UserRegisteredEmailHandler> logger)
-    {
-        _mailService = mailService;
-        _logger = logger;
-    }
+    private static readonly Action<ILogger, Exception?> ReportFailure = LoggerMessage.Define(
+        LogLevel.Warning, new EventId(6109, "WelcomeEmailFailed"), "Welcome email delivery failed.");
 
     public async Task HandleAsync(UserRegisteredIntegrationEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-
         if (string.IsNullOrWhiteSpace(@event.Email))
         {
             return;
@@ -34,23 +23,15 @@ public sealed class UserRegisteredEmailHandler
 
         try
         {
-            // The body is sent as text/html, so the name — user-supplied — has to be encoded or a
-            // first name containing '<' is parsed as markup instead of shown.
             var greeting = $"Hi {@event.FirstName}, thanks for registering.";
             var mail = new MailRequest(
-                to: new System.Collections.ObjectModel.Collection<string> { @event.Email },
-                subject: "Welcome!",
-                body: HtmlEmail.Notice("Welcome!", greeting),
-                textBody: greeting);
-
-            await _mailService.SendAsync(mail, ct).ConfigureAwait(false);
+                [@event.Email], "Welcome!", body: $"<p>{WebUtility.HtmlEncode(greeting)}</p>", textBody: greeting);
+            await mailService.SendAsync(mail, ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            // Email failures must not break user registration.
-            // The email can be retried via the outbox/dead-letter mechanism.
-            // PII minimization: identify the recipient by UserId, not email address.
-            _logger.LogWarning(ex, "Failed to send welcome email to user {UserId}", @event.UserId);
+            // Welcome delivery is best-effort, including cancellation. Transport errors may contain addresses.
+            ReportFailure(logger, null);
         }
     }
 }

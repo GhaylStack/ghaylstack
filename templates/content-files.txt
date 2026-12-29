@@ -2010,6 +2010,7 @@ src/Modules/Identity/Modules.Identity/Events/UserDeactivatedEventHandler.cs
 src/Modules/Identity/Modules.Identity/Events/UserRegisteredEmailHandler.cs
 src/Modules/Identity/Modules.Identity/Events/UserRegisteredEventHandler.cs
 src/Modules/Identity/Modules.Identity/Events/UserRoleAssignedEventHandler.cs
+src/Modules/Identity/Modules.Identity/Features/v1/AuthenticatedAccount.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/AddUsersToGroup/AddUsersToGroupCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/AddUsersToGroup/AddUsersToGroupCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Groups/CreateGroup/CreateGroupCommandHandler.cs

@@ -4,24 +4,21 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-/// <summary>
-/// Handles the UserDeactivatedEvent domain event.
-/// </summary>
-public sealed class UserDeactivatedHandler(
-    ILogger<UserDeactivatedHandler> logger)
+public sealed class UserDeactivatedHandler(ILogger<UserDeactivatedHandler> logger)
     : INotificationHandler<UserDeactivatedEvent>
 {
+    private static readonly Action<ILogger, bool, bool, Exception?> Report = LoggerMessage.Define<bool, bool>(
+        LogLevel.Information, new EventId(6106, "UserDeactivated"),
+        "Account deactivated. Actor recorded {HasActor}. Reason recorded {HasReason}.");
+
     public ValueTask Handle(UserDeactivatedEvent notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
-
+        cancellationToken.ThrowIfCancellationRequested();
         if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation(
-                "User {UserId} deactivated by {DeactivatedBy}: {Reason}",
-                notification.UserId,
-                notification.DeactivatedBy,
-                notification.Reason);
+            Report(logger, !string.IsNullOrWhiteSpace(notification.DeactivatedBy),
+                !string.IsNullOrWhiteSpace(notification.Reason), null);
         }
 
         return ValueTask.CompletedTask;
