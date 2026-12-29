@@ -71,6 +71,30 @@ class IdentityTests(unittest.TestCase):
         for name, value in ((path,line+b"\n"+line),(path,line+b" # change"),("src/check.py",line)):
             self.assertEqual(1,len(self.snapshots({}, {name:value})["violations"]))
 
+    def test_reviewed_detector_needs_exact_bytes_location_and_marker_positions(self):
+        path = "tools/independence/compliance/model.py"
+        probe = b'# fixture\nname="FullStackHero"\n'
+        digest = hashlib.sha256(probe).hexdigest()
+        instructions = tuple(scan.matches(path,probe))
+        self.assertEqual(len(instructions),1)
+        with patch.dict(scan.COMPLIANCE_CHECKS, {path:(digest,instructions)}, clear=True):
+            self.assertFalse(self.snapshots({}, {path:probe})["violations"])
+            for name, data in ((path,probe+probe), (path,probe+b"# modified\n"),
+                               ("src/model.py",probe), (path.replace("model","audit"),probe)):
+                self.assertTrue(self.snapshots({}, {name:data})["violations"])
+        with patch.dict(scan.COMPLIANCE_CHECKS, {path:(digest,((3,instructions[0][1]),))}, clear=True):
+            self.assertTrue(self.snapshots({}, {path:probe})["violations"])
+
+    def test_reviewed_detector_manifest_contains_no_directory_exclusions(self):
+        self.assertEqual([2,3,4],sorted(len(markers) for _,markers in scan.COMPLIANCE_CHECKS.values()))
+        for name,(fingerprint,markers) in scan.COMPLIANCE_CHECKS.items():
+            self.assertRegex(name,r"^tools/independence/compliance/(?:model|provenance|test_compliance)\.py$")
+            self.assertRegex(fingerprint,r"^[0-9a-f]{64}$")
+            self.assertEqual(len(markers),len(set(markers)))
+            for line,digest in markers:
+                self.assertGreater(line,0)
+                self.assertRegex(digest,r"^[0-9a-f]{64}$")
+
     def test_old_framework_composition_names_block_operational_release(self):
         for identifier in (b"AddHeroCaching", b"UseHeroPlatform", b"MapHeroRealtime", b"ConfigureHeroDatabase"):
             change={"src/P.cs":identifier}
