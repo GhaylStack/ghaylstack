@@ -52,6 +52,7 @@ internal static partial class PlatformHttp
         app.UseHttpsRedirection();
         if (options.ServeStaticFiles)
         {
+            options.BeforeStaticFiles?.Invoke(app);
             ServeFiles(app);
         }
     }
