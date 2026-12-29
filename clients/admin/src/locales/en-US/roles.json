@@ -93,6 +93,8 @@
   "perm.blurb.impersonation": "Inspect and revoke active impersonation sessions. Revocation invalidates the issued token immediately.",
   "perm.group.webhooks": "Webhooks",
   "perm.blurb.webhooks": "Manage outbound webhook subscriptions and inspect their deliveries.",
+  "perm.entry.Permissions.Tenants.ViewTheme": "View tenant branding",
+  "perm.entry.Permissions.Tenants.UpdateTheme": "Update tenant branding",
   "perm.entry.Permissions.Tenants.View": "View tenants",
   "perm.entry.Permissions.Tenants.Create": "Create tenants",
   "perm.entry.Permissions.Tenants.Update": "Update tenants",

@@ -101,6 +101,8 @@
   "perm.blurb.impersonation": "فحص وإبطال جلسات انتحال الشخصية النشطة. الإبطال يبطل الرمز فوراً.",
   "perm.group.webhooks": "إشعارات الربط البرمجي",
   "perm.blurb.webhooks": "إدارة اشتراكات webhooks الصادرة وفحص تسليماتها.",
+  "perm.entry.Permissions.Tenants.ViewTheme": "عرض الهوية البصرية للمؤسسة",
+  "perm.entry.Permissions.Tenants.UpdateTheme": "تعديل الهوية البصرية للمؤسسة",
   "perm.entry.Permissions.Tenants.View": "عرض المؤسسات",
   "perm.entry.Permissions.Tenants.Create": "إنشاء المؤسسات",
   "perm.entry.Permissions.Tenants.Update": "تحديث المؤسسات",

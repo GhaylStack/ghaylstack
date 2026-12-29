@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button"
 import { useCommand, useRead } from "@/hooks/operations"
 import { IdentityPermissions, PERMISSION_CATALOG, ALL_PERMISSION_NAMES } from "@/lib/permissions"
 import { useLabels } from "@/lib/text"
-import { useOperatorTerms } from "@/lib/operator-terms"
 
 function RoleProfile({ role, locked }: { role: RoleDto, locked: boolean }) {
   const text = useLabels("roles")
@@ -45,7 +44,6 @@ function RoleProfile({ role, locked }: { role: RoleDto, locked: boolean }) {
 
 function Grants({ role, locked }: { role: RoleDto, locked: boolean }) {
   const text = useLabels("roles")
-  const term = useOperatorTerms()
   const can = useGrants()
   const { refreshPermissions } = useAuth()
   const [selection, setSelection] = useState<Set<string> | null>(null)
@@ -89,8 +87,7 @@ function Grants({ role, locked }: { role: RoleDto, locked: boolean }) {
           </Button>}
         </header>
         <div className="two-col">{group.entries.map(entry => {
-          const label = entry.name.endsWith(".ViewTheme") ? term("viewTheme") :
-            entry.name.endsWith(".UpdateTheme") ? term("editTheme") : text(entry.description)
+          const label = text(entry.description)
           return <label key={entry.name} className="inline">
             <input type="checkbox" checked={selected.has(entry.name)} disabled={!editable || save.isPending}
               onChange={event => choose([entry.name], event.target.checked)} />

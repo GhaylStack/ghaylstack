@@ -324,6 +324,7 @@ clients/admin/tests/i18n/lazy-catalog.spec.ts
 clients/admin/tests/i18n/missing-key.spec.ts
 clients/admin/tests/i18n/parity.spec.ts
 clients/admin/tests/i18n/regional.spec.ts
+clients/admin/tests/i18n/route-inspection.ts
 clients/admin/tests/i18n/route-namespaces.spec.ts
 clients/admin/tests/i18n/rtl-layout.spec.ts
 clients/admin/tests/i18n/status-keys.spec.ts

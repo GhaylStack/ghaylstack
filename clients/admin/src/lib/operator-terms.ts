@@ -53,8 +53,6 @@ const terms = {
   reconnecting: ["Reconnecting", "جارٍ إعادة الاتصال"],
   error: ["Connection interrupted", "انقطع الاتصال"],
   retry: ["Retry", "إعادة المحاولة"],
-  viewTheme: ["View tenant branding", "عرض الهوية البصرية للمؤسسة"],
-  editTheme: ["Update tenant branding", "تعديل الهوية البصرية للمؤسسة"],
   profile: ["Edit profile", "تعديل الملف الشخصي"],
   firstName: ["First name", "الاسم الأول"],
   lastName: ["Last name", "اسم العائلة"],
