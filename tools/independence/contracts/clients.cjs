@@ -87,6 +87,36 @@ function render(expr, variables, seen = new Set()) {
   return "{}";
 }
 
+// Require the table to be indexed and its result rendered. Local variable
+// names, declaration order and the choice of component alias may vary.
+function inspectSections(tree, app) {
+  const tables = new Map();
+  const indexed = new Map();
+  const rendered = new Set();
+  visit(tree, part => {
+    if (ts.isVariableDeclaration(part) && ts.isIdentifier(part.name) && part.initializer) {
+      const init = part.initializer;
+      if (ts.isObjectLiteralExpression(init)) tables.set(part.name.text, init);
+      if (ts.isElementAccessExpression(init) && ts.isIdentifier(init.expression)) {
+        indexed.set(part.name.text, init.expression.text);
+      }
+    }
+    if (ts.isJsxOpeningElement(part) || ts.isJsxSelfClosingElement(part))
+      rendered.add(part.tagName.getText());
+  });
+  const matches = [...rendered].map(alias => tables.get(indexed.get(alias))).filter(Boolean);
+  if (matches.length !== 1 || !matches[0].properties.length)
+    throw new Error("Review the mobile section dispatcher");
+  const keys = new Set();
+  for (const entry of matches[0].properties) {
+    if (!ts.isPropertyAssignment(entry) || !ts.isIdentifier(entry.initializer)
+        || !(ts.isIdentifier(entry.name) || ts.isStringLiteralLike(entry.name))
+        || keys.has(entry.name.text)) throw new Error("Review dynamic or duplicate mobile section");
+    keys.add(entry.name.text);
+    screens.push({ app, path: "/section/" + entry.name.text, components: [entry.initializer.text] });
+  }
+}
+
 function analyze(file) {
   const app = file.split("/")[1];
   const tree = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
@@ -96,13 +126,21 @@ function analyze(file) {
     if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || !node.initializer) return;
     if (ts.isSourceFile(node.parent.parent.parent))
       literals.set(node.name.text, node.initializer);
-    if (file.endsWith("/section/[name].tsx") && node.name.text === "pages") {
-      if (!ts.isObjectLiteralExpression(node.initializer)) throw new Error("Dynamic mobile table");
-      for (const entry of node.initializer.properties) {
-        screens.push({ app, path: "/section/" + entry.name.text, components: [entry.initializer.getText()] });
+  });
+  if (app === "mobile" && file.endsWith("/section/[name].tsx")) inspectSections(tree, app);
+  // Record declared permission strings only. Enforcement requires behavioral tests.
+  if (app === "mobile" && file.endsWith("/features/shared.tsx")) {
+    let map = literals.get("requirements");
+    if (map) {
+      if (ts.isAsExpression(map)) map = map.expression;
+      if (!ts.isObjectLiteralExpression(map)) throw new Error("Review dynamic mobile permissions");
+      for (const entry of map.properties) {
+        if (!ts.isPropertyAssignment(entry) || !ts.isStringLiteralLike(entry.initializer))
+          throw new Error("Review non-literal mobile permission");
+        if (entry.initializer.text) mobilePermissions.add(entry.initializer.text);
       }
     }
-  });
+  }
   visit(tree, node => {
     if (!ts.isCallExpression(node)) return;
     const callee = node.expression.getText();
@@ -114,13 +152,19 @@ function analyze(file) {
     const mobile = app === "mobile";
     if (!["apiFetch", "fetch"].includes(callee)
         && !(mobile && ["call", "write", "send", "useData", "request"].includes(leaf))) return;
-    let path = render(first, literals).split(/[?#]/, 1)[0];
-    if (mobile && path !== "{}" && /^[a-z][a-z0-9-]*\//.test(path)) path = "/api/v1/" + path;
+    const verbFirst = mobile && leaf === "write" && first && ts.isStringLiteralLike(first)
+      && /^(PUT|POST|PATCH|DELETE)$/.test(first.text);
+    let path = render(verbFirst ? second : first, literals).split(/[?#]/, 1)[0];
+    if (mobile && ["call", "useData", "write"].includes(leaf)
+        && /^\/?(?!api\/|health\/)[a-z][a-z0-9-]*(?:\/|\{|$)/.test(path)) {
+      path = "/api/v1/" + path.replace(/^\//, "");
+    } else if (mobile && /^[a-z][a-z0-9-]*\//.test(path)) path = "/api/v1/" + path;
     path = path.replace(/^\{\}(?=\/(?:api|health)\/)/, "");
     const resolved = /^\/(?:api|health)\//.test(path);
     if (!resolved) path = "unresolved";
     let method = "GET";
-    if (second && ts.isStringLiteralLike(second)) method = second.text;
+    if (verbFirst) method = first.text;
+    else if (second && ts.isStringLiteralLike(second)) method = second.text;
     else if (second && ts.isObjectLiteralExpression(second)) {
       const value = field(second, "method");
       if (value) method = ts.isStringLiteralLike(value) ? value.text : "dynamic";
