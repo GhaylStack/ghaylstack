@@ -2,7 +2,7 @@ name: GhaylStack iOS simulator evidence
 
 on:
   push:
-    branches: [codex/qa-measurements]
+    branches: [codex/ios-discovery]
     paths: ['.github/workflows/ghayl-ios-evidence.yml']
 
 permissions:
@@ -23,8 +23,9 @@ defaults:
 jobs:
   ios:
     if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
-    runs-on: macos-26-intel
-    timeout-minutes: 180
+    # Standard public Apple Silicon runner used by mobile-native.yml.
+    runs-on: macos-26
+    timeout-minutes: 75
     env:
       COCOAPODS_DISABLE_STATS: 'true'
       DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
@@ -40,19 +41,84 @@ jobs:
       - name: Validate the pinned checkout and simulator toolchain
         run: |
           test "$(git rev-parse HEAD)" = "854cdc0aefc2487a90945b56a5b3a71a987a9be8"
-          uname -m
+          test "$(uname -m)" = arm64
+          echo 'Host architecture arm64'
           xcodebuild -version
-          xcrun simctl list runtimes available
-          xcrun simctl list devices available | grep -E 'iPhone 17|^-- iOS' || true
-      - run: npm ci
-      - name: Build and launch iOS Simulator app
+          xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-26-4", [])
+          if sum(d["name"] == "iPhone 17" for d in devices) != 1:
+              sys.exit("Expected one iPhone 17 on iOS 26.4")
+          print("Simulator available for iPhone 17 on iOS 26.4")
+          '
+      - name: Install locked mobile dependencies
         run: |
           set -euo pipefail
-          bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh" 2>&1 | awk '
-            /^(CompileC|SwiftCompile|SwiftDriver|Ld )/ { count++ }
-            /error:|^\*\* BUILD |^Host architecture|^Xcode |^Compiling |^GhaylStack |^The iOS simulator did not|^The expected |^com\.example\.ghaylstack:|^Traceback|^AssertionError|^Expected exactly/ { print substr($0,1,400); fflush() }
-            NR % 1500 == 0 { print "Simulator build progress", count, "compiler records"; fflush() }
-            END { print "Compiler records observed", count }
+          npm ci 2>&1 | awk '
+            /EINTEGRITY/ { print "npm integrity failure" }
+            /EUSAGE|ERESOLVE/ { print "npm dependency graph failure" }
+            /ETIMEDOUT|ECONNRESET|ENOTFOUND/ { print "npm registry connection failure" }
           '
-          grep -Fq 'rendered the English sign-in form' "$GITHUB_STEP_SUMMARY"
+          git diff --exit-code --quiet HEAD -- package-lock.json package.json
+      - name: Check native module discovery and launch the signed-out simulator
+        run: |
+          set -euo pipefail
+          # Emit only fixed categories and counts. Xcode, Expo and simulator output can contain paths or data.
+          diagnostics() {
+            awk '
+              function report(message) { if (!seen[message]++) { print message; fflush() } }
+              /expo-modules-autolinking failed/ { report("Expo autolinking command failed") }
+              /Couldn.t load expo-modules-macros/ { report("Expo scanner package unavailable") }
+              /Scanning for (Expo|native) modules failed|ExpoModulesMacros scan-modules/ {
+                if (/timed out after 5000 ms/) report("Expo scanner timeout at 5000 ms")
+                else if (/ENOENT|binary is missing/) report("Expo scanner executable missing")
+                else if (/EACCES|EPERM|Permission denied/) report("Expo scanner permission failure")
+                else if (/Bad CPU type|EBADARCH|dyld|Library not loaded/) report("Expo scanner loader failure")
+                else if (/schema version|JSON output/) report("Expo scanner output incompatible")
+                else report("Expo scanner failed")
+              }
+              /Scanning for @ExpoModule classes/ { report("Expo provider incomplete") }
+              /Finished prebuild/ { report("Expo prebuild complete") }
+              /Pod installation complete/ { report("CocoaPods installed") }
+              /^\[!\]/ { report("CocoaPods diagnostic") }
+              /^(CompileC|SwiftCompile|SwiftDriver|Ld )/ { count++; report("Native compilation started") }
+              /No space left on device/ { report("Insufficient runner disk") }
+              /PhaseScriptExecution.*failed/ { report("Xcode script phase failed") }
+              /An error was encountered processing the command/ { report("Simulator command failed") }
+              /^\*\* BUILD FAILED/ { report("Native build failed") }
+              /^\*\* BUILD SUCCEEDED/ { report("Native build succeeded") }
+              /^AssertionError/ { report("Native metadata mismatch") }
+              /^com\.example\.ghaylstack: [0-9]+/ { report("Simulator process launched") }
+              /The iOS simulator did not render/ { report("Sign-in OCR failed") }
+              /error:/ { errors++ }
+              NR % 1500 == 0 { print "Compiler records", count + 0; fflush() }
+              END { print "Compiler records", count + 0, "error lines", errors + 0 }
+            '
+          }
+
+          # Run the installed Expo generator against all discovered roots before the long native build.
+          # This output is disposable. Xcode regenerates the real provider from the unmodified checkout.
+          probe=$(mktemp -d "$RUNNER_TEMP/expo-provider.XXXXXX")
+          trap 'rm -f "$probe/ExpoModulesProvider.swift" "$probe/status"; rmdir "$probe"' EXIT
+          for attempt in 1 2; do
+            echo "Expo provider preflight $attempt"
+            if node node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js \
+              generate-modules-provider --platform apple --target-platform ios \
+              --target "$probe/ExpoModulesProvider.swift" --packages expo-application expo-modules-core \
+              2>&1 | diagnostics | tee "$probe/status"; then
+              # CoreModule is internal. Only the public ApplicationModule belongs in the provider.
+              if [[ ! -s "$probe/ExpoModulesProvider.swift" ]] || ! grep -Fq 'ApplicationModule.self' "$probe/ExpoModulesProvider.swift"; then
+                echo 'Public ApplicationModule absent from Expo provider'
+                exit 1
+              fi
+              break
+            fi
+            if [[ $attempt == 2 ]] || ! grep -Fxq 'Expo scanner timeout at 5000 ms' "$probe/status"; then
+              exit 1
+            fi
+          done
+          echo 'Expo provider preflight passed'
+          bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh" 2>&1 | diagnostics
+          grep -Fq "Source \`$(git rev-parse HEAD)\`. iPhone 17 on iOS 26.4." "$GITHUB_STEP_SUMMARY"
+          grep -Fq 'rendered the English sign-in form. Native metadata lists Arabic and English.' "$GITHUB_STEP_SUMMARY"
           echo "PASS native iOS simulator sign-in and localization metadata $(git rev-parse HEAD)"
