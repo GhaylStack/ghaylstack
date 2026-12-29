@@ -1,78 +1,54 @@
-import { apiFetch } from "@/lib/api-client";
 import type { PagedResponse } from "@/api/catalog";
-
 export type UserSessionDto = {
-  id: string;
-  userId?: string | null;
-  userName?: string | null;
-  userEmail?: string | null;
-  ipAddress?: string | null;
-  deviceType?: string | null;
-  browser?: string | null;
-  browserVersion?: string | null;
-  operatingSystem?: string | null;
-  osVersion?: string | null;
-  createdAt: string;
-  lastActivityAt: string;
-  expiresAt: string;
-  isActive: boolean;
-  isCurrentSession: boolean;
+    id: string;
+    userId?: string | null;
+    userName?: string | null;
+    userEmail?: string | null;
+    ipAddress?: string | null;
+    deviceType?: string | null;
+    browser?: string | null;
+    browserVersion?: string | null;
+    operatingSystem?: string | null;
+    osVersion?: string | null;
+    createdAt: string;
+    lastActivityAt: string;
+    expiresAt: string;
+    isActive: boolean;
+    isCurrentSession: boolean;
 };
-
-const IDENTITY = "/api/v1/identity";
-const BASE = `${IDENTITY}/sessions`;
-
-// ─── Self-service ────────────────────────────────────────────────────
-
-export function getMySessions() {
-  return apiFetch<UserSessionDto[]>(`${BASE}/me`);
-}
-
-export function revokeSession(sessionId: string) {
-  return apiFetch<void>(`${BASE}/${sessionId}`, { method: "DELETE" });
-}
-
-export function revokeAllOtherSessions(exceptSessionId: string) {
-  return apiFetch<{ revokedCount: number }>(`${BASE}/revoke-all`, {
-    method: "POST",
-    body: JSON.stringify({ exceptSessionId }),
-  });
-}
-
-// ─── Admin / tenant-wide ─────────────────────────────────────────────
-
 export type TenantSessionsParams = {
-  includeInactive?: boolean;
-  search?: string;
-  pageNumber?: number;
-  pageSize?: number;
+    includeInactive?: boolean;
+    search?: string;
+    pageNumber?: number;
+    pageSize?: number;
 };
 
-export function getTenantSessions(
-  params: TenantSessionsParams = {},
-): Promise<PagedResponse<UserSessionDto>> {
-  const q = new URLSearchParams();
-  if (params.includeInactive) q.set("includeInactive", "true");
-  if (params.search) q.set("search", params.search);
-  q.set("pageNumber", String(params.pageNumber ?? 1));
-  q.set("pageSize", String(params.pageSize ?? 50));
-  return apiFetch<PagedResponse<UserSessionDto>>(`${BASE}?${q.toString()}`);
+import { get, send, id as encode, params as query } from "./http";
+import {adminRevokeUserSession, adminRevokeAllUserSessions as revokeAll} from "./identity";
+export function getMySessions(): Promise<UserSessionDto[]> {
+  return get("/identity/sessions/me");
 }
 
-/**
- * Admin: revoke a session belonging to a specific user. Maps to
- * DELETE /users/{userId}/sessions/{sessionId}.
- */
-export function adminRevokeUserSessionById(userId: string, sessionId: string) {
-  return apiFetch<void>(
-    `${IDENTITY}/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`,
-    { method: "DELETE" },
-  );
+export function revokeSession(sessionId: string): Promise<void> {
+  return send("DELETE","/identity/sessions/"+encode(sessionId));
 }
 
-export function adminRevokeAllUserSessions(userId: string) {
-  return apiFetch<{ revokedCount: number }>(
-    `${IDENTITY}/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
-    { method: "POST", body: JSON.stringify({}) },
-  );
+export function revokeAllOtherSessions(exceptSessionId: string): Promise<{
+    revokedCount: number;
+}> {
+  return send("POST","/identity/sessions/revoke-all",{exceptSessionId});
+}
+
+export function getTenantSessions(params?: TenantSessionsParams): Promise<PagedResponse<UserSessionDto>> {
+  return get("/identity/sessions"+query({pageNumber:1,pageSize:50,...params,includeInactive:params?.includeInactive || undefined}));
+}
+
+export function adminRevokeUserSessionById(userId: string, sessionId: string): Promise<void> {
+  return adminRevokeUserSession(userId,sessionId);
+}
+
+export function adminRevokeAllUserSessions(userId: string): Promise<{
+    revokedCount: number;
+}> {
+  return revokeAll(userId);
 }

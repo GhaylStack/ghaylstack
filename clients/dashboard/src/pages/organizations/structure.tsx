@@ -1,78 +1,68 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useTranslation } from "react-i18next";
-import { FolderTree, Layers, Plus } from "lucide-react";
-import type { Capabilities, Unit, UnitPage, UnitType } from "@/api/organizations";
-import { Combobox, EntityListCard, EntityPageHeader, EntityPager, EntitySearch, ErrorBand } from "@/components/list";
-import { Button } from "@/components/ui/button";
-import { describe } from "@/lib/list-helpers";
-import { useOrganizations } from "./hooks";
-import { UnitEditor, type Editor } from "./unit-editor";
+import {useState} from "react";
+import {Link} from "react-router-dom";
+import {useTranslation} from "react-i18next";
+import {Network} from "lucide-react";
+import {type Capabilities,type Unit,type UnitType,type UnitPage} from "@/api/organizations";
+import {id,params} from "@/api/http";
+import {useDebounced,useFilters} from "@/hooks/data";
+import {EntityPageHeader,EntitySearch} from "@/components/list";
+import {Button} from "@/components/ui/button";
+import {Badge} from "@/components/ui/badge";
+import {Empty,Pager,Result,Select} from "@/components/shared";
+import {UnitEditor,type Editor} from "./unit-editor";
+import {flatUnits,localName,useOrganizations} from "./hooks";
 
-function UnitTree({ units, label }: { units: Unit[]; label: (unit: Unit) => string }) {
-  const byParent = new Map<string | null, Unit[]>();
-  for (const unit of units) {
-    const group = byParent.get(unit.parentId) ?? [];
-    group.push(unit);
-    byParent.set(unit.parentId, group);
+function Units({rows,tree,types}:{rows:Unit[];tree:boolean;types:UnitType[]}) {
+  const {t} = useTranslation("organizations");
+  const list = flatUnits(rows);
+  const ids = new Set(list.map(row=>row.id));
+  if(!list.length)return <Empty title={t("empty")}/>;
+  const item = (row:Unit)=><div className="record">
+    <Link to={"/organizations/units/"+id(row.id)+"/details"}><bdi>{localName(row)}</bdi></Link>
+    <small><bdi>{row.code}</bdi>{" · "}{localName(types.find(type=>type.id===row.typeId))}</small>
+    <Badge variant={row.isActive?"success":"default"} className="push">{t(row.isActive?"active":"inactive")}</Badge>
+  </div>;
+  function nodes(parent:string|null):React.ReactNode {
+    return <ul className="unit-tree">{list.filter(unit=>parent ? unit.parentId===parent : !unit.parentId || !ids.has(unit.parentId)).map(row=>
+      <li key={row.id}>{item(row)}{list.some(child=>child.parentId===row.id) && nodes(row.id)}</li>)}</ul>;
   }
-  function branch(parent: string | null, depth: number) {
-    return <ul className={depth ? "ms-5 border-s ps-3" : ""}>{byParent.get(parent)?.map(u => {
-      const link = <Link className="font-medium hover:underline" to={`/organizations/units/${u.id}`}>{label(u)}</Link>;
-      return <li key={u.id} className="py-1.5">{byParent.has(u.id) ?
-        <details open={depth < 2}><summary className="cursor-pointer">{link}</summary>{branch(u.id, depth + 1)}</details> :
-        <div className="flex items-center gap-2"><FolderTree size={16} aria-hidden />{link}</div>}</li>;
-    })}</ul>;
-  }
-  return branch(null, 0);
+  return <div className="panel flush">{tree?nodes(null):list.map(row=><div key={row.id}>{item(row)}</div>)}</div>;
 }
-
-export function Structure({ typesOnly }: { typesOnly: boolean }) {
-  const { t, i18n } = useTranslation("organizations");
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const [search, setSearch] = useState("");
-  const [type, setType] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const [list, setList] = useState(false);
-  const [page, setPage] = useState(1);
-  const showList = list || !!(search || type || status);
-  const params = new URLSearchParams({ pageNumber: String(page), pageSize: "25" });
-  if (search) params.set("search", search);
-  if (type) params.set("typeId", type);
-  if (status) params.set("isActive", status);
+export function Structure({typesOnly}:{typesOnly:boolean}) {
+  const {t} = useTranslation("organizations");
+  const [tree,toggle] = useState(true);
+  const [editor,edit] = useState<Editor>();
+  const {filters,change,page,setPage} = useFilters({search:"",typeId:"",isActive:""});
+  const search = useDebounced(filters.search);
   const types = useOrganizations<UnitType[]>("types");
   const caps = useOrganizations<Capabilities>("capabilities");
-  const tree = useOrganizations<Unit[]>("units/tree", !typesOnly && !showList);
-  const result = useOrganizations<UnitPage>(`units?${params}`, !typesOnly && showList);
-  const current = typesOnly ? types : showList ? result : tree;
-  const label = (item: UnitType) => i18n.language.startsWith("ar") && item.arabicName || item.name;
-  return <div className="space-y-4">
-    <EntityPageHeader icon={typesOnly ? Layers : FolderTree} title={t(typesOnly ? "types" : "structure")}>
-      <Button asChild variant="outline"><Link to={typesOnly ? "/organizations" : "/organizations/types"}>{t(typesOnly ? "structure" : "types")}</Link></Button>
-      {caps.data?.manageRoots && <Button disabled={!typesOnly && !types.data?.length} onClick={() => setEditor({ mode: typesOnly ? "type" : "unit" })}>
-        <Plus />{t(typesOnly ? "newType" : "newUnit")}</Button>}
+  const hierarchy = useOrganizations<Unit[]>("units/tree",tree && !typesOnly);
+  const list = useOrganizations<UnitPage>("units"+params({...filters,search,pageNumber:page,pageSize:25}),!tree && !typesOnly);
+  const manage = caps.data?.manageRoots;
+  return <>
+    <EntityPageHeader title={t(typesOnly?"types":"structure")} icon={Network}>
+      <Button asChild variant="outline"><Link to={typesOnly?"/organizations":"/organizations/types"}>{t(typesOnly?"structure":"types")}</Link></Button>
+      {manage && <Button disabled={!typesOnly && !types.data?.length} onClick={()=>edit({mode:typesOnly?"type":"unit"})}>
+        {t(typesOnly?"newType":"newUnit")}</Button>}
     </EntityPageHeader>
-    {!typesOnly && <>
-      <EntitySearch value={search} onChange={v => { setSearch(v); setPage(1); }} placeholder={t("search")} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Combobox variant="filter" label={t("type")} value={type} clearable onChange={v => { setType(v); setPage(1); }}
-          options={(types.data ?? []).map(x => ({ value: x.id, label: label(x) }))} />
-        <Combobox variant="filter" label={t("status")} value={status} clearable onChange={v => { setStatus(v); setPage(1); }}
-          options={[{ value: "true", label: t("active") }, { value: "false", label: t("inactive") }]} />
-        <Button variant="outline" onClick={() => { setList(!showList); setSearch(""); setType(null); setStatus(null); setPage(1); }}>{t(showList ? "tree" : "list")}</Button>
-      </div>
-    </>}
-    {current.error ? <ErrorBand message={describe(current.error)} /> : current.isPending ? <p>{t("loading")}</p> :
-      <EntityListCard className="p-4">
-        {typesOnly ? (types.data?.length ? types.data.map(x => <div key={x.id} className="flex items-center justify-between border-b py-2 last:border-0">
-          <span>{label(x)}</span>{caps.data?.manageRoots && <Button variant="ghost" onClick={() => setEditor({ mode: "type", type: x })}>{t("edit")}</Button>}</div>) : t("empty")) :
-          showList ? (result.data?.items.length ? result.data.items.map(u => <div key={u.id} className="flex items-center justify-between border-b py-3 last:border-0">
-            <Link className="font-semibold hover:underline" to={`/organizations/units/${u.id}`}>{label(u)}</Link>
-            <span>{u.code} · {t(u.isActive ? "active" : "inactive")}</span></div>) : t("empty")) :
-          tree.data?.length ? <UnitTree units={tree.data} label={label} /> : t("empty")}
-      </EntityListCard>}
-    {!typesOnly && showList && result.data && <EntityPager page={page} totalPages={Math.max(1, Math.ceil(result.data.totalCount / 25))}
-      hasPrev={page > 1} hasNext={page * 25 < result.data.totalCount} onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} />}
-    {editor && <UnitEditor editor={editor} types={types.data ?? []} tree={[]} close={() => setEditor(null)} />}
-  </div>;
+    <Result query={types}>{options=>typesOnly ?
+      options.length ? <div className="panel flush">{options.map(row=><div key={row.id} className="record">
+        <strong>{localName(row)}</strong><small dir="auto">{localName(row)===row.name?row.arabicName:row.name}</small>
+        {manage && <Button className="push" variant="outline" onClick={()=>edit({mode:"type",type:row})}>{t("edit")}</Button>}
+      </div>)}</div>:<Empty title={t("empty")}/> :
+      <>
+        <div className="tabs"><button type="button" aria-pressed={tree} onClick={()=>toggle(true)}>{t("tree")}</button>
+          <button type="button" aria-pressed={!tree} onClick={()=>toggle(false)}>{t("list")}</button></div>
+        {tree ? <Result query={hierarchy}>{rows=><Units tree rows={rows} types={options}/>}</Result> : <>
+          <div className="filters">
+            <EntitySearch value={filters.search} onChange={search=>change({search})} placeholder={t("search")}/>
+            <Select label={t("type")} value={filters.typeId} options={options.map(row=>[row.id,localName(row)])} onChange={typeId=>change({typeId})}/>
+            <Select label={t("status")} value={filters.isActive} options={[["true",t("active")],["false",t("inactive")]]} onChange={isActive=>change({isActive})}/>
+          </div>
+          <Result query={list}>{data=><><Units rows={data.items} types={options} tree={false}/>
+            <Pager page={page} size={25} total={data.totalCount} change={setPage}/></>}</Result>
+        </>}
+      </>}</Result>
+    {manage && editor && <UnitEditor editor={editor} types={types.data ?? []} tree={hierarchy.data ?? []} close={()=>edit(undefined)}/>}
+  </>;
 }

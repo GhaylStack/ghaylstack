@@ -1,80 +1,98 @@
-import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
-import { listRoles } from "@/api/identity";
-import type { Definition, Step } from "@/api/workflows";
-import { useWorkflow } from "./hooks";
-import { UserPicker } from "@/components/identity/user-picker";
-import { EntityListCard, ErrorBand, Field } from "@/components/list";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { describe } from "@/lib/list-helpers";
-import { useWorkflowWrite } from "./hooks";
+import {useState} from "react";
+import {useTranslation} from "react-i18next";
+import {type Definition,type Step} from "@/api/workflows";
+import {listRoles} from "@/api/identity";
+import {useAccess,useAuth} from "@/auth/use-auth";
+import {useData} from "@/hooks/data";
+import {isArabic} from "@/lib/regional";
+import {Modal,Select,Result} from "@/components/shared";
+import {UserPicker} from "@/components/identity/user-picker";
+import {Button} from "@/components/ui/button";
+import {dateInput} from "../organizations/period";
+import {useWorkflow,useWorkflowWrite} from "./hooks";
 
-const selectStyle = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
-export function Choice({ label, value, options, change }: { label: string; value: string; options: { id: string; name: string }[]; change: (id: string) => void }) {
-  const { t } = useTranslation("workflows");
-  const id = useId();
-  return <Field id={id} label={label}><select id={id} className={selectStyle} required value={value} onChange={e => change(e.target.value)}>
-    <option value="">{t("select")}</option>{options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>;
+type Unit = {id:string;name:string;arabicName?:string|null};
+export function Choice({label,value,options,change}:{label:string;value:string;options:{id:string;name:string}[];change:(id:string)=>void}) {
+  const {t}=useTranslation("workflows");
+  return <Select label={label} value={value} onChange={change} required all={t("select")}
+    options={options.map(item=>[item.id,item.name])}/>;
 }
-function UnitChoice({ value, change, permission = "ManageDefinitions" }: { value: string; change: (id: string) => void; permission?: "Delegate" | "ManageDefinitions" }) {
-  const { t, i18n } = useTranslation("workflows");
-  const units = useWorkflow<{ id: string; name: string; arabicName?: string }[]>("units?permission=Permissions.Workflows."+permission);
-  return <><Choice label={t("unit")} value={value} change={change} options={(units.data ?? [])
-    .map(u => ({ id: u.id, name: i18n.language.startsWith("ar") && u.arabicName || u.name }))} />
-    {units.error && <ErrorBand message={describe(units.error)} />}</>;
+function unitNames(rows:Unit[]) {
+  return rows.map(row=>({id:row.id,name:isArabic() && row.arabicName || row.name}));
 }
-function Target({ step, update }: { step: Step; update: (s: Step) => void }) {
-  const { t } = useTranslation("workflows");
-  const roles = useQuery({ queryKey: ["workflow-role-options"], queryFn: listRoles, enabled: step.assigneeKind === "Role" });
-  const change = (id: string) => update({ ...step, targetId: id });
-  if (step.assigneeKind === "User") return <UserPicker value={step.targetId || null} onChange={v => change(v ?? "")} />;
-  if (step.assigneeKind === "Unit") return <UnitChoice value={step.targetId} change={change} />;
-  return <><Choice label={t("Role")} options={roles.data ?? []} value={step.targetId} change={change} />{roles.error && <ErrorBand message={describe(roles.error)} />}</>;
-}
-const blank = (): Step => ({ name: "", assigneeKind: "User", targetId: "" });
-export function PathEditor({ initial, close }: { initial?: Definition; close: () => void }) {
-  const { t } = useTranslation("workflows");
-  const [steps, setSteps] = useState(() => initial?.steps ?? [blank()]);
-  const [unit, setUnit] = useState(initial?.unitId ?? "");
+const emptyStep = ():Step=>({name:"",assigneeKind:"User",targetId:""});
+export function PathEditor({initial,close}:{initial?:Definition;close:()=>void}) {
+  const {t} = useTranslation("workflows");
+  const can = useAccess();
+  const [name,setName] = useState(initial?.name ?? "");
+  const [unitId,choose] = useState(initial?.unitId ?? "");
+  const [preventSelfApproval,prevent] = useState(initial?.preventSelfApproval ?? true);
+  const [steps,update] = useState<Step[]>(()=>initial?.steps.map(step=>({...step})) ?? [emptyStep()]);
+  const units = useWorkflow<Unit[]>("units?permission=Permissions.Workflows.ManageDefinitions");
+  const roles = useData(["roles","list"],()=>listRoles(),steps.some(row=>row.assigneeKind==="Role") && can("Roles.View"));
   const write = useWorkflowWrite();
-  return <EntityListCard className="p-4"><form className="space-y-4" onSubmit={e => {
-    e.preventDefault(); const form = new FormData(e.currentTarget);
-    write.mutate({ path: "definitions", body: { name: form.get("name"), familyId: initial?.familyId ?? null,
-      unitId: unit, preventSelfApproval: form.has("self"), steps } }, { onSuccess: close });
-  }}>
-    <Field id="workflow-path-name" label={t("name")}><Input id="workflow-path-name" name="name" required maxLength={160} defaultValue={initial?.name} /></Field>
-    {!initial && <UnitChoice value={unit} change={setUnit} />}
-    <label className="flex items-center gap-2"><input type="checkbox" name="self" defaultChecked={initial?.preventSelfApproval ?? true} />{t("self")}</label>
-    {steps.map((step, index) => {
-      const update = (s: Step) => setSteps(ss => ss.map((old, i) => i === index ? s : old));
-      return <fieldset key={index} className="space-y-2 rounded-md border p-3"><legend>{t("step")} {index+1}</legend>
-        <Field id={`workflow-step-name-${index}`} label={t("stepName")}><Input id={`workflow-step-name-${index}`} required value={step.name} onChange={e => update({ ...step, name: e.target.value })} /></Field>
-        <Choice label={t("assignee")} value={step.assigneeKind} options={(["User","Role","Unit"] as const).map(id => ({ id, name: t(id) }))}
-          change={k => update({ ...step, assigneeKind: k as Step["assigneeKind"], targetId: "" })} />
-        <Target step={step} update={update} />
-        {steps.length > 1 && <Button type="button" variant="outline" onClick={() => setSteps(ss => ss.filter((_, i) => i !== index))}>{t("remove")}</Button>}
-      </fieldset>;
-    })}
-    <Button type="button" variant="outline" onClick={() => setSteps(ss => [...ss, blank()])}>{t("addStep")}</Button>
-    {write.error && <ErrorBand message={describe(write.error)} />}
-    <div className="flex gap-2"><Button disabled={write.isPending || steps.some(s => !s.targetId)}>{t("save")}</Button><Button type="button" variant="ghost" onClick={close}>{t("close")}</Button></div>
-  </form></EntityListCard>;
+  const valid = name.trim() && unitId && steps.length>0 && steps.every(row=>row.name.trim() && row.targetId);
+  function change(index:number,patch:Partial<Step>) {
+    update(previous=>previous.map((row,i)=>i===index?{...row,...patch}:row));
+  }
+  return <Modal open close={close} locked={write.isPending} title={t(initial?"newVersion":"newPath")} className="wider">
+    <form className="stack" onSubmit={event=>{
+      event.preventDefault();if(!valid || write.isPending) return;
+      write.mutate({path:"definitions",body:{
+        name:name.trim(),familyId:initial?.familyId ?? null,unitId,preventSelfApproval,
+        steps:steps.map(row=>({name:row.name.trim(),assigneeKind:row.assigneeKind,targetId:row.targetId})),
+      }},{onSuccess:close});
+    }}>
+      <label className="field">{t("name")}<input required value={name} onChange={e=>setName(e.target.value)}/></label>
+      <Result query={units}>{rows=><Choice label={t("unit")} value={unitId} change={choose} options={unitNames(rows)}/>}</Result>
+      <label className="row"><input type="checkbox" checked={preventSelfApproval} onChange={e=>prevent(e.target.checked)}/>{t("self")}</label>
+      {steps.map((step,index)=><fieldset className="panel stack" key={index}>
+        <legend>{t("step")} {index+1}</legend>
+        <label className="field">{t("stepName")}<input required value={step.name} onChange={e=>change(index,{name:e.target.value})}/></label>
+        <label className="field">{t("assignee")}<select value={step.assigneeKind}
+          onChange={e=>change(index,{assigneeKind:e.target.value as Step["assigneeKind"],targetId:""})}>
+          {["User","Role","Unit"].map(kind=><option value={kind} key={kind}>{t(kind)}</option>)}</select></label>
+        {step.assigneeKind==="User" ? <div className="field">{t("target")}
+            <UserPicker value={step.targetId || null} onChange={target=>change(index,{targetId:target || ""})}/></div> :
+          <Choice label={t("target")} value={step.targetId} options={step.assigneeKind==="Role"?roles.data ?? []:unitNames(units.data ?? [])}
+            change={targetId=>change(index,{targetId})}/>}
+        <div className="actions">
+          <Button variant="ghost" onClick={()=>update(steps.filter((_,i)=>i!==index))}>{t("remove")}</Button>
+          {index>0 && <Button variant="outline" onClick={()=>{
+            const reordered=[...steps];[reordered[index-1],reordered[index]]=[reordered[index],reordered[index-1]];update(reordered);
+          }}>{"↑ "}{t("step")} {index}</Button>}
+        </div>
+      </fieldset>)}
+      <div className="actions end">
+        <Button variant="outline" onClick={()=>update([...steps,emptyStep()])}>{t("addStep")}</Button>
+        <Button type="submit" disabled={!valid || write.isPending}>{t("save")}</Button>
+      </div>
+    </form>
+  </Modal>;
 }
-export function GrantForm({ close }: { close: () => void }) {
-  const { t } = useTranslation("workflows");
-  const [unit, setUnit] = useState("");
-  const [delegate, setDelegate] = useState<string | null>(null);
+
+export function GrantForm({close}:{close:()=>void}) {
+  const {t} = useTranslation("workflows");
+  const {user} = useAuth();
+  const [unitId,choose] = useState("");
+  const [delegateId,pick] = useState<string|null>(null);
+  const [start,setStart] = useState(()=>dateInput(new Date()));
+  const [end,setEnd] = useState("");
+  const units = useWorkflow<Unit[]>("units?permission=Permissions.Workflows.Delegate");
   const write = useWorkflowWrite();
-  return <EntityListCard className="p-4"><form className="space-y-3" onSubmit={e => {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
-    const date = (key: string) => new Date(String(f.get(key))).toISOString();
-    write.mutate({ path: "delegations", body: { unitId: unit, delegateId: delegate, permission: "Permissions.Workflows.Approve",
-      startsAt: date("start"), endsAt: date("end") } }, { onSuccess: close });
-  }}><UnitChoice value={unit} change={setUnit} permission="Delegate" /><UserPicker value={delegate} onChange={setDelegate} placeholder={t("delegate")} />
-    {(["start","end"] as const).map(key => <Field key={key} id={`workflow-delegation-${key}`} label={t(key)}><Input id={`workflow-delegation-${key}`} type="datetime-local" name={key} required /></Field>)}
-    {write.error && <ErrorBand message={describe(write.error)} />}
-    <Button disabled={!delegate || write.isPending}>{t("grant")}</Button> <Button type="button" variant="ghost" onClick={close}>{t("close")}</Button>
-  </form></EntityListCard>;
+  const valid = unitId && delegateId && delegateId!==user?.id && start && end && Date.parse(start)<Date.parse(end);
+  return <Modal open title={t("grant")} close={close} locked={write.isPending}>
+    <form className="stack" onSubmit={event=>{
+      event.preventDefault();if(!valid || write.isPending)return;
+      write.mutate({path:"delegations",body:{
+        unitId,delegateId,permission:"Permissions.Workflows.Approve",startsAt:new Date(start).toISOString(),endsAt:new Date(end).toISOString(),
+      }},{onSuccess:close});
+    }}>
+      <Result query={units}>{rows=><Choice label={t("unit")} value={unitId} change={choose} options={unitNames(rows)}/>}</Result>
+      <div className="field">{t("delegate")}<UserPicker value={delegateId} onChange={pick}/></div>
+      <label className="field">{t("start")}<input type="datetime-local" required value={start} onChange={e=>setStart(e.target.value)}/></label>
+      <label className="field">{t("end")}<input type="datetime-local" required min={start} value={end} onChange={e=>setEnd(e.target.value)}/></label>
+      <Button type="submit" disabled={!valid || write.isPending}>{t("grant")}</Button>
+    </form>
+  </Modal>;
 }

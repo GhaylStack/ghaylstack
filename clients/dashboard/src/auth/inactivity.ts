@@ -1,69 +1,25 @@
-// Keep the inactivity state separate for each generated project and portal.
-
-/** Shared "last user activity" timestamp — one value across tabs of this project and portal on the same origin. */
-const LAST_ACTIVITY_KEY = "GhaylStack.activity.dashboard.lastActivity";
-/** Ephemeral, per-tab reason stash read once by the login page after a sign-out. */
-const SIGNED_OUT_REASON_KEY = "GhaylStack.activity.dashboard.signedOutReason";
-
 export type InactivityPhase = "active" | "warning" | "expired";
 
-/**
- * Pure phase evaluation — given the current time and the last activity stamp,
- * decide whether the session is active, in its warning window, or expired.
- * `secondsLeft` is the whole seconds remaining until expiry during `warning`.
- */
-export function evaluateInactivity(
-  now: number,
-  lastActivity: number,
-  idleMs: number,
-  warningMs: number,
-): { phase: InactivityPhase; secondsLeft: number } {
-  const idle = now - lastActivity;
-  if (idle >= idleMs + warningMs) return { phase: "expired", secondsLeft: 0 };
-  if (idle >= idleMs) {
-    const remainingMs = idleMs + warningMs - idle;
-    return { phase: "warning", secondsLeft: Math.max(0, Math.ceil(remainingMs / 1000)) };
-  }
-  return { phase: "active", secondsLeft: 0 };
+import { read, write } from "@/lib/storage";
+const scope = "GhaylStack.activity.dashboard.";
+const reasonKey = scope + "signedOutReason";
+let fallback = 0;
+export function evaluateInactivity(now: number, lastActivity: number, idleMs: number, warningMs: number) {
+  const remaining = idleMs + warningMs - Math.max(0, now - lastActivity);
+  const phase: InactivityPhase = remaining <= 0 ? "expired" : remaining <= warningMs ? "warning" : "active";
+  return { phase, secondsLeft: Math.ceil(Math.max(0, Math.min(remaining, warningMs)) / 1000) };
 }
-
-/** Cross-tab shared activity timestamp. Writes are best-effort (private mode). */
 export const activityStore = {
-  key: LAST_ACTIVITY_KEY,
-  get(): number {
-    try {
-      const raw = localStorage.getItem(LAST_ACTIVITY_KEY);
-      const parsed = raw ? Number(raw) : Number.NaN;
-      return Number.isFinite(parsed) ? parsed : 0;
-    } catch {
-      return 0;
-    }
+  key: scope + "lastActivity",
+  get() {
+    const seen = Number(read(this.key));
+    return Number.isFinite(seen) && seen > 0 ? seen : fallback;
   },
-  set(ts: number): void {
-    try {
-      localStorage.setItem(LAST_ACTIVITY_KEY, String(ts));
-    } catch {
-      /* storage unavailable (private mode / quota) — degrade to single-tab timing */
-    }
-  },
+  set(ts: number) { fallback = ts; write(this.key, String(ts)); },
 };
-
-/** Stash why the session ended so the login page can explain it. */
-export function markSignedOut(reason: string): void {
-  try {
-    sessionStorage.setItem(SIGNED_OUT_REASON_KEY, reason);
-  } catch {
-    /* ignore */
-  }
-}
-
-/** Read-and-clear the sign-out reason (one-shot). */
-export function consumeSignedOutReason(): string | null {
-  try {
-    const value = sessionStorage.getItem(SIGNED_OUT_REASON_KEY);
-    if (value) sessionStorage.removeItem(SIGNED_OUT_REASON_KEY);
-    return value;
-  } catch {
-    return null;
-  }
+export function markSignedOut(reason: string) { write(reasonKey, reason, true); }
+export function consumeSignedOutReason() {
+  const reason = read(reasonKey, true);
+  write(reasonKey, null, true);
+  return reason;
 }

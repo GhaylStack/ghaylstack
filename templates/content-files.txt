@@ -338,6 +338,7 @@ clients/dashboard/.dockerignore
 clients/dashboard/.gitignore
 clients/dashboard/Dockerfile
 clients/dashboard/README.md
+clients/dashboard/checks/dashboard-boundaries.test.mjs
 clients/dashboard/components.json
 clients/dashboard/docker/config.json.template
 clients/dashboard/docker/docker-entrypoint.sh
@@ -454,6 +455,7 @@ clients/dashboard/src/api/catalog.ts
 clients/dashboard/src/api/chat.ts
 clients/dashboard/src/api/files.ts
 clients/dashboard/src/api/health.ts
+clients/dashboard/src/api/http.ts
 clients/dashboard/src/api/identity.ts
 clients/dashboard/src/api/notifications.ts
 clients/dashboard/src/api/organizations.ts
@@ -469,7 +471,10 @@ clients/dashboard/src/auth/auth-context.tsx
 clients/dashboard/src/auth/impersonation-handoff.ts
 clients/dashboard/src/auth/inactivity.ts
 clients/dashboard/src/auth/jwt.ts
+clients/dashboard/src/auth/links.ts
+clients/dashboard/src/auth/locale.ts
 clients/dashboard/src/auth/protected-route.tsx
+clients/dashboard/src/auth/strength.ts
 clients/dashboard/src/auth/token-store.ts
 clients/dashboard/src/auth/use-auth.ts
 clients/dashboard/src/auth/use-inactivity-timeout.ts
@@ -477,7 +482,9 @@ clients/dashboard/src/components/auth/auth-shell.tsx
 clients/dashboard/src/components/auth/demo-accounts-dialog.tsx
 clients/dashboard/src/components/auth/inactivity-dialog.tsx
 clients/dashboard/src/components/auth/inactivity-guard.tsx
+clients/dashboard/src/components/auth/password.tsx
 clients/dashboard/src/components/auth/two-factor-step.tsx
+clients/dashboard/src/components/billing.tsx
 clients/dashboard/src/components/command-palette/command-palette-dialog.tsx
 clients/dashboard/src/components/command-palette/command-palette.tsx
 clients/dashboard/src/components/file/file-dropzone.tsx
@@ -505,7 +512,9 @@ clients/dashboard/src/components/notifications/chat-unread-badge.tsx
 clients/dashboard/src/components/notifications/notification-bell.tsx
 clients/dashboard/src/components/realtime/realtime-status-pill.tsx
 clients/dashboard/src/components/route-error.tsx
+clients/dashboard/src/components/shared.tsx
 clients/dashboard/src/components/theme/appearance-options.ts
+clients/dashboard/src/components/theme/colors.ts
 clients/dashboard/src/components/theme/theme-provider.tsx
 clients/dashboard/src/components/theme/use-tenant-branding.ts
 clients/dashboard/src/components/ui/avatar.tsx
@@ -521,6 +530,7 @@ clients/dashboard/src/components/ui/skeleton.tsx
 clients/dashboard/src/components/ui/switch.tsx
 clients/dashboard/src/components/workflow-icons.ts
 clients/dashboard/src/env.ts
+clients/dashboard/src/hooks/data.ts
 clients/dashboard/src/hooks/use-file-upload.ts
 clients/dashboard/src/i18n.ts
 clients/dashboard/src/i18next.d.ts
@@ -528,11 +538,14 @@ clients/dashboard/src/lib/api-client.ts
 clients/dashboard/src/lib/brand-wordmark.ts
 clients/dashboard/src/lib/branding-assets.ts
 clients/dashboard/src/lib/cn.ts
+clients/dashboard/src/lib/download.ts
+clients/dashboard/src/lib/file-links.ts
 clients/dashboard/src/lib/i18n-fallback.ts
 clients/dashboard/src/lib/list-helpers.ts
 clients/dashboard/src/lib/query-client.ts
 clients/dashboard/src/lib/regional.ts
 clients/dashboard/src/lib/status-keys.ts
+clients/dashboard/src/lib/storage.ts
 clients/dashboard/src/lib/ticket-enums.ts
 clients/dashboard/src/lib/trash-permissions.ts
 clients/dashboard/src/lib/use-user-display.ts
@@ -603,6 +616,8 @@ clients/dashboard/src/pages/auth/forgot-password.tsx
 clients/dashboard/src/pages/auth/reset-password.tsx
 clients/dashboard/src/pages/catalog/brands.tsx
 clients/dashboard/src/pages/catalog/categories.tsx
+clients/dashboard/src/pages/catalog/collections.tsx
+clients/dashboard/src/pages/catalog/product-actions.tsx
 clients/dashboard/src/pages/catalog/product-detail.tsx
 clients/dashboard/src/pages/catalog/products.tsx
 clients/dashboard/src/pages/chat/channel-rail.tsx
@@ -614,9 +629,12 @@ clients/dashboard/src/pages/chat/chat-utils.ts
 clients/dashboard/src/pages/chat/chat.css
 clients/dashboard/src/pages/chat/composer.tsx
 clients/dashboard/src/pages/chat/mention-picker.tsx
+clients/dashboard/src/pages/chat/message-content.tsx
 clients/dashboard/src/pages/chat/message-list.tsx
 clients/dashboard/src/pages/chat/message.tsx
+clients/dashboard/src/pages/chat/people.tsx
 clients/dashboard/src/pages/chat/typing-indicator.tsx
+clients/dashboard/src/pages/chat/windows.ts
 clients/dashboard/src/pages/files/my-files.tsx
 clients/dashboard/src/pages/health.tsx
 clients/dashboard/src/pages/identity/group-detail.tsx
@@ -634,6 +652,7 @@ clients/dashboard/src/pages/not-found.tsx
 clients/dashboard/src/pages/organizations/assignments.tsx
 clients/dashboard/src/pages/organizations/hooks.ts
 clients/dashboard/src/pages/organizations/page.tsx
+clients/dashboard/src/pages/organizations/period.ts
 clients/dashboard/src/pages/organizations/structure.tsx
 clients/dashboard/src/pages/organizations/unit-editor.tsx
 clients/dashboard/src/pages/overview.tsx
@@ -642,6 +661,7 @@ clients/dashboard/src/pages/settings/api-keys.tsx
 clients/dashboard/src/pages/settings/appearance.tsx
 clients/dashboard/src/pages/settings/branding.tsx
 clients/dashboard/src/pages/settings/notifications.tsx
+clients/dashboard/src/pages/settings/profile-draft.ts
 clients/dashboard/src/pages/settings/profile.tsx
 clients/dashboard/src/pages/settings/security.tsx
 clients/dashboard/src/pages/settings/settings-layout.tsx
@@ -659,9 +679,10 @@ clients/dashboard/src/pages/workflows/page.tsx
 clients/dashboard/src/realtime/realtime-context.tsx
 clients/dashboard/src/realtime/use-presence.ts
 clients/dashboard/src/routes.tsx
+clients/dashboard/src/sse/decode.ts
 clients/dashboard/src/sse/sse-api.ts
 clients/dashboard/src/sse/sse-context.tsx
-clients/dashboard/src/styles/globals.css
+clients/dashboard/src/styles.css
 clients/dashboard/tests/activity/activity.spec.ts
 clients/dashboard/tests/auth/auth-typography.spec.ts
 clients/dashboard/tests/auth/confirm-email.spec.ts

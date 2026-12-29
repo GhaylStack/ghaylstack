@@ -1,7 +1,6 @@
-import { apiFetch } from "@/lib/api-client";
+export type SseTokenResponse = {
+    token: string;
+};
 
-export type SseTokenResponse = { token: string };
-
-export function issueSseToken() {
-  return apiFetch<SseTokenResponse>("/api/v1/sse/token", { method: "POST" });
-}
+import { send } from "@/api/http";
+export function issueSseToken() { return send<SseTokenResponse>("POST","/sse/token"); }
