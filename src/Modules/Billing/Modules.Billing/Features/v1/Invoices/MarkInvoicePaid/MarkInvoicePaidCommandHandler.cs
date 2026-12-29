@@ -10,6 +10,7 @@ public sealed class MarkInvoicePaidCommandHandler(IBillingService billing)
     public async ValueTask<Guid> Handle(MarkInvoicePaidCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
         await billing.MarkInvoicePaidAsync(command.InvoiceId, cancellationToken).ConfigureAwait(false);
         return command.InvoiceId;
     }

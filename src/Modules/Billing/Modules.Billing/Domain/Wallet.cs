@@ -5,58 +5,67 @@ namespace GhaylStack.Modules.Billing.Domain;
 
 public sealed class Wallet : AggregateRoot<Guid>
 {
-    private readonly List<WalletTransaction> _transactions = new();
+    private readonly List<WalletTransaction> _transactions = [];
 
-    public string TenantId { get; private set; } = default!;
-    public Money Balance { get; private set; } = default!;
+    private Wallet() { }
+
+    public string TenantId { get; private set; } = null!;
+    public Money Balance { get; private set; } = null!;
     public string Currency => Balance.Currency;
     public WalletStatus Status { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
 
-    public IReadOnlyList<WalletTransaction> Transactions => _transactions;
-
-    private Wallet() { }
+    public IReadOnlyList<WalletTransaction> Transactions => _transactions.AsReadOnly();
 
     public static Wallet Create(string tenantId, string currency)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        var denomination = string.IsNullOrWhiteSpace(currency) ? Money.DefaultCurrency : currency;
         return new Wallet
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
-            Balance = Money.Zero(string.IsNullOrWhiteSpace(currency) ? Money.DefaultCurrency : currency),
-            Status = WalletStatus.Active,
-            CreatedAtUtc = DateTime.UtcNow
+            Balance = Money.Zero(denomination),
+            CreatedAtUtc = DateTime.UtcNow,
+            Status = WalletStatus.Active
         };
     }
 
-    public WalletTransaction Credit(Money amount, WalletTransactionKind kind, string description, string? referenceId)
-    {
-        ArgumentNullException.ThrowIfNull(amount);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(amount.Amount, 0m);
-        // Validate currency before touching the aggregate: Money.Add throws on a
-        // mismatch, so computing the new balance first keeps a rejected credit from
-        // leaving a phantom ledger row behind.
-        var newBalance = Balance.Add(amount);
-        var tx = WalletTransaction.Create(Id, TenantId, amount, kind, description, referenceId);
-        _transactions.Add(tx);
-        Balance = newBalance;
-        UpdatedAtUtc = DateTime.UtcNow;
-        return tx;
-    }
+    public WalletTransaction Credit(Money amount, WalletTransactionKind kind, string description, string? referenceId) =>
+        Post(amount, kind, description, referenceId, debit: false);
 
-    public WalletTransaction Debit(Money amount, WalletTransactionKind kind, string description, string? referenceId)
+    public WalletTransaction Debit(Money amount, WalletTransactionKind kind, string description, string? referenceId) =>
+        Post(amount, kind, description, referenceId, debit: true);
+
+    private WalletTransaction Post(
+        Money amount, WalletTransactionKind kind, string description, string? referenceId, bool debit)
     {
         ArgumentNullException.ThrowIfNull(amount);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(amount.Amount, 0m);
-        var remaining = Balance.Subtract(amount);
-        if (remaining.Amount < 0m)
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount.Amount);
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        if (description.Length > 256)
+        {
+            throw new ArgumentException("The transaction description exceeds 256 characters.", nameof(description));
+        }
+
+        if (referenceId is { Length: > 128 })
+        {
+            throw new ArgumentException("The transaction reference exceeds 128 characters.", nameof(referenceId));
+        }
+
+        var next = debit ? Balance - amount : Balance + amount;
+        if (next.Amount < 0m)
+        {
             throw new InvalidOperationException("Insufficient wallet balance.");
-        var tx = WalletTransaction.Create(Id, TenantId, amount.Multiply(-1m), kind, description, referenceId);
-        _transactions.Add(tx);
-        Balance = remaining;
+        }
+
+        // An invoice can own the input Money. Each posting needs its own EF-owned value.
+        var signed = new Money(debit ? -amount.Amount : amount.Amount, Currency);
+        var posting = WalletTransaction.Create(Id, TenantId, signed, kind, description, referenceId);
+        _transactions.Add(posting);
+        Balance = next;
         UpdatedAtUtc = DateTime.UtcNow;
-        return tx;
+        return posting;
     }
 }
