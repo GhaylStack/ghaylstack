@@ -5,22 +5,28 @@ namespace GhaylStack.Framework.Web.Versioning;
 
 public static class Extensions
 {
-    public static IServiceCollection AddHeroVersioning(this IServiceCollection services)
+    public static IServiceCollection AddGhaylVersioning(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services
-            .AddApiVersioning(options =>
-            {
-                options.ReportApiVersions = true;
-                options.DefaultApiVersion = new ApiVersion(1, 0);
-                options.AssumeDefaultVersionWhenUnspecified = true;
-                options.ApiVersionReader = new UrlSegmentApiVersionReader();
-            })
-            .AddApiExplorer(options =>
-            {
-                options.GroupNameFormat = "'v'VVV";
-                options.SubstituteApiVersionInUrl = true;
-            });
-        return services;
+        if (services.Any(entry => entry.ServiceType == typeof(VersioningRegistration)))
+        {
+            return services;
+        }
+
+        services.AddApiVersioning(options =>
+        {
+            options.ApiVersionReader = new UrlSegmentApiVersionReader();
+            options.AssumeDefaultVersionWhenUnspecified = true;
+            options.DefaultApiVersion = new ApiVersion(1, 0);
+            options.ReportApiVersions = true;
+        }).AddApiExplorer(options =>
+        {
+            options.GroupNameFormat = "'v'VVV";
+            options.SubstituteApiVersionInUrl = true;
+        });
+
+        return services.AddSingleton(new VersioningRegistration());
     }
+
+    private sealed class VersioningRegistration;
 }

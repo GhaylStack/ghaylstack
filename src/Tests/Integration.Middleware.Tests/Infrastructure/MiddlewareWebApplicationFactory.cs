@@ -69,8 +69,7 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
 
     public MiddlewareWebApplicationFactory()
     {
-        // AddHeroRateLimiting reads config EAGERLY at registration (before ConfigureWebHost's overlay merges)
-        // and appsettings ships Enabled=false; set env vars here (in the up-front config) to flip it. Cf. AddHeroStorage.
+        // Bind the test host to the intended auth limits before its service provider is built.
         Environment.SetEnvironmentVariable("RateLimitingOptions__Enabled", "true");
         Environment.SetEnvironmentVariable("RateLimitingOptions__Auth__PermitLimit", "3");
         Environment.SetEnvironmentVariable("RateLimitingOptions__Auth__WindowSeconds", "300");

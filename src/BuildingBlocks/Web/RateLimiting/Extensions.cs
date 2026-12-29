@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading.RateLimiting;
 using GhaylStack.Framework.Shared.Constants;
 using Microsoft.AspNetCore.Builder;
@@ -14,161 +16,115 @@ namespace GhaylStack.Framework.Web.RateLimiting;
 
 public static class Extensions
 {
-    private const string HealthPartitionKey = "health";
-    private const string AnonymousPartitionKey = "anonymous";
-    private const string UnknownIpPartitionKey = "ip:unknown";
-    private const string TooManyRequestsType = "https://datatracker.ietf.org/doc/html/rfc6585#section-4";
+    private static readonly PathString[] ProbeRoots = ["/health", "/healthz", "/ready", "/live"];
 
-    public static IServiceCollection AddHeroRateLimiting(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddGhaylRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var settings = configuration.GetSection(nameof(RateLimitingOptions)).Get<RateLimitingOptions>() ?? new RateLimitingOptions();
-
-        services.AddOptions<RateLimitingOptions>()
-            .BindConfiguration(nameof(RateLimitingOptions));
-
-        services.AddRateLimiter(options =>
+        if (services.Any(entry => entry.ServiceType == typeof(RateLimitRegistration)))
         {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.OnRejected = OnRejected;
+            return services;
+        }
 
-            if (!settings.Enabled)
-            {
-                return;
-            }
-
-            options.GlobalLimiter = CreateChainedGlobalLimiter(settings);
-            AddAuthPolicy(options, settings);
-        });
-
-        return services;
+        services.AddOptions<RateLimitingOptions>().Bind(configuration.GetSection(nameof(RateLimitingOptions)));
+        services.AddRateLimiter();
+        services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitingOptions>>(
+            (options, settings) => ConfigureLimits(options, settings.Value));
+        return services.AddSingleton(new RateLimitRegistration());
     }
 
-    public static IApplicationBuilder UseHeroRateLimiting(this IApplicationBuilder app)
+    public static IApplicationBuilder UseGhaylRateLimiting(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-
-        var opts = app.ApplicationServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
-        if (opts.Enabled)
+        if (app.ApplicationServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value.Enabled &&
+            app.Properties.TryAdd(typeof(Extensions).FullName!, true))
         {
             app.UseRateLimiter();
         }
+
         return app;
     }
 
-    private static PartitionedRateLimiter<HttpContext> CreateChainedGlobalLimiter(RateLimitingOptions settings) =>
-        PartitionedRateLimiter.CreateChained(
-            CreateTenantLimiter(settings),
-            CreateUserLimiter(settings),
-            CreateIpLimiter(settings));
-
-    private static PartitionedRateLimiter<HttpContext> CreateTenantLimiter(RateLimitingOptions settings) =>
-        PartitionedRateLimiter.Create<HttpContext, string>(context =>
-        {
-            if (IsHealthPath(context.Request.Path))
-            {
-                return RateLimitPartition.GetNoLimiter(HealthPartitionKey);
-            }
-
-            var tenant = context.User?.FindFirst(ClaimConstants.Tenant)?.Value;
-            return string.IsNullOrWhiteSpace(tenant)
-                ? RateLimitPartition.GetNoLimiter(AnonymousPartitionKey)
-                : CreateFixedWindowPartition($"tenant:{tenant}", settings.Tenant);
-        });
-
-    private static PartitionedRateLimiter<HttpContext> CreateUserLimiter(RateLimitingOptions settings) =>
-        PartitionedRateLimiter.Create<HttpContext, string>(context =>
-        {
-            if (IsHealthPath(context.Request.Path))
-            {
-                return RateLimitPartition.GetNoLimiter(HealthPartitionKey);
-            }
-
-            var userId = context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            return string.IsNullOrWhiteSpace(userId)
-                ? RateLimitPartition.GetNoLimiter(AnonymousPartitionKey)
-                : CreateFixedWindowPartition($"user:{userId}", settings.User);
-        });
-
-    private static PartitionedRateLimiter<HttpContext> CreateIpLimiter(RateLimitingOptions settings) =>
-        PartitionedRateLimiter.Create<HttpContext, string>(context =>
-        {
-            if (IsHealthPath(context.Request.Path))
-            {
-                return RateLimitPartition.GetNoLimiter(HealthPartitionKey);
-            }
-
-            var ip = context.Connection.RemoteIpAddress?.ToString();
-            return string.IsNullOrWhiteSpace(ip)
-                ? RateLimitPartition.GetNoLimiter(UnknownIpPartitionKey)
-                : CreateFixedWindowPartition($"ip:{ip}", settings.Ip);
-        });
-
-    private static void AddAuthPolicy(RateLimiterOptions options, RateLimitingOptions settings)
+    private static void ConfigureLimits(RateLimiterOptions options, RateLimitingOptions limits)
     {
-        options.AddPolicy<string>("auth", context =>
-            CreateFixedWindowPartition(GetAuthPartitionKey(context), settings.Auth));
-    }
-
-    private static string GetAuthPartitionKey(HttpContext context)
-    {
-        var userId = context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (!string.IsNullOrWhiteSpace(userId))
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.OnRejected = RejectAsync;
+        if (!limits.Enabled)
         {
-            return $"user:{userId}";
+            return;
         }
 
-        var ip = context.Connection.RemoteIpAddress?.ToString();
-        return string.IsNullOrWhiteSpace(ip) ? UnknownIpPartitionKey : $"ip:{ip}";
+        options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+            ByDimension(limits.Tenant, "tenant", context => context.User.FindFirst(ClaimConstants.Tenant)?.Value),
+            ByDimension(limits.User, "user", UserId),
+            ByDimension(limits.Ip, "ip", RemoteAddress));
+
+        options.AddPolicy("auth", context =>
+        {
+            var user = UserId(context);
+            var key = string.IsNullOrWhiteSpace(user)
+                ? $"ip:{RemoteAddress(context) ?? "unknown"}"
+                : $"user:{user}";
+            return Window(key, limits.Auth);
+        });
     }
 
-    private static RateLimitPartition<string> CreateFixedWindowPartition(string partitionKey, FixedWindowPolicyOptions policy) =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey,
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = policy.PermitLimit,
-                Window = TimeSpan.FromSeconds(policy.WindowSeconds),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = policy.QueueLimit
-            });
+    private static string? UserId(HttpContext context) => context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-    private static bool IsHealthPath(PathString path) =>
-        path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWithSegments("/healthz", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWithSegments("/ready", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWithSegments("/live", StringComparison.OrdinalIgnoreCase);
+    private static string? RemoteAddress(HttpContext context) => context.Connection.RemoteIpAddress?.ToString();
 
-    private static async ValueTask OnRejected(OnRejectedContext context, CancellationToken cancellationToken)
-    {
-        var httpContext = context.HttpContext;
-
-        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+    private static PartitionedRateLimiter<HttpContext> ByDimension(
+        FixedWindowPolicyOptions limits, string prefix, Func<HttpContext, string?> identify) =>
+        PartitionedRateLimiter.Create<HttpContext, string>(context =>
         {
-            httpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
+            if (ProbeRoots.Any(root => context.Request.Path.StartsWithSegments(root, StringComparison.OrdinalIgnoreCase)))
+            {
+                return RateLimitPartition.GetNoLimiter("health");
+            }
 
-        httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        httpContext.Response.ContentType = "application/problem+json";
+            var value = identify(context);
+            return string.IsNullOrWhiteSpace(value)
+                ? RateLimitPartition.GetNoLimiter("anonymous")
+                : Window($"{prefix}:{value}", limits);
+        });
+
+    private static RateLimitPartition<string> Window(string key, FixedWindowPolicyOptions policy) =>
+        RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        {
+            Window = TimeSpan.FromSeconds(policy.WindowSeconds),
+            PermitLimit = policy.PermitLimit,
+            QueueLimit = policy.QueueLimit,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+        });
+
+    private static ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
+    {
+        var http = rejected.HttpContext;
+        http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var delay))
+        {
+            http.Response.Headers.RetryAfter = ((long)delay.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        }
 
         var problem = new ProblemDetails
         {
             Status = StatusCodes.Status429TooManyRequests,
             Title = "Too Many Requests",
             Detail = "Rate limit exceeded. Please retry later.",
-            Type = TooManyRequestsType,
-            Instance = httpContext.Request.Path
+            Type = "https://datatracker.ietf.org/doc/html/rfc6585#section-4",
+            Instance = http.Request.Path,
+            Extensions =
+            {
+                ["traceId"] = Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier,
+                ["correlationId"] = http.Request.Headers["X-Correlation-ID"].FirstOrDefault() ?? http.TraceIdentifier
+            }
         };
 
-        var traceId = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
-        problem.Extensions["traceId"] = traceId;
-
-        var correlationId = httpContext.Request.Headers["X-Correlation-ID"].FirstOrDefault()
-            ?? httpContext.TraceIdentifier;
-        problem.Extensions["correlationId"] = correlationId;
-
-        await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken).ConfigureAwait(false);
+        return new ValueTask(http.Response.WriteAsJsonAsync(problem, (JsonSerializerOptions?)null,
+            "application/problem+json", cancellationToken));
     }
+
+    private sealed class RateLimitRegistration;
 }
