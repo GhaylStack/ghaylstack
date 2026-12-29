@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Api;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812",
+    Justification = "Registered by API startup with AddHostedService and created by the service provider.")]
 internal sealed class OrphanedOutboxRecurringJobCleanupService(
     JobStorage storage,
     IRecurringJobManager recurringJobs,
@@ -30,9 +32,14 @@ internal sealed class OrphanedOutboxRecurringJobCleanupService(
                 }
             }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
         {
             stoppingToken.ThrowIfCancellationRequested();
+            // Provider exception messages can include credentials and job arguments.
             logger.LogDebug("Could not complete startup reconciliation of recurring outbox dispatchers.");
         }
     }

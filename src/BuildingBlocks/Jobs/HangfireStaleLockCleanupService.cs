@@ -6,6 +6,8 @@ using Npgsql;
 
 namespace GhaylStack.Framework.Jobs;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812",
+    Justification = "Registered by Jobs.Extensions with AddHostedService and created by the service provider.")]
 internal sealed class HangfireStaleLockCleanupService(
     IConfiguration configuration,
     ILogger<HangfireStaleLockCleanupService> logger) : BackgroundService
@@ -38,9 +40,14 @@ internal sealed class HangfireStaleLockCleanupService(
                 logger.LogWarning("Retained {Count} older Hangfire locks because ownership is unverified.", count);
             }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
         {
             stoppingToken.ThrowIfCancellationRequested();
+            // Provider exception messages can include credentials and job arguments.
             logger.LogDebug("Could not inspect Hangfire locks during startup.");
         }
     }

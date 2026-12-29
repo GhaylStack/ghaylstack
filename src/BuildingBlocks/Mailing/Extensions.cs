@@ -45,8 +45,11 @@ public static class Extensions
             return new SmtpMailService(settings, provider.GetRequiredService<ILogger<SmtpMailService>>());
         });
 
-        return services.AddSingleton(new MailingRegistration());
+        return services.AddSingleton(MailingRegistration.Instance);
     }
 
-    private sealed class MailingRegistration;
+    private sealed class MailingRegistration
+    {
+        internal static MailingRegistration Instance { get; } = new();
+    }
 }

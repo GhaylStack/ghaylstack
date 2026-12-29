@@ -97,9 +97,17 @@ public sealed class BasicAuthenticationTokens
     public bool AreInvalid() =>
         !_hasPair || string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password);
 
-    public bool CredentialsMatch(string user, string pass) =>
-        Username is not null && Password is not null && user is not null && pass is not null
-        && (SameText(Username, user) & SameText(Password, pass));
+    public bool CredentialsMatch(string user, string pass)
+    {
+        if (Username is null || Password is null || user is null || pass is null)
+        {
+            return false;
+        }
+
+        var matchedUser = SameText(Username, user);
+        var matchedPassword = SameText(Password, pass);
+        return matchedUser && matchedPassword;
+    }
 
     private static bool SameText(string left, string right) => CryptographicOperations.FixedTimeEquals(
         MemoryMarshal.AsBytes(left.AsSpan()), MemoryMarshal.AsBytes(right.AsSpan()));
