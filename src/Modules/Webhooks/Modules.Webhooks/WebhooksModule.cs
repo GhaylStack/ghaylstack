@@ -63,7 +63,7 @@ public sealed class WebhooksModule : IModule
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var version = new ApiVersion(1, 0);
+        var version = new ApiVersion(1);
         var supported = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
         var group = endpoints.MapGroup("api/v{version:apiVersion}/webhooks")
             .WithApiVersionSet(supported)
