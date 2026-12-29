@@ -3032,8 +3032,6 @@ src/Tests/Integration.Tests/Tests/Roles/SystemRoleProtectionTests.cs
 src/Tests/Integration.Tests/Tests/Security/ForwardedHeadersIpTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/AdminSessionContentionTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
-src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
-src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/IdentityUserSeeder.cs
 src/Tests/Integration.Tests/Tests/Sessions/MobileSessionsTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/SessionCleanupTests.cs
