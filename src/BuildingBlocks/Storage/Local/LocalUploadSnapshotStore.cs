@@ -138,7 +138,7 @@ internal sealed class LocalUploadSnapshotStore(LocalStorageService storage, IOpt
         }
         catch
         {
-            fence.Dispose();
+            await fence.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
