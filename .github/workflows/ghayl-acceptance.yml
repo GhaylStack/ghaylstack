@@ -29,7 +29,7 @@ jobs:
       - name: Check out the independently pinned test subject
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: '2ebe59652aa94cb70d2f2a3f22777a4eb99201d8'
+          ref: 'f8558a8900eea4862aa49d4b7bdc3a9d1113c1c9'
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -48,7 +48,10 @@ jobs:
           bash .github/scripts/pdf-browser.sh
       - name: Run against disposable test containers
         run: |
-          dotnet test "src/Tests/$SUITE" --no-build -c Release             --blame-hang-timeout 10min --blame-hang-dump-type none             --collect:"XPlat Code Coverage" --settings coverage.runsettings             --results-directory "$RUNNER_TEMP/results" --logger 'trx;LogFileName=acceptance.trx'
+          dotnet test "src/Tests/$SUITE" --no-build -c Release \
+            --blame-hang-timeout 10min --blame-hang-dump-type none \
+            --collect:"XPlat Code Coverage" --settings coverage.runsettings \
+            --results-directory "$RUNNER_TEMP/results" --logger 'trx;LogFileName=acceptance.trx'
       - name: Record counters and check that nothing was silently skipped
         if: always()
         shell: python
@@ -69,6 +72,7 @@ jobs:
                   'IndependentConnectionsEnforceOneCeilingAndRetainEachTenantMonth',
                   'ExactSignedCorrectionsPreserveStorageExpiryAndNeverMutateInvalidBalances',
                   'ExplicitNullAssetsReturnBadRequestWithoutPersistingAnyThemeChanges',
+                  'EnsureCanActivate_Should_Throw_When_ProvisioningStatusIsFailed',
               )
               results = doc.findall('.//{*}UnitTestResult')
               for method in required:
