@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  CANDIDATE_SHA: '3c072ced799661458befae0d91a70084952c6b85'
+  CANDIDATE_SHA: '496fa37432ce8a5ee98a4061c38eaf1836c99ca6'
 
 jobs:
   isolated-proof:
@@ -39,5 +39,9 @@ jobs:
           path: candidate
       - name: Test the proof safeguards without Docker
         run: python3 -B -E -s driver/tools/independence/containers/test_proof.py
+      - name: Verify diagnostic filtering
+        run: python3 -B -E -s driver/tools/independence/containers/test_states.py
+      - name: Verify private origin creation and restart
+        run: python3 -B -E -s driver/tools/independence/containers/origin_preflight.py
       - name: Build and exercise a disposable Compose deployment
         run: python3 -B -E -s driver/tools/independence/containers/proof.py

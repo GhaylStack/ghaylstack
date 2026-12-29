@@ -22,7 +22,7 @@ def sample():
     env = proof.fresh_env(ROOT, PROJECT)
     model = {
         "name": PROJECT,
-        "networks": {k: {"name": f"{PROJECT}_{k}", "internal": True} for k in ("default", "edge")},
+        "networks": {k: {"name": f"{PROJECT}_{k}", "internal": True} for k in ("default", "edge", "scan")},
         "volumes": {k: {"name": f"{PROJECT}_{k}"} for k in proof.VOLUMES},
         "services": {},
     }
@@ -36,6 +36,14 @@ def sample():
     services = model["services"]
     services["config-check"].pop("networks")
     services["config-check"]["network_mode"] = "none"
+    services["scanner"].update({
+        "networks": {"scan": None}, "user": "clamav", "read_only": True, "cap_drop": ["ALL"],
+        "security_opt": ["no-new-privileges:true"],
+        "volumes": [{"type": "bind", "read_only": True, "target": proof.SCAN_RULE,
+                     "source": str(ROOT / "ghayl-proof.hsb")}],
+    })
+    services["api"]["networks"] = {"default": None, "edge": None, "scan": None}
+    services["api"]["depends_on"] = {"scanner": {"condition": "service_healthy"}}
     services["migrator"]["command"] = ["apply", "--seed"]
     for name in ("migrator", "api"):
         services[name]["environment"] = {
@@ -48,6 +56,7 @@ def sample():
         }
     services["api"]["environment"].update(
         {
+            "Files__Scanner__Host": "scanner", "Files__Scanner__Port": "3310",
             "Storage__S3__ServiceUrl": "http://rustfs:9000",
             "MailOptions__Smtp__Host": "mailpit",
             "AllowedHosts": "api.localhost",
@@ -130,7 +139,20 @@ class Safeguards(unittest.TestCase):
             ("volumes.redis_data.name", "real-data"),
             ("networks.edge.internal", False),
             ("networks.default.driver", "host"),
+            ("networks.scan.internal", False),
             ("services.api.ports", [443]),
+            ("services.api.environment.Files__Scanner__Host", "example.invalid"),
+            ("services.api.depends_on.scanner.condition", "service_started"),
+            ("services.api.networks", {"edge": None, "default": None}),
+            ("services.admin.networks", {"default": None, "scan": None}),
+            ("services.caddy.networks", {"scan": None}),
+            ("services.scanner.networks", {"scan": None, "default": None}),
+            ("services.scanner.entrypoint", ["ignored"]),
+            ("services.scanner.read_only", False),
+            ("services.scanner.cap_drop", []),
+            ("services.scanner.user", "root"),
+            ("services.scanner.volumes", [{"type": "bind", "source": "/etc",
+                                           "read_only": True, "target": proof.SCAN_RULE}]),
             ("services.api.network_mode", "host"),
             ("services.api.privileged", True),
             ("services.admin.build.context", str(ROOT.parent)),
@@ -228,6 +250,11 @@ class Safeguards(unittest.TestCase):
                 },
             }
 
+        records["api"]["NetworkSettings"]["Networks"].update({PROJECT + "_scan": {}, PROJECT + "_edge": {}})
+        records["scanner"]["NetworkSettings"]["Networks"] = {PROJECT + "_scan": {}}
+        records["scanner"]["Config"]["User"] = "clamav"
+        records["scanner"]["HostConfig"].update({"ReadonlyRootfs": True, "CapDrop": ["ALL"]})
+
         def inspect(*args):
             if args[0] == "compose":
                 return "\n".join(x["Id"] for x in records.values()).encode()
@@ -237,6 +264,10 @@ class Safeguards(unittest.TestCase):
         self.assertEqual(set(job.containers()), proof.SERVICES)
         for record, key, value in (
             (records["api"], "Image", "stale"),
+            (records["scanner"]["NetworkSettings"], "Networks", {PROJECT + "_default": {}}),
+            (records["caddy"]["NetworkSettings"], "Networks", {PROJECT + "_scan": {}}),
+            (records["scanner"]["Config"], "User", "root"),
+            (records["scanner"]["State"]["Health"], "Status", "unhealthy"),
             (records["api"], "RestartCount", 1),
             (records["api"]["Config"], "User", "root"),
             (records["admin"]["HostConfig"], "PortBindings", {"80/tcp": [{}]}),
@@ -301,6 +332,101 @@ class Safeguards(unittest.TestCase):
         with self.assertRaises(ValueError):
             probes.origins(Mock(return_value=(204, {"access-control-allow-origin": "*"}, b"")))
 
+
+    def test_signed_transfer_is_local_and_object_specific(self):
+        import uuid
+        from managed import upload_path
+        asset = uuid.uuid4()
+        target = ("/ghaylstack-uploads/staging/tenants/root/pending/52428800/" + "a"*64 +
+                  "/myfiles/2026/12/" + asset.hex + "/delivery.pdf")
+        signed = "https://s3.localhost" + target + "?X-Amz-Signature=123"
+        self.assertEqual(upload_path(signed, asset), target)
+        for address in (signed.replace("/staging/", "/public/"), signed.replace("/pending/", "/public/"),
+                        signed.replace("/52428800/", "/0/"), signed.replace("a"*64, "g"*64),
+                        signed.replace("s3.localhost", "api.localhost"),
+                        signed.replace("s3.localhost", "s3.localhost@invalid"),
+                        signed.replace("/root/", "/other/"), signed.replace("/root/", "/../"),
+                        signed + '\nnext', signed + '"', signed.split("?")[0],
+                        signed.replace(asset.hex, uuid.uuid4().hex)):
+            with self.assertRaises(ValueError):
+                upload_path(address, asset)
+
+    def test_disposable_rule_only_matches_the_marked_test_document(self):
+        import hashlib
+        from managed import proof_signature, DOCUMENT, REPLAY, MARKED, required_headers
+        digest, size, name = proof_signature().decode("ascii").strip().split(":")
+        self.assertEqual(digest, hashlib.sha256(MARKED).hexdigest())
+        self.assertEqual(int(size), len(MARKED))
+        self.assertEqual(name, "Ghayl.Proof.Document")
+        for payload in (DOCUMENT, REPLAY):
+            self.assertNotEqual(digest, hashlib.sha256(payload).hexdigest())
+            self.assertEqual(len(payload), len(MARKED))
+        media = {"Content-Type": "application/pdf"}
+        self.assertIsNone(required_headers(media))
+        self.assertEqual(required_headers({**media, "if-none-match": "*"}), "If-None-Match: *")
+        for extra in ({"host": "wrong"}, {"If-None-Match": "no"}, {"Content-type": "application/pdf"}):
+            with self.assertRaises(ValueError):
+                required_headers({**media, **extra})
+
+    def test_conditional_preflight_and_duplicate_rejection_are_required(self):
+        from managed import Delivery
+        transfer = Delivery(None, None, None)
+        transfer.physical = "/object"
+        transfer.put = Mock(side_effect=[200, 200])
+        with self.assertRaises(ValueError):
+            transfer.transfer()
+        transfer.put = Mock(side_effect=[200, 412])
+        transfer.transfer()
+        transfer.positive = Mock()
+        transfer.raw_private = Mock()
+        for status in (200, 204, 409, 403, 500):
+            transfer.put = Mock(return_value=status)
+            with self.assertRaises(ValueError):
+                transfer.replay()
+        transfer.positive.assert_not_called()
+        transfer.put = Mock(return_value=412)
+        transfer.replay()
+        transfer.positive.assert_called_once()
+        transfer.raw_private.assert_called_once()
+        with patch.object(probes, "request", return_value=(204, {
+            "access-control-allow-origin": "https://admin.localhost",
+            "access-control-allow-methods": "PUT",
+            "access-control-allow-headers": "content-type",
+        }, b"")), self.assertRaises(ValueError):
+            transfer.cors()
+
+    def test_download_grant_is_first_party_without_header_credentials_or_argument_leaks(self):
+        from managed import API, TICKET, exchange
+        signed = API + TICKET + "?grant=" + "aB-_"*40
+        run = Mock(return_value=b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        exchange(run, "edge", "GET", TICKET, ticket=signed)
+        self.assertNotIn("grant=", " ".join(run.call_args.args))
+        self.assertIn(signed.encode(), run.call_args.kwargs["data"])
+        self.assertNotIn("Authorization", " ".join(run.call_args.args))
+        for address in (signed.replace("api.localhost", "s3.localhost"), signed + "&grant=xyz",
+                        signed.replace("api.localhost", "api.localhost@another.invalid"),
+                        signed + "#x", signed + '"', signed + "\n", signed + "y"*3072):
+            with self.assertRaises(ValueError):
+                exchange(run, "edge", "GET", TICKET, ticket=address)
+        for option in ({"token": "a.b.c"}, {"origin": True}, {"payload": {}}, {"upload": signed}):
+            with self.assertRaises(ValueError):
+                exchange(run, "edge", "GET", TICKET, ticket=signed, **option)
+        self.assertEqual(run.call_count, 1)
+
+    def test_bearer_and_upload_capability_never_appear_in_process_arguments(self):
+        from managed import exchange
+        run = Mock(return_value=b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        exchange(run, "edge", "POST", "/api/v1/files/upload-url", token="a.b.c", payload={})
+        self.assertNotIn("a.b.c", " ".join(run.call_args.args))
+        self.assertIn(b"a.b.c", run.call_args.kwargs["data"])
+        path = "/ghaylstack-uploads/public/tenants/root/myfiles/2026/12/" + "c"*32 + "/delivery.pdf"
+        exchange(run, "edge", "PUT", path, upload="https://s3.localhost" + path + "?permit", origin=True)
+        self.assertNotIn("permit", " ".join(run.call_args.args))
+        self.assertIn(b"?permit", run.call_args.kwargs["data"])
+        for conf in ({"token":"a.b.c","origin":True}, {"token":"a.b.c"}, {"token": "a.b.\nc"}):
+            with self.assertRaises(ValueError):
+                exchange(run, "edge", "GET", path, **conf)
+        self.assertEqual(run.call_count, 2)
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Safeguards)
