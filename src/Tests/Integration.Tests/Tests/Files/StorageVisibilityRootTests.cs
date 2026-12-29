@@ -17,6 +17,7 @@ using GhaylStack.Modules.Files.Data;
 using GhaylStack.Modules.Files.Domain;
 using GhaylStack.Modules.Files.Features.v1.FinalizeUpload;
 using GhaylStack.Modules.Files.Jobs;
+using GhaylStack.Modules.Files.Jobs.Cleanup;
 using GhaylStack.Modules.Files.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Multitenancy.Contracts.Dtos;
@@ -303,12 +304,11 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
         var id = await UploadAndFinalizeAsync(client, "going-private.pdf", bytes, visibility: 0);
         var publicKey = await ReadStorageKeyAsync(TestConstants.RootTenantId, id);
 
-        // Act — make it private through a store whose first delete does nothing (S3StorageService.RemoveAsync
-        // swallows store errors), then let the outbox deliver what was committed with the move.
+        // Inject a lost conditional deletion on the immediate attempt only.
         using (var scope = _factory.Services.CreateScope())
         {
             SetTenant(scope, TestConstants.RootTenantId);
-            var flaky = new DeleteFailsOnceStorage(scope.ServiceProvider.GetRequiredService<IStorageService>());
+            var flaky = new DeleteFailsOnceStorage(scope.ServiceProvider.GetRequiredService<IUploadRetirementStore>());
             var relocator = ActivatorUtilities.CreateInstance<GhaylStack.Modules.Files.Services.FileStorageRelocator>(scope.ServiceProvider, flaky);
             await relocator.ApplyAsync(id, asset =>
             {
@@ -316,6 +316,8 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
                 return true;
             });
             flaky.SwallowedDeletes.ShouldBe(1);
+            flaky.AttemptedKey.ShouldBe(publicKey);
+            (await ObjectExistsAsync(publicKey)).ShouldBeTrue("the first removal left a real object to reconcile");
         }
 
         await OutboxDrain.DrainAsync(_factory.Services);
@@ -593,37 +595,26 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
         await job.RunAsync(CancellationToken.None);
     }
 
-    /// <summary>
-    /// A store whose first delete silently does nothing — what <c>S3StorageService.RemoveAsync</c> does when
-    /// the store errors, since it logs and swallows.
-    /// </summary>
-    private sealed class DeleteFailsOnceStorage(IStorageService inner) : IStorageService
+    // Simulate a conditional provider acknowledging removal without removing the object.
+    // The independent absence check must catch the lie. The durable retry uses the real provider.
+    private sealed class DeleteFailsOnceStorage(IUploadRetirementStore inner) : IUploadRetirementStore
     {
         public int SwallowedDeletes { get; private set; }
+        public string? AttemptedKey { get; private set; }
 
-        public Task RemoveAsync(string path, CancellationToken cancellationToken = default)
+        public Task<bool> TryRetireAsync(string key, long sizeBytes, ReadOnlyMemory<byte> sha256,
+            CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (SwallowedDeletes == 0)
             {
                 SwallowedDeletes++;
-                return Task.CompletedTask;
+                AttemptedKey = key;
+                return Task.FromResult(true);
             }
 
-            return inner.RemoveAsync(path, cancellationToken);
+            return inner.TryRetireAsync(key, sizeBytes, sha256, cancellationToken);
         }
-
-        public Task<string> UploadAsync<T>(GhaylStack.Framework.Shared.Storage.FileUploadRequest request, GhaylStack.Framework.Storage.FileType fileType, CancellationToken cancellationToken = default)
-            where T : class => inner.UploadAsync<T>(request, fileType, cancellationToken);
-        public Task<GhaylStack.Framework.Storage.DTOs.FileDownloadResponse?> DownloadAsync(string path, CancellationToken cancellationToken = default) => inner.DownloadAsync(path, cancellationToken);
-        public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default) => inner.ExistsAsync(path, cancellationToken);
-        public Task<long> GetSizeAsync(string path, CancellationToken cancellationToken = default) => inner.GetSizeAsync(path, cancellationToken);
-        public Task CopyAsync(string sourceKey, string destinationKey, CancellationToken cancellationToken = default) => inner.CopyAsync(sourceKey, destinationKey, cancellationToken);
-        public Task<GhaylStack.Framework.Shared.Storage.PresignedUploadUrl> GenerateUploadUrlAsync(string storageKey, string contentType, long maxBytes, TimeSpan ttl, CancellationToken cancellationToken = default)
-            => inner.GenerateUploadUrlAsync(storageKey, contentType, maxBytes, ttl, cancellationToken);
-        public Task<Uri> GenerateDownloadUrlAsync(string storageKey, TimeSpan ttl, string? responseContentDisposition = null, CancellationToken cancellationToken = default)
-            => inner.GenerateDownloadUrlAsync(storageKey, ttl, responseContentDisposition, cancellationToken);
-        public Task<GhaylStack.Framework.Shared.Storage.StoredObjectMetadata?> HeadObjectAsync(string storageKey, CancellationToken cancellationToken = default) => inner.HeadObjectAsync(storageKey, cancellationToken);
-        public string BuildPublicUrl(string storageKey) => inner.BuildPublicUrl(storageKey);
     }
 
     private async Task DeleteRowsAsync(string tenantId, IEnumerable<Guid> ids)
@@ -668,6 +659,26 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
     private async Task<LegacyAsset> SeedLegacyAssetAsync(
         string tenantId, string ownerType, Guid? ownerId, Visibility visibility, bool withObject = true)
     {
+        // Enter the historical, single-writer fixture only after all earlier signed requests can drain.
+        // Wait before taking row locks so a short lock timeout still exercises the intended race.
+        var policy = _factory.Services.GetRequiredService<IOptions<UploadCleanupOptions>>().Value;
+        if (policy is not { EnforcedSinceUtc: { } cutover, MaximumGrantLifetime: { } grants,
+                MaximumRequestDuration: { } requests, ClockSkewAllowance: { } skew })
+        {
+            throw new InvalidOperationException("The isolated storage cutover must specify every drain bound.");
+        }
+
+        var remaining = cutover + grants + requests + skew + TimeSpan.FromSeconds(1) - DateTimeOffset.UtcNow;
+        if (remaining > TimeSpan.FromSeconds(90))
+        {
+            throw new InvalidOperationException("Unexpected storage drain horizon in the isolated fixture.");
+        }
+
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining);
+        }
+
         var id = Guid.CreateVersion7();
 #pragma warning disable CA1308 // storage path segments are lower-case
         var key = $"tenants/{tenantId}/{ownerType.ToLowerInvariant()}/2025/01/{id:N}/legacy.png";
