@@ -1,4 +1,3 @@
-using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,114 +7,102 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Identity.Authorization;
 
-/// <summary>
-/// Runs once on host startup: iterates every tenant and reconciles the built-in roles' permission
-/// claims with the ones registered via <see cref="GhaylStack.Framework.Shared.Constants.PermissionConstants"/>,
-/// adding the missing ones and removing the ones no longer granted (unless
-/// <see cref="PermissionSyncOptions.RemoveRevoked"/> is off). Idempotent and lightweight â€”
-/// only writes when something changed, so it's safe to run unconditionally.
-/// </summary>
-/// <remarks>
-/// Implemented as a <see cref="BackgroundService"/> so it does not block host startup.
-/// In production, the tenant catalog is migrated by the standalone <c>GhaylStack.DbMigrator</c>
-/// console application before the API process starts, so the tenant store is already
-/// populated when this service runs. The polling loop covers test environments and the
-/// brief window during local Aspire startup where catalog migration may overlap with
-/// other startup work.
-/// </remarks>
-internal sealed class RolePermissionSyncHostedService(
+internal sealed partial class RolePermissionSyncHostedService(
     IServiceProvider serviceProvider,
     IOptions<PermissionSyncOptions> options,
     ILogger<RolePermissionSyncHostedService> logger) : BackgroundService
 {
+    private static readonly TimeSpan DiscoveryBudget = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(2);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
+        var tenants = await DiscoverAsync(stoppingToken).ConfigureAwait(false);
+        if (tenants.Length == 0)
         {
-            var tenants = await WaitForTenantsAsync(stoppingToken).ConfigureAwait(false);
-            if (tenants is null)
-            {
-                logger.LogWarning(
-                    "Role permission sync skipped â€” tenant catalog was not ready within {Timeout}",
-                    MaxWait);
-                return;
-            }
-
-            // Once per process, not per tenant and role: a worker host runs with this off on every start.
-            if (!options.Value.RemoveRevoked && logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation(
-                    "Role permission sync runs add-only: {Setting} is false, so revoked permissions are not removed",
-                    $"{PermissionSyncOptions.SectionName}:{nameof(PermissionSyncOptions.RemoveRevoked)}");
-            }
-
-            foreach (var tenant in tenants)
-            {
-                if (stoppingToken.IsCancellationRequested) break;
-                await SyncTenantAsync(tenant, stoppingToken).ConfigureAwait(false);
-            }
+            return;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Permission sync is best-effort â€” never crash the host over it.
-            logger.LogError(ex, "Role permission sync failed; new permissions may not be available until next sync");
-        }
-    }
 
-    /// <summary>
-    /// Polls the tenant store until tenants are returnable (catalog DB migrated and at
-    /// least the root tenant seeded). Returns null if the deadline is exceeded.
-    /// </summary>
-    private async Task<IEnumerable<AppTenantInfo>?> WaitForTenantsAsync(CancellationToken stoppingToken)
-    {
-        var deadline = DateTimeOffset.UtcNow + MaxWait;
-        while (DateTimeOffset.UtcNow < deadline)
+        Starting(logger, tenants.Length, options.Value.RemoveRevoked);
+        foreach (var tenant in tenants)
         {
-            if (stoppingToken.IsCancellationRequested) return null;
-
+            stoppingToken.ThrowIfCancellationRequested();
             try
             {
-                using var scope = serviceProvider.CreateScope();
-                var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-                var tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
-                if (tenants.Count > 0)
-                {
-                    return tenants;
-                }
+                await SynchronizeAsync(tenant, stoppingToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
             {
-                // Catalog DB likely not migrated yet â€” keep waiting.
-                if (logger.IsEnabled(LogLevel.Debug))
-                {
-                    logger.LogDebug(ex, "Tenant store not ready yet; retrying in {Interval}", PollInterval);
-                }
+                TenantFailed(logger, tenant.Id, error.GetType().Name);
             }
-
-            await Task.Delay(PollInterval, stoppingToken).ConfigureAwait(false);
         }
-
-        return null;
     }
 
-    private async Task SyncTenantAsync(AppTenantInfo tenant, CancellationToken stoppingToken)
+    private async Task<AppTenantInfo[]> DiscoverAsync(CancellationToken stoppingToken)
     {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        budget.CancelAfter(DiscoveryBudget);
         try
         {
-            using var scope = serviceProvider.CreateScope();
-            scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-                .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            while (true)
+            {
+                budget.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    var tenants = await ReadCatalogAsync(budget.Token).ConfigureAwait(false);
+                    if (tenants.Length > 0)
+                    {
+                        return tenants;
+                    }
+                }
+                catch (Exception error) when (!budget.IsCancellationRequested)
+                {
+                    CatalogPending(logger, error.GetType().Name);
+                }
 
-            var syncer = scope.ServiceProvider.GetRequiredService<RolePermissionSyncer>();
-            await syncer.SyncAsync(stoppingToken).ConfigureAwait(false);
+                await Task.Delay(PollInterval, budget.Token).ConfigureAwait(false);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested && budget.IsCancellationRequested)
         {
-            // Per-tenant failure must not stop the rest of the loop.
-            logger.LogError(ex, "Role permission sync failed for tenant '{Tenant}'", tenant.Id);
+            CatalogTimeout(logger);
+            return [];
         }
     }
+
+    private async Task<AppTenantInfo[]> ReadCatalogAsync(CancellationToken cancellationToken)
+    {
+        var scope = serviceProvider.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
+            var tenants = await store.GetAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            return tenants.ToArray();
+        }
+    }
+
+    private async Task SynchronizeAsync(AppTenantInfo tenant, CancellationToken cancellationToken)
+    {
+        var scope = serviceProvider.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var scoped = scope.ServiceProvider;
+            var setter = scoped.GetRequiredService<IMultiTenantContextSetter>();
+            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            var syncer = scoped.GetRequiredService<RolePermissionSyncer>();
+            await syncer.SyncAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Information, "Synchronizing roles in {Count} tenants. Revocation enabled = {Enabled}.")]
+    private static partial void Starting(ILogger logger, int count, bool enabled);
+
+    [LoggerMessage(2, LogLevel.Warning, "The tenant catalog is unavailable ({ErrorType}). Retrying.")]
+    private static partial void CatalogPending(ILogger logger, string errorType);
+
+    [LoggerMessage(3, LogLevel.Warning, "The tenant catalog did not become available within two minutes.")]
+    private static partial void CatalogTimeout(ILogger logger);
+
+    [LoggerMessage(4, LogLevel.Error, "Role synchronization failed for tenant {TenantId} ({ErrorType}).")]
+    private static partial void TenantFailed(ILogger logger, string? tenantId, string errorType);
 }

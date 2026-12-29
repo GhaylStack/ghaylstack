@@ -1971,6 +1971,8 @@ src/Modules/Identity/Modules.Identity/Authorization/PermissionAuthorizationRequi
 src/Modules/Identity/Modules.Identity/Authorization/PermissionSyncOptions.cs
 src/Modules/Identity/Modules.Identity/Authorization/RequiredPermissionAuthorizationExtensions.cs
 src/Modules/Identity/Modules.Identity/Authorization/RequiredPermissionAuthorizationHandler.cs
+src/Modules/Identity/Modules.Identity/Authorization/RoleOperation.cs
+src/Modules/Identity/Modules.Identity/Authorization/RolePermissionChanges.cs
 src/Modules/Identity/Modules.Identity/Authorization/RolePermissionSyncHostedService.cs
 src/Modules/Identity/Modules.Identity/Authorization/RolePermissionSyncer.cs
 src/Modules/Identity/Modules.Identity/Caching/PermissionSet.cs
@@ -2780,7 +2782,13 @@ src/Tests/Generic.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
+src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/JwtOptionsTests.cs
+src/Tests/Identity.Tests/Authorization/PermissionCatalogPublicationTests.cs
+src/Tests/Identity.Tests/Authorization/PermissionDecisionContractTests.cs
+src/Tests/Identity.Tests/Authorization/PermissionSyncLifetimeTests.cs
+src/Tests/Identity.Tests/Authorization/RoleAssigneeContractTests.cs
+src/Tests/Identity.Tests/Authorization/RoleAuthorizationContractTests.cs
 src/Tests/Identity.Tests/Data/IdentityDbContextModelTests.cs
 src/Tests/Identity.Tests/Data/PasswordPolicyOptionsTests.cs
 src/Tests/Identity.Tests/Events/UserRegisteredEmailHandlerTests.cs
