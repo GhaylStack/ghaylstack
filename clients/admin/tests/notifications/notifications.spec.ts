@@ -16,8 +16,9 @@ const NOTIF = {
 };
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
+  const grants = [...ADMIN_PERMS, "Permissions.Notifications.Inbox.View", "Permissions.Notifications.Inbox.MarkRead"];
+  await seedAuthedSession(page, { ...TEST_USER, permissions: grants });
+  await installAdminShellMocks(page, grants);
 });
 
 test.describe("notifications inbox", () => {

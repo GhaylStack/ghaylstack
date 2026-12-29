@@ -93,6 +93,8 @@
   "perm.blurb.impersonation": "Inspeciona e revoga sessões de personificação ativas. A revogação invalida o token emitido imediatamente.",
   "perm.group.webhooks": "Webhooks",
   "perm.blurb.webhooks": "Gerencia assinaturas de webhook de saída e inspeciona suas entregas.",
+  "perm.entry.Permissions.Tenants.ViewTheme": "Ver a identidade visual da organização",
+  "perm.entry.Permissions.Tenants.UpdateTheme": "Atualizar a identidade visual da organização",
   "perm.entry.Permissions.Tenants.View": "Ver organizações",
   "perm.entry.Permissions.Tenants.Create": "Criar organizações",
   "perm.entry.Permissions.Tenants.Update": "Atualizar organizações",

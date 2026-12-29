@@ -1,78 +1,117 @@
-// The GhaylStack segment is substituted with each generated project's name by the
-// .NET template (for example FMS or OMAN). Browser storage is origin-scoped, not
-// project-scoped: never reuse a prior app's tokens on the same localhost port.
-// Legacy storage keys are intentionally NOT imported or cleared, to avoid crossing
-// application boundaries and signing another local project out.
-const ACCESS_KEY = "GhaylStack.admin.accessToken";
-const REFRESH_KEY = "GhaylStack.admin.refreshToken";
-const TENANT_KEY = "GhaylStack.admin.tenant";
-const PERMS_KEY = "GhaylStack.admin.permissions";
+import { decodeJwt } from "./jwt"
 
-type Listener = () => void;
-
-const listeners = new Set<Listener>();
-
-function emit() {
-  for (const listener of listeners) listener();
+const keys = {
+  access: "GhaylStack.admin.accessToken",
+  refresh: "GhaylStack.admin.refreshToken",
+  tenant: "GhaylStack.admin.tenant",
+  grants: "GhaylStack.admin.permissions",
 }
+type StorageKey = keyof typeof keys
+type Listener = () => void
+const listeners = new Set<Listener>()
+let unavailable = false
 
-function readTokenValue(key: string): string | null {
+function read(key: StorageKey): string | null {
+  if (unavailable) return null
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(keys[key]) || null
   } catch {
-    // A browser policy can disable storage. Treat the session as signed out.
-    return null;
+    return null
   }
 }
 
-export const tokenStore = {
-  getAccessToken: () => readTokenValue(ACCESS_KEY),
-  getRefreshToken: () => readTokenValue(REFRESH_KEY),
-  getTenant: () => readTokenValue(TENANT_KEY),
-
-  /**
-   * Permissions are fetched separately from the JWT (the token only carries
-   * role names — see GetCurrentUserPermissionsEndpoint server-side). Cached
-   * here so route guards can read them synchronously; refreshed on each login.
-   */
-  getPermissions(): string[] {
-    try {
-      const raw = localStorage.getItem(PERMS_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
-    } catch {
-      return [];
+function write(key: StorageKey, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(keys[key])
+    else localStorage.setItem(keys[key], value)
+  } catch {
+    // A partial write must not expose a previous user's authorization state.
+    unavailable = true
+    for (const field of [keys.access, keys.refresh, keys.grants]) {
+      try { localStorage.removeItem(field) } catch { /* Deny access in this tab. */ }
     }
-  },
+  }
+}
 
+export function cachedPermissions(): string[] | null {
+  try {
+    const data: unknown = JSON.parse(read("grants") || "null")
+    return Array.isArray(data) && data.every(name => typeof name === "string") ? data : null
+  } catch {
+    return null
+  }
+}
+
+function readScope() {
+  const access = read("access")
+  const claims = decodeJwt(access)
+  return JSON.stringify([read("tenant"), claims?.tenant, claims?.sub, !!access])
+}
+
+let scope = readScope()
+let lifetime = new AbortController()
+let version = 0
+
+function reconcile() {
+  const next = readScope()
+  if (next !== scope) {
+    const previous = lifetime
+    lifetime = new AbortController()
+    scope = next
+    previous.abort()
+    write("grants", null)
+  }
+  version++
+  listeners.forEach(listener => listener())
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (!event.key || Object.values(keys).includes(event.key)) reconcile()
+  })
+}
+
+// A rotation in the same account retains both the signal and cached queries.
+export function currentSession() {
+  if (readScope() !== scope) reconcile()
+  return lifetime.signal
+}
+
+export const sessionVersion = () => version
+export function beginSession(tenant: string, access: string, refresh: string) {
+  write("grants", null)
+  write("tenant", tenant)
+  write("refresh", refresh)
+  write("access", access)
+  reconcile()
+}
+
+export const tokenStore = {
+  getAccessToken: () => read("access"),
+  getRefreshToken: () => read("refresh"),
+  getTenant: () => read("tenant"),
+  getPermissions: () => cachedPermissions() ?? [],
   setPermissions(permissions: string[]) {
-    localStorage.setItem(PERMS_KEY, JSON.stringify(permissions));
-    emit();
+    write("grants", JSON.stringify(permissions))
+    reconcile()
   },
-
   setTokens(accessToken: string, refreshToken: string) {
-    localStorage.setItem(ACCESS_KEY, accessToken);
-    localStorage.setItem(REFRESH_KEY, refreshToken);
-    emit();
+    write("refresh", refreshToken)
+    write("access", accessToken)
+    reconcile()
   },
-
   setTenant(tenant: string) {
-    localStorage.setItem(TENANT_KEY, tenant);
-    emit();
+    write("tenant", tenant)
+    reconcile()
   },
-
   clear() {
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-    localStorage.removeItem(PERMS_KEY);
-    emit();
+    write("access", null)
+    write("refresh", null)
+    write("grants", null)
+    reconcile()
   },
-
   subscribe(listener: Listener) {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
   },
-};
+}

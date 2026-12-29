@@ -50,8 +50,9 @@ async function pickAvatar(page: import("@playwright/test").Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
+  const grants = [...ADMIN_PERMS, "Permissions.Files.Upload"];
+  await seedAuthedSession(page, { ...TEST_USER, permissions: grants });
+  await installAdminShellMocks(page, grants);
   await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE);
 });
 
