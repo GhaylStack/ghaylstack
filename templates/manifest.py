@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 names = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
 skip = (
     ".github/", ".devcontainer/", "templates/", "branding/", "src/Tools/", ".vscode/",
-    "tools/independence/", "docs/independence/", "docs/architecture/adr/",
+    "tools/independence/", "tools/compatibility/", "docs/independence/", "docs/architecture/adr/",
 )
 # Keep maintainer-facing documentation out of distributed projects; include
 # the operational limitations and deployment guides generated users need.
