@@ -71,7 +71,7 @@ internal static class LocalObjectFence
             }
             catch
             {
-                lease.Dispose();
+                await lease.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
         }
