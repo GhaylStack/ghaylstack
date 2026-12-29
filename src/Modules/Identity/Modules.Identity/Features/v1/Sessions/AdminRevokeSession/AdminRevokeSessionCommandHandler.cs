@@ -1,6 +1,7 @@
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Sessions.AdminRevokeSession;
+using GhaylStack.Modules.Identity.Services;
 using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Sessions.AdminRevokeSession;
@@ -15,15 +16,13 @@ public sealed class AdminRevokeSessionCommandHandler(ISessionService sessionServ
         var (actor, reason) = AuthenticatedAccount.BindRevocation(
             currentUser, command.UserId, command.Reason, command.SessionId);
 
-        var session = await sessionService.GetSessionAsync(command.SessionId, cancellationToken).ConfigureAwait(false);
-        if (session is null || session.Id != command.SessionId ||
-            !string.Equals(session.UserId, command.UserId.ToString("D"), StringComparison.Ordinal))
+        // A separate lookup cannot protect an owner check across a concurrent change.
+        if (sessionService is not SessionService authority || currentUser.GetTenant() is not { } tenant)
         {
             return false;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        return await sessionService.RevokeSessionForAdminAsync(
-            command.SessionId, actor, reason, cancellationToken).ConfigureAwait(false);
+        return await authority.RevokeOwnedSessionAsync(
+            command.SessionId, command.UserId.ToString("D"), actor, tenant, reason, cancellationToken).ConfigureAwait(false);
     }
 }
