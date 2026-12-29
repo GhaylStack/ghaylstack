@@ -368,6 +368,22 @@ class Safeguards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 required_headers({**media, **extra})
 
+    def test_conditional_preflight_and_duplicate_rejection_are_required(self):
+        from managed import Delivery
+        transfer = Delivery(None, None, None)
+        transfer.physical = "/object"
+        transfer.put = Mock(side_effect=[200, 200])
+        with self.assertRaises(ValueError):
+            transfer.transfer()
+        transfer.put = Mock(side_effect=[200, 412])
+        transfer.transfer()
+        with patch.object(probes, "request", return_value=(204, {
+            "access-control-allow-origin": "https://admin.localhost",
+            "access-control-allow-methods": "PUT",
+            "access-control-allow-headers": "content-type",
+        }, b"")), self.assertRaises(ValueError):
+            transfer.cors()
+
     def test_download_grant_is_first_party_without_header_credentials_or_argument_leaks(self):
         from managed import API, TICKET, exchange
         signed = API + TICKET + "?grant=" + "aB-_"*40

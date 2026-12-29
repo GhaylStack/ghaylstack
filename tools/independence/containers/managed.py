@@ -118,15 +118,34 @@ class Delivery:
         tail = self.physical.split("/myfiles/", 1)[1]
         self.public = BUCKET + "public/tenants/root/myfiles/" + tail
         self.condition = required_headers(dto["requiredHeaders"])
+        check(self.condition == "If-None-Match: *")
 
     def put(self, document):
         return self.call("PUT", self.physical, origin=True, upload=self.upload,
                          document=document, extra=self.condition)[0]
 
+    def cors(self):
+        from probes import request
+        for site in ("admin", "dashboard", "unlisted"):
+            origin = f"https://{site}.localhost"
+            code, fields, _ = request(self.run, self.edge, "s3", self.physical, method="OPTIONS", headers=(
+                "Origin: " + origin, "Access-Control-Request-Method: PUT",
+                "Access-Control-Request-Headers: content-type,if-none-match"))
+            if site == "unlisted":
+                check("access-control-allow-origin" not in fields)
+                continue
+            check(code in (200, 204) and fields.get("access-control-allow-origin") == origin)
+            names = {v.strip().lower() for v in fields.get("access-control-allow-headers", "").split(",")}
+            check({"content-type", "if-none-match"} <= names or "*" in names)
+            check("PUT" in fields.get("access-control-allow-methods", ""))
+
+    def omit_condition(self):
+        status, _, _ = self.call("PUT", self.physical, origin=True, upload=self.upload, document=REPLAY)
+        check(status in (400, 403))
+
     def transfer(self):
         check(self.put(DOCUMENT) in (200, 204))
-        if self.condition:
-            check(self.put(REPLAY) in (409, 412))
+        check(self.put(REPLAY) == 412)
 
     def replay(self):
         check(self.put(REPLAY) in (200, 204, 409, 412))
@@ -201,6 +220,8 @@ class Delivery:
 
     def cases(self):
         yield "file-mint", self.start
+        yield "file-conditional-cors", self.cors
+        yield "file-missing-condition", self.omit_condition
         yield "file-signed-transfer", self.transfer
         yield "file-origin-denies-pending", self.raw_private
         yield "file-gateway-denies-pending", self.denied
