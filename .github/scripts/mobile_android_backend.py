@@ -128,8 +128,16 @@ def android_journey(app, tls):
                         capture_output=True, check=False, timeout=15,
                     )
                 raise RuntimeError("Android backend smoke timed out") from None
-            except (OSError, subprocess.CalledProcessError):
-                raise RuntimeError("Android backend smoke failed") from None
+            except (OSError, subprocess.CalledProcessError) as exc:
+                # No output from adb, the credentials or the UI hierarchy may enter a job log.
+                failure = getattr(exc, "stderr", None) or b""
+                screens = ("Organization", "Email", "Password", "Sign in", "Workspace", "Account",
+                           "Dark", "العربية", "المظهر", "English", "Light", "Appearance", "Switch organization")
+                stage = next((key for key in screens if ("Missing control " + key).encode() in failure), "device")
+                authenticated = relay.fixture_sign_in.is_set()
+                raise RuntimeError(
+                    f"Android backend smoke failed at {stage}, successful backend sign-in={authenticated}"
+                ) from None
             native_linux.need(relay.fixture_sign_in.is_set(), "Android sign-in did not reach the disposable backend")
             completed = True
         finally:

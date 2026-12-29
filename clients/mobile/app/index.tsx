@@ -178,9 +178,10 @@ function Home() {
   return (
     <Page title={t("home")}>
       <Txt variant="heading">{[t("welcome"), profile.firstName].filter(Boolean).join(" ")}</Txt>
-      <Txt muted>
-        {t("workspace")} · {api.tenant}
-      </Txt>
+      <Row>
+        <Txt muted>{t("workspace")}</Txt>
+        <Txt>{api.tenant}</Txt>
+      </Row>
       {permissionsLoaded ? <Workspace /> : <Feedback loading />}
     </Page>
   );
