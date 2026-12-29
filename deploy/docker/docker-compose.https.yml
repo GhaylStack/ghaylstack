@@ -9,6 +9,7 @@ services:
       TrustedProxyOptions__KnownProxies__0: ${GHAYL_PROXY_IP:-172.30.241.2}
     networks:
       - default
+      - scan
       - edge
 
 #if (frontend)
