@@ -450,9 +450,16 @@ try {
     }, { key, credentials, permissions })
   }
   const observer = await open(1000, 780, "light")
-  await seed(observer, auth, ["Permissions.Billing.View"])
+  // Keep the broader stored snapshot. The server grants this viewer read-only access.
+  let observerLookups = 0
+  await observer.route("**/api/v1/identity/permissions", route => {
+    observerLookups++
+    return route.fulfill({ json: ["Permissions.Billing.View"] })
+  })
+  await seed(observer, auth, ["Permissions.Billing.View", "Permissions.Billing.Manage"])
   await observer.goto(local + "/billing/invoices/inv")
   await observer.locator("main table").waitFor()
+  assert.equal(observerLookups, 1)
   assert.equal(await observer.getByRole("button", { name: "Download PDF" }).count(), 0)
   assert.equal(record.filter(op => op === "/billing/invoices/inv/pdf").length, 1)
   await observer.close()
