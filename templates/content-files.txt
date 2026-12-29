@@ -1528,6 +1528,7 @@ src/Modules/Billing/Modules.Billing/Features/v1/Plans/CreatePlan/CreatePlanComma
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/CreatePlan/CreatePlanCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/GetPlanTerm/GetPlanTermQueryHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/GetPlans/GetPlansQueryHandler.cs
+src/Modules/Billing/Modules.Billing/Features/v1/Plans/PlanRules.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/UpdatePlan/UpdatePlanCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/UpdatePlan/UpdatePlanCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/PlansOperations.cs
@@ -2188,6 +2189,7 @@ src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/MultitenancyOperations
 src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/RenewTenant/RenewTenantCommandHandler.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/RenewTenant/RenewTenantCommandValidator.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/ResetTenantTheme/ResetTenantThemeCommandHandler.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/TenantPlanRules.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/TenantProvisioning/GetTenantProvisioningStatus/GetTenantProvisioningStatusQueryHandler.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/TenantProvisioning/RetryTenantProvisioning/RetryTenantProvisioningCommandHandler.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/TenantProvisioningOperations.cs

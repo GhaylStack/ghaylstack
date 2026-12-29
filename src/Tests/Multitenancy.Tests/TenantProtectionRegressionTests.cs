@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using FluentValidation;
 using GhaylStack.Framework.Caching;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Multitenancy;
+using GhaylStack.Modules.Multitenancy.Contracts.v1.ChangeTenantActivation;
 using GhaylStack.Modules.Multitenancy.Services;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +15,25 @@ namespace Multitenancy.Tests;
 
 public sealed class TenantProtectionRegressionTests
 {
+    [Fact]
+    public async Task ActivationRequiresExactlyOneScopedValidatorForTheTenantIdentifier()
+    {
+        var host = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        new MultitenancyModule().ConfigureServices(host);
+        await using var services = host.Services.BuildServiceProvider(validateScopes: true);
+        await using var first = services.CreateAsyncScope();
+        await using var second = services.CreateAsyncScope();
+        var validator = Assert.Single(first.ServiceProvider.GetServices<IValidator<ChangeTenantActivationCommand>>());
+        Assert.Same(validator, first.ServiceProvider.GetRequiredService<IValidator<ChangeTenantActivationCommand>>());
+        Assert.NotSame(validator, second.ServiceProvider.GetRequiredService<IValidator<ChangeTenantActivationCommand>>());
+
+        var ct = TestContext.Current.CancellationToken;
+        var invalid = await validator.ValidateAsync(new ChangeTenantActivationCommand(" \t", true), ct);
+        Assert.Equal("TenantId", Assert.Single(invalid.Errors).PropertyName);
+        var valid = await validator.ValidateAsync(new ChangeTenantActivationCommand("alpha", false), ct);
+        Assert.True(valid.IsValid);
+    }
+
     [Fact]
     public void InvalidReplacementDoesNotDestroyThePendingHandoff()
     {

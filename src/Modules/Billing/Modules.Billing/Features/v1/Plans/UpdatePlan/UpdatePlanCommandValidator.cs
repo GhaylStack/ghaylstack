@@ -7,10 +7,12 @@ public sealed class UpdatePlanCommandValidator : AbstractValidator<UpdatePlanCom
 {
     public UpdatePlanCommandValidator()
     {
-        RuleFor(x => x.PlanId).NotEmpty();
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(128);
-        RuleFor(x => x.MonthlyBasePrice).GreaterThanOrEqualTo(0);
-        RuleFor(x => x.Interval).IsInEnum();
-        RuleFor(x => x.AnnualPrice).GreaterThanOrEqualTo(0).When(x => x.AnnualPrice.HasValue);
+        RuleFor(change => change.PlanId).NotEmpty();
+        RuleFor(change => change.Name).RequirePlanName();
+
+        this.CheckPricing(
+            change => change.MonthlyBasePrice,
+            change => change.Interval,
+            change => change.AnnualPrice);
     }
 }

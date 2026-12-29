@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
 using Finbuckle.MultiTenant.EntityFrameworkCore.Extensions;
 using Finbuckle.MultiTenant.Extensions;
+using FluentValidation;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Constants;
@@ -9,7 +10,9 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Multitenancy.Contracts;
 using GhaylStack.Modules.Multitenancy.Contracts.Authorization;
+using GhaylStack.Modules.Multitenancy.Contracts.v1.ChangeTenantActivation;
 using GhaylStack.Modules.Multitenancy.Data;
+using GhaylStack.Modules.Multitenancy.Features.v1.ChangeTenantActivation;
 using GhaylStack.Modules.Multitenancy.Provisioning;
 using GhaylStack.Modules.Multitenancy.Services;
 using Hangfire;
@@ -32,6 +35,9 @@ public sealed class MultitenancyModule : IModule
         var services = builder.Services;
         services.Configure<TenantBillingOptions>(builder.Configuration.GetSection(TenantBillingOptions.SectionName));
         services.AddHeroDbContext<TenantDbContext>();
+        // Assembly scanning covers public validators. This rule belongs to the module boundary.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IValidator<ChangeTenantActivationCommand>,
+            ChangeTenantActivationCommandValidator>());
         services.AddTransient<IConnectionStringValidator, ConnectionStringValidator>();
         services.AddScoped<ITenantService, TenantService>();
         services.AddScoped<TenantThemeService>();

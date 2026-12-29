@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using FluentValidation;
 using GhaylStack.Modules.Files.Contracts.v1.Commands;
 
@@ -7,11 +8,14 @@ public sealed class RequestUploadUrlCommandValidator : AbstractValidator<Request
 {
     public RequestUploadUrlCommandValidator()
     {
-        RuleFor(x => x.OwnerType).NotEmpty().MaximumLength(64);
-        RuleFor(x => x.FileName).NotEmpty().MaximumLength(260);
-        RuleFor(x => x.ContentType).NotEmpty().MaximumLength(128);
-        RuleFor(x => x.SizeBytes).GreaterThan(0);
-        RuleFor(x => x.Category).NotEmpty();
-        RuleFor(x => x.Visibility).IsInEnum();
+        RequireText(upload => upload.OwnerType, 64);
+        RequireText(upload => upload.FileName, 260);
+        RequireText(upload => upload.ContentType, 128);
+        RuleFor(upload => upload.SizeBytes).GreaterThan(0L);
+        RuleFor(upload => upload.Category).NotEmpty();
+        RuleFor(upload => upload.Visibility).IsInEnum();
     }
+
+    private void RequireText(Expression<Func<RequestUploadUrlCommand, string>> field, int limit) =>
+        RuleFor(field).NotEmpty().MaximumLength(limit);
 }
