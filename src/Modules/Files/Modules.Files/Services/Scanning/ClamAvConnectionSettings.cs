@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace GhaylStack.Modules.Files.Services.Scanning;
 
-internal sealed class ClamAvEndpoint
+internal sealed class ClamAvConnectionSettings
 {
     private const string ComposeService = "scanner";
     private readonly IPAddress? _literal;
@@ -13,7 +13,7 @@ internal sealed class ClamAvEndpoint
     private int _inFlight;
     private readonly int _maxConcurrent;
 
-    private ClamAvEndpoint(IPAddress? literal, int port, int maxBytes, int seconds, int maxConcurrent)
+    private ClamAvConnectionSettings(IPAddress? literal, int port, int maxBytes, int seconds, int maxConcurrent)
     {
         _literal = literal;
         _port = port;
@@ -25,7 +25,7 @@ internal sealed class ClamAvEndpoint
     public int MaxBytes { get; }
     public TimeSpan Timeout { get; }
 
-    public static ClamAvEndpoint? Parse(IConfiguration section)
+    public static ClamAvConnectionSettings? Parse(IConfiguration section)
     {
         var host = section["Host"];
         IPAddress? address = null;
@@ -47,7 +47,7 @@ internal sealed class ClamAvEndpoint
             return null;
         }
 
-        return new ClamAvEndpoint(address, port, bytes, seconds, concurrency);
+        return new ClamAvConnectionSettings(address, port, bytes, seconds, concurrency);
     }
 
     // Avoid queuing more uploads behind an unavailable daemon while holding file row locks.

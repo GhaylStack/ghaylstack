@@ -207,7 +207,7 @@ public sealed class ScannerBoundaryTests
     {
         var config = Configuration("scanner");
         config["Files:Scanner:" + field] = value;
-        Assert.Null(ClamAvEndpoint.Parse(config.GetSection("Files:Scanner")));
+        Assert.Null(ClamAvConnectionSettings.Parse(config.GetSection("Files:Scanner")));
         var services = new ServiceCollection();
         services.AddFileScanning(config, ScannerFixture.Environment("Testing"));
         using var root = services.BuildServiceProvider();
@@ -219,12 +219,12 @@ public sealed class ScannerBoundaryTests
     public void Single_compose_alias_requires_all_private_answers_and_pins_one_ip()
     {
         var section = Configuration("scanner").GetSection("Files:Scanner");
-        Assert.NotNull(ClamAvEndpoint.Parse(section));
+        Assert.NotNull(ClamAvConnectionSettings.Parse(section));
         IPAddress[] good = [IPAddress.Parse("172.16.2.3"), IPAddress.Parse("fd00::1"), IPAddress.Parse("10.4.0.1")];
-        Assert.Equal(good[0], ClamAvEndpoint.SelectPrivateEndpoint(good, 3310).Address);
-        Assert.Throws<InvalidOperationException>(() => ClamAvEndpoint.SelectPrivateEndpoint([], 3310));
+        Assert.Equal(good[0], ClamAvConnectionSettings.SelectPrivateEndpoint(good, 3310).Address);
+        Assert.Throws<InvalidOperationException>(() => ClamAvConnectionSettings.SelectPrivateEndpoint([], 3310));
         Assert.Throws<InvalidOperationException>(() =>
-            ClamAvEndpoint.SelectPrivateEndpoint([.. good, IPAddress.Parse("192.0.2.1")], 3310));
+            ClamAvConnectionSettings.SelectPrivateEndpoint([.. good, IPAddress.Parse("192.0.2.1")], 3310));
     }
 
     [Theory]

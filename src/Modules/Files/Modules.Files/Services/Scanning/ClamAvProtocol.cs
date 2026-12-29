@@ -14,7 +14,7 @@ internal static class ClamAvProtocol
 
     // A new non-session connection per object prevents a verdict belonging to another request.
     public static async Task<(ScanStatus Status, byte[] Digest)> ScanAsync(
-        ClamAvEndpoint endpoint, Stream source, long length, CancellationToken token)
+        ClamAvConnectionSettings endpoint, Stream source, long length, CancellationToken token)
     {
         if (length < 1 || length > endpoint.MaxBytes) throw new InvalidDataException();
 

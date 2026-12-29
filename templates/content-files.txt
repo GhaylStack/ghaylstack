@@ -1944,7 +1944,7 @@ src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
 src/Modules/Files/Modules.Files/Services/IFileScanner.cs
 src/Modules/Files/Modules.Files/Services/NoOpFileScanner.cs
-src/Modules/Files/Modules.Files/Services/Scanning/ClamAvEndpoint.cs
+src/Modules/Files/Modules.Files/Services/Scanning/ClamAvConnectionSettings.cs
 src/Modules/Files/Modules.Files/Services/Scanning/ClamAvFileScanner.cs
 src/Modules/Files/Modules.Files/Services/Scanning/ClamAvHealthCheck.cs
 src/Modules/Files/Modules.Files/Services/Scanning/ClamAvProtocol.cs

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace GhaylStack.Modules.Files.Services.Scanning;
 
 internal sealed class ClamAvHealthCheck(
-    ClamAvEndpoint? endpoint,
+    ClamAvConnectionSettings? endpoint,
     IServiceProviderIsService? registrations) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(
@@ -40,7 +40,7 @@ internal sealed class ClamAvHealthCheck(
         }
     }
 
-    private static async Task<ScanStatus> ProbeAsync(ClamAvEndpoint scanner, CancellationToken token)
+    private static async Task<ScanStatus> ProbeAsync(ClamAvConnectionSettings scanner, CancellationToken token)
     {
         try
         {

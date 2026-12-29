@@ -9,7 +9,7 @@ using GhaylStack.Modules.Files.Domain;
 namespace GhaylStack.Modules.Files.Services.Scanning;
 
 internal sealed class ClamAvFileScanner(
-    ClamAvEndpoint endpoint,
+    ClamAvConnectionSettings endpoint,
     IStorageService storage,
     IMultiTenantContextAccessor<AppTenantInfo> tenants) : IContentBoundFileScanner
 {

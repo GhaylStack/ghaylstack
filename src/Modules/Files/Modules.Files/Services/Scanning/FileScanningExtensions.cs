@@ -25,7 +25,7 @@ public static class FileScanningExtensions
         if (allowNoOp) return services.AddSingleton<IFileScanner, NoOpFileScanner>();
 
         // Bind once. A partial or malformed configuration never selects a bypass.
-        var endpoint = ClamAvEndpoint.Parse(section);
+        var endpoint = ClamAvConnectionSettings.Parse(section);
         if (endpoint is null)
         {
             services.AddSingleton<IFileScanner>(UnavailableScanner.Instance);
