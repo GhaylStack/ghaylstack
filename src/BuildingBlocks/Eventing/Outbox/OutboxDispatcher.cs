@@ -1,117 +1,114 @@
+using System.Text.Json;
 using GhaylStack.Framework.Eventing.Abstractions;
-using GhaylStack.Framework.Eventing.Telemetry;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Framework.Eventing.Outbox;
 
-/// <summary>
-/// Dispatches outbox messages via the configured event bus.
-/// This type is intended to be invoked by a scheduler (e.g., Hangfire recurring job or hosted service).
-/// </summary>
-public sealed partial class OutboxDispatcher
+public sealed partial class OutboxDispatcher(
+    IOutboxStore outbox,
+    IEventBus bus,
+    IEventSerializer serializer,
+    IOptions<EventingOptions> options,
+    ILogger<OutboxDispatcher> logger)
 {
-    /// <summary>
-    /// Identifies this process in the lease it takes on a row. Diagnostic only — correctness comes
-    /// from SKIP LOCKED, not from the identifier being unique.
-    /// </summary>
-    private static readonly string InstanceId =
-        $"{Environment.MachineName}:{Environment.ProcessId}";
-
-    private readonly IOutboxStore _outbox;
-    private readonly IEventBus _bus;
-    private readonly IEventSerializer _serializer;
-    private readonly ILogger<OutboxDispatcher> _logger;
-    private readonly EventingOptions _options;
-
-    public OutboxDispatcher(
-        IOutboxStore outbox,
-        IEventBus bus,
-        IEventSerializer serializer,
-        IOptions<EventingOptions> options,
-        ILogger<OutboxDispatcher> logger)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-
-        _outbox = outbox;
-        _bus = bus;
-        _serializer = serializer;
-        _logger = logger;
-        _options = options.Value;
-    }
+    private readonly EventingOptions _settings = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
     public async Task DispatchAsync(CancellationToken ct = default)
     {
-        var batchSize = _options.OutboxBatchSize;
-        if (batchSize <= 0) batchSize = 100;
-
-        var lease = TimeSpan.FromSeconds(_options.OutboxClaimLeaseSeconds > 0 ? _options.OutboxClaimLeaseSeconds : 300);
-        var messages = await _outbox.ClaimBatchAsync(batchSize, InstanceId, lease, ct).ConfigureAwait(false);
-        if (messages.Count == 0)
+        ct.ThrowIfCancellationRequested();
+        var batch = await outbox.ClaimBatchAsync(
+            _settings.Batch, Guid.NewGuid().ToString("N"), _settings.ClaimDuration, ct).ConfigureAwait(false);
+        if (batch.Count == 0)
         {
-            _logger.LogDebug("No outbox messages to dispatch.");
             return;
         }
 
-        LogDispatching(messages.Count, batchSize);
-
-        var processedCount = 0;
-        var failedCount = 0;
-        var deadLetterCount = 0;
-
-        foreach (var message in messages)
+        var errors = new DeliveryErrors();
+        int complete = 0;
+        int failed = 0;
+        foreach (var message in batch)
         {
+            ct.ThrowIfCancellationRequested();
+            string? failure = await TryPublishAsync(message, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             try
             {
-                var @event = _serializer.Deserialize(message.Payload, message.Type);
-                if (@event is null)
+                if (failure is null)
                 {
-                    await _outbox.MarkAsFailedAsync(message, "Cannot deserialize integration event.", isDead: true, ct).ConfigureAwait(false);
-                    continue;
-                }
-
-                await _bus.PublishAsync(@event, ct).ConfigureAwait(false);
-                await _outbox.MarkAsProcessedAsync(message, ct).ConfigureAwait(false);
-                processedCount++;
-
-                LogMessageDispatched(message.Id);
-            }
-            // Broad catch is intentional: each message must be processed independently,
-            // and any failure type should trigger the retry/dead-letter mechanism.
-            catch (Exception ex)
-            {
-                var maxRetries = _options.OutboxMaxRetries <= 0 ? 5 : _options.OutboxMaxRetries;
-                var isDead = message.RetryCount + 1 >= maxRetries;
-
-                await _outbox.MarkAsFailedAsync(message, ex.Message, isDead, ct).ConfigureAwait(false);
-
-                failedCount++;
-                if (isDead)
-                {
-                    deadLetterCount++;
-                    EventingTelemetry.OutboxDeadLettered.Add(1);
-                }
-
-                if (isDead)
-                {
-                    _logger.LogError(ex, "Outbox message {MessageId} moved to dead-letter after {RetryCount} retries", message.Id, message.RetryCount + 1);
+                    await outbox.MarkAsProcessedAsync(message, ct).ConfigureAwait(false);
+                    complete++;
                 }
                 else
                 {
-                    _logger.LogWarning(ex, "Outbox message {MessageId} failed (RetryCount={RetryCount}).", message.Id, message.RetryCount + 1);
+                    bool dead = failure is DeliveryFailure.UnknownEvent or DeliveryFailure.InvalidIdentity
+                        || message.RetryCount >= _settings.Attempts - 1;
+                    await outbox.MarkAsFailedAsync(message, failure, dead, ct).ConfigureAwait(false);
+                    failed++;
+                    PublicationFailed(logger, message.Id, failure, dead);
                 }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // A failed acknowledgement must never be mistaken for a failed publish.
+                PersistenceFailed(logger, message.Id);
+                errors.Record(ex);
             }
         }
 
-        LogDispatchSummary(messages.Count, processedCount, failedCount, deadLetterCount);
+        ct.ThrowIfCancellationRequested();
+        BatchFinished(logger, batch.Count, complete, failed);
+        errors.ThrowIfAny();
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Dispatching {Count} outbox messages (BatchSize={BatchSize})")]
-    private partial void LogDispatching(int count, int batchSize);
+    private async Task<string?> TryPublishAsync(OutboxMessage message, CancellationToken ct)
+    {
+        IIntegrationEvent? value;
+        try
+        {
+            value = serializer.Deserialize(message.Payload, message.Type);
+        }
+        catch (JsonException)
+        {
+            return DeliveryFailure.InvalidPayload;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+        {
+            return DeliveryFailure.Read;
+        }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Outbox message {MessageId} dispatched and marked as processed.")]
-    private partial void LogMessageDispatched(Guid messageId);
+        if (value is null)
+        {
+            return DeliveryFailure.UnknownEvent;
+        }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox dispatch summary: Total={Total}, Processed={Processed}, Failed={Failed}, DeadLettered={DeadLettered}")]
-    private partial void LogDispatchSummary(int total, int processed, int failed, int deadLettered);
+        if (message.TenantId is not null && !string.Equals(message.TenantId, value.TenantId, StringComparison.Ordinal))
+        {
+            return DeliveryFailure.InvalidIdentity;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            await bus.PublishAsync(value, ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (TimeoutException)
+        {
+            return DeliveryFailure.Timeout;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+        {
+            return DeliveryFailure.Publish;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox claimed {Claimed}, completed {Completed}, failed {Failed}.")]
+    private static partial void BatchFinished(ILogger logger, int claimed, int completed, int failed);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Event {Id} failed. {Reason} Dead letter status {Dead}.")]
+    private static partial void PublicationFailed(ILogger logger, Guid id, string reason, bool dead);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not persist the delivery result for event {Id}.")]
+    private static partial void PersistenceFailed(ILogger logger, Guid id);
 }

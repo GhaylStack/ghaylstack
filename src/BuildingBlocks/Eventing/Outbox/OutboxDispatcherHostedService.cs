@@ -6,107 +6,97 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Framework.Eventing.Outbox;
 
-/// <summary>
-/// Background service that periodically dispatches outbox messages.
-/// Alternative to Hangfire-based scheduling for simpler deployments.
-/// </summary>
-public sealed partial class OutboxDispatcherHostedService : BackgroundService
+public sealed partial class OutboxDispatcherHostedService(
+    IServiceScopeFactory scopeFactory,
+    IOptions<EventingOptions> options,
+    ILogger<OutboxDispatcherHostedService> logger) : BackgroundService
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<OutboxDispatcherHostedService> _logger;
-    private readonly TimeSpan _interval;
-
-    public OutboxDispatcherHostedService(
-        IServiceScopeFactory scopeFactory,
-        IOptions<EventingOptions> options,
-        ILogger<OutboxDispatcherHostedService> logger)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        _scopeFactory = scopeFactory;
-        _logger = logger;
-        _interval = TimeSpan.FromSeconds(options.Value.OutboxDispatchIntervalSeconds > 0
-            ? options.Value.OutboxDispatchIntervalSeconds
-            : 10);
-    }
+    private readonly EventingOptions _settings = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        LogServiceStarted(_interval.TotalSeconds);
-
-        while (!stoppingToken.IsCancellationRequested)
+        if (!_settings.UseHostedServiceDispatcher)
         {
-            try
+            return;
+        }
+
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
             {
                 await DispatchOutboxAsync(stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                // Graceful shutdown
-                break;
-            }
-            // Broad catch is intentional: the hosted service loop must not crash
-            // due to transient errors; failures are logged and the next cycle retries.
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error dispatching outbox messages");
-            }
-
-            try
-            {
-                await Task.Delay(_interval, stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
+                await WaitForNextCycleAsync(_settings.PollDelay, stoppingToken).ConfigureAwait(false);
             }
         }
-
-        _logger.LogInformation("Outbox dispatcher hosted service stopped");
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Stopping interrupts both a running drain and the delay between drains.
+        }
     }
 
-    /// <summary>
-    /// Drains one cycle: every database that can hold outbox rows, not just the default one.
-    /// A tenant with a dedicated connection string writes its rows into its own database, so a
-    /// single-database poll leaves them undispatched forever.
-    /// </summary>
-    /// <remarks>Internal rather than private so the per-cycle behaviour is testable without timing.</remarks>
+    private static async Task WaitForNextCycleAsync(TimeSpan delay, CancellationToken ct)
+    {
+        // Task.Delay limits the maximum timer duration. Preserve unusually long configured intervals.
+        var slice = TimeSpan.FromDays(1);
+        while (delay > slice)
+        {
+            await Task.Delay(slice, ct).ConfigureAwait(false);
+            delay -= slice;
+        }
+
+        await Task.Delay(delay, ct).ConfigureAwait(false);
+    }
+
     internal async Task DispatchOutboxAsync(CancellationToken ct)
     {
-        // Resolved per cycle: tenants — and therefore databases — can be added at runtime.
-        using var providerScope = _scopeFactory.CreateScope();
-        var targetProvider = providerScope.ServiceProvider.GetRequiredService<IEventingDrainTargetProvider>();
-        var drainScope = providerScope.ServiceProvider.GetRequiredService<IEventingDrainScope>();
+        ct.ThrowIfCancellationRequested();
+        IReadOnlyList<EventingDrainTarget> targets;
+        try
+        {
+            var discovery = scopeFactory.CreateAsyncScope();
+            await using var lifetime = discovery.ConfigureAwait(false);
+            var provider = discovery.ServiceProvider.GetService<IEventingDrainTargetProvider>()
+                ?? new SingleDatabaseDrainTargetProvider();
+            targets = await provider.GetTargetsAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+        {
+            DiscoveryFailed(logger);
+            return;
+        }
 
-        var targets = await targetProvider.GetTargetsAsync(ct).ConfigureAwait(false);
-
-        foreach (var target in targets)
+        for (int index = 0; index < targets.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
-
             try
             {
-                // The tenant context must be installed BEFORE the scope's EventingDbContext is
-                // constructed — BaseDbContext captures TenantInfo, and with it the connection
-                // string, at construction time.
-                using (drainScope.Begin(target))
-                {
-                    using var scope = _scopeFactory.CreateScope();
-                    var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
-                    await dispatcher.DispatchAsync(ct).ConfigureAwait(false);
-                }
+                await DrainAsync(targets[index], ct).ConfigureAwait(false);
             }
-            // Broad catch is intentional: one unreachable tenant database must not stop the
-            // others from draining this cycle.
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
-                LogDrainFailed(ex, target.TenantId ?? "(default)");
+                DrainFailed(logger, index);
             }
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox dispatcher hosted service started. Dispatch interval: {Interval}s")]
-    private partial void LogServiceStarted(double interval);
+    private async Task DrainAsync(EventingDrainTarget target, CancellationToken ct)
+    {
+        var destination = scopeFactory.CreateAsyncScope();
+        await using var lifetime = destination.ConfigureAwait(false);
+        var selection = destination.ServiceProvider.GetService<IEventingDrainScope>();
+        if (selection is null or NullEventingDrainScope && (target.TenantId is not null || target.ConnectionString is not null))
+        {
+            throw new InvalidOperationException("A dedicated event store requires a tenant-aware drain scope.");
+        }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to drain the outbox for tenant {TenantId}")]
-    private partial void LogDrainFailed(Exception exception, string tenantId);
+        using var active = selection?.Begin(target);
+        var dispatcher = destination.ServiceProvider.GetRequiredService<OutboxDispatcher>();
+        await dispatcher.DispatchAsync(ct).ConfigureAwait(false);
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Event store discovery failed. The next poll will retry.")]
+    private static partial void DiscoveryFailed(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Event store at position {Index} could not be drained.")]
+    private static partial void DrainFailed(ILogger logger, int index);
 }
