@@ -232,6 +232,9 @@ public sealed class AdminSessionManagementTests
         using var first = await _auth.CreateAuthenticatedClientAsync(route.Email, route.Password);
         using var second = await _auth.CreateAuthenticatedClientAsync(body.Email, body.Password);
 
+        var routeSessions = await ActiveSessionsAsync(route.UserId);
+        var bodySessions = await ActiveSessionsAsync(body.UserId);
+
         using var rejected = await admin.PostAsJsonAsync(
             $"{TestConstants.IdentityBasePath}/users/{route.UserId}/sessions/revoke-all",
             new { userId = body.UserId, reason = "review" });
@@ -239,11 +242,24 @@ public sealed class AdminSessionManagementTests
 
         foreach (var client in new[] { first, second })
         {
-            using var response = await client.GetAsync($"{TestConstants.IdentityBasePath}/sessions");
+            using var profile = await client.GetAsync($"{TestConstants.IdentityBasePath}/profile");
+            profile.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        (await ActiveSessionsAsync(route.UserId)).ShouldBe(routeSessions);
+        (await ActiveSessionsAsync(body.UserId)).ShouldBe(bodySessions);
+
+        async Task<Guid[]> ActiveSessionsAsync(string owner)
+        {
+            using var response = await admin.GetAsync($"{TestConstants.IdentityBasePath}/users/{owner}/sessions");
             response.StatusCode.ShouldBe(HttpStatusCode.OK);
             var sessions = await response.DeserializeAsync<List<UserSessionDto>>();
             sessions.ShouldNotBeNull();
             sessions.ShouldNotBeEmpty();
+            sessions.ShouldAllBe(session => session.UserId == owner);
+            var active = sessions.Where(session => session.IsActive).Select(session => session.Id).Order().ToArray();
+            active.ShouldNotBeEmpty();
+            return active;
         }
     }
 
