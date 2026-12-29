@@ -23,6 +23,16 @@ public static class ManagedFileDeliveryExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddOptions<ManagedFileDeliveryOptions>()
             .Bind(configuration.GetSection("Files:PublicDelivery"))
+            .Configure(options =>
+            {
+                if (string.IsNullOrEmpty(options.Origin))
+                {
+                    options.Origin = configuration["OriginOptions:OriginUrl"];
+                }
+            })
+            .Validate(options => !string.Equals(configuration["Storage:Provider"], "s3", StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrWhiteSpace(options.Origin),
+                "Set Files:PublicDelivery:Origin or OriginOptions:OriginUrl to the trusted API origin for S3 downloads.")
             .Validate(options => ManagedFilePath.ValidPrefix(options.PathPrefix),
                 "Files:PublicDelivery:PathPrefix must contain only safe, non-reserved path segments.")
             .Validate<IServiceProvider>((options, provider) => FileGrantCodec.ValidOrigin(options.Origin,
