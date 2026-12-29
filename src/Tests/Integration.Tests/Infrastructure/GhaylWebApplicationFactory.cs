@@ -1,4 +1,3 @@
-using System.Reflection;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Finbuckle.MultiTenant;
@@ -11,7 +10,6 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using Microsoft.AspNetCore.WebUtilities;
 using System.Text;
 using GhaylStack.Modules.Multitenancy.Data;
-using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Auditing;
 using Hangfire;
 using Hangfire.InMemory;
@@ -319,7 +317,6 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
             ValidateScopes = false
         }));
 
-        ResetModuleLoader();
         return base.CreateHost(builder);
     }
 
@@ -367,19 +364,5 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
             var syncer = scope.ServiceProvider.GetRequiredService<GhaylStack.Modules.Identity.Authorization.RolePermissionSyncer>();
             await syncer.SyncAsync(CancellationToken.None);
         }
-    }
-
-    private static void ResetModuleLoader()
-    {
-        var type = typeof(ModuleLoader);
-        var modulesField = type.GetField("_modules", BindingFlags.Static | BindingFlags.NonPublic);
-        var loadedField = type.GetField("_modulesLoaded", BindingFlags.Static | BindingFlags.NonPublic);
-
-        if (modulesField?.GetValue(null) is System.Collections.IList list)
-        {
-            list.Clear();
-        }
-
-        loadedField?.SetValue(null, false);
     }
 }
