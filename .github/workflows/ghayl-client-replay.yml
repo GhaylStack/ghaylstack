@@ -1,0 +1,127 @@
+name: Isolated Ghayl client and configuration replay
+
+on:
+  push:
+    branches: [codex/qa-measurements]
+    paths: ['.github/workflows/ghayl-client-replay.yml']
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_SHA: 'dc6a2c57160c79bf9292dbb9319fa6d87e0790c3'
+  ENVIRONMENT_KIT: '4f3ff627eff5d4f5f456796d04c12946e425e02c'
+  DEPLOYMENT_SHA: '93061f744307b785273cc7cab43e811264ddffa0'
+  CI: '1'
+  NPM_CONFIG_FUND: 'false'
+  NPM_CONFIG_AUDIT: 'false'
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_NO_GIT_STATUS: '1'
+
+jobs:
+  clients:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    name: Client / ${{ matrix.app }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [admin, dashboard, mobile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: clients/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Verify input and restore lockfile
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          echo "Candidate $CANDIDATE_SHA"
+          npm ci
+      - name: Lint and compile
+        run: |
+          npm run lint
+          if [[ "${{ matrix.app }}" == 'mobile' ]]; then
+            npm run typecheck
+            npm test
+          else
+            npm run build
+          fi
+      - name: Run portal contracts and production bundle checks
+        if: matrix.app != 'mobile'
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/playwright install --with-deps chromium
+          if [[ "${{ matrix.app }}" == 'admin' ]]; then
+            if ! command -v envsubst >/dev/null; then sudo apt-get update && sudo apt-get install -y gettext-base; fi
+          fi
+          node --test checks/*.test.mjs
+      - name: Execute browser journeys and detect skips and flaky retries
+        if: matrix.app != 'mobile'
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/browser.json"
+          result=0
+          ./node_modules/.bin/playwright test --reporter=json || result=$?
+          python3 - "$PLAYWRIGHT_JSON_OUTPUT_NAME" <<'PY'
+          from pathlib import Path
+          import hashlib, json, sys, re
+          raw=Path(sys.argv[1]).read_bytes()
+          report=json.loads(raw)
+          stats={key:report['stats'][key] for key in ('expected','unexpected','skipped','flaky')}
+          print('Browser result',json.dumps(stats,sort_keys=True),'sha256',hashlib.sha256(raw).hexdigest())
+          def verify(items):
+              for item in items:
+                  for spec in item.get('specs', []):
+                      for case in spec.get('tests', []):
+                          if case['status']!='expected':
+                              name=Path(spec['file']).name
+                              if re.fullmatch(r'[a-zA-Z0-9._-]{1,112}',name):
+                                  print('Review case',name,spec['line'],case['status'])
+                  verify(item.get('suites',[]))
+          verify(report['suites'])
+          if not stats['expected'] or stats['unexpected'] or stats['skipped'] or stats['flaky']:
+              raise SystemExit('Browser run requires review')
+          PY
+          exit "$result"
+
+  options:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    name: Deployment / offline conversion and Compose contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.ENVIRONMENT_KIT }}
+          path: history
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.DEPLOYMENT_SHA }}
+          path: deployment
+          persist-credentials: false
+      - name: Verify converter with real Linux filesystem permissions
+        working-directory: history/tools/compatibility/environment-v1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ENVIRONMENT_KIT"
+          echo "Conversion kit $ENVIRONMENT_KIT"
+          python3 -B -m unittest -v test_convert
+      - name: Check deployment files and packaging guards
+        working-directory: deployment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DEPLOYMENT_SHA"
+          echo "Deployment $DEPLOYMENT_SHA"
+          python3 -B -E -s .github/scripts/test_compose_inputs.py
+          python3 -B -E -s tools/independence/containers/test_proof.py
+          python3 -B templates/manifest.py --check
