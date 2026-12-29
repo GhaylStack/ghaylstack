@@ -98,13 +98,17 @@ public sealed class RenewTenantTests
 
         var before = (await GetStatusAsync(rootClient, tenantId)).ValidUpto!.Value;
 
-        await RenewAsync(rootClient, tenantId, planKey);
-        await RenewAsync(rootClient, tenantId, planKey);
+        // Each renewal starts at the previous expiry. A short February can
+        // clamp the day of month, and that day then anchors the second term.
+        var firstExpiry = before.AddMonths(1);
+        var secondExpiry = firstExpiry.AddMonths(1);
+        var first = await RenewAsync(rootClient, tenantId, planKey);
+        first.ValidUpto.ShouldBe(firstExpiry);
+        var second = await RenewAsync(rootClient, tenantId, planKey);
+        second.ValidUpto.ShouldBe(secondExpiry);
 
         var after = (await GetStatusAsync(rootClient, tenantId)).ValidUpto!.Value;
-        // Two monthly terms stacked onto the validity present before the renewals.
-        after.ShouldBeGreaterThan(before.AddDays(58));
-        after.ShouldBeLessThan(before.AddDays(64));
+        after.ShouldBe(secondExpiry);
     }
 
     [Fact]
