@@ -64,6 +64,17 @@ def driver_files():
     return sorted(p for p in (HERE / "driver").iterdir() if p.suffix in (".cs", ".csproj", ".props"))
 
 
+def scratch_root(parent):
+    # Python extraction and cleanup may cross MAX_PATH in a nested Windows checkout.
+    # Use a local drive and keep the extended path prefix away from MSBuild and NuGet.
+    path = Path(parent or tempfile.gettempdir()).resolve()
+    if os.name == "nt":
+        if len(path.drive) != 2:
+            raise ValueError("Select a local drive for the Windows scratch directory")
+        return Path("\\\\?\\" + str(path))
+    return path
+
+
 def environment(scratch):
     # TestServer sees no inherited service endpoints, publishing credentials, hooks or proxy settings.
     names = ("PATH", "SystemRoot", "COMSPEC", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)",
@@ -215,11 +226,12 @@ def main():
     driver = hashlib.sha256()
     for source in [HERE / "compare.py", *driver_files()]:
         driver.update(source.name.encode() + b"\0" + source.read_bytes().replace(b"\r\n", b"\n"))
-    with tempfile.TemporaryDirectory(prefix="gp-", dir=args.scratch_parent) as scratch:
-        subjects = {label: Path(scratch).resolve() / label for label in LABELS}
+    with tempfile.TemporaryDirectory(prefix="gp-", dir=scratch_root(args.scratch_parent)) as scratch:
+        local = Path(scratch.removeprefix("\\\\?\\")) if os.name == "nt" else Path(scratch)
+        subjects = {label: local / label[0] for label in LABELS}
         versions = []
         for label, target in subjects.items():
-            export(refs[label], target)
+            export(refs[label], Path(scratch) / target.name)
             versions.append(build(target, args.restore_public))
         if versions[0] != versions[1]:
             raise ValueError("SDK mismatch")
