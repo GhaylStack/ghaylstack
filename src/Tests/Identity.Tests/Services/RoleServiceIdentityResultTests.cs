@@ -1,4 +1,13 @@
 using System.Net;
+using Finbuckle.MultiTenant.Abstractions;
+using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Shared.Multitenancy;
+using GhaylStack.Framework.Shared.Persistence;
+using GhaylStack.Modules.Identity.Contracts.Services;
+using GhaylStack.Modules.Identity.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Features.v1.Roles;
@@ -12,7 +21,7 @@ namespace Identity.Tests.Services;
 /// through <see cref="IdentityResult.Succeeded"/>, not by throwing. RoleService must surface that
 /// failure instead of answering with a role that was never written.
 /// </summary>
-public sealed class RoleServiceIdentityResultTests
+public sealed class RoleServiceIdentityResultTests : IDisposable
 {
     private static readonly IdentityError DuplicateName = new()
     {
@@ -23,7 +32,41 @@ public sealed class RoleServiceIdentityResultTests
     private readonly RoleManager<GhaylRole> _roleManager = Substitute.For<RoleManager<GhaylRole>>(
         Substitute.For<IRoleStore<GhaylRole>>(), null, null, null, null);
 
-    private RoleService CreateSut() => new(_roleManager, null!, null!, null!, null!);
+    private readonly IdentityDbContext _context;
+    private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenants =
+        Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>();
+    private readonly ICurrentUser _actor = Substitute.For<ICurrentUser>();
+
+    public RoleServiceIdentityResultTests()
+    {
+        const string tenantId = "role-writes";
+        _actor.GetTenant().Returns(tenantId);
+        _tenants.MultiTenantContext.Returns(new MultiTenantContext<AppTenantInfo>(
+            new AppTenantInfo { Id = tenantId, Identifier = tenantId }));
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlite("Data Source=:memory:")
+            .Options;
+        _context = new IdentityDbContext(_tenants, options, Options.Create(new DatabaseOptions()),
+            Substitute.For<IHostEnvironment>());
+        _context.Database.OpenConnection();
+        _context.Database.EnsureCreated();
+    }
+
+    public void Dispose() => _context.Dispose();
+
+    private RoleService CreateSut() =>
+        new(_roleManager, _context, _tenants, _actor, Substitute.For<IUserPermissionService>());
+
+    [Fact]
+    public async Task MismatchedTenantCannotWriteThroughRoleManager()
+    {
+        _actor.GetTenant().Returns("different-tenant");
+
+        await Should.ThrowAsync<NotFoundException>(
+            () => CreateSut().CreateOrUpdateRoleAsync(string.Empty, "Managers", "denied"));
+
+        await _roleManager.DidNotReceive().CreateAsync(Arg.Any<GhaylRole>());
+    }
 
     [Fact]
     public async Task CreateOrUpdateRoleAsync_Should_Throw_When_CreateFails()
@@ -71,13 +114,12 @@ public sealed class RoleServiceIdentityResultTests
             Code = nameof(IdentityErrorDescriber.ConcurrencyFailure),
             Description = "Optimistic concurrency failure, object has been modified.",
         };
-        // First lookup is the delete's own; the second (affected-user cache invalidation) finds no
-        // role and returns early, which keeps the DbContext out of this unit test.
-        _roleManager.FindByIdAsync(role.Id).Returns(role, (GhaylRole?)null);
+        _roleManager.FindByIdAsync(role.Id).Returns(role);
         _roleManager.DeleteAsync(role).Returns(IdentityResult.Failed(concurrency));
 
         var ex = await Should.ThrowAsync<CustomException>(() => CreateSut().DeleteRoleAsync(role.Id));
 
         ex.ErrorMessages.ShouldContain(concurrency.Description);
+        await _roleManager.Received(1).DeleteAsync(role);
     }
 }

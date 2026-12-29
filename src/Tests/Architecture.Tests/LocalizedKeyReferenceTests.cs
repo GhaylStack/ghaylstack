@@ -24,12 +24,10 @@ public sealed partial class LocalizedKeyReferenceTests
 {
     private const string SharedCatalog = nameof(SharedResources);
 
-    // ponytail: RoleService.EnsureNotSystemRole receives its key as a parameter, so its callers'
-    // literal keys are not checked here. If more helpers like it appear, scan the callers instead.
+    // Only the exception contract declaration may contain a nonliteral localization key.
     private static readonly string[] NonLiteralKeySites =
     [
         "src/BuildingBlocks/Core/Exceptions/CustomException.cs: string key",
-        "src/Modules/Identity/Modules.Identity/Features/v1/Roles/RoleService.cs: messageKey",
     ];
 
     [Fact]
