@@ -1,0 +1,72 @@
+name: Historical webhook upgrade verification
+
+on:
+  push:
+    branches: [codex/historical-webhook-upgrade]
+    paths: ['tools/compatibility/webhook-v1/**', '.github/workflows/ghayl-upgrade-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade-check:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            global.json
+            tools/compatibility/webhook-v1/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Build the standalone kit and run offline protection tests
+        working-directory: tools/compatibility/webhook-v1
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          dotnet build tests/postgres -c Release -warnaserror
+          dotnet test tests -c Release --logger "trx;LogFileName=offline.trx" --results-directory "$RUNNER_TEMP/results"
+      - name: Verify conversion, transaction rollback and reversal on a disposable PostgreSQL database
+        working-directory: tools/compatibility/webhook-v1
+        run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD="$(openssl rand -hex 36)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          db="$(docker run -d --rm --name gs-wh-isolated -p 127.0.0.1::5432 \
+            -e POSTGRES_PASSWORD --tmpfs /var/lib/postgresql:rw,size=768m postgres:18.7-alpine)"
+          trap 'docker stop -t 4 "$db" >/dev/null' EXIT
+          docker inspect --format '{{.Image}}' "$db"
+          for i in {1..60}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          export GS_WEBHOOK_TEST_PORT="$(docker port "$db" 5432/tcp | sed -n 's/^127\.0\.0\.1://p')"
+          [[ "$GS_WEBHOOK_TEST_PORT" =~ ^[0-9]{1,5}$ ]]
+          export GS_WEBHOOK_TEST_ADMIN_PASSWORD="$POSTGRES_PASSWORD"
+          unset POSTGRES_PASSWORD
+          dotnet test tests/postgres --no-build -c Release --filter Category=PostgreSQL \
+            --logger "trx;LogFileName=postgres.trx" --results-directory "$RUNNER_TEMP/results"
+          unset GS_WEBHOOK_TEST_ADMIN_PASSWORD
+          python3 - "$RUNNER_TEMP/results" <<'PY'
+          from pathlib import Path
+          import hashlib, sys, xml.etree.ElementTree as xml
+          for filename, minimum in [('offline.trx', 7), ('postgres.trx', 1)]:
+              content=(Path(sys.argv[1])/filename).read_bytes()
+              root=xml.fromstring(content)
+              totals=root.find('.//{*}ResultSummary/{*}Counters')
+              if totals is None:
+                  raise SystemExit('No counters')
+              found=int(totals.attrib['total'])
+              if found<minimum or any(int(totals.attrib[k])!=found for k in ('executed','passed')):
+                  raise SystemExit('Incomplete or failed checks')
+              print(filename, 'verified', found, 'sha256', hashlib.sha256(content).hexdigest())
+          PY
