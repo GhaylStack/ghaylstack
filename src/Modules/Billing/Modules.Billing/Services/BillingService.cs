@@ -204,7 +204,11 @@ public sealed class BillingService(
             if (wallet is not null)
             {
                 BillingAccess.EnsureOwner(tenantId, wallet.TenantId);
-                CheckCurrency(amount.Currency, wallet.Currency, "Billing.TopupCurrencyMismatch");
+                if (!string.Equals(amount.Currency, wallet.Currency, StringComparison.Ordinal))
+                {
+                    throw CurrencyConflict().Localized<BillingResources>(
+                        "Billing.TopupCurrencyMismatch", amount.Currency, wallet.Currency);
+                }
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -301,7 +305,11 @@ public sealed class BillingService(
         }
 
         var wallet = await WalletAsync(invoice.TenantId, invoice.Currency, false, cancellationToken).ConfigureAwait(false);
-        CheckCurrency(invoice.Currency, wallet.Currency, "Billing.WalletCurrencyMismatch");
+        if (!string.Equals(invoice.Currency, wallet.Currency, StringComparison.Ordinal))
+        {
+            throw CurrencyConflict().Localized<BillingResources>(
+                "Billing.WalletCurrencyMismatch", invoice.Currency, wallet.Currency);
+        }
         var posting = wallet.Credit(invoice.SubtotalAmount, WalletTransactionKind.Topup, TopupLabel, request.Id.ToString());
         db.WalletTransactions.Add(posting);
         request.MarkCompleted();
@@ -347,7 +355,7 @@ public sealed class BillingService(
             .Select(r => r.Amount.Currency).Distinct().Take(2).ToListAsync(cancellationToken).ConfigureAwait(false);
         if (currencies.Count > 1)
         {
-            throw Conflict("Billing.WalletPendingCurrencyConflict");
+            throw CurrencyConflict().Localized<BillingResources>("Billing.WalletPendingCurrencyConflict");
         }
 
         var created = Wallet.Create(tenantId, currencies.FirstOrDefault() ?? currency);
@@ -412,15 +420,6 @@ public sealed class BillingService(
         return $"{TopupLabel} ({formatted} {amount.Currency})";
     }
 
-    private static void CheckCurrency(string requested, string actual, string key)
-    {
-        if (!string.Equals(requested, actual, StringComparison.Ordinal))
-        {
-            throw Conflict(key, requested, actual);
-        }
-    }
-
-    private static CustomException Conflict(string key, params object[] args) =>
-        new CustomException("The wallet currencies conflict.", errors: null, HttpStatusCode.Conflict)
-            .Localized<BillingResources>(key, args);
+    private static CustomException CurrencyConflict() =>
+        new("The wallet currencies conflict.", errors: null, HttpStatusCode.Conflict);
 }
