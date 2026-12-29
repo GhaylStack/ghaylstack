@@ -1,6 +1,7 @@
 """Conservative source inventory. A possible test link is never counted as a test result."""
 
 import json
+import os
 import re
 import subprocess
 from collections import Counter, defaultdict
@@ -12,7 +13,12 @@ def git(root, *arguments):
 
 
 def read(root: Path, file: str):
-    return (root / file).read_text(encoding="utf-8-sig")
+    location = root / file
+    # Git can check out deep paths on Windows even when the Python process
+    # has not opted into Win32 long paths. Preserve checkout identity.
+    if os.name == "nt" and location.is_absolute() and not str(location).startswith("\\\\"):
+        location = Path("\\\\?\\" + str(location))
+    return location.read_text(encoding="utf-8-sig")
 
 
 def test_references(root, paths):
