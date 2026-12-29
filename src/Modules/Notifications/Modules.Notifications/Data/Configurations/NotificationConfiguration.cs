@@ -8,26 +8,22 @@ internal sealed class NotificationConfiguration : IEntityTypeConfiguration<Notif
 {
     public void Configure(EntityTypeBuilder<Notification> builder)
     {
-        builder.ToTable("Notifications");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.ToTable("Notifications", "notifications");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
 
-        builder.Property(x => x.UserId).HasMaxLength(64).IsRequired();
-        builder.Property(x => x.Type).HasMaxLength(64).IsRequired();
-        builder.Property(x => x.Title).HasMaxLength(256).IsRequired();
-        builder.Property(x => x.Body).HasMaxLength(1024);
-        builder.Property(x => x.Link).HasMaxLength(512);
-        builder.Property(x => x.Source).HasMaxLength(64).IsRequired();
-        builder.Property(x => x.MetadataJson).HasColumnType("jsonb").IsRequired();
-        builder.Property(x => x.CreatedAtUtc).IsRequired();
-        builder.Property(x => x.ReadAtUtc);
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.UserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Type).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Title).HasMaxLength(256).IsRequired();
+        builder.Property(row => row.Body).HasMaxLength(1024);
+        builder.Property(row => row.Link).HasMaxLength(512);
+        builder.Property(row => row.Source).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.MetadataJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(row => row.CreatedAtUtc).IsRequired();
+        builder.Property(row => row.ReadAtUtc).IsRequired(false);
 
-        // Inbox query is always `WHERE UserId=? ORDER BY CreatedAtUtc DESC` with an optional
-        // unread filter — single composite covers all paths.
-        builder.HasIndex(x => new { x.UserId, x.ReadAtUtc, x.CreatedAtUtc })
+        builder.HasIndex(row => new { row.UserId, row.ReadAtUtc, row.CreatedAtUtc })
             .HasDatabaseName("IX_Notifications_User_Read_Created");
-
-        // Ignore framework domain-event collection — notifications don't raise events upward.
-        builder.Ignore(x => x.DomainEvents);
     }
 }

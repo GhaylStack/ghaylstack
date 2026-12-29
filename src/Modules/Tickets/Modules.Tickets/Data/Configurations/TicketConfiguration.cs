@@ -9,32 +9,30 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
     public void Configure(EntityTypeBuilder<Ticket> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Tickets");
-        builder.HasKey(x => x.Id);
 
-        builder.Property(x => x.Number).IsRequired().HasMaxLength(32);
-        // Effectively unique per (TenantId, Number) since Finbuckle adds TenantId; filtered on
-        // IsDeleted so soft-deleted ticket numbers don't conflict with new ones.
-        builder.HasIndex(x => x.Number).IsUnique().HasFilter("\"IsDeleted\" = FALSE");
+        builder.ToTable("Tickets", "tickets");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
 
-        builder.Property(x => x.Title).IsRequired().HasMaxLength(160);
-        builder.Property(x => x.Description).HasMaxLength(4096);
-        builder.Property(x => x.ResolutionNote).HasMaxLength(4096);
+        builder.Property(row => row.Number).HasMaxLength(32).IsRequired();
+        builder.Property(row => row.Title).HasMaxLength(160).IsRequired();
+        builder.Property(row => row.Description).HasMaxLength(4096);
+        builder.Property(row => row.ResolutionNote).HasMaxLength(4096);
+        builder.Property(row => row.Status).HasConversion<string>().HasMaxLength(32);
+        builder.Property(row => row.Priority).HasConversion<string>().HasMaxLength(16);
+        builder.Property(row => row.DeletedBy).HasMaxLength(64);
 
-        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
-        builder.Property(x => x.Priority).HasConversion<string>().HasMaxLength(16);
-
-        builder.HasIndex(x => x.Status);
-        builder.HasIndex(x => x.AssignedToUserId);
-        builder.HasIndex(x => x.ReporterUserId);
-        builder.HasIndex(x => x.IsDeleted);
-        builder.Property(x => x.DeletedBy).HasMaxLength(64);
-
-        builder.HasMany(x => x.Comments)
+        builder.HasMany(row => row.Comments)
             .WithOne()
-            .HasForeignKey(c => c.TicketId)
+            .HasForeignKey(comment => comment.TicketId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.Ignore(x => x.DomainEvents);
+        builder.HasIndex(row => row.Number)
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = FALSE");
+        builder.HasIndex(row => row.Status);
+        builder.HasIndex(row => row.AssignedToUserId);
+        builder.HasIndex(row => row.ReporterUserId);
+        builder.HasIndex(row => row.IsDeleted);
     }
 }

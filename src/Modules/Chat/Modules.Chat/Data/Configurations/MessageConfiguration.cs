@@ -9,55 +9,51 @@ public sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
     public void Configure(EntityTypeBuilder<Message> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Messages");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).ValueGeneratedNever();
 
-        builder.Property(x => x.ChannelId).IsRequired();
-        builder.Property(x => x.AuthorUserId).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.Body).HasColumnType("text");
-        builder.Property(x => x.ParentMessageId);
-        builder.Property(x => x.ReplyCount).IsRequired();
-        builder.Property(x => x.EditedAtUtc);
-        builder.Property(x => x.DeletedAtUtc);
-        builder.Property(x => x.CreatedAtUtc).IsRequired();
-        builder.Property(x => x.IsPinned).IsRequired();
-        builder.Property(x => x.PinnedByUserId).HasMaxLength(64);
-        builder.Property(x => x.PinnedAtUtc);
+        builder.ToTable("Messages", "chat");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
 
-        // Partial index on pinned messages — small set per channel, used by
-        // GetPinnedMessages query (filters by ChannelId).
-        builder.HasIndex(x => new { x.ChannelId, x.IsPinned })
-            .HasFilter("\"IsPinned\" = true");
-
-        // Reverse-chronological paging by (ChannelId, Id) — Guid v7 is monotonically sortable
-        // so Id desc is the time order. Index is descending on Id only.
-        builder.HasIndex(x => new { x.ChannelId, x.Id }).IsDescending(false, true);
-        builder.HasIndex(x => x.ParentMessageId).HasFilter("\"ParentMessageId\" IS NOT NULL");
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.ChannelId).IsRequired();
+        builder.Property(row => row.AuthorUserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Body).HasColumnType("text");
+        builder.Property(row => row.ParentMessageId).IsRequired(false);
+        builder.Property(row => row.ReplyCount).IsRequired();
+        builder.Property(row => row.EditedAtUtc).IsRequired(false);
+        builder.Property(row => row.DeletedAtUtc).IsRequired(false);
+        builder.Property(row => row.CreatedAtUtc).IsRequired();
+        builder.Property(row => row.IsPinned).IsRequired();
+        builder.Property(row => row.PinnedByUserId).HasMaxLength(64);
+        builder.Property(row => row.PinnedAtUtc).IsRequired(false);
 
         builder.HasOne<ChatChannel>()
             .WithMany()
-            .HasForeignKey(x => x.ChannelId)
+            .HasForeignKey(row => row.ChannelId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasMany(x => x.Attachments)
+        builder.HasMany(row => row.Attachments)
             .WithOne()
-            .HasForeignKey(a => a.MessageId)
+            .HasForeignKey(attachment => attachment.MessageId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(x => x.Attachments).AutoInclude();
-
-        builder.HasMany(x => x.Mentions)
+        builder.HasMany(row => row.Mentions)
             .WithOne()
-            .HasForeignKey(m => m.MessageId)
+            .HasForeignKey(mention => mention.MessageId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(x => x.Mentions).AutoInclude();
-
-        builder.HasMany(x => x.Reactions)
+        builder.HasMany(row => row.Reactions)
             .WithOne()
-            .HasForeignKey(r => r.MessageId)
+            .HasForeignKey(reaction => reaction.MessageId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(x => x.Reactions).AutoInclude();
 
-        builder.Ignore(x => x.DomainEvents);
+        builder.Navigation(row => row.Attachments).AutoInclude();
+        builder.Navigation(row => row.Mentions).AutoInclude();
+        builder.Navigation(row => row.Reactions).AutoInclude();
+
+        builder.HasIndex(row => new { row.ChannelId, row.IsPinned })
+            .HasFilter("\"IsPinned\" = true");
+        builder.HasIndex(row => new { row.ChannelId, row.Id })
+            .IsDescending(false, true);
+        builder.HasIndex(row => row.ParentMessageId)
+            .HasFilter("\"ParentMessageId\" IS NOT NULL");
     }
 }

@@ -9,26 +9,30 @@ public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
     public void Configure(EntityTypeBuilder<Wallet> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Wallets");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
-        builder.Ignore(x => x.Currency);
-        builder.OwnsOne(x => x.Balance, m =>
+
+        builder.ToTable("Wallets", "billing");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.Currency);
+        builder.Ignore(row => row.DomainEvents);
+
+        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Status).HasConversion<int>();
+
+        builder.OwnsOne(row => row.Balance, money =>
         {
-            m.Property(p => p.Amount).HasColumnName("Balance").HasPrecision(18, 4).IsRequired();
-            m.Property(p => p.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
+            money.Property(row => row.Amount).HasColumnName("Balance").HasPrecision(18, 4).IsRequired();
+            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
         });
-        builder.Navigation(x => x.Balance).IsRequired();
-        builder.Property(x => x.Status).HasConversion<int>();
-        builder.HasIndex(x => x.TenantId).IsUnique().HasDatabaseName("ux_wallets_tenantid");
+        builder.Navigation(row => row.Balance).IsRequired();
 
-        builder.HasMany(x => x.Transactions)
+        builder.HasMany(row => row.Transactions)
             .WithOne()
-            .HasForeignKey(t => t.WalletId)
+            .HasForeignKey(entry => entry.WalletId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Metadata.FindNavigation(nameof(Wallet.Transactions))!
-            .SetPropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(row => row.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
 
-        builder.Ignore(x => x.DomainEvents);
+        builder.HasIndex(row => row.TenantId)
+            .IsUnique()
+            .HasDatabaseName("ux_wallets_tenantid");
     }
 }

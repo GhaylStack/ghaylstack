@@ -9,28 +9,28 @@ public sealed class WalletTransactionConfiguration : IEntityTypeConfiguration<Wa
     public void Configure(EntityTypeBuilder<WalletTransaction> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("WalletTransactions");
-        builder.HasKey(x => x.Id);
-        // Child reached only via Wallet.Transactions nav — pin Id generation or EF marks Modified, not Added.
-        builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
-        builder.OwnsOne(x => x.Amount, m =>
-        {
-            m.Property(p => p.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
-            m.Property(p => p.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
-        });
-        builder.Navigation(x => x.Amount).IsRequired();
-        builder.Property(x => x.Kind).HasConversion<int>();
-        builder.Property(x => x.Description).IsRequired().HasMaxLength(256);
-        builder.Property(x => x.ReferenceId).HasMaxLength(128);
-        builder.HasIndex(x => new { x.WalletId, x.CreatedAtUtc });
-        builder.HasIndex(x => x.TenantId);
 
-        // Exactly-once credit: at most one Topup ledger row per top-up request (ReferenceId == TopupRequest.Id).
-        // A concurrent second MarkInvoicePaid on the same invoice fails this constraint and rolls back.
-        builder.HasIndex(x => x.ReferenceId)
+        builder.ToTable("WalletTransactions", "billing");
+        builder.HasKey(row => row.Id);
+
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Kind).HasConversion<int>();
+        builder.Property(row => row.Description).HasMaxLength(256).IsRequired();
+        builder.Property(row => row.ReferenceId).HasMaxLength(128);
+
+        builder.OwnsOne(row => row.Amount, money =>
+        {
+            money.Property(row => row.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
+            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
+        });
+        builder.Navigation(row => row.Amount).IsRequired();
+
+        builder.HasIndex(row => new { row.WalletId, row.CreatedAtUtc });
+        builder.HasIndex(row => row.TenantId);
+        builder.HasIndex(row => row.ReferenceId)
             .IsUnique()
-            .HasFilter($"\"Kind\" = {(int)Contracts.WalletTransactionKind.Topup}")
+            .HasFilter("\"Kind\" = 0")
             .HasDatabaseName("ux_wallet_transactions_topup_reference");
     }
 }

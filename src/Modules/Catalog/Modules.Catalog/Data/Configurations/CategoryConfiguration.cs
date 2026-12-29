@@ -9,15 +9,20 @@ public sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
     public void Configure(EntityTypeBuilder<Category> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("Categories");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Name).IsRequired().HasMaxLength(128);
-        builder.Property(x => x.Slug).IsRequired().HasMaxLength(160);
-        builder.HasIndex(x => x.Slug).IsUnique().HasFilter("\"IsDeleted\" = FALSE");
-        builder.Property(x => x.Description).HasMaxLength(1024);
-        builder.Property(x => x.DeletedBy).HasMaxLength(64);
-        builder.HasIndex(x => x.ParentCategoryId);
-        builder.HasIndex(x => x.IsDeleted);
-        builder.Ignore(x => x.DomainEvents);
+
+        builder.ToTable("Categories", "catalog");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
+
+        builder.Property(row => row.Name).HasMaxLength(128).IsRequired();
+        builder.Property(row => row.Slug).HasMaxLength(160).IsRequired();
+        builder.Property(row => row.Description).HasMaxLength(1024);
+        builder.Property(row => row.DeletedBy).HasMaxLength(64);
+
+        builder.HasIndex(row => row.Slug)
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = FALSE");
+        builder.HasIndex(row => row.ParentCategoryId);
+        builder.HasIndex(row => row.IsDeleted);
     }
 }

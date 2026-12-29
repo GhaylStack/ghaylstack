@@ -1,4 +1,3 @@
-using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Multitenancy.Provisioning;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -11,10 +10,10 @@ public class TenantProvisioningConfiguration : IEntityTypeConfiguration<TenantPr
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("TenantProvisionings", MultitenancyConstants.Schema);
+        builder.ToTable("TenantProvisionings", "tenant");
 
-        builder.HasMany(p => p.Steps)
-            .WithOne(s => s.Provisioning!)
-            .HasForeignKey(s => s.ProvisioningId);
+        builder.HasMany(row => row.Steps)
+            .WithOne(step => step.Provisioning)
+            .HasForeignKey(step => step.ProvisioningId);
     }
 }
