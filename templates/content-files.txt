@@ -2581,6 +2581,7 @@ src/Tests/Architecture.Tests/HostArchitectureTests.cs
 src/Tests/Architecture.Tests/LayerDependencyTests.cs
 src/Tests/Architecture.Tests/LocalizedExceptionShapeTests.cs
 src/Tests/Architecture.Tests/LocalizedKeyReferenceTests.cs
+src/Tests/Architecture.Tests/MigrationContractTests.cs
 src/Tests/Architecture.Tests/ModuleArchitectureTests.cs
 src/Tests/Architecture.Tests/ModuleAssemblyDiscovery.cs
 src/Tests/Architecture.Tests/NamespaceConventionsTests.cs

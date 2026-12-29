@@ -9,21 +9,25 @@ public sealed class TopupRequestConfiguration : IEntityTypeConfiguration<TopupRe
     public void Configure(EntityTypeBuilder<TopupRequest> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("TopupRequests");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.TenantId).IsRequired().HasMaxLength(64);
-        builder.OwnsOne(x => x.Amount, m =>
+
+        builder.ToTable("TopupRequests", "billing");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
+
+        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Note).HasMaxLength(512);
+        builder.Property(row => row.DecisionNote).HasMaxLength(512);
+        builder.Property(row => row.RequestedBy).HasMaxLength(64);
+        builder.Property(row => row.Status).HasConversion<int>();
+
+        builder.OwnsOne(row => row.Amount, money =>
         {
-            m.Property(p => p.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
-            m.Property(p => p.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
+            money.Property(row => row.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
+            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
         });
-        builder.Navigation(x => x.Amount).IsRequired();
-        builder.Property(x => x.Note).HasMaxLength(512);
-        builder.Property(x => x.DecisionNote).HasMaxLength(512);
-        builder.Property(x => x.RequestedBy).HasMaxLength(64);
-        builder.Property(x => x.Status).HasConversion<int>();
-        builder.HasIndex(x => new { x.TenantId, x.Status });
-        builder.HasIndex(x => x.InvoiceId);
-        builder.Ignore(x => x.DomainEvents);
+        builder.Navigation(row => row.Amount).IsRequired();
+
+        builder.HasIndex(row => new { row.TenantId, row.Status });
+        builder.HasIndex(row => row.InvoiceId);
     }
 }

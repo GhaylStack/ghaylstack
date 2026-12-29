@@ -9,20 +9,19 @@ public sealed class MessageReactionConfiguration : IEntityTypeConfiguration<Mess
     public void Configure(EntityTypeBuilder<MessageReaction> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("MessageReactions");
-        builder.HasKey(x => x.Id);
-        // Child reached only via Message.Reactions nav — see project_ef_value_generation_for_nav_children.
-        builder.Property(x => x.Id).ValueGeneratedNever();
 
-        builder.Property(x => x.MessageId).IsRequired();
-        builder.Property(x => x.UserId).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.Emoji).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.CreatedAtUtc).IsRequired();
+        builder.ToTable("MessageReactions", "chat");
+        builder.HasKey(row => row.Id);
+        builder.Ignore(row => row.DomainEvents);
 
-        // A user can react with the same emoji only once per message.
-        builder.HasIndex(x => new { x.MessageId, x.UserId, x.Emoji }).IsUnique()
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.MessageId).IsRequired();
+        builder.Property(row => row.UserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Emoji).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.CreatedAtUtc).IsRequired();
+
+        builder.HasIndex(row => new { row.MessageId, row.UserId, row.Emoji })
+            .IsUnique()
             .HasDatabaseName("UX_MessageReactions_Message_User_Emoji");
-
-        builder.Ignore(x => x.DomainEvents);
     }
 }

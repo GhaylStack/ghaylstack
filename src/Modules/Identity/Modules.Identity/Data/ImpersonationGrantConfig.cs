@@ -10,44 +10,29 @@ public class ImpersonationGrantConfig : IEntityTypeConfiguration<ImpersonationGr
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder
-            .ToTable("ImpersonationGrants", IdentityModuleConstants.SchemaName);
+        builder.ToTable("ImpersonationGrants", "identity");
+        builder.HasKey(row => row.Id);
 
-        // NOT multitenant — cross-tenant impersonations would be filtered out
-        // by Finbuckle. Tenant filtering happens in the query layer.
+        builder.Property(row => row.Jti).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.ActorUserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.ActorUserName).HasMaxLength(256);
+        builder.Property(row => row.ActorTenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.ImpersonatedUserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.ImpersonatedUserName).HasMaxLength(256);
+        builder.Property(row => row.ImpersonatedTenantId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Reason).HasMaxLength(500).IsRequired();
+        builder.Property(row => row.RevokeReason).HasMaxLength(500);
+        builder.Property(row => row.RevokedByUserId).HasMaxLength(64);
+        builder.Property(row => row.RevokedByUserName).HasMaxLength(256);
+        builder.Property(row => row.ClientId).HasMaxLength(128);
+        builder.Property(row => row.IpAddress).HasMaxLength(64);
+        builder.Property(row => row.UserAgent).HasMaxLength(512);
 
-        builder.HasKey(g => g.Id);
-
-        builder.Property(g => g.Jti)
-            .IsRequired()
-            .HasMaxLength(64);
-
-        builder.HasIndex(g => g.Jti)
+        builder.HasIndex(row => row.Jti)
             .IsUnique();
-
-        builder.Property(g => g.ActorUserId).IsRequired().HasMaxLength(64);
-        builder.Property(g => g.ActorUserName).HasMaxLength(256);
-        builder.Property(g => g.ActorTenantId).IsRequired().HasMaxLength(64);
-
-        builder.Property(g => g.ImpersonatedUserId).IsRequired().HasMaxLength(64);
-        builder.Property(g => g.ImpersonatedUserName).HasMaxLength(256);
-        builder.Property(g => g.ImpersonatedTenantId).IsRequired().HasMaxLength(64);
-
-        builder.Property(g => g.Reason).IsRequired().HasMaxLength(500);
-        builder.Property(g => g.RevokeReason).HasMaxLength(500);
-        builder.Property(g => g.RevokedByUserId).HasMaxLength(64);
-        builder.Property(g => g.RevokedByUserName).HasMaxLength(256);
-
-        builder.Property(g => g.ClientId).HasMaxLength(128);
-        builder.Property(g => g.IpAddress).HasMaxLength(64);
-        builder.Property(g => g.UserAgent).HasMaxLength(512);
-
-        // Composite index supports the most common query: "active grants in
-        // tenant X, newest first".
-        builder.HasIndex(g => new { g.ImpersonatedTenantId, g.StartedAtUtc })
+        builder.HasIndex(row => new { row.ImpersonatedTenantId, row.StartedAtUtc })
             .HasDatabaseName("IX_ImpersonationGrants_ImpersonatedTenantId_StartedAtUtc");
-
-        builder.HasIndex(g => new { g.ActorUserId, g.StartedAtUtc })
+        builder.HasIndex(row => new { row.ActorUserId, row.StartedAtUtc })
             .HasDatabaseName("IX_ImpersonationGrants_ActorUserId_StartedAtUtc");
     }
 }

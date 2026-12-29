@@ -11,31 +11,22 @@ public class GroupRoleConfiguration : IEntityTypeConfiguration<GroupRole>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder
-            .ToTable("GroupRoles", IdentityModuleConstants.SchemaName)
-            .IsMultiTenant();
+        builder.ToTable("GroupRoles", "identity");
+        builder.HasKey(row => new { row.GroupId, row.RoleId });
+        builder.IsMultiTenant();
 
-        builder.HasKey(gr => new { gr.GroupId, gr.RoleId });
+        builder.Property(row => row.RoleId).HasMaxLength(450).IsRequired();
 
-        builder
-            .Property(gr => gr.RoleId)
-            .IsRequired()
-            .HasMaxLength(450);
-
-        builder
-            .HasOne(gr => gr.Group)
-            .WithMany(g => g.GroupRoles)
-            .HasForeignKey(gr => gr.GroupId)
+        builder.HasOne(row => row.Group)
+            .WithMany(group => group.GroupRoles)
+            .HasForeignKey(row => row.GroupId)
             .OnDelete(DeleteBehavior.Cascade);
-
-        builder
-            .HasOne(gr => gr.Role)
+        builder.HasOne(row => row.Role)
             .WithMany()
-            .HasForeignKey(gr => gr.RoleId)
+            .HasForeignKey(row => row.RoleId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Indexes
-        builder.HasIndex(gr => gr.GroupId);
-        builder.HasIndex(gr => gr.RoleId);
+        builder.HasIndex(row => row.GroupId);
+        builder.HasIndex(row => row.RoleId);
     }
 }

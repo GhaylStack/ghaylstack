@@ -9,19 +9,19 @@ public sealed class ChannelMemberConfiguration : IEntityTypeConfiguration<Channe
     public void Configure(EntityTypeBuilder<ChannelMember> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("ChannelMembers");
-        builder.HasKey(x => x.Id);
-        // Required: parent-nav-added children with non-default app-set Ids must not be
-        // ValueGeneratedOnAdd or EF tracks them as Modified instead of Added.
-        builder.Property(x => x.Id).ValueGeneratedNever();
 
-        builder.Property(x => x.ChannelId).IsRequired();
-        builder.Property(x => x.UserId).IsRequired().HasMaxLength(64);
-        builder.Property(x => x.Role).IsRequired().HasConversion<int>();
-        builder.Property(x => x.JoinedAtUtc).IsRequired();
-        builder.Property(x => x.LastReadMessageId);
+        builder.ToTable("ChannelMembers", "chat");
+        builder.HasKey(row => row.Id);
 
-        builder.HasIndex(x => new { x.UserId, x.ChannelId }).IsUnique();
-        builder.HasIndex(x => x.UserId);
+        builder.Property(row => row.Id).ValueGeneratedNever();
+        builder.Property(row => row.ChannelId).IsRequired();
+        builder.Property(row => row.UserId).HasMaxLength(64).IsRequired();
+        builder.Property(row => row.Role).HasConversion<int>().IsRequired();
+        builder.Property(row => row.JoinedAtUtc).IsRequired();
+        builder.Property(row => row.LastReadMessageId).IsRequired(false);
+
+        builder.HasIndex(row => new { row.UserId, row.ChannelId })
+            .IsUnique();
+        builder.HasIndex(row => row.UserId);
     }
 }

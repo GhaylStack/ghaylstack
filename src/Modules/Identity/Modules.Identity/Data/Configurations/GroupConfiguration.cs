@@ -11,46 +11,20 @@ public class GroupConfiguration : IEntityTypeConfiguration<Group>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder
-            .ToTable("Groups", IdentityModuleConstants.SchemaName)
-            .IsMultiTenant();
+        builder.ToTable("Groups", "identity");
+        builder.HasKey(row => row.Id);
+        builder.IsMultiTenant();
 
-        builder.HasKey(g => g.Id);
+        builder.Property(row => row.Name).HasMaxLength(256).IsRequired();
+        builder.Property(row => row.Description).HasMaxLength(1024);
+        builder.Property(row => row.CreatedBy).HasMaxLength(450);
+        builder.Property(row => row.LastModifiedBy).HasColumnName("ModifiedBy").HasMaxLength(450);
+        builder.Property(row => row.DeletedBy).HasMaxLength(450);
+        builder.Property(row => row.CreatedOnUtc).HasColumnName("CreatedAt").HasDefaultValueSql("CURRENT_TIMESTAMP");
+        builder.Property(row => row.LastModifiedOnUtc).HasColumnName("ModifiedAt");
 
-        builder
-            .Property(g => g.Name)
-            .IsRequired()
-            .HasMaxLength(256);
-
-        builder
-            .Property(g => g.Description)
-            .HasMaxLength(1024);
-
-        builder
-            .Property(g => g.CreatedBy)
-            .HasMaxLength(450);
-
-        builder
-            .Property(g => g.LastModifiedBy)
-            .HasColumnName("ModifiedBy")
-            .HasMaxLength(450);
-
-        builder
-            .Property(g => g.DeletedBy)
-            .HasMaxLength(450);
-
-        builder
-            .Property(g => g.CreatedOnUtc)
-            .HasColumnName("CreatedAt")
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-        builder
-            .Property(g => g.LastModifiedOnUtc)
-            .HasColumnName("ModifiedAt");
-
-        // Indexes
-        builder.HasIndex(g => g.Name);
-        builder.HasIndex(g => g.IsDefault);
-        builder.HasIndex(g => g.IsDeleted);
+        builder.HasIndex(row => row.Name);
+        builder.HasIndex(row => row.IsDefault);
+        builder.HasIndex(row => row.IsDeleted);
     }
 }
