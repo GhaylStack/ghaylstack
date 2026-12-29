@@ -279,7 +279,15 @@ class Safeguards(unittest.TestCase):
         denied = (401, {}, b"")
         token = (200, {}, b'{"accessToken":"a.b.c"}')
         user = (200, {}, b'{"email":"admin@root.com"}')
-        probes.auth(Mock(side_effect=[denied, token, user]), "synthetic")
+        endpoint = Mock(side_effect=[denied, token, user])
+        probes.auth(endpoint, "synthetic")
+        self.assertEqual([call.args for call in endpoint.call_args_list], [
+            ("api", "/api/v1/identity/profile"),
+            ("api", "/api/v1/identity/token/issue"),
+            ("api", "/api/v1/identity/profile"),
+        ])
+        self.assertEqual(endpoint.call_args_list[1].kwargs["method"], "POST")
+        self.assertEqual(endpoint.call_args_list[2].kwargs["token"], "a.b.c")
         for responses in ([user], [denied, denied], [denied, token, (200, {}, b'{"email":"other"}')]):
             with self.assertRaises(ValueError):
                 probes.auth(Mock(side_effect=responses), "synthetic")
