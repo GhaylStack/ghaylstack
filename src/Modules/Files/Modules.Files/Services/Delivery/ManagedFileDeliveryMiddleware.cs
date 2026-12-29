@@ -16,6 +16,7 @@ internal sealed class ManagedFileDeliveryMiddleware(
     IOptions<ManagedFileDeliveryOptions> options,
     TimeProvider clock,
     FileGrantCodec codec,
+    PublicBrandImages brands,
     ILogger<ManagedFileDeliveryMiddleware> logger)
 {
     private static readonly Action<ILogger, string, Exception?> DependencyFailure = LoggerMessage.Define<string>(
@@ -31,7 +32,8 @@ internal sealed class ManagedFileDeliveryMiddleware(
         var request = context.Request;
         var protectedRoute = FileGrantCodec.IsRoute(request);
         ManagedFilePath? path = null;
-        if (!protectedRoute && !ManagedFilePath.Match(request, _prefix, out path))
+        string? brandKey = null;
+        if (!protectedRoute && !ManagedFilePath.Match(request, _prefix, out path, out brandKey))
         {
             await next(context).ConfigureAwait(false);
             return;
@@ -46,8 +48,19 @@ internal sealed class ManagedFileDeliveryMiddleware(
                 path = ManagedFilePath.ForGrant(grant?.Key);
             }
 
-            if (path is null || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) ||
-                !ConsistentIdentity(context, path.TenantId, grant?.Subject))
+            if (!(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)))
+            {
+                ManagedFileResponse.Reject(context.Response);
+                return;
+            }
+
+            if (brandKey is not null)
+            {
+                await brands.ServeAsync(context, scopes, brandKey).ConfigureAwait(false);
+                return;
+            }
+
+            if (path is null || !ConsistentIdentity(context, path.TenantId, grant?.Subject))
             {
                 ManagedFileResponse.Reject(context.Response);
                 return;

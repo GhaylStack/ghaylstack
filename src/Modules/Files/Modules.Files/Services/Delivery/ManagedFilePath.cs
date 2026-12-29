@@ -1,4 +1,5 @@
 using System.Globalization;
+using GhaylStack.Framework.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -23,9 +24,10 @@ internal sealed record ManagedFilePath(string Key, string TenantId, Guid FileId,
 
     // Return false only for unrelated paths. Invalid managed requests are terminal, including
     // spellings the HTTP server or a case-insensitive filesystem might have normalized.
-    internal static bool Match(HttpRequest request, string prefix, out ManagedFilePath? file)
+    internal static bool Match(HttpRequest request, string prefix, out ManagedFilePath? file, out string? brandKey)
     {
         file = null;
+        brandKey = null;
         var path = request.PathBase.Add(request.Path).Value ?? string.Empty;
         var raw = request.HttpContext.Features.Get<IHttpRequestFeature>()?.RawTarget;
         var question = raw?.IndexOf('?', StringComparison.Ordinal) ?? -1;
@@ -47,6 +49,12 @@ internal sealed record ManagedFilePath(string Key, string TenantId, Guid FileId,
             key = key[(prefix.Length + 1)..];
         }
 
+        if (key.StartsWith(PublicBrandImages.Root, StringComparison.Ordinal))
+        {
+            brandKey = key;
+            return true;
+        }
+
         file = Parse(key);
         return true;
     }
@@ -64,6 +72,15 @@ internal sealed record ManagedFilePath(string Key, string TenantId, Guid FileId,
         for (var i = 0; i < parts.Length; i++)
         {
             var current = parts[i].TrimEnd(' ', '.');
+            // Only the explicitly public root can serve a registered brand image. Keep local
+            // root-level uploads on their own path and block alternate roots from static fallback.
+            if (i > 0 && current.Equals(StorageUploadKeys.UploadBasePath, StringComparison.OrdinalIgnoreCase) &&
+                (ReservedRoot(parts[i - 1].TrimEnd(' ', '.')) ||
+                    (prefix.Length != 0 && string.Join('/', parts, 0, i).Equals(prefix, StringComparison.OrdinalIgnoreCase))))
+            {
+                return true;
+            }
+
             if (!IsTenantSegment(current))
             {
                 if (i > 0 && ReservedRoot(parts[i - 1].TrimEnd(' ', '.')) &&

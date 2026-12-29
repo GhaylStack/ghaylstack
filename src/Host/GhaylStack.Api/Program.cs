@@ -121,6 +121,8 @@ builder.Services.AddEventingCore(builder.Configuration);
 
 builder.AddModules(moduleAssemblies);
 builder.Services.AddManagedFileDelivery(builder.Configuration);
+builder.Services.AddPublicBrandImage<GhaylStack.Modules.Identity.Domain.GhaylUser>();
+builder.Services.AddPublicBrandImage<GhaylStack.Modules.Multitenancy.Domain.TenantTheme>();
 
 // Self-heal deployments carrying retired per-module `{module}-outbox-dispatcher` Hangfire recurring jobs
 // (the outbox is now dispatched by OutboxDispatcherHostedService). No-op once the storage is clean.

@@ -1929,6 +1929,7 @@ src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryMiddleware.
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFilePath.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileReader.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileResponse.cs
+src/Modules/Files/Modules.Files/Services/Delivery/PublicBrandImages.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyExtensions.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs

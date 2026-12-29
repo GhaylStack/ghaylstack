@@ -46,6 +46,14 @@ public static class ManagedFileDeliveryExtensions
         return services;
     }
 
+    /// <summary>Allow public image delivery only for uploads issued for this registered model.</summary>
+    public static IServiceCollection AddPublicBrandImage<T>(this IServiceCollection services) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPublicBrandFolder>(new PublicBrandFolder<T>()));
+        return services;
+    }
+
     /// <summary>Install before local grants, output caching, and every static file handler.</summary>
     public static IApplicationBuilder UseManagedFileDelivery(this IApplicationBuilder app)
     {
@@ -57,6 +65,7 @@ public static class ManagedFileDeliveryExtensions
             root.GetRequiredService<IOptions<ManagedFileDeliveryOptions>>(),
             root.GetRequiredService<TimeProvider>(),
             root.GetRequiredService<FileGrantCodec>(),
+            new PublicBrandImages(root.GetServices<IPublicBrandFolder>()),
             root.GetRequiredService<ILogger<ManagedFileDeliveryMiddleware>>()).InvokeAsync);
     }
 }
