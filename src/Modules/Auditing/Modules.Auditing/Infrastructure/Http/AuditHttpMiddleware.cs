@@ -2,210 +2,228 @@ using GhaylStack.Framework.Shared.Auditing;
 using GhaylStack.Modules.Auditing.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace GhaylStack.Modules.Auditing;
 
-public sealed class AuditHttpMiddleware
+public sealed partial class AuditHttpMiddleware(RequestDelegate next, AuditHttpOptions opts, IAuditPublisher publisher)
 {
-    private readonly RequestDelegate _next;
-    private readonly AuditHttpOptions _opts;
-    private readonly IAuditPublisher _publisher;
-
-    public AuditHttpMiddleware(RequestDelegate next, AuditHttpOptions opts, IAuditPublisher publisher)
-        => (_next, _opts, _publisher) = (next, opts, publisher);
-
     public async Task InvokeAsync(HttpContext ctx)
     {
         ArgumentNullException.ThrowIfNull(ctx);
-
-        if (ShouldSkip(ctx) || IsStreamingResponse(ctx))
+        var exclusion = ctx.GetEndpoint()?.Metadata.GetMetadata<NoAuditAttribute>();
+        if (exclusion is { BodyOnly: false } || Skip(ctx.Request))
         {
-            await _next(ctx).ConfigureAwait(false);
+            await next(ctx).ConfigureAwait(false);
             return;
         }
 
-        // Endpoint-level opt-out via [NoAudit]. Two flavours:
-        //   • full skip (default) — don't write any audit at all
-        //   • body-only — record the activity but elide previews
-        var noAudit = ctx.GetEndpoint()?.Metadata.GetMetadata<NoAuditAttribute>();
-        if (noAudit is { BodyOnly: false })
+        var token = ctx.RequestAborted;
+        var mask = opts.CaptureBodies && exclusion is null
+            ? ctx.RequestServices?.GetService<IAuditMaskingService>()
+            : null;
+        var request = await RequestAsync(ctx, mask, token).ConfigureAwait(false);
+        var original = ctx.Response.Body;
+        using var observed = mask is not null && opts.MaxResponseBytes > 0
+            ? new ResponseCopy(original, ctx.Response, opts)
+            : null;
+        if (observed is not null)
         {
-            await _next(ctx).ConfigureAwait(false);
-            return;
+            ctx.Response.Body = observed;
         }
-        bool suppressBodies = noAudit is { BodyOnly: true };
 
-        var requestContext = await CaptureRequestAsync(ctx, suppressBodies);
-        var sw = Stopwatch.StartNew();
-
-        var originalBody = ctx.Response.Body;
-        await using var responseBuffer = new MemoryStream();
-        ctx.Response.Body = responseBuffer;
-
+        long started = Stopwatch.GetTimestamp();
         try
         {
-            await _next(ctx).ConfigureAwait(false);
-            sw.Stop();
-
-            await WriteSuccessAuditAsync(ctx, requestContext, responseBuffer, originalBody, sw, suppressBodies);
+            await next(ctx).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            sw.Stop();
-            await WriteExceptionAuditAsync(ctx, ex);
-            ctx.Response.Body = originalBody;
+            await ObserveFailureAsync(ctx, ex, token).ConfigureAwait(false);
             throw;
         }
-    }
-
-    private async Task<RequestCaptureContext> CaptureRequestAsync(HttpContext ctx, bool suppressBodies)
-    {
-        object? reqPreview = null;
-        int reqSize = 0;
-        int maskedFields = 0;
-
-        if (!suppressBodies && ShouldCaptureBody(ctx.Request.ContentType))
+        finally
         {
-            var masker = ctx.RequestServices.GetService<IAuditMaskingService>();
-            (reqPreview, reqSize) = await HttpBodyReader.ReadRequestAsync(ctx, _opts.MaxRequestBytes, ctx.RequestAborted);
-
-            if (reqPreview is not null && masker is not null)
+            if (observed is not null)
             {
-                var result = masker.ApplyMasking(reqPreview);
-                reqPreview = result.Payload;
-                maskedFields = result.MaskedFieldCount;
+                ctx.Response.Body = original;
             }
         }
 
-        return new RequestCaptureContext(reqPreview, reqSize, maskedFields);
-    }
-
-    private async Task WriteSuccessAuditAsync(
-        HttpContext ctx,
-        RequestCaptureContext requestContext,
-        MemoryStream responseBuffer,
-        Stream originalBody,
-        Stopwatch sw,
-        bool suppressBodies)
-    {
-        var (respPreview, respSize, respMasked) = await CaptureResponseAsync(ctx, responseBuffer, suppressBodies);
-
-        await RestoreResponseBodyAsync(responseBuffer, originalBody, ctx);
-
-        await WriteActivityAuditAsync(ctx, requestContext, respPreview, respSize, respMasked, sw);
-    }
-
-    private async Task<(object? Preview, int Size, int MaskedFields)> CaptureResponseAsync(HttpContext ctx, MemoryStream responseBuffer, bool suppressBodies)
-    {
-        if (suppressBodies || !ShouldCaptureBody(ctx.Response.ContentType))
-        {
-            return (null, 0, 0);
-        }
-
-        var masker = ctx.RequestServices.GetService<IAuditMaskingService>();
-        responseBuffer.Position = 0;
-
-        await using var respBuffer = new MemoryStream();
-        await responseBuffer.CopyToAsync(respBuffer, ctx.RequestAborted);
-
-        var (respPreview, respSize) = await HttpBodyReader.ReadResponseAsync(
-            respBuffer, _opts.MaxResponseBytes, ctx.RequestAborted);
-
-        int maskedFields = 0;
-        if (respPreview is not null && masker is not null)
-        {
-            var result = masker.ApplyMasking(respPreview);
-            respPreview = result.Payload;
-            maskedFields = result.MaskedFieldCount;
-        }
-
-        return (respPreview, respSize, maskedFields);
-    }
-
-    private static async Task RestoreResponseBodyAsync(MemoryStream responseBuffer, Stream originalBody, HttpContext ctx)
-    {
-        responseBuffer.Position = 0;
-        ctx.Response.Body = originalBody;
-
-        if (responseBuffer.Length > 0)
-        {
-            await responseBuffer.CopyToAsync(originalBody, ctx.RequestAborted);
-        }
-    }
-
-    private async Task WriteActivityAuditAsync(
-        HttpContext ctx,
-        RequestCaptureContext requestContext,
-        object? respPreview,
-        int respSize,
-        int respMaskedFields,
-        Stopwatch sw)
-    {
-        var builder = Audit.ForActivity(Contracts.ActivityKind.Http, ctx.Request.Path)
-            .WithActivityResult(
-                statusCode: ctx.Response.StatusCode,
-                durationMs: (int)sw.Elapsed.TotalMilliseconds,
-                captured: _opts.CaptureBodies ? BodyCapture.Both : BodyCapture.None,
-                requestSize: requestContext.Size,
-                responseSize: respSize,
-                requestPreview: requestContext.Preview,
-                responsePreview: respPreview)
-            .WithSource(AuditSourceResolver.Resolve(ctx))
-            .WithTenant(_publisher.CurrentScope?.TenantId)
-            .WithUser(_publisher.CurrentScope?.UserId, _publisher.CurrentScope?.UserName)
-            .WithCorrelation(_publisher.CurrentScope?.CorrelationId ?? ctx.TraceIdentifier)
-            .WithRequestId(_publisher.CurrentScope?.RequestId ?? ctx.TraceIdentifier);
-
-        var tags = AuditTag.None;
-        if (ctx.Items.TryGetValue(HttpContextItemKeys.QuotaRejected, out var flag) && flag is true)
+        int elapsed = (int)Math.Min(int.MaxValue, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        token.ThrowIfCancellationRequested();
+        var response = Mask(ctx, mask, observed?.Preview() ?? default);
+        int masked = request.Masked + response.Masked;
+        var tags = masked > 0 ? AuditTag.PiiMasked : AuditTag.None;
+        if (ctx.Items.TryGetValue(HttpContextItemKeys.QuotaRejected, out var rejected) && rejected is true)
         {
             tags |= AuditTag.OutOfQuota;
         }
-        if (requestContext.MaskedFields > 0 || respMaskedFields > 0)
+
+        if (masked > 0 && ctx.RequestServices?.GetService<ILogger<AuditHttpMiddleware>>() is { } logger)
         {
-            tags |= AuditTag.PiiMasked;
-        }
-        if (tags != AuditTag.None)
-        {
-            builder.WithTags(tags);
+            MaskedFields(logger, masked);
         }
 
-        await builder.WriteAsync(ctx.RequestAborted);
+        var activity = Audit.ForActivity(ActivityKind.Http, ctx.Request.Path.Value ?? string.Empty)
+            .WithActivityResult(ctx.Response.StatusCode, elapsed, opts.CaptureBodies ? BodyCapture.Both : BodyCapture.None,
+                request.Bytes, response.Bytes, request.Content, response.Content)
+            .WithTags(tags);
+        await Contextualize(ctx, activity).WriteAsync(token).ConfigureAwait(false);
     }
 
-    private async Task WriteExceptionAuditAsync(HttpContext ctx, Exception ex)
+    private bool Skip(HttpRequest request) =>
+        opts.ExcludePathStartsWith.Any(prefix => request.Path.Value?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true)
+        || request.Headers.Accept.Any(value => value?.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase) == true);
+
+    private async Task<Observation> RequestAsync(HttpContext ctx, IAuditMaskingService? mask, CancellationToken ct)
     {
-        var sev = ExceptionSeverityClassifier.Classify(ex);
-        if (sev < _opts.MinExceptionSeverity)
+        if (mask is null || !ContentTypeHelper.IsJsonLike(ctx.Request.ContentType, opts.AllowedContentTypes))
         {
-            return;
+            return default;
         }
 
-        await Audit.ForException(ex, ExceptionArea.Api, routeOrLocation: ctx.Request.Path, severity: sev)
-            .WithSource(AuditSourceResolver.Resolve(ctx))
-            .WithTenant(_publisher.CurrentScope?.TenantId)
-            .WithUser(_publisher.CurrentScope?.UserId, _publisher.CurrentScope?.UserName)
-            .WithCorrelation(_publisher.CurrentScope?.CorrelationId ?? ctx.TraceIdentifier)
-            .WithRequestId(_publisher.CurrentScope?.RequestId ?? ctx.TraceIdentifier)
-            .WriteAsync(ctx.RequestAborted);
+        var read = await HttpBodyReader.ReadRequestCoreAsync(ctx, opts.MaxRequestBytes, allowText: false, ct).ConfigureAwait(false);
+        return Mask(ctx, mask, read);
     }
 
-    private bool ShouldCaptureBody(string? contentType) =>
-        _opts.CaptureBodies && ContentTypeHelper.IsJsonLike(contentType, _opts.AllowedContentTypes);
-
-    private bool ShouldSkip(HttpContext ctx)
+    private static Observation Mask(
+        HttpContext context, IAuditMaskingService? service, (object? preview, int size) body)
     {
-        var path = ctx.Request.Path.Value ?? string.Empty;
-        return _opts.ExcludePathStartsWith.Any(prefix =>
-            path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (body.preview is null || service is null)
+        {
+            return new Observation(null, body.size, 0);
+        }
+
+        try
+        {
+            var result = service.ApplyMasking(body.preview);
+            return new Observation(result.Payload, body.size, result.MaskedFieldCount);
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+        {
+            if (context.RequestServices?.GetService<ILogger<AuditHttpMiddleware>>() is { } logger)
+            {
+                PreviewRejected(logger);
+            }
+
+            return new Observation(null, body.size, 0);
+        }
     }
 
-    // Streaming responses (SSE / SignalR SSE) must never be buffered: the audit path buffers Response.Body and flushes
-    // only when the handler returns, but a long-lived stream never returns, so the client would hang. Detect via Accept header and pass through.
-    private static bool IsStreamingResponse(HttpContext ctx) =>
-        ctx.Request.Headers.Accept.Any(static v =>
-            v is not null && v.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase));
+    private async Task ObserveFailureAsync(HttpContext ctx, Exception error, CancellationToken ct)
+    {
+        try
+        {
+            var severity = ExceptionSeverityClassifier.Classify(error);
+            if (severity >= opts.MinExceptionSeverity)
+            {
+                var failure = Audit.ForException(error, ExceptionArea.Api, ctx.Request.Path.Value, severity);
+                await Contextualize(ctx, failure).WriteAsync(ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The original downstream exception is the one the application's error handler must see.
+            if (ctx.RequestServices?.GetService<ILogger<AuditHttpMiddleware>>() is { } logger)
+            {
+                ObservationFailed(logger);
+            }
+        }
+    }
 
-    private readonly record struct RequestCaptureContext(object? Preview, int Size, int MaskedFields);
+    private Audit.Builder Contextualize(HttpContext ctx, Audit.Builder builder)
+    {
+        var scope = publisher.CurrentScope;
+        return builder.WithTenant(scope.TenantId)
+            .WithUser(scope.UserId, scope.UserName)
+            .WithCorrelation(scope.CorrelationId ?? ctx.TraceIdentifier)
+            .WithRequestId(scope.RequestId ?? ctx.TraceIdentifier)
+            .WithSource(AuditSourceResolver.Resolve(ctx));
+    }
+
+    private readonly record struct Observation(object? Content, int Bytes, int Masked);
+
+    // The host owns the destination. Write through immediately and retain at most the configured prefix plus a sentinel.
+    private sealed class ResponseCopy(Stream destination, HttpResponse response, AuditHttpOptions options) : Stream
+    {
+        private readonly MemoryStream _prefix = new();
+        private readonly int _capacity = HttpBodyReader.Capacity(options.MaxResponseBytes);
+        private bool _eligible = true;
+
+        internal (object? preview, int size) Preview() =>
+            _eligible && ContentTypeHelper.IsJsonLike(response.ContentType, options.AllowedContentTypes)
+                ? HttpBodyReader.Decode(_prefix, options.MaxResponseBytes, allowText: false)
+                : default;
+
+        private void Remember(ReadOnlySpan<byte> bytes)
+        {
+            int remaining = _capacity - (int)_prefix.Length;
+            if (!_eligible || remaining == 0 || bytes.IsEmpty)
+            {
+                return;
+            }
+
+            _eligible = ContentTypeHelper.IsJsonLike(response.ContentType, options.AllowedContentTypes);
+            if (_eligible)
+            {
+                _prefix.Write(bytes[..Math.Min(bytes.Length, remaining)]);
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            destination.Write(buffer);
+            Remember(buffer);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await destination.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+            Remember(buffer.Span);
+        }
+
+        public override void Flush() => destination.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => destination.FlushAsync(cancellationToken);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _prefix.GetBuffer().AsSpan().Clear();
+                _prefix.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        public override bool CanWrite => destination.CanWrite;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Masked {Count} fields in HTTP audit previews.")]
+    private static partial void MaskedFields(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Omitted an HTTP audit preview after a masking failure.")]
+    private static partial void PreviewRejected(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record an HTTP exception observation.")]
+    private static partial void ObservationFailed(ILogger logger);
 }

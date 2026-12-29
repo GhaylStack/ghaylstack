@@ -1,6 +1,6 @@
+using System.Linq.Expressions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
-using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Auditing.Contracts;
 using GhaylStack.Modules.Auditing.Contracts.Authorization;
@@ -11,183 +11,156 @@ using GhaylStack.Modules.Auditing.Persistence;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
-using static GhaylStack.Modules.Auditing.Persistence.AuditJsonbFunctions;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetAudits;
 
-public sealed class GetAuditsQueryHandler : IQueryHandler<GetAuditsQuery, PagedResponse<AuditSummaryDto>>
+public sealed class GetAuditsQueryHandler(
+    AuditDbContext dbContext,
+    ICurrentUser currentUser,
+    IUserPermissionService permissions,
+    TimeProvider timeProvider) : IQueryHandler<GetAuditsQuery, PagedResponse<AuditSummaryDto>>
 {
-    /// <summary>
-    /// Maximum window allowed when the caller supplies a from/to. We refuse
-    /// to scan the entire table — without this guard, an unconstrained query
-    /// degenerates into a full sequential scan as the audit volume grows.
-    /// </summary>
     public const int MaxWindowDays = 90;
-
-    /// <inheritdoc cref="MaxWindowDays"/>
     public static readonly TimeSpan MaxWindow = TimeSpan.FromDays(MaxWindowDays);
-
-    /// <summary>
-    /// Default lookback when the caller does not supply a from/to. Keeps the
-    /// happy-path query bounded for the dashboard.
-    /// </summary>
     public static readonly TimeSpan DefaultWindow = TimeSpan.FromDays(7);
-
-    private readonly AuditDbContext _dbContext;
-    private readonly ICurrentUser _currentUser;
-    private readonly IUserPermissionService _permissions;
-    private readonly TimeProvider _timeProvider;
-
-    public GetAuditsQueryHandler(
-        AuditDbContext dbContext,
-        ICurrentUser currentUser,
-        IUserPermissionService permissions,
-        TimeProvider timeProvider)
-    {
-        _dbContext = dbContext;
-        _currentUser = currentUser;
-        _permissions = permissions;
-        _timeProvider = timeProvider;
-    }
 
     public async ValueTask<PagedResponse<AuditSummaryDto>> Handle(GetAuditsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var read = new AuditRead(dbContext, currentUser, permissions, timeProvider);
+        var visible = await read.WindowAsync(query.TenantId, query.FromUtc, query.ToUtc,
+            "Error.Auditing.CrossTenantAccessForbidden", cancellationToken).ConfigureAwait(false);
+        var filtered = Filter(visible, query, dbContext.Database.IsNpgsql());
+        var total = await filtered.LongCountAsync(cancellationToken).ConfigureAwait(false);
+        var size = Math.Clamp(query.PageSize ?? 20, 1, 100);
+        var pages = (int)Math.Min(int.MaxValue, Math.Ceiling((decimal)total / size));
+        int requested = Math.Clamp(query.PageNumber ?? 1, 1, 1_000_000);
+        int page = Math.Min(requested, Math.Max(1, pages));
 
-        var (fromUtc, toUtc) = ResolveWindow(query.FromUtc, query.ToUtc);
+        var result = await filtered.OrderByDescending(row => row.OccurredAtUtc)
+            .Skip((page - 1) * size).Take(size).Select(AuditRead.Summary)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return new PagedResponse<AuditSummaryDto>
+        {
+            Items = result,
+            PageNumber = page,
+            PageSize = size,
+            TotalCount = total,
+            TotalPages = pages
+        };
+    }
 
-        var audits = await BuildBaseQueryAsync(query, cancellationToken).ConfigureAwait(false);
+    private static IQueryable<AuditRecord> Filter(IQueryable<AuditRecord> rows, GetAuditsQuery query, bool postgres)
+    {
+        if (query.EventType is { } included)
+        {
+            rows = rows.Where(row => row.EventType == (int)included);
+        }
 
-        audits = audits.Where(a => a.OccurredAtUtc >= fromUtc && a.OccurredAtUtc <= toUtc);
+        if (query.ExcludeEventType is { } excluded)
+        {
+            rows = rows.Where(row => row.EventType != (int)excluded);
+        }
+
+        if (query.Severity is { } severity)
+        {
+            rows = rows.Where(row => row.Severity == (byte)severity);
+        }
+
+        if (query.Tags is { } tags && tags != AuditTag.None)
+        {
+            rows = rows.Where(row => (row.Tags & (long)tags) != 0);
+        }
 
         if (!string.IsNullOrWhiteSpace(query.UserId))
         {
-            audits = audits.Where(a => a.UserId == query.UserId);
-        }
-
-        if (query.EventType.HasValue)
-        {
-            audits = audits.Where(a => a.EventType == (int)query.EventType.Value);
-        }
-
-        if (query.ExcludeEventType.HasValue)
-        {
-            audits = audits.Where(a => a.EventType != (int)query.ExcludeEventType.Value);
-        }
-
-        if (query.Severity.HasValue)
-        {
-            audits = audits.Where(a => a.Severity == (byte)query.Severity.Value);
-        }
-
-        if (query.Tags.HasValue && query.Tags.Value != AuditTag.None)
-        {
-            long tagMask = (long)query.Tags.Value;
-            audits = audits.Where(a => (a.Tags & tagMask) != 0);
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.Source))
-        {
-            audits = audits.Where(a => a.Source == query.Source);
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.CorrelationId))
-        {
-            audits = audits.Where(a => a.CorrelationId == query.CorrelationId);
+            rows = rows.Where(row => row.UserId == query.UserId);
         }
 
         if (!string.IsNullOrWhiteSpace(query.TraceId))
         {
-            audits = audits.Where(a => a.TraceId == query.TraceId);
+            rows = rows.Where(row => row.TraceId == query.TraceId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.CorrelationId))
+        {
+            rows = rows.Where(row => row.CorrelationId == query.CorrelationId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Source))
+        {
+            rows = rows.Where(row => row.Source == query.Source);
         }
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            string term = query.Search;
-            // ILIKE on PayloadJson is sequential; the (TenantId, OccurredAtUtc) index
-            // scopes the scan — add a GIN index on PayloadJson in prod for fast search.
-            audits = audits.Where(a =>
-                (a.PayloadJson != null && EF.Functions.ILike(AsText(a.PayloadJson), $"%{term}%")) ||
-                (a.Source != null && EF.Functions.ILike(a.Source, $"%{term}%")) ||
-                (a.UserName != null && EF.Functions.ILike(a.UserName, $"%{term}%")));
+            // The public search contract accepts SQL wildcard characters in its pattern.
+            var pattern = $"%{query.Search}%";
+            rows = postgres
+                ? rows.Where(row => EF.Functions.ILike(AuditJsonbFunctions.AsText(row.PayloadJson), pattern)
+                    || (row.Source != null && EF.Functions.ILike(row.Source, pattern))
+                    || (row.UserName != null && EF.Functions.ILike(row.UserName, pattern)))
+                : rows.Where(row => EF.Functions.Like(row.PayloadJson, pattern)
+                    || (row.Source != null && EF.Functions.Like(row.Source, pattern))
+                    || (row.UserName != null && EF.Functions.Like(row.UserName, pattern)));
         }
 
-        audits = audits.OrderByDescending(a => a.OccurredAtUtc);
-
-        IQueryable<AuditSummaryDto> projected = audits.Select(a => new AuditSummaryDto
-        {
-            Id = a.Id,
-            OccurredAtUtc = a.OccurredAtUtc,
-            EventType = (AuditEventType)a.EventType,
-            Severity = (AuditSeverity)a.Severity,
-            TenantId = a.TenantId,
-            UserId = a.UserId,
-            UserName = a.UserName,
-            TraceId = a.TraceId,
-            CorrelationId = a.CorrelationId,
-            RequestId = a.RequestId,
-            Source = a.Source,
-            Tags = (AuditTag)a.Tags
-        });
-
-        return await projected.ToPagedResponseAsync(query, cancellationToken).ConfigureAwait(false);
+        return rows;
     }
+}
 
-    /// <summary>
-    /// Returns a queryable already scoped to the right tenant. If the caller
-    /// supplied a TenantId equal to their own, that's a no-op. Cross-tenant
-    /// access requires the explicit ViewCrossTenant permission and bypasses
-    /// Finbuckle's anonymous tenant filter, then re-applies an explicit
-    /// TenantId predicate so we never accidentally return rows for *all*
-    /// tenants.
-    /// </summary>
-    private async Task<IQueryable<AuditRecord>> BuildBaseQueryAsync(GetAuditsQuery query, CancellationToken ct)
+internal sealed class AuditRead(
+    AuditDbContext database, ICurrentUser actor, IUserPermissionService permissions, TimeProvider clock)
+{
+    internal static readonly Expression<Func<AuditRecord, AuditSummaryDto>> Summary = row => new AuditSummaryDto
     {
-        var currentTenant = _currentUser.GetTenant();
-        var requested = string.IsNullOrWhiteSpace(query.TenantId) ? null : query.TenantId;
+        Id = row.Id,
+        OccurredAtUtc = row.OccurredAtUtc,
+        EventType = (AuditEventType)row.EventType,
+        Severity = (AuditSeverity)row.Severity,
+        TenantId = row.TenantId,
+        UserId = row.UserId,
+        UserName = row.UserName,
+        TraceId = row.TraceId,
+        CorrelationId = row.CorrelationId,
+        RequestId = row.RequestId,
+        Source = row.Source,
+        Tags = (AuditTag)row.Tags
+    };
 
-        bool wantsCrossTenant =
-            requested is not null
-            && !string.Equals(requested, currentTenant, StringComparison.OrdinalIgnoreCase);
-
-        if (!wantsCrossTenant)
-        {
-            return _dbContext.AuditRecords.AsNoTracking();
-        }
-
-        var userId = _currentUser.GetUserId().ToString();
-        var allowed = await _permissions
-            .HasPermissionAsync(userId, AuditingPermissions.AuditTrails.ViewCrossTenant, ct)
-            .ConfigureAwait(false);
-        if (!allowed)
-        {
-            throw new ForbiddenException("Cross-tenant audit access requires Permissions.AuditTrails.ViewCrossTenant.")
-                .Localized<AuditingResources>("Error.Auditing.CrossTenantAccessForbidden");
-        }
-
-        return _dbContext.AuditRecords
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(a => a.TenantId == requested);
-    }
-
-    /// <summary>
-    /// Clamps the supplied window to <see cref="MaxWindow"/> and supplies a
-    /// <see cref="DefaultWindow"/> when both endpoints are missing. The
-    /// validator catches obvious misuse (from &gt; to); this method handles
-    /// the open-ended "no range" case so the SQL is always bounded.
-    /// </summary>
-    private (DateTime FromUtc, DateTime ToUtc) ResolveWindow(DateTime? from, DateTime? to)
+    internal async ValueTask<IQueryable<AuditRecord>> WindowAsync(
+        string? tenantId, DateTime? from, DateTime? to, string forbiddenKey, CancellationToken ct)
     {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var resolvedTo = to ?? now;
-        var resolvedFrom = from ?? resolvedTo - DefaultWindow;
-
-        if (resolvedTo - resolvedFrom > MaxWindow)
+        ct.ThrowIfCancellationRequested();
+        var rows = database.AuditRecords.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(tenantId) && !string.Equals(tenantId, actor.GetTenant(), StringComparison.OrdinalIgnoreCase))
         {
-            resolvedFrom = resolvedTo - MaxWindow;
+            bool granted = await permissions.HasPermissionAsync(actor.GetUserId().ToString("D"),
+                AuditingPermissions.AuditTrails.ViewCrossTenant, ct).ConfigureAwait(false);
+            if (!granted)
+            {
+                throw new ForbiddenException().Localized<AuditingResources>(forbiddenKey);
+            }
+
+            // AuditRecords has a tenant filter. Replace it only for this authorized, exact target.
+            rows = rows.IgnoreQueryFilters().Where(row => row.TenantId == tenantId);
         }
 
-        return (resolvedFrom, resolvedTo);
+        var end = to.HasValue ? Utc(to.Value) : clock.GetUtcNow().UtcDateTime;
+        var limit = Before(end, GetAuditsQueryHandler.MaxWindow);
+        var start = from.HasValue ? Utc(from.Value) : Before(end, GetAuditsQueryHandler.DefaultWindow);
+        if (start < limit)
+        {
+            start = limit;
+        }
+
+        return rows.Where(row => row.OccurredAtUtc >= start && row.OccurredAtUtc <= end);
     }
+
+    internal static DateTime Utc(DateTime timestamp) => timestamp.Kind == DateTimeKind.Local
+        ? timestamp.ToUniversalTime()
+        : DateTime.SpecifyKind(timestamp, DateTimeKind.Utc);
+
+    private static DateTime Before(DateTime end, TimeSpan duration) =>
+        new(Math.Max(0, end.Ticks - duration.Ticks), DateTimeKind.Utc);
 }

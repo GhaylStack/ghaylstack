@@ -1,121 +1,96 @@
+using System.Text.Json;
 using GhaylStack.Modules.Auditing.Contracts;
 using GhaylStack.Modules.Auditing.Contracts.Dtos;
 using GhaylStack.Modules.Auditing.Contracts.v1.GetExceptionAudits;
+using GhaylStack.Modules.Auditing.Features.v1.GetAudits;
 using GhaylStack.Modules.Auditing.Persistence;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
-using static GhaylStack.Modules.Auditing.Persistence.AuditJsonbFunctions;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetExceptionAudits;
 
-public sealed class GetExceptionAuditsQueryHandler : IQueryHandler<GetExceptionAuditsQuery, IReadOnlyList<AuditSummaryDto>>
+public sealed class GetExceptionAuditsQueryHandler(AuditDbContext dbContext)
+    : IQueryHandler<GetExceptionAuditsQuery, IReadOnlyList<AuditSummaryDto>>
 {
-    private const int MaxPageSize = 200;
-    private const int DefaultPageSize = 50;
-
-    private readonly AuditDbContext _dbContext;
-
-    public GetExceptionAuditsQueryHandler(AuditDbContext dbContext)
-    {
-        _dbContext = dbContext;
-    }
-
     public async ValueTask<IReadOnlyList<AuditSummaryDto>> Handle(GetExceptionAuditsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
+        var rows = SelectPayload(query).AsNoTracking().Where(row => row.EventType == (int)AuditEventType.Exception);
+        if (query.FromUtc is { } from)
+        {
+            var start = AuditRead.Utc(from);
+            rows = rows.Where(row => row.OccurredAtUtc >= start);
+        }
 
-        var audits = GetBaseQuery();
-        audits = ApplyDateFilters(audits, query);
-        audits = ApplySeverityFilter(audits, query);
-        audits = ApplyPayloadFilters(audits, query);
+        if (query.ToUtc is { } to)
+        {
+            var end = AuditRead.Utc(to);
+            rows = rows.Where(row => row.OccurredAtUtc <= end);
+        }
 
-        // Cap server-side so an unpaged call can't materialize a tenant's whole exception history.
-        var take = query.Take is >= 1 and <= MaxPageSize ? query.Take.Value : DefaultPageSize;
-        var skip = query.Skip is > 0 ? query.Skip.Value : 0;
+        if (query.Severity is { } severity)
+        {
+            rows = rows.Where(row => row.Severity == (byte)severity);
+        }
 
-        return await ProjectToDto(audits, skip, take, cancellationToken);
+        int take = query.Take is >= 1 and <= 200 ? query.Take.Value : 50;
+        return await rows.OrderByDescending(row => row.OccurredAtUtc).Skip(Math.Max(0, query.Skip ?? 0))
+            .Take(take).Select(AuditRead.Summary).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private IQueryable<AuditRecord> GetBaseQuery()
+    private IQueryable<AuditRecord> SelectPayload(GetExceptionAuditsQuery query)
     {
-        return _dbContext.AuditRecords
-            .AsNoTracking()
-            .Where(a => a.EventType == (int)AuditEventType.Exception);
+        string area = query.Area is { } value && value != ExceptionArea.None ? value.ToString() : string.Empty;
+        string type = string.IsNullOrWhiteSpace(query.ExceptionType) ? string.Empty : query.ExceptionType;
+        string location = string.IsNullOrWhiteSpace(query.RouteOrLocation) ? string.Empty : query.RouteOrLocation;
+        if (area.Length == 0 && type.Length == 0 && location.Length == 0)
+        {
+            return dbContext.AuditRecords;
+        }
+
+        // FromSql is composed below the existing tenant filter. Match top-level fields only.
+        // Prefixes here are literal, unlike the wildcard search on the general audit list.
+        if (dbContext.Database.IsNpgsql())
+        {
+            return dbContext.AuditRecords.FromSql($"""
+                SELECT * FROM audit."AuditRecords"
+                WHERE ({area} = '' OR lower("PayloadJson" ->> 'area') = lower({area}))
+                  AND ({type} = '' OR starts_with(lower("PayloadJson" ->> 'exceptionType'), lower({type})))
+                  AND ({location} = '' OR starts_with(lower("PayloadJson" ->> 'routeOrLocation'), lower({location})))
+                """);
+        }
+
+        if (dbContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+        {
+            return dbContext.AuditRecords.FromSql($"""
+                SELECT * FROM "AuditRecords"
+                WHERE ({area} = '' OR lower(json_extract("PayloadJson", '$.area')) = lower({area}))
+                  AND ({type} = '' OR instr(lower(json_extract("PayloadJson", '$.exceptionType')), lower({type})) = 1)
+                  AND ({location} = '' OR instr(lower(json_extract("PayloadJson", '$.routeOrLocation')), lower({location})) = 1)
+                """);
+        }
+
+        return dbContext.AuditRecords.Where(row => MatchInMemory(row.PayloadJson, area, type, location));
     }
 
-    private static IQueryable<AuditRecord> ApplyDateFilters(IQueryable<AuditRecord> audits, GetExceptionAuditsQuery query)
+    private static bool MatchInMemory(string text, string area, string type, string location)
     {
-        if (query.FromUtc.HasValue)
+        try
         {
-            audits = audits.Where(a => a.OccurredAtUtc >= query.FromUtc.Value);
+            using var payload = JsonDocument.Parse(text);
+            var root = payload.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && (area.Length == 0 || string.Equals(Field(root, "area"), area, StringComparison.OrdinalIgnoreCase))
+                && (type.Length == 0 || Field(root, "exceptionType")?.StartsWith(type, StringComparison.OrdinalIgnoreCase) == true)
+                && (location.Length == 0 || Field(root, "routeOrLocation")?.StartsWith(location, StringComparison.OrdinalIgnoreCase) == true);
         }
-
-        if (query.ToUtc.HasValue)
+        catch (JsonException)
         {
-            audits = audits.Where(a => a.OccurredAtUtc <= query.ToUtc.Value);
+            return false;
         }
-
-        return audits;
     }
 
-    private static IQueryable<AuditRecord> ApplySeverityFilter(IQueryable<AuditRecord> audits, GetExceptionAuditsQuery query)
-    {
-        if (query.Severity.HasValue)
-        {
-            audits = audits.Where(a => a.Severity == (byte)query.Severity.Value);
-        }
-
-        return audits;
-    }
-
-    private static IQueryable<AuditRecord> ApplyPayloadFilters(IQueryable<AuditRecord> audits, GetExceptionAuditsQuery query)
-    {
-        if (query.Area.HasValue && query.Area.Value != ExceptionArea.None)
-        {
-            string areaValue = query.Area.Value.ToString();
-            // PostgreSQL renders jsonb::text in canonical form with a space after the
-            // colon ({"area": "Value"}), so the patterns must include that space.
-            audits = audits.Where(a => a.PayloadJson != null &&
-                EF.Functions.ILike(AsText(a.PayloadJson), $"%\"area\": \"{areaValue}\"%"));
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.ExceptionType))
-        {
-            audits = audits.Where(a => a.PayloadJson != null &&
-                EF.Functions.ILike(AsText(a.PayloadJson), $"%\"exceptionType\": \"{query.ExceptionType}%"));
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.RouteOrLocation))
-        {
-            audits = audits.Where(a => a.PayloadJson != null &&
-                EF.Functions.ILike(AsText(a.PayloadJson), $"%\"routeOrLocation\": \"{query.RouteOrLocation}%"));
-        }
-
-        return audits;
-    }
-
-    private static async Task<IReadOnlyList<AuditSummaryDto>> ProjectToDto(IQueryable<AuditRecord> audits, int skip, int take, CancellationToken cancellationToken)
-    {
-        return await audits
-            .OrderByDescending(a => a.OccurredAtUtc)
-            .Skip(skip)
-            .Take(take)
-            .Select(a => new AuditSummaryDto
-            {
-                Id = a.Id,
-                OccurredAtUtc = a.OccurredAtUtc,
-                EventType = (AuditEventType)a.EventType,
-                Severity = (AuditSeverity)a.Severity,
-                TenantId = a.TenantId,
-                UserId = a.UserId,
-                UserName = a.UserName,
-                TraceId = a.TraceId,
-                CorrelationId = a.CorrelationId,
-                RequestId = a.RequestId,
-                Source = a.Source,
-                Tags = (AuditTag)a.Tags
-            })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
+    private static string? Field(JsonElement root, string key) =>
+        root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

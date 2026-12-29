@@ -2,55 +2,59 @@ using GhaylStack.Modules.Auditing.Contracts;
 
 namespace GhaylStack.Modules.Auditing;
 
-public sealed class SecurityAudit : ISecurityAudit
+public sealed class SecurityAudit(IAuditClient audit) : ISecurityAudit
 {
-    private readonly IAuditClient _audit;
-    public SecurityAudit(IAuditClient audit) => _audit = audit;
+    private const string PasswordMethod = "Password";
+    private const string ImpersonationMethod = "Impersonation";
 
-    public ValueTask LoginSucceededAsync(string userId, string userName, string clientId, string ip, string userAgent, CancellationToken ct = default)
-        => _audit.WriteSecurityAsync(SecurityAction.LoginSucceeded,
-            subjectId: userId, clientId: clientId, authMethod: "Password", reasonCode: "", claims: new Dictionary<string, object?>
-            { ["ip"] = ip, ["userAgent"] = userAgent },
-            severity: AuditSeverity.Information, source: "Identity", ct);
+    public ValueTask LoginSucceededAsync(
+        string userId, string userName, string clientId, string ip, string userAgent, CancellationToken ct = default) =>
+        EmitAsync(SecurityAction.LoginSucceeded, userId, clientId, PasswordMethod, null,
+            new Dictionary<string, object?> { ["ip"] = ip, ["userAgent"] = userAgent }, AuditSeverity.Information, ct);
 
-    public ValueTask LoginFailedAsync(string subjectIdOrName, string clientId, string reason, string ip, CancellationToken ct = default)
-        => _audit.WriteSecurityAsync(SecurityAction.LoginFailed,
-            subjectId: subjectIdOrName, clientId: clientId, authMethod: "Password", reasonCode: reason,
-            claims: new Dictionary<string, object?> { ["ip"] = ip },
-            severity: AuditSeverity.Warning, source: "Identity", ct);
+    public ValueTask LoginFailedAsync(
+        string subjectIdOrName, string clientId, string reason, string ip, CancellationToken ct = default) =>
+        EmitAsync(SecurityAction.LoginFailed, subjectIdOrName, clientId, PasswordMethod, reason,
+            new Dictionary<string, object?> { ["ip"] = ip }, AuditSeverity.Warning, ct);
 
-    public ValueTask TokenIssuedAsync(string userId, string userName, string clientId, string tokenFingerprint, DateTime expiresUtc, CancellationToken ct = default)
-        => _audit.WriteSecurityAsync(SecurityAction.TokenIssued,
-            subjectId: userId, clientId: clientId, authMethod: "Password", reasonCode: "",
-            claims: new Dictionary<string, object?> { ["fingerprint"] = tokenFingerprint, ["expiresAt"] = expiresUtc },
-            severity: AuditSeverity.Information, source: "Identity", ct);
-
-    public ValueTask TokenRevokedAsync(string userId, string clientId, string reason, CancellationToken ct = default)
-        => _audit.WriteSecurityAsync(SecurityAction.TokenRevoked,
-            subjectId: userId, clientId: clientId, authMethod: "", reasonCode: reason, claims: null,
-            severity: AuditSeverity.Information, source: "Identity", ct);
-
-    public ValueTask ImpersonationStartedAsync(string actorUserId, string actorTenantId, string targetUserId, string targetTenantId, string clientId, string ip, string userAgent, string reason, CancellationToken ct = default)
-        => _audit.WriteSecurityAsync(SecurityAction.ImpersonationStarted,
-            subjectId: actorUserId, clientId: clientId, authMethod: "Impersonation", reasonCode: reason,
-            claims: new Dictionary<string, object?>
+    public ValueTask TokenIssuedAsync(
+        string userId, string userName, string clientId, string tokenFingerprint, DateTime expiresUtc, CancellationToken ct = default) =>
+        EmitAsync(SecurityAction.TokenIssued, userId, clientId, PasswordMethod, null,
+            new Dictionary<string, object?>
             {
-                ["actorTenant"] = actorTenantId,
-                ["targetUser"] = targetUserId,
-                ["targetTenant"] = targetTenantId,
-                ["ip"] = ip,
-                ["userAgent"] = userAgent
-            },
-            severity: AuditSeverity.Warning, source: "Identity", ct);
+                ["fingerprint"] = tokenFingerprint,
+                ["expiresAt"] = expiresUtc.ToUniversalTime()
+            }, AuditSeverity.Information, ct);
 
-    public ValueTask ImpersonationEndedAsync(string actorUserId, string actorTenantId, string targetUserId, string targetTenantId, string clientId, CancellationToken ct = default)
-        => _audit.WriteSecurityAsync(SecurityAction.ImpersonationEnded,
-            subjectId: actorUserId, clientId: clientId, authMethod: "Impersonation", reasonCode: "",
-            claims: new Dictionary<string, object?>
-            {
-                ["actorTenant"] = actorTenantId,
-                ["targetUser"] = targetUserId,
-                ["targetTenant"] = targetTenantId
-            },
-            severity: AuditSeverity.Information, source: "Identity", ct);
+    public ValueTask TokenRevokedAsync(string userId, string clientId, string reason, CancellationToken ct = default) =>
+        EmitAsync(SecurityAction.TokenRevoked, userId, clientId, null, reason, null, AuditSeverity.Information, ct);
+
+    public ValueTask ImpersonationStartedAsync(
+        string actorUserId, string actorTenantId, string targetUserId, string targetTenantId,
+        string clientId, string ip, string userAgent, string reason, CancellationToken ct = default)
+    {
+        var context = ImpersonationContext(actorTenantId, targetUserId, targetTenantId);
+        context["ip"] = ip;
+        context["userAgent"] = userAgent;
+        return EmitAsync(SecurityAction.ImpersonationStarted, actorUserId, clientId, ImpersonationMethod,
+            reason, context, AuditSeverity.Warning, ct);
+    }
+
+    public ValueTask ImpersonationEndedAsync(
+        string actorUserId, string actorTenantId, string targetUserId, string targetTenantId,
+        string clientId, CancellationToken ct = default) =>
+        EmitAsync(SecurityAction.ImpersonationEnded, actorUserId, clientId, ImpersonationMethod, null,
+            ImpersonationContext(actorTenantId, targetUserId, targetTenantId), AuditSeverity.Information, ct);
+
+    private static Dictionary<string, object?> ImpersonationContext(string actorTenant, string targetUser, string targetTenant) =>
+        new(StringComparer.Ordinal)
+        {
+            ["actorTenant"] = actorTenant,
+            ["targetUser"] = targetUser,
+            ["targetTenant"] = targetTenant
+        };
+
+    private ValueTask EmitAsync(SecurityAction action, string subject, string client, string? method, string? reason,
+        IReadOnlyDictionary<string, object?>? context, AuditSeverity severity, CancellationToken ct) =>
+        audit.WriteSecurityAsync(action, subject, client, method, reason, context, severity, "Identity", ct);
 }
