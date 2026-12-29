@@ -117,9 +117,22 @@ public sealed class TenantPermissionFlowTests : IAsyncDisposable
         await RevokeAsync(Home);
         await RevokeAsync(Active);
 
+        var homeKey = CacheKeys.UserPermissions(Home, Subject);
+        var activeKey = CacheKeys.UserPermissions(Active, Subject);
+        await cache.SetAsync<List<string>>(homeKey, ["home.read"], cancellationToken: _ct);
+        await cache.SetAsync<List<string>>(activeKey, ["data.write"], cancellationToken: _ct);
+
+        // Revocations must already hold with warm grants, even before best-effort eviction.
+        Assert.False(await service.HasPermissionAsync(Subject, "data.write", _ct));
         _request.User = Actor(Home);
-        Assert.True(await service.HasPermissionAsync(Subject, "home.read", _ct));
+        Assert.False(await service.HasPermissionAsync(Subject, "home.read", _ct));
         await service.InvalidatePermissionCacheAsync(Subject, _ct);
+        foreach (var key in new[] { activeKey, homeKey })
+        {
+            var grants = await cache.GetOrCreateAsync<List<string>>(key,
+                _ => ValueTask.FromResult(new List<string>()), cancellationToken: _ct);
+            Assert.Empty(grants);
+        }
         Assert.False(await service.HasPermissionAsync(Subject, "home.read", _ct));
         _request.User = Actor(Active);
         Assert.False(await service.HasPermissionAsync(Subject, "data.write", _ct));
