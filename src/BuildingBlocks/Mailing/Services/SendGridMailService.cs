@@ -1,14 +1,21 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SendGrid;
 using SendGrid.Helpers.Mail;
-using System.Threading;
-using System.Threading.Tasks;
+using ProviderError = SendGrid.Helpers.Errors.Model;
 
 namespace GhaylStack.Framework.Mailing.Services;
 
 public sealed class SendGridMailService : IMailService
 {
+    private static readonly Action<ILogger, string, Exception?> LogRejection = LoggerMessage.Define<string>(
+        LogLevel.Error,
+        new EventId(1, "SendGridRejected"),
+        "SendGrid rejected the message with HTTP status {StatusCode}.");
+
     private readonly MailOptions _settings;
     private readonly ISendGridClient _client;
     private readonly ILogger<SendGridMailService> _logger;
@@ -26,104 +33,150 @@ public sealed class SendGridMailService : IMailService
     public async Task SendAsync(MailRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ValidateConfiguration();
+        ct.ThrowIfCancellationRequested();
 
-        if (request.To is null or { Count: 0 })
+        var provider = _settings.SendGrid;
+        if (string.IsNullOrWhiteSpace(provider?.ApiKey))
         {
-            throw new InvalidOperationException("At least one recipient is required.");
+            throw new InvalidOperationException("The SendGrid API key is missing.");
         }
 
-        var from = CreateFromAddress(request);
-        // plainTextContent and htmlContent are distinct parts: passing Body to both shipped the HTML
-        // template as the text alternative, so a text-only client rendered raw markup.
-        //
-        // Falling back to Body when TextBody is absent is deliberate. CreateSingleEmail drops the
-        // text/plain part entirely for a null or empty string, so a caller outside this repo that
-        // still passes only Body would silently go from "two parts" to "HTML only" — a regression
-        // for them, in a template other people build on, with no compiler error to warn them.
-        var msg = MailHelper.CreateSingleEmail(
-            from,
-            new EmailAddress(request.To[0]),
-            request.Subject,
-            request.TextBody ?? request.Body,
-            request.Body);
+        if (request.To.Count == 0 || string.IsNullOrWhiteSpace(request.To[0]))
+        {
+            throw new InvalidOperationException("A primary mail recipient is required.");
+        }
 
-        ConfigureRecipients(msg, request);
-        AddAttachments(msg, request);
-
-        var response = await _client.SendEmailAsync(msg, ct).ConfigureAwait(false);
-
-        // The client is built with HttpErrorAsException=false, so a non-2xx reply (bad key, rejected
-        // recipient, rate limit) comes back as a Response instead of throwing. A silently discarded
-        // failure makes the caller believe the mail was delivered, so it must never be ignored.
-        if (IsSuccess(response.StatusCode))
+        var message = Compose(request, provider, ct);
+        int? status = await SubmitAsync(message, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (status is >= 200 and < 300)
         {
             return;
         }
 
-        var status = (int)response.StatusCode;
-        var body = response.Body is not null
-            ? await response.Body.ReadAsStringAsync(ct).ConfigureAwait(false)
-            : string.Empty;
-
-        // Only retry failures that can plausibly succeed later — 429 (rate limited) and 5xx
-        // (SendGrid-side). Throwing routes these back through the caller's Hangfire automatic retry.
-        // A permanent 4xx (bad API key, rejected recipient) will never succeed on retry, so log it
-        // loudly and return instead of throwing — otherwise every enqueued send retries ~10x and
-        // floods the dead-letter queue with attempts that cannot succeed.
-        if (status == 429 || status >= 500)
+        if (status is 429 or (>= 500 and < 600))
         {
-            throw new InvalidOperationException(
-                $"SendGrid transiently failed the message with status {status}. {body}".TrimEnd());
+            throw new InvalidOperationException($"Temporary SendGrid failure (HTTP {status}, {(HttpStatusCode)status}).");
         }
 
-        _logger.LogError(
-            "SendGrid permanently rejected the message with status {StatusCode}. {Body}",
-            status,
-            body);
+        LogRejection(_logger, status?.ToString(CultureInfo.InvariantCulture) ?? "4xx", null);
     }
 
-    private static bool IsSuccess(System.Net.HttpStatusCode statusCode) =>
-        (int)statusCode is >= 200 and < 300;
-
-    private void ValidateConfiguration()
+    private async Task<int?> SubmitAsync(SendGridMessage message, CancellationToken ct)
     {
-        if (_settings.SendGrid?.ApiKey is null)
+        // Provider responses and transport exceptions can echo recipients and credentials.
+        // Do not retain their text or inner exceptions on a background job.
+        try
         {
-            throw new InvalidOperationException("SendGrid ApiKey is not configured.");
+            var response = await _client.SendEmailAsync(message, ct).ConfigureAwait(false);
+            using var body = response.Body;
+            return (int)response.StatusCode;
         }
-    }
-
-    private EmailAddress CreateFromAddress(MailRequest request)
-    {
-        var email = request.From ?? _settings.SendGrid?.From ?? _settings.From;
-        var displayName = request.DisplayName ?? _settings.SendGrid?.DisplayName ?? _settings.DisplayName;
-        return new EmailAddress(email, displayName);
-    }
-
-    private static void ConfigureRecipients(SendGridMessage msg, MailRequest request)
-    {
-        if (request.Cc.Count > 0)
+        catch (OperationCanceledException canceled)
         {
-            msg.AddCcs(request.Cc.Select(cc => new EmailAddress(cc)).ToList());
+            throw new OperationCanceledException(
+                "SendGrid delivery was canceled.", ct.IsCancellationRequested ? ct : canceled.CancellationToken);
         }
-
-        if (request.Bcc.Count > 0)
+        catch (HttpRequestException transport)
         {
-            msg.AddBccs(request.Bcc.Select(bcc => new EmailAddress(bcc)).ToList());
+            if (transport.StatusCode is { } code && (int)code >= 300)
+            {
+                return (int)code;
+            }
+
+            throw new HttpRequestException(transport.HttpRequestError, "The SendGrid transport failed.");
         }
-
-        if (request.ReplyTo != null)
+        catch (Exception error) when (error is ProviderError.RequestErrorException or ProviderError.SendGridInternalException)
         {
-            msg.ReplyTo = new EmailAddress(request.ReplyTo, request.ReplyToName);
+            return ProviderStatus(error);
+        }
+        catch (Exception)
+        {
+            throw new InvalidOperationException("The SendGrid client failed during delivery.");
         }
     }
 
-    private static void AddAttachments(SendGridMessage msg, MailRequest request)
+    private static int? ProviderStatus(Exception error)
     {
-        foreach (var att in request.AttachmentData)
+        // The SDK can be configured to throw instead of returning a Response.
+        // Its exception envelope contains a numeric status alongside private fields.
+        try
         {
-            msg.AddAttachment(att.Key, Convert.ToBase64String(att.Value));
+            using var envelope = JsonDocument.Parse(error.Message);
+            if (envelope.RootElement.ValueKind == JsonValueKind.Object &&
+                envelope.RootElement.TryGetProperty("ErrorHttpStatusCode", out var field) &&
+                field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out int status) &&
+                status is >= 400 and < 600)
+            {
+                return status;
+            }
         }
+        catch (JsonException)
+        {
+            // Some clients only supply the exception type.
+        }
+
+        return error switch
+        {
+            ProviderError.TooManyRequestsException => 429,
+            ProviderError.BadRequestException => 400,
+            ProviderError.UnauthorizedException => 401,
+            ProviderError.ForbiddenException => 403,
+            ProviderError.NotFoundException => 404,
+            ProviderError.MethodNotAllowedException => 405,
+            ProviderError.PayloadTooLargeException => 413,
+            ProviderError.UnsupportedMediaTypeException => 415,
+            ProviderError.ServerUnavailableException => 500,
+            ProviderError.ServiceNotAvailableException => 503,
+            ProviderError.RequestErrorException => null,
+            _ => throw new InvalidOperationException("Temporary SendGrid failure (HTTP 5xx).")
+        };
+    }
+
+    private SendGridMessage Compose(MailRequest request, SendGridOptions provider, CancellationToken ct)
+    {
+        var message = new SendGridMessage
+        {
+            From = new EmailAddress(
+                request.From ?? provider.From ?? _settings.From,
+                request.DisplayName ?? provider.DisplayName ?? _settings.DisplayName),
+            Subject = request.Subject
+        };
+
+        // Populate the ordered MIME parts before handing the message to the client.
+        if ((request.TextBody ?? request.Body) is { } plain)
+        {
+            message.AddContent("text/plain", plain);
+        }
+
+        if (request.Body is { } html)
+        {
+            message.AddContent("text/html", html);
+        }
+
+        // This transport has one primary recipient. Never promote other addresses to visible recipients.
+        message.AddTo(request.To[0]);
+        foreach (string address in request.Cc)
+        {
+            message.AddCc(address);
+        }
+
+        foreach (string address in request.Bcc)
+        {
+            message.AddBcc(address);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.ReplyTo))
+        {
+            message.ReplyTo = new EmailAddress(request.ReplyTo, request.ReplyToName);
+        }
+
+        foreach (var (filename, content) in request.AttachmentData)
+        {
+            ct.ThrowIfCancellationRequested();
+            message.AddAttachment(filename, Convert.ToBase64String(content));
+        }
+
+        return message;
     }
 }

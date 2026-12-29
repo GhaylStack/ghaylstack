@@ -1,140 +1,137 @@
+using System.Diagnostics.CodeAnalysis;
+using Hangfire;
 using Hangfire.Client;
 using Hangfire.Logging;
 using Hangfire.Server;
 using Hangfire.States;
 using Hangfire.Storage;
+using LogLevel = Hangfire.Logging.LogLevel;
 
 namespace GhaylStack.Framework.Jobs;
 
+/// <summary>Observes Hangfire transitions without writing job parameters or rendering payloads.</summary>
 public class LogJobFilter : IClientFilter, IServerFilter, IElectStateFilter, IApplyStateFilter
 {
-    private static readonly ILog Logger = LogProvider.GetCurrentClassLogger();
-
-    public LogJobFilter()
-    {
-    }
+    private const string Recurrence = "RecurringJobId";
+    private const string None = "(none)";
+    private const string Unavailable = "(unavailable)";
 
     public void OnCreating(CreatingContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        var job = context.Job;
-        var jobName = GetJobName(job);
-
-        Logger.DebugFormat(
-            "Creating job for {0}.", jobName);
+        Write(LogLevel.Debug, () => $"Creating job method={context.Job.Method.Name}");
     }
 
     public void OnCreated(CreatedContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        var job = context.Job;
-        var jobName = GetJobName(job);
-        var jobId = context.BackgroundJob?.Id ?? "<unknown>";
-        var recurringJobId = context.Parameters.TryGetValue("RecurringJobId", out var r) ? r : null;
-
-        Logger.DebugFormat(
-            "Job created: Id={0}, Name={1}, RecurringJobId={2}",
-            jobId,
-            jobName,
-            recurringJobId ?? "<none>");
+        Write(LogLevel.Debug, () =>
+        {
+            context.Parameters.TryGetValue(Recurrence, out object? recurring);
+            return $"Created job id={Label(context.BackgroundJob?.Id, "(unknown)")} " +
+                $"method={context.Job.Method.Name} {Recurrence}={Label(recurring as string)}";
+        });
     }
 
     public void OnPerforming(PerformingContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        var backgroundJob = context.BackgroundJob;
-        var job = backgroundJob.Job;
-        var jobName = GetJobName(job);
-        var recurringJobId = context.GetJobParameter<string>("RecurringJobId") ?? "<none>";
-        var args = FormatArguments(job.Args);
-
-        Logger.DebugFormat(
-            "Starting job: Id={0}, Name={1}, RecurringJobId={2}, Queue={3}, Args={4}",
-            backgroundJob.Id,
-            jobName,
-            recurringJobId,
-            backgroundJob.Job.Queue,
-            args);
+        Write(LogLevel.Debug, () =>
+        {
+            var job = context.BackgroundJob;
+            string recurring = Observe(() => Label(context.GetJobParameter<string>(Recurrence, allowStale: true)));
+            string queue = Label(job.Job.Queue, EnqueuedState.DefaultQueue);
+            string arguments = Observe(() => Summarize(job.Job.Args));
+            return $"Performing {Identify(job)} {Recurrence}={recurring} queue={queue} arguments={arguments}";
+        });
     }
 
     public void OnPerformed(PerformedContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        var backgroundJob = context.BackgroundJob;
-        var job = backgroundJob.Job;
-        var jobName = GetJobName(job);
-
-        Logger.DebugFormat(
-            "Job completed: Id={0}, Name={1}, Succeeded={2}",
-            backgroundJob.Id,
-            jobName,
-            context.Exception == null);
+        Write(LogLevel.Debug, () => $"Performed {Identify(context.BackgroundJob)} success={context.Exception is null}");
     }
 
     public void OnStateElection(ElectStateContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        if (context.CandidateState is FailedState failedState)
+        if (context.CandidateState is FailedState failure)
         {
-            Logger.WarnFormat(
-                "Job '{0}' failed. Name={1}, Reason={2}",
-                context.BackgroundJob.Id,
-                GetJobName(context.BackgroundJob.Job),
-                failedState.Exception);
+            Write(LogLevel.Warn, () =>
+                $"Failed {Identify(context.BackgroundJob)} exception={failure.Exception.GetType().Name}");
         }
     }
 
     public void OnStateApplied(ApplyStateContext context, IWriteOnlyTransaction transaction)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        Logger.DebugFormat(
-            "Job state changed: Id={0}, Name={1}, OldState={2}, NewState={3}",
-            context.BackgroundJob.Id,
-            GetJobName(context.BackgroundJob.Job),
-            context.OldStateName ?? "<none>",
-            context.NewState?.Name ?? "<none>");
+        Write(LogLevel.Debug, () => $"Applied state for {Identify(context.BackgroundJob)} " +
+            $"previous={Label(context.OldStateName)} current={Label(context.NewState?.Name)}");
     }
 
     public void OnStateUnapplied(ApplyStateContext context, IWriteOnlyTransaction transaction)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        Logger.DebugFormat(
-            "Job state unapplied: Id={0}, Name={1}, OldState={2}",
-            context.BackgroundJob.Id,
-            GetJobName(context.BackgroundJob.Job),
-            context.OldStateName ?? "<none>");
+        Write(LogLevel.Debug, () =>
+            $"Unapplied state for {Identify(context.BackgroundJob)} previous={Label(context.OldStateName)}");
     }
 
-    private static string GetJobName(Hangfire.Common.Job job)
-    {
-        return $"{job.Method.Name}";
-    }
+    private static string Identify(BackgroundJob job) =>
+        $"job id={Label(job.Id, "(unknown)")} method={job.Job.Method.Name}";
 
-    private static string FormatArguments(IReadOnlyList<object?> args)
+    private static string Label(string? value, string missing = None)
     {
-        if (args == null || args.Count == 0)
+        if (string.IsNullOrEmpty(value))
         {
-            return "[]";
+            return missing;
         }
 
-#pragma warning disable CA1031 // best-effort formatting for diagnostics
+        return value.Length <= 96 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':')
+            ? value
+            : "(redacted)";
+    }
+
+    private static string Summarize(IReadOnlyList<object>? arguments)
+    {
+        if (arguments is null)
+        {
+            return Unavailable;
+        }
+
+        const int limit = 8;
+        int count = arguments.Count;
+        var slots = new string[Math.Min(count, limit)];
+        for (int index = 0; index < slots.Length; index++)
+        {
+            slots[index] = arguments[index] is null ? "null" : "(redacted)";
+        }
+
+        return $"[{string.Join(", ", slots)}]" + (count > limit ? $" (+{count - limit} more)" : string.Empty);
+    }
+
+    [SuppressMessage("Design", "CA1031", Justification = "Storage or argument access failures affect only the diagnostic field.")]
+    private static string Observe(Func<string> read)
+    {
         try
         {
-            var rendered = args.Select(a => a?.ToString() ?? "null");
-            return "[" + string.Join(", ", rendered) + "]";
+            return read();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Logger.DebugFormat("Failed to format job arguments: {0}", ex.Message);
-            return "[<unavailable>]";
+            return Unavailable;
         }
-#pragma warning restore CA1031
+    }
+
+    [SuppressMessage("Design", "CA1031", Justification = "A failing log provider must not affect job or transaction outcomes.")]
+    private static void Write(LogLevel level, Func<string> message)
+    {
+        try
+        {
+            LogProvider.GetLogger(typeof(LogJobFilter)).Log(level, () => Observe(message));
+        }
+        catch (Exception)
+        {
+            // There is no safe secondary logger in the filter pipeline.
+        }
     }
 }
