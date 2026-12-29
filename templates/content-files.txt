@@ -1907,6 +1907,7 @@ src/Modules/Files/Modules.Files/Features/v1/GetFileDownloadUrl/GetFileDownloadUr
 src/Modules/Files/Modules.Files/Features/v1/GetFileMetadata/GetFileMetadataEndpoint.cs
 src/Modules/Files/Modules.Files/Features/v1/GetFileMetadata/GetFileMetadataQueryHandler.cs
 src/Modules/Files/Modules.Files/Features/v1/Internal/FileAssetMapper.cs
+src/Modules/Files/Modules.Files/Features/v1/Internal/FileRequest.cs
 src/Modules/Files/Modules.Files/Features/v1/ListMyFiles/ListMyFilesEndpoint.cs
 src/Modules/Files/Modules.Files/Features/v1/ListMyFiles/ListMyFilesQueryHandler.cs
 src/Modules/Files/Modules.Files/Features/v1/ListMyFiles/ListMyFilesQueryValidator.cs
