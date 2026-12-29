@@ -70,11 +70,12 @@ internal static class ManagedFileResponse
         response.ContentLength = 0;
     }
 
-    internal static async Task SendAsync(HttpContext context, FileDownloadResponse file,
+    internal static async Task SendAsync(HttpContext context, ManagedFileDownload download,
         CancellationToken cancellationToken)
     {
         var response = context.Response;
         var request = context.Request;
+        var file = download.Response;
         var size = file.ContentLength!.Value;
         var range = SelectRange(request, size);
         if (range is null)
@@ -93,8 +94,7 @@ internal static class ManagedFileResponse
         }
 
         response.Headers.AcceptRanges = "bytes";
-        response.Headers.ContentDisposition = file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-            ? "inline" : $"attachment; filename=\"{file.FileName}\"";
+        response.Headers.ContentDisposition = Disposition(download);
         response.ContentType = file.ContentType;
         response.ContentLength = count;
         if (HttpMethods.IsHead(request.Method) || count == 0)
@@ -104,6 +104,30 @@ internal static class ManagedFileResponse
 
         context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         await SendBytesAsync(file.Stream, response.Body, start, count, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string Disposition(ManagedFileDownload download)
+    {
+        var file = download.Response;
+        var image = file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+        var preview = download.Inline && (image || (download.OriginalName is not null &&
+            file.ContentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)));
+        if (download.OriginalName is null)
+        {
+            return preview ? "inline" : $"attachment; filename=\"{file.FileName}\"";
+        }
+
+        var name = download.OriginalName;
+        if (name.Length is 0 or > 255 || name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':' ||
+            char.GetUnicodeCategory(c) == UnicodeCategory.Format) ||
+            !Path.GetExtension(name).Equals(Path.GetExtension(file.FileName), StringComparison.OrdinalIgnoreCase))
+        {
+            name = file.FileName;
+        }
+
+        var disposition = new ContentDispositionHeaderValue(preview ? "inline" : "attachment");
+        disposition.SetHttpFileName(name);
+        return disposition.ToString();
     }
 
     private static (long Offset, long Length, bool Partial)? SelectRange(HttpRequest request, long size)

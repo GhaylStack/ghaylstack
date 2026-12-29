@@ -1,6 +1,8 @@
 using Finbuckle.MultiTenant.Abstractions;
+using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
+using GhaylStack.Modules.Files.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,6 +15,7 @@ internal sealed class ManagedFileDeliveryMiddleware(
     IServiceScopeFactory scopes,
     IOptions<ManagedFileDeliveryOptions> options,
     TimeProvider clock,
+    FileGrantCodec codec,
     ILogger<ManagedFileDeliveryMiddleware> logger)
 {
     private static readonly Action<ILogger, string, Exception?> DependencyFailure = LoggerMessage.Define<string>(
@@ -26,23 +29,31 @@ internal sealed class ManagedFileDeliveryMiddleware(
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
-        if (!ManagedFilePath.Match(request, _prefix, out var path))
+        var protectedRoute = FileGrantCodec.IsRoute(request);
+        ManagedFilePath? path = null;
+        if (!protectedRoute && !ManagedFilePath.Match(request, _prefix, out path))
         {
             await next(context).ConfigureAwait(false);
             return;
         }
 
         ManagedFileResponse.Protect(context);
-        if (path is null || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) ||
-            !ConsistentIdentity(context, path.TenantId))
-        {
-            ManagedFileResponse.Reject(context.Response);
-            return;
-        }
-
         try
         {
-            await ServeAsync(context, path).ConfigureAwait(false);
+            var grant = protectedRoute ? codec.Redeem(request) : null;
+            if (protectedRoute)
+            {
+                path = ManagedFilePath.ForGrant(grant?.Key);
+            }
+
+            if (path is null || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) ||
+                !ConsistentIdentity(context, path.TenantId, grant?.Subject))
+            {
+                ManagedFileResponse.Reject(context.Response);
+                return;
+            }
+
+            await ServeAsync(context, path, grant).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -58,7 +69,7 @@ internal sealed class ManagedFileDeliveryMiddleware(
         }
     }
 
-    private static bool ConsistentIdentity(HttpContext context, string tenantId)
+    private static bool ConsistentIdentity(HttpContext context, string tenantId, FileGrantSubject? subject)
     {
         var headers = context.Request.Headers;
         if (headers.TryGetValue(MultitenancyConstants.Identifier, out var supplied) &&
@@ -73,11 +84,17 @@ internal sealed class ManagedFileDeliveryMiddleware(
             return false;
         }
 
+        if (subject is not null)
+        {
+            return subject.TenantId == tenantId &&
+                ((!authenticated && !context.User.Claims.Any()) || FileGrantClaims.Matches(context.User, subject));
+        }
+
         var claims = context.User.FindAll(ClaimConstants.Tenant).ToArray();
         return (!authenticated || claims.Length != 0) && claims.All(claim => claim.Value == tenantId);
     }
 
-    private async Task ServeAsync(HttpContext context, ManagedFilePath path)
+    private async Task ServeAsync(HttpContext context, ManagedFilePath path, FileGrant? grant)
     {
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         admission.CancelAfter(TimeSpan.FromSeconds(15));
@@ -106,19 +123,32 @@ internal sealed class ManagedFileDeliveryMiddleware(
         }
 
         var setter = services.GetRequiredService<IMultiTenantContextSetter>();
+        var previousPrincipal = context.User;
         try
         {
             setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            if (grant is not null && !await BindIdentityAsync(context, services, grant.Subject, token).ConfigureAwait(false))
+            {
+                ManagedFileResponse.Reject(context.Response);
+                return;
+            }
+
             // Resolve the Files context and the storage service only after selecting the tenant.
             var reader = services.GetRequiredService<ManagedFileReader>();
-            var file = await reader.OpenAsync(path, token).ConfigureAwait(false);
+            var file = await reader.OpenAsync(path, grant, token).ConfigureAwait(false);
             if (file is null)
             {
                 ManagedFileResponse.Reject(context.Response);
                 return;
             }
 
-            await using var body = file.Stream.ConfigureAwait(false);
+            await using var body = file.Response.Stream.ConfigureAwait(false);
+            if (grant is not null && grant.Subject.ExpiresAt <= clock.GetUtcNow())
+            {
+                ManagedFileResponse.Reject(context.Response);
+                return;
+            }
+
             token.ThrowIfCancellationRequested();
             admission.CancelAfter(Timeout.InfiniteTimeSpan);
             // Changes after admission cannot revoke bytes already in flight. No database lock
@@ -127,8 +157,30 @@ internal sealed class ManagedFileDeliveryMiddleware(
         }
         finally
         {
+            context.User = previousPrincipal;
             setter.MultiTenantContext = previous;
         }
+    }
+
+    private static async Task<bool> BindIdentityAsync(HttpContext context, IServiceProvider services,
+        FileGrantSubject subject, CancellationToken token)
+    {
+        var validator = services.GetServices<IFileGrantIdentity>().SingleOrDefault();
+        if (validator is null)
+        {
+            return false;
+        }
+
+        var principal = await validator.ValidateAsync(subject, token).ConfigureAwait(false);
+        if (principal is null || !FileGrantClaims.Matches(principal, subject))
+        {
+            return false;
+        }
+
+        context.User = principal;
+        services.GetRequiredService<ICurrentUserInitializer>().SetCurrentUser(principal);
+        var current = services.GetRequiredService<ICurrentUser>();
+        return current.IsAuthenticated() && current.GetUserId().ToString("D") == subject.SubjectId;
     }
 
     private async Task<AppTenantInfo?> FindTenantAsync(string id)

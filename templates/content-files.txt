@@ -1855,6 +1855,7 @@ src/Modules/Files/Modules.Files.Contracts/Events/FileFinalizedIntegrationEvent.c
 src/Modules/Files/Modules.Files.Contracts/Events/FileStorageKeyChangedIntegrationEvent.cs
 src/Modules/Files/Modules.Files.Contracts/FileAssetReference.cs
 src/Modules/Files/Modules.Files.Contracts/IFileAccessPolicy.cs
+src/Modules/Files/Modules.Files.Contracts/IFileGrantIdentity.cs
 src/Modules/Files/Modules.Files.Contracts/Modules.Files.Contracts.csproj
 src/Modules/Files/Modules.Files.Contracts/v1/Commands/ChangeFileVisibilityCommand.cs
 src/Modules/Files/Modules.Files.Contracts/v1/Commands/DeleteFileCommand.cs
@@ -1920,6 +1921,9 @@ src/Modules/Files/Modules.Files/Localization/FilesResources.cs
 src/Modules/Files/Modules.Files/Localization/FilesResources.pt-BR.resx
 src/Modules/Files/Modules.Files/Localization/FilesResources.resx
 src/Modules/Files/Modules.Files/Modules.Files.csproj
+src/Modules/Files/Modules.Files/Services/Delivery/FileDownloadGrants.cs
+src/Modules/Files/Modules.Files/Services/Delivery/FileGrantClaims.cs
+src/Modules/Files/Modules.Files/Services/Delivery/FileGrantCodec.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryExtensions.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryMiddleware.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFilePath.cs

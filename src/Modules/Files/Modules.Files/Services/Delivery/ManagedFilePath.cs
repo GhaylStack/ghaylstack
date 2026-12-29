@@ -101,7 +101,29 @@ internal sealed record ManagedFilePath(string Key, string TenantId, Guid FileId,
         value is { Length: > 0 and <= 255 } && value[^1] != '.' &&
         value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
-    private static ManagedFilePath? Parse(string key)
+    internal static ManagedFilePath? ForGrant(string? key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length > 2048)
+        {
+            return null;
+        }
+
+        // A current, authorized row may still have a legacy key or await relocation.
+        var canonical = key;
+        if (key.StartsWith("private/", StringComparison.Ordinal))
+        {
+            canonical = "public/" + key[8..];
+        }
+        else if (key.StartsWith("tenants/", StringComparison.Ordinal))
+        {
+            canonical = "public/" + key;
+        }
+
+        var result = Parse(canonical, authenticated: true);
+        return result is null ? null : result with { Key = key };
+    }
+
+    private static ManagedFilePath? Parse(string key, bool authenticated = false)
     {
         var parts = key.Split('/');
         if (parts.Length != 8 || parts[0] != "public" || parts[1] != "tenants" ||
@@ -117,6 +139,9 @@ internal sealed record ManagedFilePath(string Key, string TenantId, Guid FileId,
             "myfiles" => "MyFiles",
             "product" => "Product",
             "user" => "User",
+            "chatchannel" when authenticated => "ChatChannel",
+            "ticket" when authenticated => "Ticket",
+            "workflowrequest" when authenticated => "WorkflowRequest",
             _ => null
         };
         return owner is null ? null : new ManagedFilePath(key, parts[2], fileId, owner, parts[7]);
