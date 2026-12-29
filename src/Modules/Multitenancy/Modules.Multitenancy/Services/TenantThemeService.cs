@@ -156,18 +156,13 @@ public sealed partial class TenantThemeService(
             return ids;
         }, ct).ConfigureAwait(false);
 
-        await cache.RemoveAsync(CacheKeys.DefaultTheme, CancellationToken.None).ConfigureAwait(false);
-        foreach (var id in changed)
-        {
-            await InvalidateTenantAsync(id, CancellationToken.None).ConfigureAwait(false);
-        }
+        await InvalidateThemesAsync(changed, CancellationToken.None).ConfigureAwait(false);
     }
 
     public async Task InvalidateCacheAsync(string tenantId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        await InvalidateTenantAsync(tenantId, ct).ConfigureAwait(false);
-        await cache.RemoveAsync(CacheKeys.DefaultTheme, ct).ConfigureAwait(false);
+        await InvalidateThemesAsync([tenantId], ct).ConfigureAwait(false);
     }
 
     public async Task<byte[]?> ReadLogoAsync(CancellationToken cancellationToken = default)
@@ -263,11 +258,10 @@ public sealed partial class TenantThemeService(
         return id == Guid.Empty ? null : id.ToString("D");
     }
 
-    private async Task InvalidateTenantAsync(string tenantId, CancellationToken ct)
-    {
-        await cache.RemoveAsync(CacheKeys.TenantTheme(tenantId), ct).ConfigureAwait(false);
-        await cache.RemoveByTagAsync(CacheKeys.Tags.Tenant(tenantId), ct).ConfigureAwait(false);
-    }
+    private Task InvalidateThemesAsync(string[] tenantIds, CancellationToken ct)
+        => ThemeCacheInvalidation.ApplyAsync(cache,
+            tenantIds.Select(static id => (CacheKeys.TenantTheme(id), CacheKeys.Tags.Tenant(id))),
+            CacheKeys.DefaultTheme, ct);
 
     private static string[] StoredAssets(TenantTheme theme)
         => new[] { theme.LogoUrl, theme.LogoDarkUrl, theme.FaviconUrl }
