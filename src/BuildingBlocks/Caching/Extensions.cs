@@ -1,125 +1,85 @@
+using System.Diagnostics.CodeAnalysis;
 using GhaylStack.Framework.Core.Common;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace GhaylStack.Framework.Caching;
 
-/// <summary>
-/// DI extensions for the HybridCache-backed caching building block.
-/// </summary>
+[SuppressMessage("Naming", "CA1724", Justification = "Extensions is the published type for host registration.")]
 public static class Extensions
 {
-    /// <summary>
-    /// Registers <see cref="HybridCache"/> layered over either Redis (when
-    /// <see cref="CachingOptions.Redis"/> is set) or an in-memory distributed cache fallback,
-    /// then wraps it with <see cref="ObservableHybridCache"/> so every operation emits OTel
-    /// metrics and activities via <see cref="Telemetry.CachingTelemetry"/>.
-    /// </summary>
-    /// <remarks>
-    /// HybridCache provides stampede-protected <c>GetOrCreateAsync</c>, built-in L1 (in-process)
-    /// + L2 (distributed) layering, and logical tag-based invalidation. Consumers inject
-    /// <see cref="HybridCache"/> directly — the decorator is transparent.
-    /// </remarks>
+    /// <summary>Compatibility entry point for hosts using the released registration name.</summary>
     public static IServiceCollection AddHeroCaching(this IServiceCollection services, IConfiguration configuration)
+        => services.AddGhaylCaching(configuration);
+
+    public static IServiceCollection AddGhaylCaching(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services
-            .AddOptions<CachingOptions>()
-            .BindConfiguration(nameof(CachingOptions));
+        var section = configuration.GetSection(nameof(CachingOptions));
+        var settings = section.Get<CachingOptions>() ?? new CachingOptions();
+        var prefix = RedisKeyPrefix.Normalize(settings.KeyPrefix);
 
-        var cacheOptions = configuration.GetSection(nameof(CachingOptions)).Get<CachingOptions>() ?? new CachingOptions();
-
-        // Every key below lives under the application's prefix, so applications (and environments)
-        // sharing one Redis server never read each other's entries. Normalized here — before the
-        // Redis branch — so an invalid prefix fails at startup even on the in-memory fallback.
-        string keyPrefix = RedisKeyPrefix.Normalize(cacheOptions.KeyPrefix);
-
-        // L2: Redis if configured, in-memory distributed cache otherwise. StackExchangeRedis 9.0+
-        // implements IBufferDistributedCache, which HybridCache uses for zero-copy reads.
-        if (string.IsNullOrEmpty(cacheOptions.Redis))
+        services.Configure<CachingOptions>(section);
+        if (string.IsNullOrWhiteSpace(settings.Redis))
         {
             services.AddDistributedMemoryCache();
         }
         else
         {
-            // Connect once and share the multiplexer across the Redis cache, Data Protection key
-            // persistence, and future consumers — one connection pool per host, not per feature.
-            var redisConfig = ConfigurationOptions.Parse(cacheOptions.Redis);
-            redisConfig.AbortOnConnectFail = false;
-            if (cacheOptions.EnableSsl.HasValue)
-            {
-                redisConfig.Ssl = cacheOptions.EnableSsl.Value;
-            }
-            var sharedMultiplexer = ConnectionMultiplexer.Connect(redisConfig);
-            services.AddSingleton<IConnectionMultiplexer>(sharedMultiplexer);
-
-            // InstanceName covers all of HybridCache's L2 traffic, including its tag-invalidation
-            // records. An empty prefix keeps InstanceName empty — the historical key layout.
-            services.AddStackExchangeRedisCache(options =>
-            {
-                options.ConnectionMultiplexerFactory = () =>
-                    Task.FromResult<IConnectionMultiplexer>(sharedMultiplexer);
-                options.InstanceName = keyPrefix;
-            });
-
-            // Persist Data Protection keys (auth cookies, reset/confirmation tokens, antiforgery) to
-            // Redis so multi-instance hosts share a key ring and tokens survive rolling restarts.
-            // With an empty prefix the ring stays at "DataProtection-Keys"; a deployment that turns a
-            // prefix on must copy the ring first (see RedisKeyPrefix), or every value protected with
-            // it — webhook signing secrets included — can no longer be unprotected.
-            services.AddDataProtection()
-                .PersistKeysToStackExchangeRedis(sharedMultiplexer, keyPrefix + "DataProtection-Keys")
-                .SetApplicationName("GhaylStack");
+            RegisterRedis(services, settings, prefix);
         }
 
-        // HybridCache auto-composes with whatever IDistributedCache is registered above.
-        services.AddHybridCache(options =>
+        // Keep Microsoft's implementation and its lifetime under a private DI key.
+        // Using the default options name also honors application-level configuration.
+        services.AddKeyedHybridCache(typeof(ObservableHybridCache), Options.DefaultName, hybrid =>
         {
-            options.DefaultEntryOptions = new HybridCacheEntryOptions
+            hybrid.MaximumKeyLength = settings.MaximumKeyLength;
+            hybrid.MaximumPayloadBytes = settings.MaximumPayloadBytes;
+            hybrid.DefaultEntryOptions = new HybridCacheEntryOptions
             {
-                Expiration = cacheOptions.DefaultExpiration,            // L1 + L2 total lifetime
-                LocalCacheExpiration = cacheOptions.DefaultLocalCacheExpiration, // L1 only
+                Expiration = settings.DefaultExpiration,
+                LocalCacheExpiration = settings.DefaultLocalCacheExpiration
             };
-            options.MaximumKeyLength = cacheOptions.MaximumKeyLength;
-            options.MaximumPayloadBytes = cacheOptions.MaximumPayloadBytes;
         });
-
-        // Wrap HybridCache with the OTel-emitting decorator: capture the descriptor AddHybridCache
-        // installed, remove it, and register a factory that builds the inner and returns our wrapper.
-        DecorateHybridCache(services);
-
-        return services;
+        return services.AddSingleton<HybridCache>(static provider =>
+            new ObservableHybridCache(provider.GetRequiredKeyedService<HybridCache>(typeof(ObservableHybridCache))));
     }
 
-    private static void DecorateHybridCache(IServiceCollection services)
+    private static void RegisterRedis(IServiceCollection services, CachingOptions settings, string prefix)
     {
-        var originalDescriptor = services.LastOrDefault(d => d.ServiceType == typeof(HybridCache))
-            ?? throw new InvalidOperationException("HybridCache is not registered. AddHybridCache must be called before DecorateHybridCache.");
-
-        services.Remove(originalDescriptor);
-
-        services.AddSingleton<HybridCache>(sp =>
+        var connection = ConfigurationOptions.Parse(settings.Redis);
+        connection.AbortOnConnectFail = false;
+        if (settings.EnableSsl is bool ssl)
         {
-            HybridCache inner;
-            if (originalDescriptor.ImplementationInstance is HybridCache instance)
-            {
-                inner = instance;
-            }
-            else if (originalDescriptor.ImplementationFactory is { } factory)
-            {
-                inner = (HybridCache)factory(sp);
-            }
-            else
-            {
-                inner = (HybridCache)ActivatorUtilities.CreateInstance(sp, originalDescriptor.ImplementationType!);
-            }
+            connection.Ssl = ssl;
+        }
 
-            return new ObservableHybridCache(inner);
+        // The provider owns the connection. Resolving options must not open a socket.
+        services.TryAddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(connection.Clone()));
+        services.AddStackExchangeRedisCache(cache =>
+        {
+            cache.InstanceName = prefix;
+            cache.ConfigurationOptions = connection.Clone();
         });
+        services.AddOptions<RedisCacheOptions>().Configure<IServiceProvider>(static (cache, provider) =>
+            cache.ConnectionMultiplexerFactory = () => Task.FromResult(provider.GetRequiredService<IConnectionMultiplexer>()));
+        services.TryAddSingleton(static provider => (IBufferDistributedCache)provider.GetRequiredService<IDistributedCache>());
+
+        services.AddDataProtection().SetApplicationName("GhaylStack");
+        services.AddOptions<KeyManagementOptions>().Configure<IServiceProvider>((keys, provider) =>
+            keys.XmlRepository = new RedisXmlRepository(
+                () => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
+                prefix + "DataProtection-Keys"));
     }
 }
