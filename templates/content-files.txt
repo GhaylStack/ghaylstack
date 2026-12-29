@@ -1924,6 +1924,7 @@ src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryMiddleware.
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFilePath.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileReader.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileResponse.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedTenantCatalog.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyExtensions.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
@@ -2755,6 +2756,7 @@ src/Tests/Files.Tests/Events/FileStorageKeyChangedIntegrationEventTests.cs
 src/Tests/Files.Tests/Files.Tests.csproj
 src/Tests/Files.Tests/GlobalUsings.cs
 src/Tests/Files.Tests/Localization/FilesResourcesTests.cs
+src/Tests/Files.Tests/ManagedTenantCatalogTests.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
