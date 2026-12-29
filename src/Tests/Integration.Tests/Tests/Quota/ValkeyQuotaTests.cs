@@ -74,6 +74,8 @@ public sealed class ValkeyQuotaTests
         var ledger = Service(connection, TimeProvider.System);
         const string key = "review:quota:capacity:StorageBytes";
 
+        async Task PreviewAsync() => await ledger.CheckAsync("capacity", Storage, 1, ct);
+        async Task ChargeAsync() => await ledger.CheckAndRecordAsync("capacity", Storage, 1, ct);
         async Task AdjustAsync(long units) => await ledger.RecordAsync("capacity", Storage, units, ct);
 
         (await ledger.RecordAsync("capacity", Storage, 9_007_199_254_740_993L, ct)).ShouldBe(9_007_199_254_740_993L);
@@ -117,8 +119,8 @@ public sealed class ValkeyQuotaTests
         {
             await db.StringSetAsync(key, corrupt, TimeSpan.FromHours(2)).WaitAsync(ct);
             var before = await Expiration(db, key, ct);
-            await Should.ThrowAsync<InvalidDataException>(() => ledger.CheckAsync("capacity", Storage, 1, ct).AsTask());
-            await Should.ThrowAsync<InvalidDataException>(() => ledger.CheckAndRecordAsync("capacity", Storage, 1, ct).AsTask());
+            await Should.ThrowAsync<InvalidDataException>(PreviewAsync);
+            await Should.ThrowAsync<InvalidDataException>(ChargeAsync);
             await Should.ThrowAsync<InvalidDataException>(() => AdjustAsync(1));
             (await db.StringGetAsync(key).WaitAsync(ct)).ToString().ShouldBe(corrupt);
             (await Expiration(db, key, ct)).ShouldBe(before);
