@@ -1124,6 +1124,7 @@ src/BuildingBlocks/Storage/S3/S3ObjectKeys.cs
 src/BuildingBlocks/Storage/S3/S3StorageOptions.cs
 src/BuildingBlocks/Storage/S3/S3StorageService.cs
 src/BuildingBlocks/Storage/Services/IStorageService.cs
+src/BuildingBlocks/Storage/Services/IUploadSnapshotStore.cs
 src/BuildingBlocks/Storage/Storage.csproj
 src/BuildingBlocks/Storage/StorageUploadKeys.cs
 src/BuildingBlocks/Web/Auth/CurrentUserMiddleware.cs
@@ -1938,6 +1939,14 @@ src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
 src/Modules/Files/Modules.Files/Services/IFileScanner.cs
 src/Modules/Files/Modules.Files/Services/NoOpFileScanner.cs
 src/Modules/Files/Modules.Files/Services/StorageKeyBuilder.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadBoundary.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadLock.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadOutcome.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadPath.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadPublication.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadReceipt.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadRecovery.cs
+src/Modules/Files/Modules.Files/Services/Uploads/UploadTransfer.cs
 src/Modules/Identity/Modules.Identity.Contracts/Authorization/IdentityPermissions.cs
 src/Modules/Identity/Modules.Identity.Contracts/DTOs/GroupDto.cs
 src/Modules/Identity/Modules.Identity.Contracts/DTOs/GroupMemberDto.cs
