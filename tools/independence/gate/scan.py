@@ -20,6 +20,28 @@ COMPOUND = re.compile(r"(?<![A-Z])FSH(?=[A-Z_])|(?<![a-z])Fsh(?=[A-Z])|(?<=\w)FS
 # Single reviewed negative control. It is not a directory or a wildcard exception.
 DETECTOR = ("tools/independence/census/census.py",
             "16e61439f411b1642b5e19133629868eaddb118b0a0cd14975a9b87526c5575c")
+# Only these reviewed maintainer bytes may contain the listed detector or fixture lines.
+# An edited file, relocated marker or duplicate requires an independent review.
+COMPLIANCE_CHECKS = {
+    "tools/independence/compliance/model.py": (
+        "04244a315d9265bf6cd847382ace0dac59bd24d913294876c4e924d98675c75a", (
+            (23, "1b43aa0f14338e49c094c0be523f99d50b063c7c7f21254014c043ebec824f05"),
+            (177, "64f85d31e5d33496c448c31086c620545ffbcb0dc32975993c5b6674c4b5ec19"),
+        )),
+    "tools/independence/compliance/provenance.py": (
+        "daa7771939491cdc8842ba4851f33eac33530d5599d25c535cccd8c71b698514", (
+            (300, "df9724688bde4d11b2e6987444ba54d13e46de61f07f4909f5f661dad50816b5"),
+            (302, "3027e2b2394576f4f7aec1437399f740fac6826dc6a4100264fa9fdcab0489dc"),
+            (314, "8c13319ea5730442bf6778f5eaa54c0d821f252ccef6ae5fe6ed6e2ffb0ee036"),
+        )),
+    "tools/independence/compliance/test_compliance.py": (
+        "264214f50cb9d16ad3770839b15123ccb6f4dc0de53ad202cfc5d0323cb012f4", (
+            (109, "7600440047993f618e8ead399f0c59a3d90b8e0c1e2d5b92372af386a9da53c4"),
+            (118, "dd6906cf7f702ff59bd73e92ec5bf69a78ccb9c3fba40791ed011a7903adbc1d"),
+            (172, "d5268e945c8d921e34cefe723ccc729e4f3807dcd2ffc3a0ee2f1fb90f1aafb1"),
+            (173, "d9c344fa8d2d6d7be45e0b555a7a25d503139622070b6586f86d07de91c2dad1"),
+        )),
+}
 # Existing public extension methods are compatibility debt even if they are still needed in a draft.
 EXTENSION = re.compile(r"\b(?:Add|Use|Map|Configure)Hero[A-Z]\w*")
 HISTORY = re.compile(r"^(?:CHANGELOG|RELEASE-NOTES-v[0-9][\w.-]*)\.md$")
@@ -148,7 +170,16 @@ def compare(base, candidate, history, contents):
             continue
         if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
             problems.append({"path":path,"reason":"LFS object not verified"})
+        reviewed_lines = set()
+        if path in COMPLIANCE_CHECKS:
+            approved, positions = COMPLIANCE_CHECKS[path]
+            if hashlib.sha256(data).hexdigest() == approved and candidate[path][0] == "100644":
+                reviewed_lines.update(positions)
         for n, key in matches(path, data):
+            if (n, key) in reviewed_lines:
+                reviewed_lines.remove((n, key))
+                ignored["compliance detector"] += 1
+                continue
             if detector_available and (path, key) == DETECTOR:
                 detector_available = False
                 ignored["census detector"] += 1
