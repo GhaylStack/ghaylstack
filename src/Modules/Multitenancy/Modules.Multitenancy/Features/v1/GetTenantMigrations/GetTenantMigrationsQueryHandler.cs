@@ -75,7 +75,7 @@ public sealed class GetTenantMigrationsQueryHandler(
 
         return new TenantMigrationStatusDto
         {
-            TenantId = tenant.Id!,
+            TenantId = tenant.Id,
             Name = tenant.Name!,
             IsActive = tenant.IsActive,
             ValidUpto = tenant.ValidUpto,

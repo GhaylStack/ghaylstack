@@ -11,10 +11,10 @@ internal sealed class GetTenantsSpecification : Specification<AppTenantInfo, Ten
     private static readonly Dictionary<string, Expression<Func<AppTenantInfo, object>>> SortFields =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            [nameof(TenantDto.Id)] = t => t.Id!,
+            [nameof(TenantDto.Id)] = t => t.Id,
             [nameof(TenantDto.Name)] = t => t.Name!,
-            [nameof(TenantDto.AdminEmail)] = t => t.AdminEmail!,
-            [nameof(TenantDto.ConnectionString)] = t => t.ConnectionString!,
+            [nameof(TenantDto.AdminEmail)] = t => t.AdminEmail,
+            [nameof(TenantDto.ConnectionString)] = t => t.ConnectionString,
             [nameof(TenantDto.Issuer)] = t => t.Issuer!,
             [nameof(TenantDto.ValidUpto)] = t => t.ValidUpto,
             [nameof(TenantDto.IsActive)] = t => t.IsActive
@@ -28,7 +28,7 @@ internal sealed class GetTenantsSpecification : Specification<AppTenantInfo, Ten
         // Only the service may consume this projection. It removes the connection string before returning pages.
         Select(tenant => new TenantDto
         {
-            Id = tenant.Id!,
+            Id = tenant.Id,
             Name = tenant.Name!,
             AdminEmail = tenant.AdminEmail,
             ConnectionString = tenant.ConnectionString,
@@ -43,6 +43,6 @@ internal sealed class GetTenantsSpecification : Specification<AppTenantInfo, Ten
     private void OrderByName()
     {
         OrderBy(tenant => tenant.Name!);
-        ThenBy(tenant => tenant.Id!);
+        ThenBy(tenant => tenant.Id);
     }
 }
