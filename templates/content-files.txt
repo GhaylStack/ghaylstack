@@ -1166,6 +1166,8 @@ src/BuildingBlocks/Web/Observability/OpenTelemetry/OpenTelemetryOptions.cs
 src/BuildingBlocks/Web/OpenApi/BearerSecuritySchemeTransformer.cs
 src/BuildingBlocks/Web/OpenApi/Extensions.cs
 src/BuildingBlocks/Web/OpenApi/OpenApiOptions.cs
+src/BuildingBlocks/Web/Operations/HttpReply.cs
+src/BuildingBlocks/Web/Operations/OperationMetadata.cs
 src/BuildingBlocks/Web/Origin/OriginOptions.cs
 src/BuildingBlocks/Web/PlatformCompatibility.cs
 src/BuildingBlocks/Web/PlatformHttp.cs
