@@ -29,7 +29,8 @@ def merge(report, root, tracked, lines):
     """Merge by physical product line, never sum overlapping assemblies or test runs."""
     xml = ElementTree.parse(report)
     sources = [Path(x.text) for x in xml.findall(".//sources/source") if x.text]
-    require(sources, "Missing source mapping")
+    if not sources:
+        sources = [root]  # absolute or checkout-relative file names
     # Deterministic build roots must still point to an exact tracked file.
     def translate(path):
         if path.root and not path.drive and path.parts[1:2] in {("_",), ("src",)}:
@@ -56,6 +57,16 @@ def merge(report, root, tracked, lines):
             lines[filename][line] = lines[filename].get(line, False) or hits > 0
             parsed += 1
     return parsed
+
+
+def one_report(folder):
+    # VSTest copies the collector attachment under the TRX run's In/ directory.
+    # Count an identical copy once. Distinct reports must never be silently discarded.
+    reports = list(folder.rglob("coverage.cobertura.xml"))
+    unique = {sha256(p.read_bytes()).hexdigest(): p for p in reports}
+    require(len(unique) == 1, "Missing or conflicting coverage reports")
+    digest, source = next(iter(unique.items()))
+    return source, digest, len(reports)
 
 
 def ranges(nums):
@@ -125,13 +136,9 @@ def run():
             counts = {key: int(totals.get(key, 0)) for key in ("total", "passed", "notExecuted", "failed", "executed")}
             cases = parsed.findall(".//{*}UnitTestResult")
             observed = sum(r.get("outcome") == "Passed" for r in cases)
-            files = list(dest.rglob("coverage.cobertura.xml"))
-            require(len(files) == 1, "Expected exactly one report")
-            mapped = merge(files[0], root, tracked, merged)
-            traced += mapped
-            emit("suite", name=name, code=result.returncode, **counts, mapped=mapped,
-                 trx=sha256(trx.read_bytes()).hexdigest(),
-                 coverage=sha256(files[0].read_bytes()).hexdigest())
+            trx_digest = sha256(trx.read_bytes()).hexdigest()
+            emit("execution", name=name, code=result.returncode, **counts,
+                 trx=trx_digest, observed=observed)
             if (result.returncode or counts["total"] < 1 or counts["total"] != counts["passed"]
                     or counts["total"] != counts["executed"] or counts["total"] != observed):
                 bad.append(name)
@@ -139,9 +146,24 @@ def run():
                     case = r.get("testName", "").split("(")[0]
                     if re.fullmatch("[A-Za-z0-9_.]+", case):
                         emit("unpassed", suite=name, case=case)
+            report, digest, copies = one_report(dest)
+            # Only publish a suite's data after all its source mappings are checked.
+            partial = defaultdict(dict)
+            mapped = merge(report, root, tracked, partial)
+            for filename, observed_lines in partial.items():
+                for line, hit in observed_lines.items():
+                    merged[filename][line] = hit or merged[filename].get(line, False)
+            traced += mapped
+            emit("suite", name=name, code=result.returncode, **counts, mapped=mapped,
+                 trx=trx_digest, coverage=digest, copies=copies)
         except (ValueError, KeyError, AttributeError, FileNotFoundError, ElementTree.ParseError) as err:
-            emit("incomplete", name=name, cause=type(err).__name__, code=result.returncode)
-            bad.append(name)
+            allowed = ("Missing or conflicting coverage reports", "Ambiguous source mapping",
+                       "Invalid source coverage")
+            reason = str(err) if str(err) in allowed else type(err).__name__
+            emit("incomplete", name=name, cause=reason, code=result.returncode,
+                 copies=len(list(dest.rglob("coverage.cobertura.xml"))))
+            if name not in bad:
+                bad.append(name)
     groups = defaultdict(lambda: [0, 0, 0])
     for filename in focus:
         states = merged.get(filename, {})

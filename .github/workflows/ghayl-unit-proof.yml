@@ -45,6 +45,6 @@ jobs:
         run: |
           pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
           bash .github/scripts/pdf-browser.sh
-      - name: Replay all suites and merge coverage by source line
+      - name: Collect TRX counters and deduplicate coverage attachments by content
         working-directory: subject
         run: python3 -B ../driver/.github/scripts/ghayl_test_proof.py
