@@ -3,36 +3,29 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace GhaylStack.Framework.Web.Health;
 
-/// <summary>
-/// Health check that verifies Redis connectivity by performing a round-trip set/remove.
-/// </summary>
-public sealed class RedisHealthCheck : IHealthCheck
+public sealed class RedisHealthCheck(IDistributedCache cache) : IHealthCheck
 {
-    private readonly IDistributedCache _cache;
+    private const string ProbeKey = "__health_check__";
 
-    public RedisHealthCheck(IDistributedCache cache)
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "The health contract returns Unhealthy with the captured provider exception for any failed probe.")]
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        _cache = cache;
-    }
+        var expiration = new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(5)
+        };
 
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-    {
         try
         {
-            const string key = "__health_check__";
-            var options = new DistributedCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(5)
-            };
-            await _cache.SetStringAsync(key, "ok", options, cancellationToken).ConfigureAwait(false);
-            await _cache.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
+            await cache.SetStringAsync(ProbeKey, "ok", expiration, cancellationToken).ConfigureAwait(false);
+            await cache.RemoveAsync(ProbeKey, cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy("Redis is accessible.");
         }
-#pragma warning disable CA1031 // Health checks must catch all exceptions to report degraded/unhealthy
-        catch (Exception ex)
+        catch (Exception failure)
         {
-            return HealthCheckResult.Unhealthy("Redis is not accessible.", ex);
+            return HealthCheckResult.Unhealthy("Redis is not accessible.", failure);
         }
-#pragma warning restore CA1031
     }
 }

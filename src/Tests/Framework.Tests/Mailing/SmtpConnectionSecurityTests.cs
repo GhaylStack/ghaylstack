@@ -34,7 +34,7 @@ public sealed class SmtpConnectionSecurityTests
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         services.AddLogging();
-        services.AddHeroMailing();
+        services.AddGhaylMailing();
         return services.BuildServiceProvider();
     }
 

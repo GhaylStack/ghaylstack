@@ -152,7 +152,7 @@ public static partial class Extensions
 
         if (options.EnableMailing)
         {
-            services.AddHeroMailing();
+            services.AddGhaylMailing();
         }
 
         if (options.EnableFeatureFlags)

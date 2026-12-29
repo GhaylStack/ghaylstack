@@ -6,54 +6,49 @@ using Npgsql;
 
 namespace GhaylStack.Framework.Jobs;
 
-/// <summary>
-/// Best-effort cleanup of stale Hangfire locks from crashed instances.
-/// Runs as a BackgroundService so it never blocks application startup.
-/// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Performance", "CA1812:AvoidUninstantiatedInternalClasses", Justification = "Instantiated by DI via AddHostedService")]
-internal sealed class HangfireStaleLockCleanupService : BackgroundService
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812",
+    Justification = "Registered by Jobs.Extensions with AddHostedService and created by the service provider.")]
+internal sealed class HangfireStaleLockCleanupService(
+    IConfiguration configuration,
+    ILogger<HangfireStaleLockCleanupService> logger) : BackgroundService
 {
-    private readonly IConfiguration _configuration;
-    private readonly ILogger<HangfireStaleLockCleanupService> _logger;
-
-    public HangfireStaleLockCleanupService(
-        IConfiguration configuration,
-        ILogger<HangfireStaleLockCleanupService> logger)
-    {
-        _configuration = configuration;
-        _logger = logger;
-    }
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Short delay to let Hangfire initialize its schema first
         await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
-
-        var dbOptions = _configuration.GetSection(nameof(DatabaseOptions)).Get<DatabaseOptions>();
-        if (dbOptions is null || !dbOptions.Provider.Equals(DbProviders.PostgreSQL, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
 
         try
         {
-            await using var connection = new NpgsqlConnection(dbOptions.ConnectionString);
-            await connection.OpenAsync(stoppingToken).ConfigureAwait(false);
-
-            await using var cmd = new NpgsqlCommand(
-                "DELETE FROM hangfire.lock WHERE acquired < NOW() - INTERVAL '5 minutes'",
-                connection);
-
-            int deleted = await cmd.ExecuteNonQueryAsync(stoppingToken).ConfigureAwait(false);
-            if (deleted > 0)
+            var settings = configuration.GetSection(nameof(DatabaseOptions)).Get<DatabaseOptions>();
+            if (settings is null || !string.Equals(settings.Provider, "POSTGRESQL", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(settings.ConnectionString))
             {
-                _logger.LogWarning("Cleaned up {Count} stale Hangfire locks", deleted);
+                return;
+            }
+
+            // Age alone cannot distinguish an abandoned lock from a live long-running job.
+            // Reclamation requires provider-verified expiry and an atomic check of the same owner.
+            const string query = """
+                SELECT count(*)
+                FROM hangfire."lock"
+                WHERE acquired < CURRENT_TIMESTAMP - INTERVAL '5 minutes'
+                """;
+            await using var connection = new NpgsqlConnection(settings.ConnectionString);
+            await connection.OpenAsync(stoppingToken).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand(query, connection) { CommandTimeout = 5 };
+            if (await command.ExecuteScalarAsync(stoppingToken).ConfigureAwait(false) is long count && count > 0)
+            {
+                logger.LogWarning("Retained {Count} older Hangfire locks because ownership is unverified.", count);
             }
         }
-        // Best-effort cleanup: table may not exist yet on first startup, or DB may be temporarily unreachable
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "Could not cleanup stale Hangfire locks (table may not exist yet)");
+            stoppingToken.ThrowIfCancellationRequested();
+            // The stable event category is safe even when the provider embeds secrets in the exception.
+            ReportFailure(logger, error is TimeoutException ? "timeout" : "provider", null);
         }
     }
+
+    private static readonly Action<ILogger, string, Exception?> ReportFailure = LoggerMessage.Define<string>(
+        LogLevel.Debug, new EventId(2104, nameof(ReportFailure)),
+        "Could not inspect Hangfire locks during startup. Failure category {FailureCategory}.");
 }
