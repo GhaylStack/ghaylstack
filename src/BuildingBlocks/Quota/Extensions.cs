@@ -33,9 +33,11 @@ public static class Extensions
 
         var section = configuration.GetSection(nameof(QuotaOptions));
         var settings = section.Get<QuotaOptions>() ?? new QuotaOptions();
-        string prefix = RedisKeyPrefix.Normalize(string.IsNullOrEmpty(settings.KeyPrefix)
-            ? configuration[RedisKeyPrefix.ConfigurationKey]
-            : settings.KeyPrefix);
+        string? prefix = string.IsNullOrEmpty(settings.KeyPrefix)
+            ? configuration[RedisKeyPrefix.ConfigurationKey] ?? settings.KeyPrefix
+            : settings.KeyPrefix;
+        // Validate before selecting a provider. Only the Redis key writer adds delimiters.
+        _ = RedisKeyPrefix.Normalize(prefix);
         if (settings.PeriodCounterRetentionDays < 0)
         {
             throw new InvalidOperationException(RetentionError);
