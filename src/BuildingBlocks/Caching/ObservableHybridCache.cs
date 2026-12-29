@@ -4,28 +4,9 @@ using Microsoft.Extensions.Caching.Hybrid;
 
 namespace GhaylStack.Framework.Caching;
 
-/// <summary>
-/// <see cref="HybridCache"/> decorator that records OpenTelemetry metrics and spans for every
-/// operation. The inner cache is the regular <see cref="HybridCache"/> registered by
-/// <c>AddHybridCache</c>; this type wraps it transparently so consumers inject <c>HybridCache</c>
-/// as usual and get observability for free.
-/// </summary>
-/// <remarks>
-/// Hit/miss attribution is done by wrapping the factory delegate with a flag and recording
-/// based on whether the flag flipped. L1 and L2 hits are both counted as "hit" â€” HybridCache
-/// does not surface which layer served the read. Factory duration is recorded only on a miss.
-/// </remarks>
-internal sealed class ObservableHybridCache : HybridCache
+internal sealed class ObservableHybridCache(HybridCache inner) : HybridCache
 {
-    private readonly HybridCache _inner;
-
-    public ObservableHybridCache(HybridCache inner)
-    {
-        ArgumentNullException.ThrowIfNull(inner);
-        _inner = inner;
-    }
-
-    public override async ValueTask<T> GetOrCreateAsync<TState, T>(
+    public override ValueTask<T> GetOrCreateAsync<TState, T>(
         string key,
         TState state,
         Func<TState, CancellationToken, ValueTask<T>> factory,
@@ -33,68 +14,52 @@ internal sealed class ObservableHybridCache : HybridCache
         IEnumerable<string>? tags = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(factory);
+        ValidateFactory<TState, Func<CancellationToken, ValueTask<T>>>(state, factory);
+        return CachingTelemetry.ObserveReads
+            ? ReadObservedAsync(key, state, factory, null, options, tags, cancellationToken)
+            : inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken);
+    }
 
-        // Without subscribers the decorator has nothing to measure. Preserve the original
-        // state and delegate so the inner cache can use its allocation-free hit path.
-        if (!CachingTelemetry.ActivitySource.HasListeners() && !CachingTelemetry.Hits.Enabled
-            && !CachingTelemetry.Misses.Enabled && !CachingTelemetry.FactoryDurationMs.Enabled)
-        {
-            return await _inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken).ConfigureAwait(false);
-        }
+    public override ValueTask<T> GetOrCreateAsync<TState, T>(
+        string key,
+        TState state,
+        Func<TState, HybridCacheEntryContext, CancellationToken, ValueTask<T>> factory,
+        HybridCacheEntryOptions? options = null,
+        IEnumerable<string>? tags = null,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateFactory<TState, Func<HybridCacheEntryContext, CancellationToken, ValueTask<T>>>(state, factory);
+        return CachingTelemetry.ObserveReads
+            ? ReadObservedAsync(key, state, null, factory, options, tags, cancellationToken)
+            : inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken);
+    }
 
-        using var activity = CachingTelemetry.ActivitySource.StartActivity(
-            "cache.get_or_create",
-            ActivityKind.Internal);
-        activity?.SetTag("cache.system", "ghayl.hybrid");
-        activity?.SetTag("cache.key.length", key.Length);
+    public override ValueTask<T> GetOrCreateAsync<TState, T>(
+        ReadOnlySpan<char> key,
+        TState state,
+        Func<TState, CancellationToken, ValueTask<T>> factory,
+        HybridCacheEntryOptions? options = null,
+        IEnumerable<string>? tags = null,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateFactory<TState, Func<CancellationToken, ValueTask<T>>>(state, factory);
+        return CachingTelemetry.ObserveReads
+            ? ReadObservedAsync(key.ToString(), state, factory, null, options, tags, cancellationToken)
+            : inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken);
+    }
 
-        // Wrap the factory so we can record hit/miss and factory duration without allocating a
-        // closure over caller state â€” the caller's state flows through the TState parameter.
-        var wrappedState = new FactoryWrapperState<TState, T>(state, factory, Invoked: false);
-        var wrapperBox = new StrongBox<FactoryWrapperState<TState, T>>(wrappedState);
-
-        T result;
-        try
-        {
-            result = await _inner.GetOrCreateAsync(
-                key,
-                wrapperBox,
-                static async (box, ct) =>
-                {
-                    long started = Stopwatch.GetTimestamp();
-                    box.Value.Invoked = true;
-                    try
-                    {
-                        return await box.Value.Factory(box.Value.State, ct).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        CachingTelemetry.FactoryDurationMs.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                    }
-                },
-                options,
-                tags,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            activity?.SetStatus(ActivityStatusCode.Error);
-            throw;
-        }
-
-        if (wrapperBox.Value.Invoked)
-        {
-            CachingTelemetry.Misses.Add(1);
-            activity?.SetTag("cache.hit", false);
-        }
-        else
-        {
-            CachingTelemetry.Hits.Add(1);
-            activity?.SetTag("cache.hit", true);
-        }
-
-        return result;
+    public override ValueTask<T> GetOrCreateAsync<TState, T>(
+        ReadOnlySpan<char> key,
+        TState state,
+        Func<TState, HybridCacheEntryContext, CancellationToken, ValueTask<T>> factory,
+        HybridCacheEntryOptions? options = null,
+        IEnumerable<string>? tags = null,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateFactory<TState, Func<HybridCacheEntryContext, CancellationToken, ValueTask<T>>>(state, factory);
+        return CachingTelemetry.ObserveReads
+            ? ReadObservedAsync(key.ToString(), state, null, factory, options, tags, cancellationToken)
+            : inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken);
     }
 
     public override async ValueTask SetAsync<T>(
@@ -104,15 +69,10 @@ internal sealed class ObservableHybridCache : HybridCache
         IEnumerable<string>? tags = null,
         CancellationToken cancellationToken = default)
     {
-        using var activity = CachingTelemetry.ActivitySource.StartActivity(
-            "cache.set",
-            ActivityKind.Internal);
-        activity?.SetTag("cache.system", "ghayl.hybrid");
-        activity?.SetTag("cache.key.length", key.Length);
-
+        using var activity = CachingTelemetry.Start("cache.set", key);
         try
         {
-            await _inner.SetAsync(key, value, options, tags, cancellationToken).ConfigureAwait(false);
+            await inner.SetAsync(key, value, options, tags, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -121,44 +81,47 @@ internal sealed class ObservableHybridCache : HybridCache
         }
     }
 
-    public override async ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default)
-    {
-        using var activity = CachingTelemetry.ActivitySource.StartActivity(
-            "cache.remove",
-            ActivityKind.Internal);
-        activity?.SetTag("cache.system", "ghayl.hybrid");
-        activity?.SetTag("cache.key.length", key.Length);
-        CachingTelemetry.Invalidations.Add(1);
-
-        try
-        {
-            await _inner.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            activity?.SetStatus(ActivityStatusCode.Error);
-            throw;
-        }
-    }
+    public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default)
+        => InvalidateAsync(key, false, cancellationToken);
 
     public override ValueTask RemoveAsync(IEnumerable<string> keys, CancellationToken cancellationToken = default)
     {
         CachingTelemetry.Invalidations.Add(1);
-        return _inner.RemoveAsync(keys, cancellationToken);
+        return inner.RemoveAsync(keys, cancellationToken);
     }
 
-    public override async ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default)
-    {
-        using var activity = CachingTelemetry.ActivitySource.StartActivity(
-            "cache.remove_by_tag",
-            ActivityKind.Internal);
-        activity?.SetTag("cache.system", "ghayl.hybrid");
-        activity?.SetTag("cache.tag.length", tag.Length);
-        CachingTelemetry.Invalidations.Add(1);
+    public override ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default)
+        => InvalidateAsync(tag, true, cancellationToken);
 
+    public override ValueTask RemoveByTagAsync(IEnumerable<string> tags, CancellationToken cancellationToken = default)
+    {
+        CachingTelemetry.Invalidations.Add(1);
+        return inner.RemoveByTagAsync(tags, cancellationToken);
+    }
+
+    private static void ValidateFactory<TState, TCallback>(TState state, Delegate factory)
+        where TCallback : Delegate
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+
+        // HybridCache's convenience overloads pass the user's callback as state and a
+        // framework adapter as factory. A caller's own state may legitimately be null.
+        if (typeof(TState) == typeof(TCallback) && state is null && factory.Method.Module == typeof(HybridCache).Module)
+        {
+            throw new ArgumentNullException(nameof(factory));
+        }
+    }
+
+    private async ValueTask InvalidateAsync(string address, bool isTag, CancellationToken cancellationToken)
+    {
+        CachingTelemetry.Invalidations.Add(1);
+        using var activity = CachingTelemetry.Start(isTag ? "cache.remove_by_tag" : "cache.remove", address, isTag);
         try
         {
-            await _inner.RemoveByTagAsync(tag, cancellationToken).ConfigureAwait(false);
+            var pending = isTag
+                ? inner.RemoveByTagAsync(address, cancellationToken)
+                : inner.RemoveAsync(address, cancellationToken);
+            await pending.ConfigureAwait(false);
         }
         catch
         {
@@ -167,32 +130,59 @@ internal sealed class ObservableHybridCache : HybridCache
         }
     }
 
-    public override ValueTask RemoveByTagAsync(IEnumerable<string> tags, CancellationToken cancellationToken = default)
+    // Keep all captured state off the unobserved path. Preserve TState even as listeners
+    // come and go, so concurrent requests can join the same in-flight operation.
+    private async ValueTask<T> ReadObservedAsync<TState, T>(
+        string key,
+        TState state,
+        Func<TState, CancellationToken, ValueTask<T>>? factory,
+        Func<TState, HybridCacheEntryContext, CancellationToken, ValueTask<T>>? contextualFactory,
+        HybridCacheEntryOptions? options,
+        IEnumerable<string>? tags,
+        CancellationToken cancellationToken)
     {
-        CachingTelemetry.Invalidations.Add(1);
-        return _inner.RemoveByTagAsync(tags, cancellationToken);
-    }
-
-    // State flows through TState to avoid a per-call closure; the StrongBox observes the
-    // "factory invoked?" flag after the inner call (HybridCache doesn't surface hit/miss).
-    private struct FactoryWrapperState<TState, T>
-    {
-        public FactoryWrapperState(TState state, Func<TState, CancellationToken, ValueTask<T>> factory, bool Invoked)
+        using var activity = CachingTelemetry.Start("cache.get_or_create", key);
+        var invoked = false;
+        try
         {
-            State = state;
-            Factory = factory;
-            this.Invoked = Invoked;
+            var pending = factory is null
+                ? inner.GetOrCreateAsync<TState, T>(key, state, LoadAsync, options, tags, cancellationToken)
+                : inner.GetOrCreateAsync<TState, T>(key, state, LoadWithoutContextAsync, options, tags, cancellationToken);
+            var result = await pending.ConfigureAwait(false);
+
+            (invoked ? CachingTelemetry.Misses : CachingTelemetry.Hits).Add(1);
+            if (activity?.IsAllDataRequested == true)
+            {
+                activity.SetTag("cache.hit", !invoked);
+            }
+
+            return result;
+        }
+        catch
+        {
+            // Exceptions may contain addresses or values. Publish only the outcome.
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
         }
 
-        public TState State;
-        public Func<TState, CancellationToken, ValueTask<T>> Factory;
-        public bool Invoked;
-    }
+        ValueTask<T> LoadWithoutContextAsync(TState input, CancellationToken token)
+            => LoadAsync(input, null, token);
 
-    /// <summary>Minimal reference-type box so the struct state can be observed post-call.</summary>
-    private sealed class StrongBox<T>
-    {
-        public T Value;
-        public StrongBox(T value) => Value = value;
+        async ValueTask<T> LoadAsync(TState input, HybridCacheEntryContext? context, CancellationToken token)
+        {
+            invoked = true;
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                var value = factory is null
+                    ? contextualFactory!(input, context!, token)
+                    : factory(input, token);
+                return await value.ConfigureAwait(false);
+            }
+            finally
+            {
+                CachingTelemetry.FactoryDuration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+        }
     }
 }

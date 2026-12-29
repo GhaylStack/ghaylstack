@@ -2651,13 +2651,17 @@ src/Tests/Billing.Tests/Services/UsageReporterTests.cs
 src/Tests/Billing.Tests/Validators/BillingValidatorsTests.cs
 src/Tests/Billing.Tests/Validators/CreateTopupRequestValidatorTests.cs
 src/Tests/Billing.Tests/Validators/TopupOperatorValidatorsTests.cs
+src/Tests/Caching.Tests/CacheCompositionTests.cs
 src/Tests/Caching.Tests/CacheKeysTests.cs
+src/Tests/Caching.Tests/CacheObservationTests.cs
+src/Tests/Caching.Tests/CacheRuntimeTests.cs
 src/Tests/Caching.Tests/CachedTypeContractTests.cs
 src/Tests/Caching.Tests/Caching.Tests.csproj
 src/Tests/Caching.Tests/GlobalUsings.cs
 src/Tests/Caching.Tests/HeroCachingRegistrationTests.cs
 src/Tests/Caching.Tests/HybridCacheBehaviorTests.cs
 src/Tests/Caching.Tests/ObservableHybridCacheTests.cs
+src/Tests/Caching.Tests/ScopedAddressTests.cs
 src/Tests/Catalog.Tests/Catalog.Tests.csproj
 src/Tests/Catalog.Tests/Domain/BrandTests.cs
 src/Tests/Catalog.Tests/Domain/CategoryTests.cs
