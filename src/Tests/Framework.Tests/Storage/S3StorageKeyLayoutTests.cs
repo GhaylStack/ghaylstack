@@ -29,6 +29,8 @@ public sealed class S3StorageKeyLayoutTests
     {
         // Arrange — UploadAsync always returns a durable public URL, so its objects must be anonymously readable.
         var s3 = Substitute.For<IAmazonS3>();
+        s3.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PutObjectResponse { HttpStatusCode = System.Net.HttpStatusCode.OK });
         using var provider = BuildProvider(s3);
         var storage = provider.GetRequiredService<IStorageService>();
 
@@ -50,6 +52,8 @@ public sealed class S3StorageKeyLayoutTests
         // Arrange — the bucket serves the object with the stored Content-Type, so a client-declared
         // text/html on "avatar.png" would be stored XSS.
         var s3 = Substitute.For<IAmazonS3>();
+        s3.PutObjectAsync(Arg.Any<PutObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PutObjectResponse { HttpStatusCode = System.Net.HttpStatusCode.OK });
         using var provider = BuildProvider(s3);
         var storage = provider.GetRequiredService<IStorageService>();
 
@@ -90,6 +94,7 @@ public sealed class S3StorageKeyLayoutTests
         await storage.RemoveAsync(key);
 
         await s3.DidNotReceiveWithAnyArgs().DeleteObjectAsync(default!, default!, default);
+        await s3.DidNotReceive().DeleteObjectAsync(Arg.Any<DeleteObjectRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -97,6 +102,8 @@ public sealed class S3StorageKeyLayoutTests
     {
         // Arrange
         var s3 = Substitute.For<IAmazonS3>();
+        s3.CopyObjectAsync(Arg.Any<CopyObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new CopyObjectResponse { HttpStatusCode = System.Net.HttpStatusCode.OK });
         using var provider = BuildProvider(s3);
         var storage = provider.GetRequiredService<IStorageService>();
 
@@ -130,11 +137,15 @@ public sealed class S3StorageKeyLayoutTests
     {
         // Arrange — the copy is charged and the delete that follows it is refunded, so a move is net-zero.
         var s3 = Substitute.For<IAmazonS3>();
+        s3.DeleteObjectAsync(Arg.Any<DeleteObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new DeleteObjectResponse { HttpStatusCode = System.Net.HttpStatusCode.NoContent });
+        s3.CopyObjectAsync(Arg.Any<CopyObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new CopyObjectResponse { HttpStatusCode = System.Net.HttpStatusCode.OK });
         // HEAD calls in order: size of the copy, size of the source before delete, existence check after it.
         s3.GetObjectMetadataAsync(Arg.Any<GetObjectMetadataRequest>(), Arg.Any<CancellationToken>())
             .Returns(
-                _ => new GetObjectMetadataResponse { ContentLength = 42 },
-                _ => new GetObjectMetadataResponse { ContentLength = 42 },
+                _ => new GetObjectMetadataResponse { HttpStatusCode = System.Net.HttpStatusCode.OK, ContentLength = 42 },
+                _ => new GetObjectMetadataResponse { HttpStatusCode = System.Net.HttpStatusCode.OK, ContentLength = 42 },
                 _ => throw new AmazonS3Exception("gone") { StatusCode = System.Net.HttpStatusCode.NotFound });
         var quotas = Substitute.For<IQuotaService>();
         using var provider = BuildProvider(s3, quotas, tenantId: "tenant-a");
@@ -154,10 +165,10 @@ public sealed class S3StorageKeyLayoutTests
     {
         // Arrange — S3StorageService.RemoveAsync swallows store errors, so a failed delete looks like success.
         var s3 = Substitute.For<IAmazonS3>();
-        s3.DeleteObjectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        s3.DeleteObjectAsync(Arg.Any<DeleteObjectRequest>(), Arg.Any<CancellationToken>())
             .Returns<DeleteObjectResponse>(_ => throw new AmazonS3Exception("SlowDown"));
         s3.GetObjectMetadataAsync(Arg.Any<GetObjectMetadataRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new GetObjectMetadataResponse { ContentLength = 42 });
+            .Returns(new GetObjectMetadataResponse { HttpStatusCode = System.Net.HttpStatusCode.OK, ContentLength = 42 });
         var quotas = Substitute.For<IQuotaService>();
         using var provider = BuildProvider(s3, quotas, tenantId: "tenant-a");
         var storage = provider.GetRequiredService<IStorageService>();
@@ -166,6 +177,27 @@ public sealed class S3StorageKeyLayoutTests
         await storage.RemoveAsync("public/tenants/tenant-a/x.png");
 
         // Assert — the bytes are still stored, so the quota keeps counting them.
+        await s3.Received(1).DeleteObjectAsync(
+            Arg.Is<DeleteObjectRequest>(req => req.BucketName == Bucket && req.Key == "public/tenants/tenant-a/x.png"),
+            Arg.Any<CancellationToken>());
+        await quotas.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<QuotaResource>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.Forbidden)]
+    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable)]
+    public async Task Failed_copy_response_must_not_be_billed(System.Net.HttpStatusCode status)
+    {
+        var client = Substitute.For<IAmazonS3>();
+        client.CopyObjectAsync(Arg.Any<CopyObjectRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new CopyObjectResponse { HttpStatusCode = status });
+        var quotas = Substitute.For<IQuotaService>();
+        using var provider = BuildProvider(client, quotas, tenantId: "tenant-a");
+        var storage = provider.GetRequiredService<IStorageService>();
+
+        await Should.ThrowAsync<System.IO.IOException>(() =>
+            storage.CopyAsync("tenants/tenant-a/x.png", "public/tenants/tenant-a/x.png"));
+
         await quotas.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<QuotaResource>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
