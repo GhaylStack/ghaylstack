@@ -21,14 +21,12 @@ public sealed class CreateProductCommandHandler(CatalogDbContext dbContext)
 
         if (await dbContext.Products.AnyAsync(p => p.Sku == product.Sku, cancellationToken).ConfigureAwait(false))
         {
-            throw CatalogErrors.Conflict("Catalog.ProductSkuAlreadyExists",
-                $"A product with SKU '{command.Sku}' already exists.", command.Sku);
+            throw CatalogErrors.ProductSkuAlreadyExists(command.Sku);
         }
 
         if (await dbContext.Products.AnyAsync(p => p.Slug == product.Slug, cancellationToken).ConfigureAwait(false))
         {
-            throw CatalogErrors.Conflict("Catalog.ProductNameAlreadyExists",
-                $"A product with name '{command.Name}' already exists.", command.Name);
+            throw CatalogErrors.ProductNameAlreadyExists(command.Name);
         }
 
         dbContext.Products.Add(product);

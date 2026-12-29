@@ -19,8 +19,7 @@ public sealed class UpdateProductCommandHandler(CatalogDbContext dbContext)
             p => p.Id != product.Id && p.Slug == product.Slug, cancellationToken).ConfigureAwait(false);
         if (collision)
         {
-            throw CatalogErrors.Conflict("Catalog.AnotherProductNameAlreadyExists",
-                $"Another product with name '{command.Name}' already exists.", command.Name);
+            throw CatalogErrors.AnotherProductNameAlreadyExists(command.Name);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

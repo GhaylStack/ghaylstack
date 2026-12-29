@@ -22,7 +22,18 @@ internal static class CatalogErrors
         new NotFoundException($"Image {imageId} not found on product {productId}.")
             .Localized<CatalogResources>("Catalog.ProductImageNotFound", [imageId, productId]);
 
-    internal static CustomException Conflict(string key, string message, params object[] arguments) =>
-        new CustomException(message, errors: null, HttpStatusCode.Conflict)
-            .Localized<CatalogResources>(key, arguments);
+    internal static CustomException AnotherProductNameAlreadyExists(string name) =>
+        Conflict($"Another product with name '{name}' already exists.")
+            .Localized<CatalogResources>("Catalog.AnotherProductNameAlreadyExists", [name]);
+
+    internal static CustomException ProductNameAlreadyExists(string name) =>
+        Conflict($"A product with name '{name}' already exists.")
+            .Localized<CatalogResources>("Catalog.ProductNameAlreadyExists", [name]);
+
+    internal static CustomException ProductSkuAlreadyExists(string sku) =>
+        Conflict($"A product with SKU '{sku}' already exists.")
+            .Localized<CatalogResources>("Catalog.ProductSkuAlreadyExists", [sku]);
+
+    private static CustomException Conflict(string message) =>
+        new(message, errors: null, HttpStatusCode.Conflict);
 }
