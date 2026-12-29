@@ -40,15 +40,15 @@ internal sealed class HangfireStaleLockCleanupService(
                 logger.LogWarning("Retained {Count} older Hangfire locks because ownership is unverified.", count);
             }
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
             stoppingToken.ThrowIfCancellationRequested();
-            // Provider exception messages can include credentials and job arguments.
-            logger.LogDebug("Could not inspect Hangfire locks during startup.");
+            // The stable event category is safe even when the provider embeds secrets in the exception.
+            ReportFailure(logger, error is TimeoutException ? "timeout" : "provider", null);
         }
     }
+
+    private static readonly Action<ILogger, string, Exception?> ReportFailure = LoggerMessage.Define<string>(
+        LogLevel.Debug, new EventId(2104, nameof(ReportFailure)),
+        "Could not inspect Hangfire locks during startup. Failure category {FailureCategory}.");
 }

@@ -32,15 +32,15 @@ internal sealed class OrphanedOutboxRecurringJobCleanupService(
                 }
             }
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
             stoppingToken.ThrowIfCancellationRequested();
-            // Provider exception messages can include credentials and job arguments.
-            logger.LogDebug("Could not complete startup reconciliation of recurring outbox dispatchers.");
+            // The stable event category is safe even when the provider embeds secrets in the exception.
+            ReportFailure(logger, error is TimeoutException ? "timeout" : "provider", null);
         }
     }
+
+    private static readonly Action<ILogger, string, Exception?> ReportFailure = LoggerMessage.Define<string>(
+        LogLevel.Debug, new EventId(2104, nameof(ReportFailure)),
+        "Could not complete startup reconciliation of recurring outbox dispatchers. Failure category {FailureCategory}.");
 }
