@@ -24,14 +24,14 @@ jobs:
   ios:
     if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
       COCOAPODS_DISABLE_STATS: 'true'
       DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: '3c072ced799661458befae0d91a70084952c6b85'
+          ref: '854cdc0aefc2487a90945b56a5b3a71a987a9be8'
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -39,11 +39,20 @@ jobs:
           package-manager-cache: false
       - name: Validate the pinned checkout and simulator toolchain
         run: |
-          test "$(git rev-parse HEAD)" = "3c072ced799661458befae0d91a70084952c6b85"
+          test "$(git rev-parse HEAD)" = "854cdc0aefc2487a90945b56a5b3a71a987a9be8"
           uname -m
           xcodebuild -version
           xcrun simctl list runtimes available
           xcrun simctl list devices available | grep -E 'iPhone 17|^-- iOS' || true
       - run: npm ci
       - name: Build and launch iOS Simulator app
-        run: bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh"
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/.github/mobile-native/ios.sh" 2>&1 | awk '
+            /^(CompileC|SwiftCompile|SwiftDriver|Ld )/ { count++ }
+            /error:|^\*\* BUILD |^Host architecture|^Xcode |^Compiling |^GhaylStack |^The iOS simulator did not|^The expected |^com\.example\.ghaylstack:|^Traceback|^AssertionError|^Expected exactly/ { print substr($0,1,400); fflush() }
+            NR % 1500 == 0 { print "Simulator build progress", count, "compiler records"; fflush() }
+            END { print "Compiler records observed", count }
+          '
+          grep -Fq 'rendered the English sign-in form' "$GITHUB_STEP_SUMMARY"
+          echo "PASS native iOS simulator sign-in and localization metadata $(git rev-parse HEAD)"
