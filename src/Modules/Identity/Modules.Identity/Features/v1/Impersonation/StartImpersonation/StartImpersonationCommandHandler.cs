@@ -1,174 +1,229 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Security.Claims;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Auditing.Contracts;
+using GhaylStack.Modules.Identity.Authorization.Jwt;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation.StartImpersonation;
 using GhaylStack.Modules.Identity.Localization;
 using Mediator;
 using Microsoft.Extensions.Logging;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Impersonation.StartImpersonation;
 
-public sealed class StartImpersonationCommandHandler
+public sealed class StartImpersonationCommandHandler(
+    IIdentityService identityService,
+    ITokenService tokenService,
+    ISecurityAudit securityAudit,
+    ICurrentUser currentUser,
+    IRequestContext requestContext,
+    IImpersonationGrantService grantService,
+    TimeProvider timeProvider,
+    ILogger<StartImpersonationCommandHandler> logger)
     : ICommandHandler<StartImpersonationCommand, ImpersonationResponse>
 {
-    private readonly IIdentityService _identityService;
-    private readonly ITokenService _tokenService;
-    private readonly ISecurityAudit _securityAudit;
-    private readonly ICurrentUser _currentUser;
-    private readonly IRequestContext _requestContext;
-    private readonly IImpersonationGrantService _grantService;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<StartImpersonationCommandHandler> _logger;
+    private static readonly Action<ILogger, Exception?> Started =
+        LoggerMessage.Define(LogLevel.Warning, new EventId(1, "ImpersonationStarted"),
+            "An impersonation session started. Details were recorded in the security audit.");
 
-    public StartImpersonationCommandHandler(
-        IIdentityService identityService,
-        ITokenService tokenService,
-        ISecurityAudit securityAudit,
-        ICurrentUser currentUser,
-        IRequestContext requestContext,
-        IImpersonationGrantService grantService,
-        TimeProvider timeProvider,
-        ILogger<StartImpersonationCommandHandler> logger)
-    {
-        _identityService = identityService;
-        _tokenService = tokenService;
-        _securityAudit = securityAudit;
-        _currentUser = currentUser;
-        _requestContext = requestContext;
-        _grantService = grantService;
-        _timeProvider = timeProvider;
-        _logger = logger;
-    }
+    private static readonly Action<ILogger, Exception?> CleanupFailed =
+        LoggerMessage.Define(LogLevel.Error, new EventId(2, "ImpersonationCleanupFailed"),
+            "The security audit failed and closing the new impersonation grant could not be confirmed.");
 
     public async ValueTask<ImpersonationResponse> Handle(
         StartImpersonationCommand request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+        var (actor, home) = RequireActor();
+        ValidateRequest(request);
+        if (home != request.TargetTenantId && home != MultitenancyConstants.Root.Id)
+        {
+            throw new ForbiddenException("Identity.CrossTenantImpersonationRestricted")
+                .Localized<IdentityResources>("Identity.CrossTenantImpersonationRestricted");
+        }
 
-        if (!_currentUser.IsAuthenticated())
+        PreventSelf(actor, home, request.TargetUserId, request.TargetTenantId);
+        var target = await identityService.BuildClaimsForUserAsync(
+            request.TargetUserId, request.TargetTenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw new NotFoundException("Identity.TargetUserNotFound")
+                .Localized<IdentityResources>("Identity.TargetUserNotFound");
+        PreventSelf(actor, home, target.Subject, request.TargetTenantId);
+
+        string actorId = actor.ToString("D");
+        string jti = Guid.NewGuid().ToString("N");
+        var claims = TargetClaims(request, target.Subject, target.Claims);
+        claims.Add(new Claim(JwtRegisteredClaimNames.Jti, jti));
+        claims.Add(new Claim(ClaimConstants.ActorSubject, actorId));
+        claims.Add(new Claim(ClaimConstants.ActorTenant, home));
+
+        var start = timeProvider.GetUtcNow().UtcDateTime;
+        TimeSpan? lifetime = request.DurationMinutes is int minutes ? TimeSpan.FromMinutes(minutes) : null;
+        var issued = await tokenService.IssueAccessOnlyAsync(target.Subject, claims, lifetime, cancellationToken)
+            .ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(issued.AccessToken) || issued.ExpiresAtUtc <= timeProvider.GetUtcNow().UtcDateTime)
         {
             throw new UnauthorizedException();
         }
 
-        var actorUserId = _currentUser.GetUserId().ToString();
-        var actorTenantId = _currentUser.GetTenant()
-            ?? throw new UnauthorizedException("missing tenant context").Localized("Error.InvalidTenant");
-        var actorUserName = _currentUser.Name;
-
-        // Cross-tenant impersonation requires the actor to be in the root tenant. Tenant admins
-        // can only impersonate users within their own tenant.
-        if (!string.Equals(actorTenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal)
-            && !string.Equals(actorTenantId, request.TargetTenantId, StringComparison.Ordinal))
-        {
-            throw new ForbiddenException("cross-tenant impersonation is restricted to platform operators")
-                .Localized<IdentityResources>("Identity.CrossTenantImpersonationRestricted");
-        }
-
-        // Prevent self-impersonation (pointless, confuses the audit trail). Caller error → explicit 4xx,
-        // not the 500 CustomException defaults to.
-        if (string.Equals(actorUserId, request.TargetUserId, StringComparison.Ordinal)
-            && string.Equals(actorTenantId, request.TargetTenantId, StringComparison.Ordinal))
-        {
-            throw new CustomException("cannot impersonate yourself", errors: null, System.Net.HttpStatusCode.BadRequest)
-                .Localized<IdentityResources>("Identity.CannotImpersonateYourself");
-        }
-
-        // Prevent nesting: if the caller is already impersonating, require end-impersonation first.
-        var callerClaims = _currentUser.GetUserClaims();
-        if (callerClaims is not null
-            && callerClaims.Any(c => c.Type == ClaimConstants.ActorSubject))
-        {
-            throw new CustomException(
-                "end current impersonation before starting a new one",
-                errors: null,
-                System.Net.HttpStatusCode.BadRequest)
-                .Localized<IdentityResources>("Identity.EndImpersonationFirst");
-        }
-
-        var targetClaimsResult = await _identityService
-            .BuildClaimsForUserAsync(request.TargetUserId, request.TargetTenantId, cancellationToken);
-
-        if (targetClaimsResult is null)
-        {
-            throw new NotFoundException("target user not found")
-                .Localized<IdentityResources>("Identity.TargetUserNotFound");
-        }
-
-        var (subject, claims) = targetClaimsResult.Value;
-        var targetUserName = claims.FirstOrDefault(c => c.Type == ClaimTypes.Name)?.Value
-            ?? claims.FirstOrDefault(c => c.Type == JwtRegisteredClaimNames.Name)?.Value;
-
-        // Strip the auto-generated jti from BuildClaimsForUserAsync and inject our own, so the persisted
-        // ImpersonationGrant row and the issued JWT share the same jti.
-        var jti = Guid.NewGuid().ToString("N");
-        var impersonationClaims = claims
-            // Drop the target's locale: language is a presentation concern, so the operator reads in
-            // THEIR own language (falls through to Accept-Language), not the impersonated user's.
-            .Where(c => c.Type != JwtRegisteredClaimNames.Jti && c.Type != "locale")
-            .Concat(
-            [
-                new Claim(JwtRegisteredClaimNames.Jti, jti),
-                // RFC 8693 actor claims so the issued token carries who is acting.
-                new Claim(ClaimConstants.ActorSubject, actorUserId),
-                new Claim(ClaimConstants.ActorTenant, actorTenantId)
-            ])
-            .ToList();
-
-        // Cap the caller-supplied duration server-side (defense in depth: the validator already rejects
-        // out-of-range, but a future caller bypassing it must not escape the cap).
-        var lifetime = request.DurationMinutes is { } minutes
-            ? TimeSpan.FromMinutes(Math.Clamp(minutes, 1, StartImpersonationCommandValidator.MaxImpersonationMinutes))
-            : (TimeSpan?)null;
-
-        var startedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
-        var (accessToken, expiresAt) = await _tokenService.IssueAccessOnlyAsync(
-            subject, impersonationClaims, lifetime, cancellationToken);
-
-        // Persist the grant AFTER issuance so a failed issue leaves no orphan grant. CreateAsync primes the
-        // cache so the JWT validation hook sees status=Active on the next request without a DB hit.
-        await _grantService.CreateAsync(new CreateGrantInput(
-            Jti: jti,
-            ActorUserId: actorUserId,
-            ActorUserName: actorUserName,
-            ActorTenantId: actorTenantId,
-            ImpersonatedUserId: subject,
-            ImpersonatedUserName: targetUserName,
-            ImpersonatedTenantId: request.TargetTenantId,
-            Reason: request.Reason ?? string.Empty,
-            StartedAtUtc: startedAtUtc,
-            ExpiresAtUtc: expiresAt,
-            ClientId: _requestContext.ClientId,
-            IpAddress: _requestContext.IpAddress,
-            UserAgent: _requestContext.UserAgent), cancellationToken);
-
-        await _securityAudit.ImpersonationStartedAsync(
-            actorUserId: actorUserId,
-            actorTenantId: actorTenantId,
-            targetUserId: subject,
-            targetTenantId: request.TargetTenantId,
-            clientId: _requestContext.ClientId ?? "unknown",
-            ip: _requestContext.IpAddress ?? "unknown",
-            userAgent: _requestContext.UserAgent ?? "unknown",
-            reason: request.Reason ?? string.Empty,
-            ct: cancellationToken);
-
-        _logger.LogWarning(
-            "Impersonation started: actor {ActorUserId}@{ActorTenant} -> target {TargetUserId}@{TargetTenant} jti={Jti}",
-            actorUserId, actorTenantId, subject, request.TargetTenantId, jti);
+        var grant = new CreateGrantInput(
+            jti, actorId, currentUser.Name, home,
+            target.Subject, TargetName(claims), request.TargetTenantId, request.Reason ?? string.Empty,
+            start, issued.ExpiresAtUtc, requestContext.ClientId, requestContext.IpAddress, requestContext.UserAgent);
+        await grantService.CreateAsync(grant, cancellationToken).ConfigureAwait(false);
+        await AuditAsync(grant, cancellationToken).ConfigureAwait(false);
+        Started(logger, null);
 
         return new ImpersonationResponse(
-            AccessToken: accessToken,
-            AccessTokenExpiresAt: expiresAt,
-            ActorUserId: actorUserId,
-            ActorTenantId: actorTenantId,
-            ImpersonatedUserId: subject,
-            ImpersonatedTenantId: request.TargetTenantId);
+            issued.AccessToken, issued.ExpiresAtUtc, actorId, home, target.Subject, request.TargetTenantId);
+    }
+
+    private (Guid Actor, string Home) RequireActor()
+    {
+        if (!currentUser.IsAuthenticated())
+        {
+            throw new UnauthorizedException();
+        }
+
+        Guid actor;
+        try
+        {
+            actor = currentUser.GetUserId();
+        }
+        catch (FormatException)
+        {
+            throw new UnauthorizedException();
+        }
+
+        if (actor == Guid.Empty)
+        {
+            throw new UnauthorizedException();
+        }
+
+        string? home = currentUser.GetTenant();
+        if (string.IsNullOrWhiteSpace(home))
+        {
+            throw new UnauthorizedException("Error.InvalidTenant")
+                .Localized<SharedResources>("Error.InvalidTenant");
+        }
+
+        var claims = currentUser.GetUserClaims()?.ToArray() ?? [];
+        if (claims.Any(claim => claim.Type.Equals(ClaimConstants.ActorSubject, StringComparison.OrdinalIgnoreCase)
+            || claim.Type.Equals(ClaimConstants.ActorTenant, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw BadRequest().Localized<IdentityResources>("Identity.EndImpersonationFirst");
+        }
+
+        var signed = TokenBindings.Read(claims);
+        if (signed is null || (signed.Tenant is not null && signed.Tenant != home)
+            || (signed.Subject is not null && (!Guid.TryParse(signed.Subject, out Guid subject) || subject != actor)))
+        {
+            throw new UnauthorizedException();
+        }
+
+        return (actor, home);
+    }
+
+    private static void ValidateRequest(StartImpersonationCommand request)
+    {
+        if (string.IsNullOrWhiteSpace(request.TargetUserId))
+        {
+            throw BadRequest().Localized<SharedResources>("Validation.UserIdRequired");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.TargetTenantId))
+        {
+            throw BadRequest().Localized<SharedResources>("Validation.TenantRequired");
+        }
+
+        if (request.DurationMinutes is < 1 or > 60)
+        {
+            throw BadRequest().Localized<SharedResources>("Validation.ImpersonationDurationRange", 60);
+        }
+
+        if (request.Reason is { Length: > 500 })
+        {
+            throw BadRequest().Localized<SharedResources>("Validation.ReasonMaxLength");
+        }
+    }
+
+    private static CustomException BadRequest() =>
+        new("Error.BadRequest", errors: null, statusCode: HttpStatusCode.BadRequest);
+
+    private static void PreventSelf(Guid actor, string home, string subject, string tenant)
+    {
+        if (home == tenant && Guid.TryParse(subject, out Guid user) && actor == user)
+        {
+            throw BadRequest().Localized<IdentityResources>("Identity.CannotImpersonateYourself");
+        }
+    }
+
+    private static List<Claim> TargetClaims(
+        StartImpersonationCommand request, string subject, IEnumerable<Claim> projected)
+    {
+        if (subject != request.TargetUserId || projected is null)
+        {
+            throw new UnauthorizedException();
+        }
+
+        var claims = projected.Where(claim => claim.Type != JwtRegisteredClaimNames.Jti
+            && !claim.Type.Equals("locale", StringComparison.OrdinalIgnoreCase)).ToList();
+        var identity = TokenBindings.Read(claims);
+        if (identity is not { Actor: null, Home: null, Session: null } ||
+            identity.Subject != subject || identity.Tenant != request.TargetTenantId)
+        {
+            throw new UnauthorizedException();
+        }
+
+        return claims;
+    }
+
+    private static string? TargetName(List<Claim> claims) =>
+        claims.Find(claim => claim.Type == ClaimTypes.Name && !string.IsNullOrWhiteSpace(claim.Value))?.Value
+        ?? claims.Find(claim => claim.Type == JwtRegisteredClaimNames.Name)?.Value;
+
+    private async Task AuditAsync(CreateGrantInput grant, CancellationToken ct)
+    {
+        try
+        {
+            await securityAudit.ImpersonationStartedAsync(
+                grant.ActorUserId, grant.ActorTenantId, grant.ImpersonatedUserId, grant.ImpersonatedTenantId,
+                grant.ClientId ?? "unknown", grant.IpAddress ?? "unknown", grant.UserAgent ?? "unknown",
+                grant.Reason, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A failed audit must never release a credential. The database
+            // already accepted this JTI, so bound the cleanup independently
+            // of a request that may itself have been canceled.
+            await CloseUnauditedGrantAsync(grant.Jti).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task CloseUnauditedGrantAsync(string jti)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            var closed = await grantService.MarkEndedByJtiAsync(jti, deadline.Token).ConfigureAwait(false);
+            if (closed is { EndedAtUtc: not null } or { RevokedAtUtc: not null })
+            {
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // Preserve the original audit failure and never log exception data.
+        }
+
+        CleanupFailed(logger, null);
     }
 }

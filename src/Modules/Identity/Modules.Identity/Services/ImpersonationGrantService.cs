@@ -1,5 +1,7 @@
+using System.Net;
 using GhaylStack.Framework.Caching;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation;
 using GhaylStack.Modules.Identity.Data;
@@ -9,6 +11,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 
 namespace GhaylStack.Modules.Identity.Services;
+
+internal readonly record struct ImpersonationBinding(
+    string ActorUserId, string ActorTenantId, string TargetUserId, string TargetTenantId);
 
 // Grants span the actor and target tenants. The endpoint authorizes visibility
 // before selecting a grant or listing grants for a particular tenant.
@@ -30,6 +35,7 @@ internal sealed class ImpersonationGrantService(
     public async Task<ImpersonationGrantDto> CreateAsync(CreateGrantInput input, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
+        CheckReason(input.Reason);
         ct.ThrowIfCancellationRequested();
         var grant = ImpersonationGrant.Create(
             Guid.NewGuid(), input.Jti,
@@ -50,7 +56,8 @@ internal sealed class ImpersonationGrantService(
             throw;
         }
 
-        await PublishAsync(grant.Jti, Active, ct).ConfigureAwait(false);
+        byte state = grant.ExpiresAtUtc <= UtcNow() ? Terminal : Active;
+        await PublishAsync(grant.Jti, state, ct).ConfigureAwait(false);
         return Describe(grant, UtcNow());
     }
 
@@ -111,53 +118,83 @@ internal sealed class ImpersonationGrantService(
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(revokedByUserId);
+        CheckReason(reason);
         var result = await TerminateAsync(
             id,
             null,
             (grant, now) => grant.Revoke(now, revokedByUserId, revokedByUserName, reason),
             ct).ConfigureAwait(false);
-        return result ?? throw new NotFoundException("Identity.ImpersonationGrantNotFound").Localized<IdentityResources>("Identity.ImpersonationGrantNotFound");
+        return result ?? throw new NotFoundException("Identity.ImpersonationGrantNotFound")
+            .Localized<IdentityResources>("Identity.ImpersonationGrantNotFound");
     }
 
-    public async Task<bool> IsRevokedOrEndedAsync(string jti, CancellationToken ct = default)
+    private static void CheckReason(string? reason)
     {
+        if (reason is { Length: > 500 })
+        {
+            throw new CustomException("Validation.ReasonMaxLength", errors: null, statusCode: HttpStatusCode.BadRequest)
+                .Localized<SharedResources>("Validation.ReasonMaxLength");
+        }
+    }
+
+    public Task<bool> IsRevokedOrEndedAsync(string jti, CancellationToken ct = default) =>
+        string.IsNullOrWhiteSpace(jti) ? Task.FromResult(false) : IsUnavailableAsync(jti, null, ct);
+
+    private sealed record GrantSnapshot(ImpersonationBinding Binding, bool Closed, DateTime ExpiresAtUtc);
+
+    internal async Task<bool> IsUnavailableAsync(string jti, ImpersonationBinding? expected, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(jti))
         {
-            // This status API does not validate a token. Authentication must
-            // reject missing identifiers before calling it for impersonation.
-            return false;
+            return true;
         }
 
-        ct.ThrowIfCancellationRequested();
-        bool consultedStore = false;
+        GrantSnapshot? snapshot = null;
         async ValueTask<byte> ReadAsync(CancellationToken token)
         {
-            bool? closed = await db.ImpersonationGrants.AsNoTracking()
+            snapshot = await db.ImpersonationGrants.AsNoTracking()
                 .Where(grant => grant.Jti == jti)
-                .Select(grant => (bool?)(grant.EndedAtUtc != null || grant.RevokedAtUtc != null))
+                .Select(grant => new GrantSnapshot(
+                    new ImpersonationBinding(grant.ActorUserId, grant.ActorTenantId,
+                        grant.ImpersonatedUserId, grant.ImpersonatedTenantId),
+                    grant.EndedAtUtc != null || grant.RevokedAtUtc != null,
+                    grant.ExpiresAtUtc))
                 .SingleOrDefaultAsync(token)
                 .ConfigureAwait(false);
-            consultedStore = true;
-            return closed switch { true => Terminal, false => Active, null => Unknown };
+            if (snapshot is null)
+            {
+                return Unknown;
+            }
+
+            return snapshot.Closed || snapshot.ExpiresAtUtc <= UtcNow() ? Terminal : Active;
         }
 
-        byte status = await cache.GetOrCreateAsync<byte>(
+        byte cached = await cache.GetOrCreateAsync<byte>(
             CacheKeys.ImpersonationGrantStatus(jti), ReadAsync, Policy, cancellationToken: ct)
             .ConfigureAwait(false);
-        if (status != Active || consultedStore)
+        if (cached != Active)
         {
-            return status != Active;
+            return true;
         }
 
-        // A stale local positive can survive another node's revocation or a
-        // failed cache write. Never use it as sole authority for access.
-        byte current = await ReadAsync(ct).ConfigureAwait(false);
-        if (current != Active)
+        // Use the cold read once. A local, distributed or coalesced positive
+        // cannot replace a current database snapshot for this decision.
+        if (snapshot is null)
         {
-            await PublishAsync(jti, current, ct).ConfigureAwait(false);
+            byte current = await ReadAsync(ct).ConfigureAwait(false);
+            if (current != Active)
+            {
+                await PublishAsync(jti, current, ct).ConfigureAwait(false);
+                return true;
+            }
         }
 
-        return current != Active;
+        // Recheck the clock after asynchronous cache work. A binding mismatch
+        // denies this token only and must never poison the valid grant's key.
+        ct.ThrowIfCancellationRequested();
+        return snapshot is null || snapshot.Closed || snapshot.ExpiresAtUtc <= UtcNow()
+            || (expected.HasValue && snapshot.Binding != expected.Value);
     }
 
     private async Task<ImpersonationGrantDto?> TerminateAsync(
