@@ -262,6 +262,9 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         });
     }
 
+    // This instance owns an empty RustFS container from its creation onward.
+    private readonly DateTimeOffset _storageEpoch = DateTimeOffset.UtcNow;
+
     private Dictionary<string, string?> StorageSettings() => new()
     {
         ["Storage:Provider"] = "s3",
@@ -275,6 +278,12 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         ["Storage:S3:PublicBaseUrl"] = $"https://localhost/{S3Bucket}",
         ["Files:PublicDelivery:Origin"] = "https://localhost",
         ["Files:PublicDelivery:PathPrefix"] = S3Bucket,
+        ["Files:UploadUrlTtlMinutes"] = "1",
+        ["Files:UploadCleanup:CreateOnlyPendingUploads"] = "true",
+        ["Files:UploadCleanup:EnforcedSinceUtc"] = _storageEpoch.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        ["Files:UploadCleanup:MaximumGrantLifetime"] = "00:01:00",
+        ["Files:UploadCleanup:MaximumRequestDuration"] = "00:00:10",
+        ["Files:UploadCleanup:ClockSkewAllowance"] = "00:00:03",
     };
 
     private void RewireStorageForS3(IServiceCollection services)
