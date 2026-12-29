@@ -67,33 +67,13 @@ public sealed class RenewalCommitTests(GhaylWebApplicationFactory host)
         await supervisor.OpenAsync(_ct);
         await using var hold = await supervisor.BeginTransactionAsync(_ct);
 
-        // Use the catalog mapping from this build instead of relying on a default search path.
-        using (var scope = host.Services.CreateScope())
-        {
-            var table = scope.ServiceProvider.GetRequiredService<TenantDbContext>().Model
-                .FindEntityType(typeof(AppTenantInfo))!;
-            var sql = scope.ServiceProvider.GetRequiredService<TenantDbContext>()
-                .GetService<Microsoft.EntityFrameworkCore.Storage.ISqlGenerationHelper>();
-            var name = sql.DelimitIdentifier(table.GetTableName()!, table.GetSchema());
-            await using var lockRow = new NpgsqlCommand(
-                $"SELECT \"Id\" FROM {name} WHERE \"Id\" = $1 FOR UPDATE", supervisor, hold);
-            lockRow.Parameters.AddWithValue(target.Id);
-            Assert.Equal(target.Id, await lockRow.ExecuteScalarAsync(_ct));
-        }
+        const string sql = "SELECT \"Id\" FROM \"" + MultitenancyConstants.Schema +
+            "\".\"Tenants\" WHERE \"Id\" = $1 FOR UPDATE";
+        await using var lockRow = new NpgsqlCommand(sql, supervisor, hold);
+        lockRow.Parameters.AddWithValue(target.Id);
+        Assert.Equal(target.Id, await lockRow.ExecuteScalarAsync(_ct));
 
-        var first = ExtendAsync(client, target);
-        var second = ExtendAsync(client, target);
-        bool overlap;
-        try
-        {
-            overlap = await ContendingAsync(supervisor, hold);
-        }
-        finally
-        {
-            await hold.RollbackAsync(CancellationToken.None);
-        }
-
-        var ends = await Task.WhenAll(first, second);
+        var (overlap, ends) = await RaceAsync(client, target, supervisor, hold);
         Assert.True(overlap, "Two independent database sessions must have reached the catalog barrier.");
         var middle = initial.End.AddMonths(1);
         var end = middle.AddMonths(1);
@@ -105,6 +85,31 @@ public sealed class RenewalCommitTests(GhaylWebApplicationFactory host)
         VerifyWindow(final.Renewals[0], target, initial.End, middle);
         VerifyWindow(final.Renewals[1], target, middle, end);
         Assert.NotEqual(final.Renewals[0].Id, final.Renewals[1].Id);
+    }
+
+    private async Task<(bool Overlap, DateTime[] Ends)> RaceAsync(
+        HttpClient client, Target target, NpgsqlConnection supervisor, NpgsqlTransaction hold)
+    {
+        var replies = Task.WhenAll(ExtendAsync(client, target), ExtendAsync(client, target));
+        bool overlap;
+        DateTime[] ends;
+        try
+        {
+            overlap = await ContendingAsync(supervisor, hold);
+        }
+        finally
+        {
+            try
+            {
+                await hold.RollbackAsync(CancellationToken.None);
+            }
+            finally
+            {
+                ends = await replies;
+            }
+        }
+
+        return (overlap, ends);
     }
 
     private async Task<bool> ContendingAsync(NpgsqlConnection source, NpgsqlTransaction hold)
