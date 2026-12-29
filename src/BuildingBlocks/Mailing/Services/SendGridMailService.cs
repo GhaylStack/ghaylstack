@@ -140,10 +140,19 @@ public sealed class SendGridMailService : IMailService
             From = new EmailAddress(
                 request.From ?? provider.From ?? _settings.From,
                 request.DisplayName ?? provider.DisplayName ?? _settings.DisplayName),
-            Subject = request.Subject,
-            PlainTextContent = request.TextBody ?? request.Body,
-            HtmlContent = request.Body
+            Subject = request.Subject
         };
+
+        // Populate the ordered MIME parts before handing the message to the client.
+        if ((request.TextBody ?? request.Body) is { } plain)
+        {
+            message.AddContent("text/plain", plain);
+        }
+
+        if (request.Body is { } html)
+        {
+            message.AddContent("text/html", html);
+        }
 
         // This transport has one primary recipient. Never promote other addresses to visible recipients.
         message.AddTo(request.To[0]);
