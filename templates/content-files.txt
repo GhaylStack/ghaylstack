@@ -878,6 +878,8 @@ docs/PDF-DEPLOYMENT.md
 docs/README.md
 docs/STATE-COMPATIBILITY.md
 docs/WINDOWS-LOCAL.md
+docs/ar/roadmap.md
+docs/en/roadmap.md
 global.json
 licenses/Tajawal-OFL.txt
 licenses/admin-web/lucide-react-LICENSE
