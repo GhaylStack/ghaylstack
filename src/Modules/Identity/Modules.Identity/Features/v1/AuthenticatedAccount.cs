@@ -57,26 +57,24 @@ internal static class AuthenticatedAccount
         ICurrentUser current, Guid userId, string? reason, Guid? sessionId = null)
     {
         var actor = RequireId(current);
-        string? error = null;
         if (userId == Guid.Empty)
         {
-            error = "Validation.UserIdRequired";
-        }
-        else if (sessionId == Guid.Empty)
-        {
-            error = "Validation.SessionIdRequired";
-        }
-        else if (reason is { Length: > 500 })
-        {
-            error = "Validation.ReasonMaxLength";
+            throw BadRequest().Localized("Validation.UserIdRequired");
         }
 
-        if (error != null)
+        if (sessionId == Guid.Empty)
         {
-            throw new CustomException("Error.BadRequest", errors: null, statusCode: HttpStatusCode.BadRequest)
-                .Localized(error);
+            throw BadRequest().Localized("Validation.SessionIdRequired");
+        }
+
+        if (reason is { Length: > 500 })
+        {
+            throw BadRequest().Localized("Validation.ReasonMaxLength");
         }
 
         return (actor, reason ?? "Revoked by administrator");
+
+        static CustomException BadRequest() => new(
+            "Error.BadRequest", errors: null, statusCode: HttpStatusCode.BadRequest);
     }
 }

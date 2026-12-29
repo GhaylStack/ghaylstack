@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using AutoFixture;
 using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.ChangePassword;
 using GhaylStack.Modules.Identity.Features.v1.Users.ChangePassword;
@@ -22,6 +25,7 @@ public sealed class ChangePasswordCommandHandlerTests
     {
         _userService = Substitute.For<IUserService>();
         _currentUser = Substitute.For<ICurrentUser>();
+        _currentUser.GetTenant().Returns("test-tenant");
         _sut = new ChangePasswordCommandHandler(_userService, _currentUser);
         _fixture = new Fixture();
     }
@@ -87,6 +91,38 @@ public sealed class ChangePasswordCommandHandlerTests
     #endregion
 
     #region Handle - Authentication Tests
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("another-tenant")]
+    public async Task MissingOrConflictingTenantDeniesPasswordChange(string? tenant)
+    {
+        _currentUser.IsAuthenticated().Returns(true);
+        _currentUser.GetUserId().Returns(Guid.NewGuid());
+        _currentUser.GetTenant().Returns(tenant);
+        _currentUser.GetUserClaims().Returns(new[] { new Claim(ClaimConstants.Tenant, "test-tenant") });
+
+        await Should.ThrowAsync<UnauthorizedException>(
+            async () => await _sut.Handle(_fixture.Create<ChangePasswordCommand>(), CancellationToken.None));
+
+        _userService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("sub")]
+    [InlineData(ClaimTypes.NameIdentifier)]
+    public async Task ConflictingSubjectDeniesPasswordChange(string claimType)
+    {
+        _currentUser.IsAuthenticated().Returns(true);
+        _currentUser.GetUserId().Returns(Guid.NewGuid());
+        _currentUser.GetUserClaims().Returns(new[] { new Claim(claimType, Guid.NewGuid().ToString("D")) });
+
+        await Should.ThrowAsync<UnauthorizedException>(
+            async () => await _sut.Handle(_fixture.Create<ChangePasswordCommand>(), CancellationToken.None));
+        _userService.ReceivedCalls().ShouldBeEmpty();
+    }
 
     [Fact]
     public async Task Handle_Should_ThrowInvalidOperationException_When_UserIsNotAuthenticated()
@@ -283,6 +319,8 @@ public sealed class ChangePasswordCommandHandlerTests
 
         // Assert
         result.ShouldBe("password reset email sent");
+        await _userService.Received(1).ChangePasswordAsync(
+            command.Password, command.NewPassword, command.ConfirmNewPassword, userId.ToString(), cancellationToken);
     }
 
     #endregion
