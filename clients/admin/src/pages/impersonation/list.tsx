@@ -1,9 +1,10 @@
 import { useState } from "react"
 import { Fingerprint, RefreshCw } from "lucide-react"
 import { listImpersonationGrants, type ImpersonationGrantDto, type ImpersonationGrantStatus } from "@/api/impersonation-grants"
-import { useGrants } from "@/auth/use-auth"
+import { useAuth, useGrants } from "@/auth/use-auth"
 import { EmptyState } from "@/components/empty-state"
 import { Facts, Read } from "@/components/data"
+import { ImpersonateDialog } from "@/components/impersonation/impersonate-dialog"
 import { RevokeGrantDialog } from "@/components/impersonation/revoke-grant-dialog"
 import { EntityPageHeader, FilterBar, StatStrip, Stat } from "@/components/list"
 import { Badge } from "@/components/ui/badge"
@@ -18,6 +19,8 @@ const statuses = Object.keys(IMPERSONATION_STATUS_KEYS)
 export function ImpersonationListPage() {
   const text = useLabels("impersonation")
   const can = useGrants()
+  const { user } = useAuth()
+  const [target, open] = useState<ImpersonationGrantDto>()
   const [status, setStatus] = useState<ImpersonationGrantStatus | undefined>("Active")
   const [tenant, setTenant] = useState("")
   const [actor, setActor] = useState("")
@@ -56,11 +59,13 @@ export function ImpersonationListPage() {
           <div className="inline">
             <Badge variant={row.status === "Active" ? "success" : row.status === "Revoked" ? "danger" : "muted"}>{label(row.status)}</Badge>
             <div className="grow">
-              <h2>{row.actorUserName || row.actorUserId} → {row.impersonatedUserName || row.impersonatedUserId}</h2>
+              <h2><bdi>{row.actorUserName || row.actorUserId}</bdi> → <bdi>{row.impersonatedUserName || row.impersonatedUserId}</bdi></h2>
               <small>{row.actorTenantId} → {row.impersonatedTenantId} · {text("card.window", {
                 started: formatDateTime(row.startedAtUtc), expires: formatDateTime(row.expiresAtUtc),
               })}</small>
             </div>
+            {row.status === "Active" && row.actorUserId === user?.id && can(IdentityPermissions.Users.Impersonate) &&
+              <Button variant="outline" title={text("reopenTitle")} onClick={() => open(row)}>{text("reopen")}</Button>}
             {row.status === "Active" && can(IdentityPermissions.Impersonation.Revoke) &&
               <Button variant="destructive" onClick={() => revoke(row)}>{text("revoke")}</Button>}
           </div>
@@ -76,6 +81,8 @@ export function ImpersonationListPage() {
         </article>)}
       </>}
     </Read>
+    {target && <ImpersonateDialog open onOpenChange={() => open(undefined)} tenantId={target.impersonatedTenantId}
+      prefillUser={{ id: target.impersonatedUserId, userName: target.impersonatedUserName }} />}
     <RevokeGrantDialog grant={selected} onOpenChange={() => revoke(null)} />
   </>
 }

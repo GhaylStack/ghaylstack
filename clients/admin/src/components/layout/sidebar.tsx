@@ -67,7 +67,7 @@ export function Sidebar() {
     setCollapsed(!collapsed)
   }
   const title = text(collapsed ? "shell.expandSidebar" : "shell.collapseSidebar")
-  return <aside className="sidebar" data-collapsed={collapsed}>
+  return <aside aria-label={text("shell.primaryNav")} className="sidebar" data-collapsed={collapsed}>
     <Link className="rail-brand" to="/"><BrandMark /></Link>
     <Navigation key={pathname} collapsed={collapsed} />
     <Button className="collapse" title={title} aria-label={title} variant="ghost" onClick={toggle}>

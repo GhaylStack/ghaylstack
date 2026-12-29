@@ -29,7 +29,8 @@ export function MobileNavRoot() {
   const { open, setOpen } = useMobileNav()
   return <Sheet open={open} onOpenChange={setOpen}>
     <SheetContent side="start" className="mobile-rail">
-      <DialogTitle><BrandMark /></DialogTitle>
+      <DialogTitle className="sr-only">{text("shell.primaryNav")}</DialogTitle>
+      <BrandMark />
       <DialogDescription className="sr-only">{text("shell.mobileNavDescription")}</DialogDescription>
       <Navigation collapsed={false} onNavigate={() => setOpen(false)} />
     </SheetContent>

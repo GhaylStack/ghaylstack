@@ -1,10 +1,9 @@
 import { useState } from "react"
-import { Link } from "react-router-dom"
 import { Plus, UsersRound } from "lucide-react"
 import { listRoles } from "@/api/roles"
 import { searchUsers, type SearchUsersParams } from "@/api/users"
 import { useGrants } from "@/auth/use-auth"
-import { Grid, Pager, Read } from "@/components/data"
+import { Grid, Pager, Read, RowAction } from "@/components/data"
 import { EmptyState } from "@/components/empty-state"
 import { EntityPageHeader, FilterBar } from "@/components/list"
 import { Badge } from "@/components/ui/badge"
@@ -53,8 +52,8 @@ export function UsersListPage() {
           render={item => {
             const name = [item.firstName, item.lastName].filter(Boolean).join(" ") || item.userName || text("unnamed")
             return [
-              <Link to={"/users/" + encodeURIComponent(item.id)} aria-label={text("openUser", { name })}>{name}</Link>,
-              item.userName,
+              <RowAction to={"/users/" + encodeURIComponent(item.id)} title={text("openUser", { name })}>{name}</RowAction>,
+              item.userName && <bdi dir="ltr">@{item.userName}</bdi>,
               <><bdi>{item.email || text("noEmail")}</bdi><small>{text(item.emailConfirmed ? "badge.emailConfirmed" : "badge.emailPending")}</small></>,
               <Badge variant={item.isActive ? "success" : "muted"}>{text(item.isActive ? "badge.active" : "badge.inactive")}</Badge>,
             ]

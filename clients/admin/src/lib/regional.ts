@@ -71,7 +71,7 @@ export function regionalMoney(amount: number, currency: string, locale?: string)
   try {
     return regionalNumber(amount, locale, { style: "currency", currency: code })
   } catch {
-    return code + " " + amount.toFixed(2)
+    return amount.toFixed(2) + " " + code
   }
 }
 

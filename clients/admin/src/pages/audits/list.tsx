@@ -9,6 +9,8 @@ import { Entry } from "@/components/controls"
 import { EntityPageHeader, FilterBar, Stat, StatStrip } from "@/components/list"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Select } from "@/components/ui/select"
+import { SectionRule } from "@/components/section-rule"
 import { useRead } from "@/hooks/operations"
 import { formatDateTime, formatNumber } from "@/lib/format"
 import { useOperatorTerms } from "@/lib/operator-terms"
@@ -22,6 +24,7 @@ function utc(value?: string) {
 
 export function AuditsListPage() {
   const text = useLabels("audits")
+  const common = useLabels()
   const term = useOperatorTerms()
   const can = useGrants()
   const crossTenant = can(AuditingPermissions.AuditTrails.ViewCrossTenant)
@@ -50,19 +53,16 @@ export function AuditsListPage() {
           hint={text("list.stat.errorsHint")} tone="danger" />
       </StatStrip>}
     </Read>
+    <SectionRule crumbs={[{ label: "// " + common("filterBar.filters") }]} />
     <FilterBar>
       <input type="search" value={filter.search || ""} aria-label={text("list.searchAria")} placeholder={text("list.searchPlaceholder")}
         onChange={e => change({ search: e.target.value })} />
-      <select aria-label={text("list.allEventTypes")} value={filter.eventType || ""}
-        onChange={e => change({ eventType: e.target.value as AuditEventType || undefined })}>
-        <option value="">{text("list.allEventTypes")}</option>
-        {AUDIT_EVENT_TYPES.map(key => <option key={key} value={key}>{term(key)}</option>)}
-      </select>
-      <select aria-label={text("list.allSeverities")} value={filter.severity || ""}
-        onChange={e => change({ severity: e.target.value as AuditSeverity || undefined })}>
-        <option value="">{text("list.allSeverities")}</option>
-        {AUDIT_SEVERITIES.map(key => <option key={key} value={key}>{term(key)}</option>)}
-      </select>
+      <Select<AuditEventType> value={filter.eventType || ""} placeholder={text("list.allEventTypes")}
+        onChange={value => change({ eventType: value || undefined })}
+        options={AUDIT_EVENT_TYPES.map(value => ({ value, label: term(value) }))} />
+      <Select<AuditSeverity> value={filter.severity || ""} placeholder={text("list.allSeverities")}
+        onChange={value => change({ severity: value || undefined })}
+        options={AUDIT_SEVERITIES.map(value => ({ value, label: term(value) }))} />
       <input aria-label={text("list.correlationAria")} placeholder={text("list.correlationPlaceholder")}
         value={filter.correlationId || ""} onChange={e => change({ correlationId: e.target.value })} />
       {crossTenant && <input aria-label={text("list.tenantAria")} placeholder={text("list.tenantPlaceholder")}
@@ -87,11 +87,12 @@ export function AuditsListPage() {
           empty={<EmptyState title={text("list.empty.title")} description={text(count ? "list.empty.withFilters" : "list.empty.noData")}
             action={!!count && <Button variant="outline" onClick={clear}>{text("list.empty.clearFilters")}</Button>} />}
           render={row => [
-            <Button variant="link" onClick={() => inspect(row.id)}>{term(row.eventType)}</Button>,
+            term(row.eventType),
             <Badge variant={["Critical", "Error"].includes(row.severity) ? "danger" : row.severity === "Warning" ? "warning" : "muted"}>
               {term(row.severity)}
-            </Badge>, formatDateTime(row.occurredAtUtc), row.userName || row.userId, row.tenantId, row.source,
-            <code dir="ltr">{row.correlationId || "—"}</code>,
+            </Badge>, formatDateTime(row.occurredAtUtc), row.userName || row.userId, row.tenantId,
+            <Button variant="link" onClick={() => inspect(row.id)}><bdi>{row.source || term("open")}</bdi></Button>,
+            <code dir="ltr">{row.correlationId ? text("row.corr", { id: row.correlationId }) : "—"}</code>,
           ]} />
         <Pager result={page} move={move} noun={text("list.noun")} />
       </>}

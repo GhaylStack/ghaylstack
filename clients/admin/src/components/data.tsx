@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Link, type LinkProps } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { ApiRequestError } from "@/lib/api-client"
 import type { PagedResponse } from "@/lib/api-types"
@@ -18,11 +19,24 @@ export function Read<T>({ query, loading, failure, children }: ReadProps<T>) {
   if (query.isError) {
     if (query.error instanceof ApiRequestError && query.error.status === 403) return <ForbiddenView />
     if (query.error instanceof ApiRequestError && query.error.status === 404) {
-      return <EmptyState title={text("notFound.title")} description={text("notFound.body")} />
+      const missing = query.error.problem?.detail
+      return <EmptyState title={text("notFound.title")}
+        description={missing ? <span role="alert">{missing}</span> : text("notFound.body")} />
     }
     return <Failure error={query.error} label={failure} retry={() => void query.refetch()} />
   }
   return <>{children(query.data)}</>
+}
+
+// Row actions remain addressable for copying and opening in a new tab. A
+// keyboard user can also activate the action with Space, as on other buttons.
+export function RowAction(props: LinkProps) {
+  return <Link {...props} role="button" onKeyDown={event => {
+    if (event.key === " ") {
+      event.preventDefault()
+      if (!event.repeat) event.currentTarget.click()
+    }
+  }} />
 }
 
 type GridProps<T> = {

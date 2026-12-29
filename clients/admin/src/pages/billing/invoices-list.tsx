@@ -1,12 +1,11 @@
 import { useState } from "react"
-import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { generateInvoices, listInvoices, type ListInvoicesParams } from "@/api/billing"
 import { useGrants } from "@/auth/use-auth"
 import { Amounts } from "@/components/billing/amounts"
 import { InvoiceStatus } from "@/components/billing/invoice-status"
 import { Editor, Entry, type DialogState } from "@/components/controls"
-import { Grid, Pager, Read } from "@/components/data"
+import { Grid, Pager, Read, RowAction } from "@/components/data"
 import { EmptyState } from "@/components/empty-state"
 import { FilterBar, Stat, StatStrip } from "@/components/list"
 import { Button } from "@/components/ui/button"
@@ -46,7 +45,7 @@ export function InvoicesListPage() {
   function update(values: ListInvoicesParams) { setFilters({ ...filters, pageNumber: 1, ...values }) }
   return <>
     <div className="inline">
-      <h2 className="grow">{text("invoices.list.title")}</h2>
+      <div className="grow"><h2>{text("invoices.list.title")}</h2></div>
       {manage && <Button onClick={() => setOpen(true)}>{term("generate")}</Button>}
     </div>
     <FilterBar>
@@ -80,12 +79,12 @@ export function InvoicesListPage() {
           </StatStrip>
           <Grid title={text("invoices.list.title")} items={page.items} keyOf={item => item.id}
             columns={[term("invoice"), text("invoices.filters.tenant"), text("label.period"), text("invoices.filters.status"),
-              text("label.due"), term("amount")]}
+              text("label.created"), text("label.due"), term("amount")]}
             empty={<EmptyState title={text("invoices.list.empty")} />}
             render={item => [
-              <Link to={"/billing/invoices/" + encodeURIComponent(item.id)}><bdi>{item.invoiceNumber}</bdi></Link>,
+              <RowAction to={"/billing/invoices/" + encodeURIComponent(item.id)}><bdi>{item.invoiceNumber}</bdi></RowAction>,
               <bdi>{item.tenantId}</bdi>, <bdi dir="ltr">{item.periodYear}-{String(item.periodMonth).padStart(2, "0")}</bdi>,
-              <InvoiceStatus status={item.status} />, formatDate(item.dueAtUtc),
+              <InvoiceStatus status={item.status} />, formatDate(item.createdAtUtc), formatDate(item.dueAtUtc),
               <MoneyAmount amount={item.subtotalAmount} currency={item.currency} />,
             ]} />
           <Pager result={page} move={pageNumber => update({ pageNumber })} />

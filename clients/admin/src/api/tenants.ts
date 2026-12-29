@@ -146,7 +146,11 @@ export async function getTenantTheme(tenantId: string) {
   const result = normalizeBrandAssets(await apiFetch<TenantThemeDto>(theme, { headers: { tenant: tenantId } }))
   const legacy = !result.hasStoredTheme && Object.entries(DEFAULT_LIGHT_PALETTE)
     .every(([key, expected]) => result.darkPalette?.[key as keyof PaletteDto]?.toLowerCase() === expected.toLowerCase())
-  return legacy ? { ...result, darkPalette: { ...DEFAULT_DARK_PALETTE } } : result
+  return {
+    ...result,
+    lightPalette: { ...DEFAULT_LIGHT_PALETTE, ...result.lightPalette },
+    darkPalette: { ...DEFAULT_DARK_PALETTE, ...(!legacy && result.darkPalette) },
+  }
 }
 
 export function updateTenantTheme(tenantId: string, input: TenantThemeDto) {

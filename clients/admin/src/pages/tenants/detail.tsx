@@ -49,7 +49,7 @@ function Provisioning({ id }: { id: string }) {
           const failedStep = run.steps?.find(item => item.status === "Failed")?.step
           return <>
             <div className="inline" aria-live="polite">
-              <Badge variant={failed ? "danger" : complete ? "success" : "info"}><Icon size={14} />{term(run.status)}</Badge>
+              <Badge variant={failed ? "danger" : complete ? "success" : "info"}><Icon size={14} />{term(run.status)}{complete && run.currentStep && " · " + run.currentStep}</Badge>
               {!failed && !complete && <span>{text("detail.provisioning.inFlight")} · {run.currentStep}</span>}
               {failed && <span className="danger">{text("detail.provisioning.failedAt", {
                 step: failedStep || run.currentStep || text("detail.provisioning.unknownStep"),
@@ -84,7 +84,12 @@ function Account({ tenant }: { tenant: TenantDto }) {
   const close = () => { setAction(undefined); change.reset() }
   return <>
     <PageHeader crumbs={[]} title={name || text("detail.header.fallbackTitle")} description={text("detail.validUntil", { date: formatDate(validUpto) })}
-      badge={<Badge variant={isActive ? "success" : "muted"}>{text(isActive ? "detail.badge.active" : "detail.badge.inactive")}</Badge>}
+      badge={<>
+        <Badge variant={isActive ? "success" : "muted"}>{text(isActive ? "detail.badge.active" : "detail.badge.inactive")}</Badge>
+        {tenant.plan && <Badge variant="info"><bdi>{tenant.plan}</bdi></Badge>}
+        {tenant.expiryState === "InGrace" && <Badge variant="warning">{text("detail.expiry.inGrace")}</Badge>}
+        {tenant.expiryState === "Expired" && <Badge variant="danger">{text("detail.expiry.expired")}</Badge>}
+      </>}
       actions={<>
         {can(Tenants.Update) && <Button variant={isActive ? "destructive" : "default"} onClick={() => setAction("activate")}>
           {text(isActive ? "detail.actions.deactivate" : "detail.actions.activate")}
@@ -96,9 +101,10 @@ function Account({ tenant }: { tenant: TenantDto }) {
         {can(IdentityPermissions.Users.Impersonate, IdentityPermissions.Users.View) &&
           <Button variant="outline" onClick={() => setAction("impersonate")}>{text("detail.actions.impersonate")}</Button>}
       </>} />
-    <FormSection title={text("detail.details.title")} description={text("detail.details.description")}>
+    <Provisioning id={id} />
+    <FormSection title={name || text("detail.details.title")} description={text("detail.details.description")}>
       <Facts rows={[
-        [text("detail.row.name"), name], [text("detail.row.identifier"), <code>{id}</code>],
+        [text("detail.row.identifier"), <code>{id}</code>],
         [text("detail.row.adminEmail"), <bdi>{tenant.adminEmail}</bdi>], [text("detail.row.jwtIssuer"), tenant.issuer],
         [text("detail.row.plan"), tenant.plan || text("create.preview.defaultPlan")],
         [text("detail.row.validUntil"), formatDate(validUpto)],
@@ -107,7 +113,6 @@ function Account({ tenant }: { tenant: TenantDto }) {
             text(isActive ? "detail.badge.active" : "detail.badge.inactive")],
       ]} />
     </FormSection>
-    <Provisioning id={id} />
     <ActiveGrantsCard tenantId={id} />
     <TenantBrandingCard tenantId={id} canUpdate={can(Tenants.UpdateTheme)} />
     <ConfirmDialog open={action === "activate" && can(Tenants.Update)} onOpenChange={close} destructive={isActive}

@@ -52,7 +52,9 @@ export function LoginPage() {
         setVerification(credentials)
         setPassword("")
       } else if (isTwoFactorInvalidError(failure)) {
+        setCode("")
         setError(text("twoFactor.invalidCode"))
+        document.getElementById("twoFactorCode")?.focus()
       } else {
         const problem = failure instanceof ApiRequestError && failure.problem
         setError(problem && (problem.title || problem.detail || problem.errors)
@@ -63,7 +65,7 @@ export function LoginPage() {
     }
   }
 
-  return <AuthShell variant="login">
+  return <AuthShell variant="login" showBuildLabel>
     {verification ? <TwoFactorStep email={verification.email} code={code} onCodeChange={setCode}
       submitting={submitting} onSubmit={() => void signIn(verification, code)} error={error}
       onBack={() => { setVerification(undefined); setPassword(""); setCode(""); setError(null) }} /> :
@@ -87,9 +89,11 @@ export function LoginPage() {
         <Button type="submit" size="lg" disabled={submitting}>
           {text(submitting ? "login.submitting" : "login.submit")}<ArrowRight className="mirror" size={17} />
         </Button>
-        {DemoDialog && <Button variant="outline" disabled={submitting} onClick={() => setDemo(true)}>
-          {text("login.demoButton")}
-        </Button>}
+        {DemoDialog && <div className="ghayl-auth-demo">
+          <Button variant="outline" disabled={submitting} onClick={() => setDemo(true)}>
+            {text("login.demoButton")}
+          </Button>
+        </div>}
       </form>}
     {DemoDialog && demo && <Suspense fallback={null}>
       <DemoDialog open={demo} onOpenChange={setDemo} onPick={item => {

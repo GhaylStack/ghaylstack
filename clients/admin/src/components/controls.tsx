@@ -34,14 +34,22 @@ export function Entry({ id, label, hint, error, type, leading, action, ...props 
 export type DialogState = { open: boolean, onOpenChange: (open: boolean) => void }
 type FormModal = DialogState & {
   title: string, description?: ReactNode, children: ReactNode, action: string, onSubmit: () => void,
-  pending?: boolean, disabled?: boolean, error?: unknown, danger?: boolean, size?: "sm" | "md" | "lg" | "xl",
+  pending?: boolean, disabled?: boolean, invalid?: boolean, error?: unknown, danger?: boolean, size?: "sm" | "md" | "lg" | "xl",
 }
 export function Editor({ open, onOpenChange, title, description, children, action, onSubmit,
-  pending, disabled, error, danger, size }: FormModal) {
+  pending, disabled, invalid, error, danger, size }: FormModal) {
   const text = useLabels()
   return <Dialog open={open} onOpenChange={pending ? undefined : onOpenChange}>
     <DialogContent size={size} showClose={!pending}>
-      <form onSubmit={event => { event.preventDefault(); if (!pending && !disabled) onSubmit() }}>
+      <form onSubmit={event => {
+        event.preventDefault()
+        if (pending || disabled) return
+        if (invalid) {
+          event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+          return
+        }
+        onSubmit()
+      }}>
         <DialogHeader><DialogTitle>{title}</DialogTitle>
           <DialogDescription asChild><div>{description ?? title}</div></DialogDescription>
         </DialogHeader>

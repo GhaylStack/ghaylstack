@@ -5,8 +5,8 @@ import { useGrants } from "@/auth/use-auth"
 import { FilePermissions } from "@/lib/permissions"
 import { Avatar } from "@/components/ui/avatar"
 import { ImageInput } from "@/components/file/image-input"
-import { Read, Facts } from "@/components/data"
-import { Failure } from "@/components/controls"
+import { Read } from "@/components/data"
+import { Entry, Failure } from "@/components/controls"
 import { SettingsSection } from "@/components/list"
 import { Badge } from "@/components/ui/badge"
 import { useRead, useCommand } from "@/hooks/operations"
@@ -28,12 +28,13 @@ export function ProfileSettings() {
         {image.error && <Failure label={text("profile.imageUpdateError")} error={image.error} />}
       </SettingsSection>
       <SettingsSection icon={UserRound} title={text("profile.identity.title")} description={text("profile.identity.description")}>
-        <Facts rows={[
-          [text("profile.field.username"), user.userName],
-          [text("profile.field.displayName"), [user.firstName, user.lastName].filter(Boolean).join(" ") || text("profile.fallbackName")],
-          [text("profile.field.email"), <bdi>{user.email || "—"}</bdi>],
-          [text("profile.field.phone"), <bdi dir="ltr">{user.phoneNumber || "—"}</bdi>],
-        ]} />
+        <div className="two-col">
+          <Entry readOnly label={text("profile.field.username")} dir="auto" value={user.userName ?? ""} />
+          <Entry readOnly label={text("profile.field.displayName")} dir="auto"
+            value={[user.firstName, user.lastName].filter(Boolean).join(" ") || text("profile.fallbackName")} />
+          <Entry readOnly label={text("profile.field.email")} dir="ltr" value={user.email ?? ""} />
+          <Entry readOnly label={text("profile.field.phone")} dir="ltr" value={user.phoneNumber ?? ""} />
+        </div>
       </SettingsSection>
       <SettingsSection icon={ShieldCheck} title={text("profile.status.title")} description={text("profile.status.description")}>
         <div className="inline">

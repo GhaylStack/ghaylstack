@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { getFileMetadata } from "@/api/files"
@@ -24,21 +24,25 @@ export function ImageInput({ value, onChange, ownerType, ownerId, allowedExtensi
   const { t } = useTranslation()
   const uploader = useFileUpload({ ownerType, ownerId, category: "Image", allowedExtensions, maxBytes, visibility: "Public" })
   const [saving, setSaving] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
   const url = safeBrandAsset(value)
 
   async function choose(file: File) {
     const session = currentSession()
     setSaving(true)
+    let finalized = false
     try {
-      const finalized = await uploader.upload(file)
+      const asset = await uploader.upload(file)
+      finalized = true
       session.throwIfAborted()
-      const metadata = await getFileMetadata(finalized.id)
+      const metadata = await getFileMetadata(asset.id)
       session.throwIfAborted()
       const permanent = metadata.publicUrl
       if (!permanent || /[?&](?:x-amz-|signature=|sig=)/i.test(permanent)) throw new Error()
       onChange(permanent)
     } catch (error) {
-      if (!session.aborted) toast.error(describeUploadError(error, t, t("imageInput.uploadFailed")))
+      if (!session.aborted) toast.error(finalized ? describeUploadError(error, t, t("imageInput.uploadFailed")) :
+        t("imageInput.uploadFailed"))
     } finally {
       setSaving(false)
     }
@@ -47,16 +51,18 @@ export function ImageInput({ value, onChange, ownerType, ownerId, allowedExtensi
   return <div className={cn("stack", className)}>
     <div className="inline">
       {url && <img referrerPolicy="no-referrer" className={cn("image-preview", shape)} src={url} alt="" />}
-      <label className="field grow">
-        {t(url ? "imageInput.replace" : "imageInput.choose")}
-        <input type="file" disabled={saving} accept={allowedExtensions.map(ext => "." + ext.replace(/^\./, "")).join(",")}
+      <div className="field grow">
+        <Button variant="outline" disabled={saving} onClick={() => picker.current?.click()}>
+          {t(url ? "imageInput.replace" : "imageInput.choose")}
+        </Button>
+        <input ref={picker} type="file" aria-label={t("imageInput.upload")} tabIndex={-1} className="sr-only" disabled={saving} accept={allowedExtensions.map(ext => "." + ext.replace(/^\./, "")).join(",")}
           onChange={event => {
             const file = event.target.files?.[0]
             if (file) void choose(file)
             event.target.value = ""
           }} />
         <small>{t("imageInput.formats", { size: formatBytes(maxBytes) })}</small>
-      </label>
+      </div>
       {value && <Button variant="outline" disabled={saving} onClick={() => onChange("")}>{t("imageInput.remove")}</Button>}
     </div>
     {uploader.isUploading && <>

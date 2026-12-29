@@ -31,6 +31,7 @@ export function TenantBrandingCard({ tenantId, canUpdate }: Props) {
   const allowed = can(MultitenancyPermissions.Tenants.ViewTheme)
   const query = useRead("branding", tenantId, () => getTenantTheme(tenantId), { enabled: allowed })
   if (!allowed) return null
+  if (query.error) return <Failure error={query.error} retry={() => void query.refetch()} />
   return <Read query={query} loading={text("branding.loading")}>
     {initial => <BrandEditor key={tenantId} tenantId={tenantId} initial={initial}
       canUpdate={canUpdate && can(MultitenancyPermissions.Tenants.UpdateTheme)} />}
@@ -161,8 +162,10 @@ function BrandEditor({ initial, tenantId, canUpdate }: Props & { initial: Tenant
     })}
     {fileError && <p role="alert">{fileError}</p>}
     {save.error && <Failure error={save.error} label={text("branding.toast.saveFailed")} />}
+    {reset.error && !confirm && <Failure error={reset.error} label={text("branding.toast.resetFailed")} />}
     {canUpdate && <FormActions align="between">
-      <Button variant="outline" aria-label={text("branding.resetAria")} disabled={locked} onClick={() => setConfirm(true)}>
+      <Button variant="outline" aria-label={text("branding.resetAria")} disabled={locked}
+        onClick={() => initial.isDefault && !initial.hasStoredTheme && !dirty ? reset.mutate() : setConfirm(true)}>
         <RotateCcw size={15} />{text("branding.reset")}
       </Button>
       <Button disabled={locked || !dirty || !valid} onClick={() => save.mutate()}><Save size={15} />

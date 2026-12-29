@@ -24,8 +24,9 @@ function RoleForm(props: DialogState) {
     if (role?.id) navigate("/roles/" + encodeURIComponent(role.id))
   })
   return <Editor {...props} title={text("create.title")} description={text("create.description")} action={text("create.submit")}
-    disabled={name.trim().length < 2} pending={create.isPending} error={create.error} onSubmit={() => create.mutate()}>
+    invalid={name.trim().length < 2} pending={create.isPending} error={create.error} onSubmit={() => create.mutate()}>
     <Entry label={text("create.field.name")} placeholder={text("create.field.namePlaceholder")} value={name}
+      error={name && name.trim().length < 2 ? text("create.validation.min2") : undefined}
       onChange={e => setName(e.target.value)} required minLength={2} maxLength={64} />
     <label className="field">{text("create.field.description")}
       <textarea maxLength={256} value={description} onChange={e => describe(e.target.value)}

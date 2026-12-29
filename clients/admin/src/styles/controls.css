@@ -57,6 +57,7 @@ select { appearance: auto; }
 textarea { block-size: auto; min-block-size: 90px; padding-block: .7rem; resize: vertical; }
 input:is([type="checkbox"],[type="radio"]) { accent-color: var(--strong); width: 17px; height: 17px; flex-shrink: 0; }
 input[type="file"] { padding-block: 6px; }
+input[type="file"].sr-only { inline-size: 1px; block-size: 1px; padding: 0; border: 0; }
 input[type="file"]::file-selector-button { background: var(--inset); color: var(--ink); padding: 1px 8px; margin-inline-end: 10px; border-radius: 5px; }
 input[type="color"] { inline-size: 41px; padding: 4px; }
 input:read-only:not([type="checkbox"]) { color: var(--muted); }

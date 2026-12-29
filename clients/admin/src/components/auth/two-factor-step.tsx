@@ -21,7 +21,7 @@ export function TwoFactorStep({ email, code, onCodeChange, onSubmit, onBack, sub
     <header><h1>{text("twoFactor.title")}</h1>
       <p>{text("twoFactor.subtitle")} {text("twoFactor.subtitleAs")} <bdi>{email}</bdi></p>
     </header>
-    <Entry id="twoFactorCode" label={text("twoFactor.code")} inputMode="numeric" autoComplete="one-time-code"
+    <Entry autoFocus id="twoFactorCode" label={text("twoFactor.code")} inputMode="numeric" autoComplete="one-time-code"
       maxLength={6} value={code} dir="ltr" required aria-invalid={!!error} placeholder={text("twoFactor.codePlaceholder")}
       onChange={e => onCodeChange(latinDigits(e.target.value).replace(/\D/g, "").slice(0, 6))} />
     {error && <div id="login-error" role="alert">{error}</div>}

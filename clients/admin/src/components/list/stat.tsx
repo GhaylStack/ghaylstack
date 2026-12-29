@@ -17,7 +17,7 @@ type StatStripProps = {
 
 export function Stat({ label, value, hint, tone, className }: StatProps) {
   return <div className={cn("stat", className)}>
-    <span>{label}</span><strong className={tone}>{value}</strong>{hint && <small>{hint}</small>}
+    <div className="meta">{label}</div><strong className={tone}>{value}</strong>{hint && <small>{hint}</small>}
   </div>
 }
 

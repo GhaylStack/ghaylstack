@@ -39,7 +39,7 @@ export function SessionPanel({ userId }: { userId?: string }) {
     toast.success(count === null ? text("revoked") : text(userId ? "revokedCount" : "revokedOther", { count }))
   })
 
-  return <SettingsSection title={text(userId ? "card.title" : "active.title")} icon={MonitorSmartphone}
+  return <SettingsSection title={userId ? "\\ " + text("card.title") : text("active.title")} icon={MonitorSmartphone}
     description={text(userId ? "card.description" : "active.description")}>
     <Read query={sessions} loading={text("loading")} failure={text("loadError")}>
       {items => {
@@ -48,7 +48,7 @@ export function SessionPanel({ userId }: { userId?: string }) {
         return <>
           <div className="inline">
             <Badge variant="info">{text("card.activeCount", { count: active.length })}</Badge>
-            {allowed && others.length > 0 && <Button variant="outline" onClick={() => setSelected("*")}>{allLabel}</Button>}
+            {allowed && others.length > 0 && <Button variant="outline" disabled={save.isPending} onClick={() => setSelected("*")}>{allLabel}</Button>}
           </div>
           {!items.length && <p>{text(userId ? "card.noneOnRecord" : "noneFound")}</p>}
           {!userId && !!others.length && <p>{text("otherActiveWarn", { count: others.length })}</p>}
@@ -63,11 +63,13 @@ export function SessionPanel({ userId }: { userId?: string }) {
             </div>
             <Badge variant={item.isActive ? "success" : "muted"}>{text(item.isActive ? "badgeActive" : "badgeRevoked")}</Badge>
             {item.isCurrentSession ? <Badge variant="info">{text("thisDevice")}</Badge> :
-              item.isActive && allowed && <Button variant="outline" size="sm" onClick={() => setSelected(item.id)}>{text("revoke")}</Button>}
+              item.isActive && allowed && <Button variant="outline" size="sm" disabled={save.isPending}
+                onClick={() => userId ? setSelected(item.id) : save.mutate(item.id)}>{text("revoke")}</Button>}
           </article>)}
         </>
       }}
     </Read>
+    {!selected && save.error && <Failure error={save.error} />}
     <ConfirmDialog open={!!selected} onOpenChange={() => { setSelected(null); save.reset() }} destructive
       title={selected === "*" ? allLabel : text("revoke")} description={save.error ? <Failure error={save.error} /> :
         text(userId ? "card.description" : "active.description")}

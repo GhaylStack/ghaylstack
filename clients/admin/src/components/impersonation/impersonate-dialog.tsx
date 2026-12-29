@@ -49,6 +49,7 @@ function UserSearch({ tenantId, select }: { tenantId: string, select: (user: Use
 function SessionForm({ open, onOpenChange, tenantId, tenantName, prefillUser }: Props) {
   const text = useLabels("impersonation")
   const [target, select] = useState(prefillUser)
+  const can = useGrants()
   const [reason, setReason] = useState("")
   const [minutes, setMinutes] = useState(15)
   const ready = !!target && reason.trim().length >= 4 && reason.trim().length <= 500
@@ -75,9 +76,9 @@ function SessionForm({ open, onOpenChange, tenantId, tenantName, prefillUser }: 
           <form className="stack" onSubmit={e => { e.preventDefault(); if (ready && !start.isPending) start.mutate() }}>
             <div className="inline">
               <strong>{target.userName || target.email || target.id}</strong>
-              <Button variant="ghost" size="sm" onClick={() => select(undefined)} disabled={start.isPending}>
+              {can(IdentityPermissions.Users.View) && <Button variant="ghost" size="sm" onClick={() => select(undefined)} disabled={start.isPending}>
                 {text("dialog.configure.chooseAnother")}
-              </Button>
+              </Button>}
             </div>
             <label className="field">{text("dialog.configure.reason")}
               <textarea value={reason} minLength={4} maxLength={500} required onChange={e => setReason(e.target.value)}

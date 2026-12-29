@@ -27,7 +27,7 @@ function ChangeSecret({ close }: { close: () => void }) {
   return <Editor open onOpenChange={close} title={text("security.password.dialogTitle")}
     description={text("security.password.dialogDescription")} action={text("security.password.update")}
     pending={save.isPending} error={save.error} onSubmit={() => save.mutate()}
-    disabled={!password || next.length < 8 || next !== confirm || reused}>
+    invalid={!password || next.length < 8 || next !== confirm || reused}>
     <Entry type="password" required label={text("security.password.current")} autoComplete="current-password"
       value={password} onChange={e => setPassword(e.target.value)} />
     <Entry type="password" required label={text("security.password.new")} autoComplete="new-password"

@@ -25,7 +25,7 @@ function Probe({ label, data, error }: { label: string, data?: HealthResult, err
         <div><h3>{text("noChecks")}</h3><p>{text("noChecksDetail", { status: data.status })}</p></div> :
         data.results.map(check => <div className="row" key={check.name}>
           <div className="grow">
-            <h3 className="inline">{check.name}<Indicator status={check.status} /></h3>
+            <h3 className="inline"><bdi>{check.name}</bdi><Indicator status={check.status} /></h3>
             {check.description && <p>{check.description}</p>}
             {check.details && <pre dir="ltr">{JSON.stringify(check.details, null, 2)}</pre>}
           </div>

@@ -41,11 +41,11 @@ function Registration(props: DialogState) {
 
   return <Editor {...props} title={text("create.title")} description={text("create.description")} size="lg"
     action={text("create.submit")} error={submit.error} pending={submit.isPending} onSubmit={() => submit.mutate()}
-    disabled={!form.firstName.trim() || !form.lastName.trim() || !validName || !validNumber || mismatch || form.password.length < 8}>
+    invalid={!form.firstName.trim() || !form.lastName.trim() || !validName || !validNumber || mismatch || form.password.length < 8}>
     <header><h3>{text("create.section.identity.title")}</h3><p>{text("create.section.identity.description")}</p></header>
     <div className="two-col">
-      <Entry {...field("firstName")} maxLength={64} autoComplete="given-name" />
-      <Entry {...field("lastName")} maxLength={64} autoComplete="family-name" />
+      <Entry {...field("firstName")} error={form.firstName && !form.firstName.trim() ? text("create.validation.required") : undefined} maxLength={64} autoComplete="given-name" />
+      <Entry {...field("lastName")} error={form.lastName && !form.lastName.trim() ? text("create.validation.required") : undefined} maxLength={64} autoComplete="family-name" />
       <Entry {...field("email")} type="email" autoComplete="email" />
       <Entry {...field("userName")} maxLength={32} autoComplete="off" hint={text("create.field.usernameHint")}
         error={form.userName && !validName ? text("create.validation.username") : undefined} />

@@ -20,8 +20,10 @@ export function AuthShell({ children, footer, variant = "recovery", tagline, sho
         {children}
         {footer && <footer>{footer}</footer>}
       </section>
-      {showSecurity && <small className="secure"><LockKeyhole size={13} />{text("encrypted")}</small>}
-      {showBuildLabel && <small>{common("authShell.buildStatus")}</small>}
+      <div className="auth-status">
+        {showSecurity && <small className="secure"><LockKeyhole size={13} />{text("encrypted")}</small>}
+        {showBuildLabel && <small className="ghayl-auth-build-label">{common("authShell.buildStatus")}</small>}
+      </div>
     </div>
   </main>
 }

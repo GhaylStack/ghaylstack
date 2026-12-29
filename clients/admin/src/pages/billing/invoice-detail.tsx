@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { getInvoice, downloadInvoicePdf, issueInvoice, markInvoicePaid, voidInvoice, type InvoiceDto } from "@/api/billing"
 import { useGrants } from "@/auth/use-auth"
 import { InvoiceStatus } from "@/components/billing/invoice-status"
-import { Editor, Entry, Failure } from "@/components/controls"
+import { Entry, Failure } from "@/components/controls"
 import { Facts, Grid, Read } from "@/components/data"
 import { EmptyState } from "@/components/empty-state"
 import { FormSection } from "@/components/list"
@@ -18,53 +18,65 @@ import { BillingPermissions } from "@/lib/permissions"
 import { useLabels } from "@/lib/text"
 
 type Action = "issue" | "markPaid" | "void"
+function InvoiceDownload({ invoice }: { invoice: InvoiceDto }) {
+  const text = useLabels("billing")
+  const pdf = useCommand(() => downloadInvoicePdf(invoice.id, invoice.invoiceNumber))
+  return <>
+    <Button variant="outline" title={text("invoiceDetail.downloadTitle")} disabled={pdf.isPending} onClick={() => pdf.mutate()}>
+      <Download size={16} />{text(pdf.isPending ? "invoiceDetail.preparing" : "invoiceDetail.download")}
+    </Button>
+    {pdf.error && <Failure error={pdf.error} label={text("invoiceDetail.toast.downloadFailedDesc")} />}
+  </>
+}
+
 function InvoiceActions({ invoice }: { invoice: InvoiceDto }) {
   const text = useLabels("billing")
-  const [action, setAction] = useState<Action>()
+  const common = useLabels()
   const [date, setDate] = useState("")
   const [reason, setReason] = useState("")
-  const id = invoice.id
-  const enabled: Record<Action, boolean> = {
-    issue: invoice.status === "Draft", markPaid: invoice.status === "Issued",
-    void: invoice.status === "Draft" || invoice.status === "Issued",
-  }
-  const pdf = useCommand(() => downloadInvoicePdf(id, invoice.invoiceNumber))
-  const submit = useCommand((next: Action) => {
-    switch (next) {
-      case "issue": return issueInvoice(id, date ? new Date(date + "T00:00:00Z").toISOString() : null)
-      case "markPaid": return markInvoicePaid(id)
-      case "void": return voidInvoice(id, reason.trim() || null)
+  const submit = useCommand(async (action: Action) => {
+    switch (action) {
+      case "issue":
+        await issueInvoice(invoice.id, date ? new Date(date + "T00:00:00Z").toISOString() : null)
+        return "issued"
+      case "markPaid":
+        await markInvoicePaid(invoice.id)
+        return "markedPaid"
+      case "void":
+        await voidInvoice(invoice.id, reason.trim() || null)
+        return "voided"
     }
-  }, ["invoice", "invoices", "topups"], () => {
-    toast.success(text("invoiceDetail.toast." + (action === "issue" ? "issued" : action === "markPaid" ? "markedPaid" : "voided")))
-    close()
-  })
-  function close() {
-    setAction(undefined)
-    setDate("")
-    setReason("")
-    submit.reset()
-  }
+  }, ["invoice", "invoices", "topups"], result => toast.success(text("invoiceDetail.toast." + result)))
+
+  if (invoice.status !== "Draft" && invoice.status !== "Issued") return null
+  const choices: Action[] = [invoice.status === "Draft" ? "issue" : "markPaid", "void"]
+  const locked = submit.isPending || submit.isSuccess
   return <>
-    <div className="inline">
-      <Button variant="outline" title={text("invoiceDetail.downloadTitle")} disabled={pdf.isPending} onClick={() => pdf.mutate()}>
-        <Download size={16} />{text(pdf.isPending ? "invoiceDetail.preparing" : "invoiceDetail.download")}
-      </Button>
-      {(["issue", "markPaid", "void"] as const).filter(next => enabled[next]).map(next =>
-        <Button key={next} variant={next === "void" ? "destructive" : "default"} onClick={() => setAction(next)}>
-          {text("invoiceDetail." + next + ".submit")}
-        </Button>)}
+    <div className="two-col">
+      {choices.map(action => {
+        const danger = action === "void"
+        const prefix = "invoiceDetail." + action + "."
+        const notice = "notice-" + action
+        return <FormSection key={action} tone={danger ? "danger" : "default"} title={text(prefix + "title")}>
+          <div id={notice}>
+            <strong>{invoice.invoiceNumber} · <MoneyAmount amount={invoice.subtotalAmount} currency={invoice.currency} /></strong>
+            <p className={danger ? "danger" : undefined}>{text(prefix + "description")}</p>
+          </div>
+          {action === "issue" && <Entry label={text("invoiceDetail.issue.dueDate")} hint={text("invoiceDetail.issue.dueHint")}
+            type="date" value={date} onChange={e => setDate(e.target.value)} disabled={locked} />}
+          {danger && <Entry label={text("invoiceDetail.void.reason")} hint={text("invoiceDetail.void.reasonHint")}
+            placeholder={text("invoiceDetail.void.reasonPlaceholder")} value={reason} onChange={e => setReason(e.target.value)}
+            disabled={locked} />}
+          <div className="grow" />
+          <Button variant={danger ? "destructive" : "default"} aria-describedby={notice} disabled={locked}
+            onClick={() => submit.mutate(action)}>
+            {submit.isPending && submit.variables === action ? text(prefix + "submitting") :
+              common("confirm.confirm") + " · " + text(prefix + "submit")}
+          </Button>
+        </FormSection>
+      })}
     </div>
-    {pdf.error && <Failure error={pdf.error} label={text("invoiceDetail.toast.downloadFailedDesc")} />}
-    {action && enabled[action] && <Editor open onOpenChange={close} title={text("invoiceDetail." + action + ".title")}
-      description={text("invoiceDetail." + action + ".description")} action={text("invoiceDetail." + action + ".submit")}
-      danger={action === "void"} error={submit.error} pending={submit.isPending} onSubmit={() => submit.mutate(action)}>
-      <div className="inline"><bdi>{invoice.invoiceNumber}</bdi> · <MoneyAmount amount={invoice.subtotalAmount} currency={invoice.currency} /></div>
-      {action === "issue" && <Entry label={text("invoiceDetail.issue.dueDate")} hint={text("invoiceDetail.issue.dueHint")}
-        type="date" value={date} onChange={e => setDate(e.target.value)} />}
-      {action === "void" && <Entry label={text("invoiceDetail.void.reason")} hint={text("invoiceDetail.void.reasonHint")}
-        placeholder={text("invoiceDetail.void.reasonPlaceholder")} value={reason} onChange={e => setReason(e.target.value)} />}
-    </Editor>}
+    {submit.error && <Failure error={submit.error} />}
   </>
 }
 
@@ -80,7 +92,7 @@ export function InvoiceDetailPage() {
       {invoice => <>
         <div className="inline">
           <div className="grow inline"><h2><bdi>{invoice.invoiceNumber}</bdi></h2><InvoiceStatus status={invoice.status} /></div>
-          {can(BillingPermissions.Manage) && <InvoiceActions key={invoice.id} invoice={invoice} />}
+          {can(BillingPermissions.Manage) && <InvoiceDownload invoice={invoice} />}
         </div>
         <section className="card stack">
           <Facts rows={[
@@ -107,6 +119,7 @@ export function InvoiceDetailPage() {
             ]} />
         </FormSection>
         {invoice.notes && <FormSection title={text("invoiceDetail.notes")}><p>{invoice.notes}</p></FormSection>}
+        {can(BillingPermissions.Manage) && <InvoiceActions key={invoice.id + invoice.status} invoice={invoice} />}
       </>}
     </Read>
   </>

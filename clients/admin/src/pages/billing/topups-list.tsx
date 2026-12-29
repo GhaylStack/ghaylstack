@@ -77,7 +77,7 @@ export function TopupsListPage() {
           columns={[text("topups.filters.tenant"), term("amount"), text("topups.filters.status"), term("note"), text("label.created"), term("actions")]}
           empty={<EmptyState title={text("topups.list.empty")} />}
           render={row => [
-            <><bdi>{row.tenantId}</bdi><small>{row.requestedBy}</small></>,
+            <><span>{text("label.tenant")} <bdi>{row.tenantId}</bdi></span><small>{row.requestedBy}</small></>,
             <MoneyAmount amount={row.amount} currency={row.currency} />,
             <Badge variant={row.status === "Pending" ? "warning" : row.status === "Completed" ? "success" :
               row.status === "Rejected" ? "danger" : "muted"}>

@@ -16,6 +16,6 @@ export function BrandMarkXL({ className }: { className?: string }) {
   const text = useLabels("auth")
   return <div className={cn("brand-xl", className)}>
     <BrandMark />
-    <span className="brand-caption">{text("tagline.platformAdmin")}</span>
+    <span className="brand-caption ghayl-auth-brand-caption">{text("tagline.platformAdmin")}</span>
   </div>
 }

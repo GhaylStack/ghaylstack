@@ -26,6 +26,7 @@ const terms = {
   actions: ["Actions", "الإجراءات"],
   delivery: ["Delivery", "الإرسال"],
   failure: ["Error", "الخطأ"],
+  missingResponse: ["The server returned no data.", "لم يُعِد الخادم أي بيانات."],
   attempted: ["Last attempt", "آخر محاولة"],
   attemptedCount: ["Attempts", "المحاولات"],
   EntityChange: ["Entity change", "تغيير كيان"],

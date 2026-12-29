@@ -1,8 +1,56 @@
-@import url("/fonts/fonts.css");
 @import "tailwindcss" source(none);
 @import "./controls.css";
 @import "./navigation.css";
 @import "./account.css";
+
+@font-face {
+  font-family: Tajawal;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/tajawal-arabic-400.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+@font-face {
+  font-family: Tajawal;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/tajawal-latin-400.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+FEFF;
+}
+@font-face {
+  font-family: Tajawal;
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/tajawal-arabic-500.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+@font-face {
+  font-family: Tajawal;
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/tajawal-latin-500.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+FEFF;
+}
+@font-face {
+  font-family: Tajawal;
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/tajawal-arabic-700.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+@font-face {
+  font-family: Tajawal;
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/tajawal-latin-700.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+FEFF;
+}
 
 :root {
   --canvas: oklch(.985 0 0);
@@ -129,7 +177,7 @@ strong,b { font-weight: 650; }
 .stat-strip[data-cols="3"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .stat-strip[data-cols="2"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .stat { background: var(--surface); padding: 1.2rem 1.4rem; display: grid; gap: .4rem; min-inline-size: 0; align-content: start; overflow-wrap: anywhere; }
-.stat > span { color: var(--muted); font-weight: 600; }
+.stat .meta { color: var(--muted); font-weight: 600; }
 .stat > strong { font: 600 clamp(1.3rem,2.2vw,1.8rem)/1.35 var(--display); font-variant-numeric: tabular-nums; }
 .stat .money { font-size: .84em; }
 .currency-breakdown { display: grid; gap: .2rem; max-inline-size: 100%; overflow-x: auto; }

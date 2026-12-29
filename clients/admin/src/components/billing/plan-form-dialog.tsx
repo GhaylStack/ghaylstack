@@ -4,6 +4,7 @@ import { createPlan, updatePlan, type BillingPlanDto } from "@/api/billing"
 import { useGrants } from "@/auth/use-auth"
 import { Editor, Entry, type DialogState } from "@/components/controls"
 import { Field } from "@/components/list"
+import { Select } from "@/components/ui/select"
 import { useCommand } from "@/hooks/operations"
 import { BillingPermissions } from "@/lib/permissions"
 import { currencyStep, defaultCurrency } from "@/lib/regional"
@@ -28,10 +29,12 @@ function PlanForm({ plan, ...props }: Props) {
   const [rates, setRates] = useState<Record<string, string>>(() => Object.fromEntries(
     Object.entries(plan?.overageRates ?? {}).map(([name, amount]) => [name, String(amount ?? "")]),
   ))
+  const priceError = (value?: string) =>
+    value && (!Number.isFinite(Number(value)) || Number(value) < 0) ? text("planForm.validation.nonNegative") : undefined
   const validKey = /^[a-z0-9]+(-[a-z0-9]+)*$/.test(key)
   const yearly = interval === "Yearly"
   const valid = (plan || validKey) && !!name.trim() && /^[A-Z]{3}$/.test(currency) && !!monthly &&
-    [monthly, yearly ? annual : "", ...Object.values(rates)].every(value => !value || (Number.isFinite(Number(value)) && Number(value) >= 0))
+    [monthly, yearly ? annual : "", ...Object.values(rates)].every(value => !priceError(value))
 
   const save = useCommand(() => {
     const entries = Object.entries(rates).filter(([, value]) => value !== "")
@@ -57,20 +60,21 @@ function PlanForm({ plan, ...props }: Props) {
       <Entry id="plan-currency" label={text("planForm.field.currency")} hint={text("planForm.field.currencyHint")} dir="ltr"
         value={currency} onChange={e => setCurrency(e.target.value.toUpperCase())} maxLength={3} required disabled={!!plan} />
       <Field id="plan-interval" label={text("planForm.field.interval")}>
-        <select id="plan-interval" value={interval} onChange={e => setIntervalValue(e.target.value)}>
-          <option value="Monthly">{text("planForm.interval.monthly")}</option>
-          <option value="Yearly">{text("planForm.interval.yearly")}</option>
-        </select>
+        <Select<string> id="plan-interval" value={interval} onChange={setIntervalValue}
+          label={text("planForm.field.interval")} options={[
+            { value: "Monthly", label: text("planForm.interval.monthly") },
+            { value: "Yearly", label: text("planForm.interval.yearly") },
+          ]} />
       </Field>
       <Entry id="plan-price" label={text("planForm.field.monthlyBasePrice")} hint={text("planForm.field.monthlyBasePriceHint")}
-        value={monthly} type="number" min={0} step={currencyStep(currency)} required onChange={e => setMonthly(e.target.value)} />
+        value={monthly} error={priceError(monthly)} type="number" min={0} step={currencyStep(currency)} required onChange={e => setMonthly(e.target.value)} />
       {yearly && <Entry id="plan-annual" label={text("planForm.field.annualPrice")} hint={text("planForm.field.annualPriceHint")}
-        value={annual} type="number" min={0} step={currencyStep(currency)} onChange={e => setAnnual(e.target.value)} />}
+        value={annual} error={priceError(annual)} type="number" min={0} step={currencyStep(currency)} onChange={e => setAnnual(e.target.value)} />}
     </div>
     <header><h3>{text("planForm.section.overage.title")}</h3><p>{text("planForm.section.overage.description")}</p></header>
     <div className="two-col">
       {Object.entries(resources).map(([name, label]) => <Entry key={name} label={text("planForm.overage." + label)}
-        type="number" min={0} step="any" value={rates[name] ?? ""} onChange={e => setRates({ ...rates, [name]: e.target.value })} />)}
+        type="number" min={0} step="any" error={priceError(rates[name])} value={rates[name] ?? ""} onChange={e => setRates({ ...rates, [name]: e.target.value })} />)}
     </div>
   </Editor>
 }

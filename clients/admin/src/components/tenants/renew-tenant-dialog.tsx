@@ -22,7 +22,7 @@ function Renewal({ tenantId, currentPlanKey, validUpto, ...props }: Props) {
   const [plan, select] = useState("")
   const plans = useRead("plans", { includeInactive: false }, () => getPlans(false), { enabled: can(BillingPermissions.View) })
   const changing = !!plan && plan !== currentPlanKey
-  const renew = useCommand(() => renewTenant(tenantId, changing ? plan : null),
+  const renew = useCommand(() => renewTenant(tenantId, plan || currentPlanKey || null),
     ["tenants", "tenant", "invoices", "subscription"], result => {
       toast.success(text(result.planChanged ? "renew.toast.planChanged" : "renew.toast.renewed", { plan: result.planKey }),
         { description: text("renew.toast.description", { date: formatDate(result.validUpto) }) })

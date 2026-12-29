@@ -94,7 +94,10 @@ function Grants({ role, locked }: { role: RoleDto, locked: boolean }) {
           return <label key={entry.name} className="inline">
             <input type="checkbox" checked={selected.has(entry.name)} disabled={!editable || save.isPending}
               onChange={event => choose([entry.name], event.target.checked)} />
-            {label}
+            <span className="grow">
+              <span>{label}</span>
+              <br /><code dir="ltr" className="muted">{entry.name}</code>
+            </span>
             {entry.basic && <Badge>{text("detail.perm.basicBadge")}</Badge>}
             {entry.root && <Badge variant="warning">{text("detail.perm.rootBadge")}</Badge>}
           </label>
@@ -130,9 +133,15 @@ export function RoleDetailPage() {
   const { id = "" } = useParams()
   const text = useLabels("roles")
   const can = useGrants()
-  const profile = useRead("role", id, () => getRole(id))
   const view = can(IdentityPermissions.Roles.View)
-  const grants = useRead("role-permissions", id, () => getRoleWithPermissions(id), { enabled: view && !!profile.data })
+  const profile = useRead("role-permissions", id, async () => {
+    const role = await getRoleWithPermissions(id)
+    // The permissions endpoint normally includes the profile. Load the
+    // separate record only for deployments returning a grants-only envelope.
+    if (role?.name && role.id) return role
+    const identity = await getRole(id)
+    return { ...identity, permissions: role?.permissions ?? identity.permissions }
+  }, { enabled: view })
   return <>
     <Link to="/roles">{text("detail.registry")}</Link>
     <Read query={profile} loading={text("detail.loading")} failure={text("detail.loadError")}>
@@ -143,8 +152,8 @@ export function RoleDetailPage() {
             badge={locked && <Badge variant="info">{text("system")}</Badge>} />
           {locked && <div className="card"><h2>{text("detail.builtin.title")}</h2><p>{role.name}{text("detail.builtin.body")}</p></div>}
           <RoleProfile key={role.id + role.name + role.description} role={role} locked={locked} />
-          {view && <Read query={grants}>{item => <Grants key={id} role={{ ...role, ...item }} locked={locked} />}</Read>}
-          {!locked && can(IdentityPermissions.Roles.Delete) && <RemoveRole key={id} role={role} />}
+          {view && <Grants key={"grants-" + id} role={role} locked={locked} />}
+          {!locked && can(IdentityPermissions.Roles.Delete) && <RemoveRole key={"remove-" + id} role={role} />}
         </>
       }}
     </Read>

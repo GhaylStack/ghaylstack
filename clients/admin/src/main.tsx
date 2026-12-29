@@ -4,6 +4,15 @@ import { initI18n } from "@/i18n"
 import common from "./locales/en-US/common.json"
 import "@/styles/globals.css"
 
+// Link the public font sheet directly so that face URLs resolve relative to
+// /fonts/ both in the development server and in the compiled application.
+if (!document.querySelector('link[rel="stylesheet"][href="/fonts/fonts.css"]')) {
+  const fonts = document.createElement("link")
+  fonts.rel = "stylesheet"
+  fonts.href = "/fonts/fonts.css"
+  document.head.append(fonts)
+}
+
 const target = document.getElementById("root")
 if (!target) throw new Error("Application mount unavailable")
 const root = createRoot(target)

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { listImpersonationGrants, type ImpersonationGrantDto } from "@/api/impersonation-grants"
-import { useGrants } from "@/auth/use-auth"
+import { useAuth, useGrants } from "@/auth/use-auth"
 import { Read } from "@/components/data"
 import { FormSection } from "@/components/list"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,7 @@ import { RevokeGrantDialog } from "./revoke-grant-dialog"
 export function ActiveGrantsCard({ tenantId }: { tenantId: string }) {
   const text = useLabels("impersonation")
   const can = useGrants()
+  const { user } = useAuth()
   const allowed = can(IdentityPermissions.Impersonation.View)
   const [selected, revoke] = useState<ImpersonationGrantDto | null>(null)
   const [target, renew] = useState<ImpersonationGrantDto>()
@@ -29,7 +30,7 @@ export function ActiveGrantsCard({ tenantId }: { tenantId: string }) {
           <p>{row.reason}</p>
           <small>{text("card.window", { started: formatDateTime(row.startedAtUtc), expires: formatDateTime(row.expiresAtUtc) })}</small>
         </div>
-        {can(IdentityPermissions.Users.Impersonate) && <Button variant="outline" onClick={() => renew(row)}
+        {row.status === "Active" && row.actorUserId === user?.id && can(IdentityPermissions.Users.Impersonate) && <Button variant="outline" onClick={() => renew(row)}
           title={text("card.reopenTooltip")}>{text("reopen")}</Button>}
         {can(IdentityPermissions.Impersonation.Revoke) && row.status === "Active" &&
           <Button variant="destructive" onClick={() => revoke(row)}>{text("revoke")}</Button>}

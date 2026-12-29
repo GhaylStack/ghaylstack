@@ -357,7 +357,9 @@ try {
         await client.getByRole("button", { name: "Generate strong password" }).click()
         assert((await client.locator("#ct-password").inputValue()).length >= 12)
         assert.equal(await client.locator("#ct-password").getAttribute("type"), "text")
-        await client.locator("#ct-plan").selectOption("starter")
+        await client.locator("#ct-plan").click()
+        await client.getByRole("menuitem", { name: "Annual", exact: true }).click()
+        assert.equal(await client.locator("#ct-plan").innerText(), "Annual")
         await client.locator("#ct-password").fill("")
         await shot(client, "registration")
         await client.keyboard.press("Escape")
@@ -403,7 +405,9 @@ try {
         assert(await client.locator("#plan-currency").isDisabled())
         assert(await client.locator("#plan-key").isDisabled())
         assert.equal(await client.locator("#plan-price").getAttribute("step"), "0.001")
-        await client.locator("#plan-interval").selectOption("Monthly")
+        await client.getByRole("button", { name: "Billing interval", exact: true }).click()
+        await client.getByRole("menuitem", { name: "Monthly", exact: true }).click()
+        assert.equal(await client.locator("#plan-interval").innerText(), "Monthly")
         assert.equal(await client.locator("#plan-annual").count(), 0)
       }
       if (path === "/settings/profile") {
