@@ -52,6 +52,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
+      license: { fileName: "licenses/bundled-dependencies.txt" },
       // Left to its defaults, Rolldown splits the code the entry loads up front into ~70 tiny
       // chunks. Each compresses on its own, which costs ~20 KiB gzip on first load over a few
       // larger files. These groups put everything the entry statically imports (the `$initial`

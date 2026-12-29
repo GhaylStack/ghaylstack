@@ -59,3 +59,7 @@ The 10.2.0 binary version in the historical paragraph above describes an earlier
 | [Finbuckle.MultiTenant.AspNetCore](https://www.nuget.org/packages/Finbuckle.MultiTenant.AspNetCore/10.2.1) | 10.2.1 | Apache-2.0 |
 
 The three 10.2.1 archives identify [the same upstream revision](https://github.com/Finbuckle/Finbuckle.MultiTenant/commit/fcb24bb18470898e9ec9f808643b9689cb6cc211). This clarification preserves the original notices and does not change any license or dependency.
+
+## Browser distributions
+
+Both portals ship the unmodified Lucide and Feather notices at /licenses/lucide-react/LICENSE. Production builds also generate /licenses/bundled-dependencies.txt from the modules included by Vite. Include these files and the public font directories when copying, serving or packaging a portal. Check that the response is the notice itself and that the reverse proxy does not substitute the application HTML. Review the generated list against the lockfile and shipped assets after dependency changes. The generated bundle index does not cover unrelated assets or dynamically loaded third-party services.
