@@ -1,3 +1,4 @@
+using System.Text;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Modules.Catalog.Domain.Events;
 
@@ -5,236 +6,218 @@ namespace GhaylStack.Modules.Catalog.Domain;
 
 public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
 {
-    public string Sku { get; private set; } = default!;
-    public string Name { get; private set; } = default!;
-    public string Slug { get; private set; } = default!;
+    private readonly List<ProductImage> _images = [];
+    private readonly IReadOnlyList<ProductImage> _imageView;
+
+    private Product()
+    {
+        _imageView = _images.AsReadOnly();
+    }
+
+    public string Sku { get; private set; } = null!;
+    public string Name { get; private set; } = null!;
+    public string Slug { get; private set; } = null!;
     public string? Description { get; private set; }
     public Guid BrandId { get; private set; }
     public Guid CategoryId { get; private set; }
-    public Money Price { get; private set; } = default!;
+    public Money Price { get; private set; } = null!;
     public int Stock { get; private set; }
     public bool IsActive { get; private set; }
+    public IReadOnlyList<ProductImage> Images => _imageView;
+    public string? ThumbnailUrl => _images.Find(image => image.IsThumbnail)?.Url;
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
-
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedOnUtc { get; private set; }
     public string? DeletedBy { get; private set; }
 
-    // EF populates this via the navigation property; aggregate methods mutate through the
-    // private list so invariants (single thumbnail, contiguous SortOrder) hold.
-    private readonly List<ProductImage> _images = [];
-    public IReadOnlyList<ProductImage> Images => _images;
-
-    /// <summary>The thumbnail (cover) image URL, or null when the product has no images.</summary>
-    public string? ThumbnailUrl => _images.FirstOrDefault(i => i.IsThumbnail)?.Url;
-
-    public void Restore()
-    {
-        if (!IsDeleted) return;
-        IsDeleted = false;
-        DeletedOnUtc = null;
-        DeletedBy = null;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    private Product() { }
-
     public static Product Create(
-        string sku,
-        string name,
-        string? description,
-        Guid brandId,
-        Guid categoryId,
-        Money price,
-        int stock)
+        string sku, string name, string? description, Guid brandId, Guid categoryId, Money price, int stock)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sku);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(price);
-        if (price.Amount < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(price), "Price cannot be negative.");
-        }
-        if (stock < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(stock), "Stock cannot be negative.");
-        }
-        if (brandId == Guid.Empty)
-        {
-            throw new ArgumentException("BrandId is required.", nameof(brandId));
-        }
-        if (categoryId == Guid.Empty)
-        {
-            throw new ArgumentException("CategoryId is required.", nameof(categoryId));
-        }
+        ValidateAmount(price.Amount, nameof(price));
+        ArgumentOutOfRangeException.ThrowIfNegative(stock);
 
         var product = new Product
         {
             Id = Guid.CreateVersion7(),
             Sku = sku.Trim().ToUpperInvariant(),
-            Name = name.Trim(),
-            Slug = Slugify(name),
-            Description = description?.Trim(),
-            BrandId = brandId,
-            CategoryId = categoryId,
             Price = price,
-            Stock = stock,
-            IsActive = true,
-            CreatedAtUtc = DateTime.UtcNow
+            Stock = stock
         };
-
-        product.AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ProductCreatedDomainEvent(product.Id, product.Sku, product.Name, id, ts)));
-
+        product.SetDetails(name, description, brandId, categoryId, isActive: true);
+        var created = DomainEvent.Create((id, at) =>
+            new ProductCreatedDomainEvent(product.Id, product.Sku, product.Name, id, at));
+        product.CreatedAtUtc = created.OccurredOnUtc.UtcDateTime;
+        product.AddDomainEvent(created);
         return product;
     }
 
-    public void Update(
-        string name,
-        string? description,
-        Guid brandId,
-        Guid categoryId,
-        bool isActive)
+    public void Update(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (brandId == Guid.Empty)
-        {
-            throw new ArgumentException("BrandId is required.", nameof(brandId));
-        }
-        if (categoryId == Guid.Empty)
-        {
-            throw new ArgumentException("CategoryId is required.", nameof(categoryId));
-        }
-
-        Name = name.Trim();
-        Slug = Slugify(name);
-        Description = description?.Trim();
-        BrandId = brandId;
-        CategoryId = categoryId;
-        IsActive = isActive;
+        SetDetails(name, description, brandId, categoryId, isActive);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
     public void ChangePrice(Money newPrice)
     {
         ArgumentNullException.ThrowIfNull(newPrice);
-        if (newPrice.Amount < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(newPrice), "Price cannot be negative.");
-        }
-        if (newPrice == Price)
+        ValidateAmount(newPrice.Amount, nameof(newPrice));
+        if (Price == newPrice)
         {
             return;
         }
 
-        decimal oldAmount = Price.Amount;
+        var changed = DomainEvent.Create((id, at) =>
+            new ProductPriceChangedDomainEvent(Id, Price.Amount, newPrice.Amount, newPrice.Currency, id, at));
         Price = newPrice;
-        UpdatedAtUtc = DateTime.UtcNow;
-
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ProductPriceChangedDomainEvent(Id, oldAmount, newPrice.Amount, newPrice.Currency, id, ts)));
+        UpdatedAtUtc = changed.OccurredOnUtc.UtcDateTime;
+        AddDomainEvent(changed);
     }
 
     public void AdjustStock(int delta)
     {
-        int newStock = Stock + delta;
-        if (newStock < 0)
+        long balance = (long)Stock + delta;
+        if (balance is < 0 or > int.MaxValue)
         {
-            throw new InvalidOperationException(
-                $"Stock adjustment of {delta} would result in negative stock (current: {Stock}).");
+            throw new InvalidOperationException("The adjustment would put stock outside its supported range.");
         }
 
-        int oldStock = Stock;
-        Stock = newStock;
-        UpdatedAtUtc = DateTime.UtcNow;
-
-        AddDomainEvent(DomainEvent.Create((id, ts) =>
-            new ProductStockAdjustedDomainEvent(Id, oldStock, newStock, delta, id, ts)));
+        var adjusted = DomainEvent.Create((id, at) =>
+            new ProductStockAdjustedDomainEvent(Id, Stock, (int)balance, delta, id, at));
+        Stock = (int)balance;
+        UpdatedAtUtc = adjusted.OccurredOnUtc.UtcDateTime;
+        AddDomainEvent(adjusted);
     }
 
-    // ─── Image management ─────────────────────────────────────────────────
-
-    /// <summary>
-    /// Attach a new image. The first image attached is automatically the thumbnail; subsequent
-    /// images come in non-thumbnail and the caller can promote one via <see cref="SetThumbnail"/>.
-    /// </summary>
     public ProductImage AddImage(Guid? fileAssetId, string url)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
-        bool isFirst = _images.Count == 0;
-        int order = isFirst ? 0 : _images.Max(i => i.SortOrder) + 1;
-        var image = ProductImage.Create(Id, fileAssetId, url, isThumbnail: isFirst, sortOrder: order);
+        var first = _images.Count == 0;
+        var rank = first ? 0 : checked(_images.Max(image => image.SortOrder) + 1);
+        var image = ProductImage.Create(Id, fileAssetId, url.Trim(), first, rank);
         _images.Add(image);
         UpdatedAtUtc = DateTime.UtcNow;
         return image;
     }
 
-    /// <summary>
-    /// Remove an image. If the removed image was the thumbnail and other images remain, the
-    /// lowest-sorted remaining image is promoted to thumbnail so the product always has a cover.
-    /// </summary>
     public void RemoveImage(Guid imageId)
     {
-        var image = _images.FirstOrDefault(i => i.Id == imageId)
-            ?? throw new InvalidOperationException($"Image {imageId} not found on product {Id}.");
-        bool wasThumbnail = image.IsThumbnail;
+        var image = FindImage(imageId);
         _images.Remove(image);
-
-        if (wasThumbnail && _images.Count > 0)
+        if (image.IsThumbnail && _images.MinBy(item => item.SortOrder) is { } next)
         {
-            var promoted = _images.OrderBy(i => i.SortOrder).First();
-            promoted.MarkThumbnail(true);
+            next.MarkThumbnail(true);
         }
+
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    /// <summary>Mark <paramref name="imageId"/> as the thumbnail; clears the flag on every other image.</summary>
     public void SetThumbnail(Guid imageId)
     {
-        var image = _images.FirstOrDefault(i => i.Id == imageId)
-            ?? throw new InvalidOperationException($"Image {imageId} not found on product {Id}.");
-        if (image.IsThumbnail) return;
-
-        foreach (var i in _images)
+        var selected = FindImage(imageId);
+        if (selected.IsThumbnail)
         {
-            i.MarkThumbnail(i.Id == imageId);
+            return;
         }
+
+        foreach (var image in _images)
+        {
+            image.MarkThumbnail(image.Id == selected.Id);
+        }
+
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    /// <summary>Reorder images by the supplied id sequence. Ids not in <paramref name="orderedImageIds"/> are appended in their existing order after the rest.</summary>
     public void ReorderImages(IReadOnlyList<Guid> orderedImageIds)
     {
         ArgumentNullException.ThrowIfNull(orderedImageIds);
-        int order = 0;
-        var seen = new HashSet<Guid>();
-        foreach (var id in orderedImageIds)
+        // Every known occurrence consumes a rank, including repetitions. Keep the
+        // last assigned rank without reordering the tracked navigation itself.
+        var ranks = _images.ToDictionary(image => image.Id, _ => -1);
+        var next = 0;
+        foreach (var id in orderedImageIds.Where(ranks.ContainsKey))
         {
-            var image = _images.FirstOrDefault(i => i.Id == id);
-            if (image is null) continue;
-            image.SetSortOrder(order++);
-            seen.Add(id);
+            ranks[id] = next++;
         }
-        foreach (var trailing in _images.Where(i => !seen.Contains(i.Id)).OrderBy(i => i.SortOrder).ToList())
+
+        foreach (var image in _images.OrderBy(item => item.SortOrder))
         {
-            trailing.SetSortOrder(order++);
+            int rank = ranks[image.Id];
+            image.SetSortOrder(rank < 0 ? next++ : rank);
         }
+
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    private static string Slugify(string value)
+    public void Restore()
     {
-        var trimmed = value.Trim();
-#pragma warning disable CA1308 // slug is canonical lowercase, not security-sensitive
-        var lower = trimmed.ToLowerInvariant();
-#pragma warning restore CA1308
-        var chars = lower.Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray();
-        var collapsed = new string(chars).Trim('-');
-        while (collapsed.Contains("--", StringComparison.Ordinal))
+        if (!IsDeleted)
         {
-            collapsed = collapsed.Replace("--", "-", StringComparison.Ordinal);
+            return;
         }
-        return collapsed;
+
+        IsDeleted = false;
+        DeletedBy = null;
+        DeletedOnUtc = null;
+        UpdatedAtUtc = DateTime.UtcNow;
     }
+
+    private void SetDetails(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (brandId == Guid.Empty)
+        {
+            throw new ArgumentException("A brand is required.", nameof(brandId));
+        }
+
+        if (categoryId == Guid.Empty)
+        {
+            throw new ArgumentException("A category is required.", nameof(categoryId));
+        }
+
+        Name = name.Trim();
+        Slug = BuildSlug(Name);
+        Description = description?.Trim();
+        BrandId = brandId;
+        CategoryId = categoryId;
+        IsActive = isActive;
+    }
+
+    private static string BuildSlug(string name)
+    {
+        var result = new StringBuilder(name.Length);
+        var separator = false;
+        foreach (var rune in name.EnumerateRunes())
+        {
+            if (!Rune.IsLetterOrDigit(rune))
+            {
+                separator = result.Length != 0;
+                continue;
+            }
+
+            if (separator)
+            {
+                result.Append('-');
+                separator = false;
+            }
+
+            result.Append(Rune.ToLowerInvariant(rune));
+        }
+
+        return result.ToString();
+    }
+
+    private static void ValidateAmount(decimal amount, string parameterName)
+    {
+        if (amount < 0m)
+        {
+            throw new ArgumentOutOfRangeException(parameterName, amount, "A price cannot be negative.");
+        }
+    }
+
+    private ProductImage FindImage(Guid imageId)
+        => _images.Find(image => image.Id == imageId)
+            ?? throw new InvalidOperationException("The image does not belong to this product.");
 }
