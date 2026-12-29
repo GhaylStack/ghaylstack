@@ -68,8 +68,8 @@ public static class GhaylRealtimeExtensions
     public static IEndpointRouteBuilder MapGhaylRealtime(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        endpoints.MapHub<AppHub>("/api/v1/realtime/hub", options => options.CloseOnAuthenticationExpiration = true)
-            .RequireAuthorization();
+        // The hub's authorization attribute applies to both connection and negotiation.
+        endpoints.MapHub<AppHub>("/api/v1/realtime/hub", options => options.CloseOnAuthenticationExpiration = true);
         endpoints.MapGet("/api/v1/realtime/presence", GetPresence)
             .WithName("GetPresence")
             .WithSummary("Snapshot online status for a comma-separated list of user ids.")
