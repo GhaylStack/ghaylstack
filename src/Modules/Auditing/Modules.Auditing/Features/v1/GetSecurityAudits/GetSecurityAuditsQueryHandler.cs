@@ -4,80 +4,61 @@ using GhaylStack.Modules.Auditing.Contracts.v1.GetSecurityAudits;
 using GhaylStack.Modules.Auditing.Persistence;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
-using static GhaylStack.Modules.Auditing.Persistence.AuditJsonbFunctions;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetSecurityAudits;
 
-public sealed class GetSecurityAuditsQueryHandler : IQueryHandler<GetSecurityAuditsQuery, IReadOnlyList<AuditSummaryDto>>
+public sealed class GetSecurityAuditsQueryHandler(AuditDbContext dbContext)
+    : IQueryHandler<GetSecurityAuditsQuery, IReadOnlyList<AuditSummaryDto>>
 {
-    private const int MaxPageSize = 200;
-    private const int DefaultPageSize = 50;
-
-    private readonly AuditDbContext _dbContext;
-
-    public GetSecurityAuditsQueryHandler(AuditDbContext dbContext)
-    {
-        _dbContext = dbContext;
-    }
-
-    public async ValueTask<IReadOnlyList<AuditSummaryDto>> Handle(GetSecurityAuditsQuery query, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<AuditSummaryDto>> Handle(
+        GetSecurityAuditsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-
-        IQueryable<AuditRecord> audits = _dbContext.AuditRecords
-            .AsNoTracking()
-            .Where(a => a.EventType == (int)AuditEventType.Security);
-
-        if (query.FromUtc.HasValue)
-        {
-            audits = audits.Where(a => a.OccurredAtUtc >= query.FromUtc.Value);
-        }
-
-        if (query.ToUtc.HasValue)
-        {
-            audits = audits.Where(a => a.OccurredAtUtc <= query.ToUtc.Value);
-        }
+        var records = dbContext.AuditRecords.AsNoTracking()
+            .Where(row => row.EventType == (int)AuditEventType.Security);
 
         if (!string.IsNullOrWhiteSpace(query.UserId))
         {
-            audits = audits.Where(a => a.UserId == query.UserId);
+            records = records.Where(row => row.UserId == query.UserId);
         }
 
-        if (query.Action.HasValue && query.Action.Value != SecurityAction.None)
+        if (query.Action is { } action && action != SecurityAction.None)
         {
-            string actionValue = query.Action.Value.ToString();
-            // PostgreSQL renders jsonb::text in canonical form with a space after the
-            // colon ({"action": "Value"}), so the pattern must include that space.
-            audits = audits.Where(a => a.PayloadJson != null &&
-                EF.Functions.ILike(AsText(a.PayloadJson), $"%\"action\": \"{actionValue}\"%"));
+            // PostgreSQL renders the normalized JSONB property with a single space after the colon.
+            var pattern = $"%\"action\": \"{action}\"%";
+            records = records.Where(row => row.PayloadJson != null
+                && EF.Functions.ILike(AuditJsonbFunctions.AsText(row.PayloadJson), pattern));
         }
 
-        // Cap server-side so an unpaged call can't materialize a tenant's whole audit history.
-        var take = query.Take is >= 1 and <= MaxPageSize ? query.Take.Value : DefaultPageSize;
-        var skip = query.Skip is > 0 ? query.Skip.Value : 0;
+        if (query.FromUtc is { } from)
+        {
+            records = records.Where(row => row.OccurredAtUtc >= from);
+        }
 
-        var list = await audits
-            .OrderByDescending(a => a.OccurredAtUtc)
-            .Skip(skip)
-            .Take(take)
-            .Select(a => new AuditSummaryDto
+        if (query.ToUtc is { } to)
+        {
+            records = records.Where(row => row.OccurredAtUtc <= to);
+        }
+
+        return await records
+            .OrderByDescending(row => row.OccurredAtUtc)
+            .Skip(query.Skip is > 0 ? query.Skip.Value : 0)
+            .Take(query.Take is >= 1 and <= 200 ? query.Take.Value : 50)
+            .Select(row => new AuditSummaryDto
             {
-                Id = a.Id,
-                OccurredAtUtc = a.OccurredAtUtc,
-                EventType = (AuditEventType)a.EventType,
-                Severity = (AuditSeverity)a.Severity,
-                TenantId = a.TenantId,
-                UserId = a.UserId,
-                UserName = a.UserName,
-                TraceId = a.TraceId,
-                CorrelationId = a.CorrelationId,
-                RequestId = a.RequestId,
-                Source = a.Source,
-                Tags = (AuditTag)a.Tags
+                Id = row.Id,
+                OccurredAtUtc = row.OccurredAtUtc,
+                EventType = (AuditEventType)row.EventType,
+                Severity = (AuditSeverity)row.Severity,
+                TenantId = row.TenantId,
+                UserId = row.UserId,
+                UserName = row.UserName,
+                TraceId = row.TraceId,
+                CorrelationId = row.CorrelationId,
+                RequestId = row.RequestId,
+                Source = row.Source,
+                Tags = (AuditTag)row.Tags
             })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        return list;
+            .ToListAsync(cancellationToken);
     }
 }
