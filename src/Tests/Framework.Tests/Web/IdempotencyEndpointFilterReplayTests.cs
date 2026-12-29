@@ -1280,8 +1280,6 @@ public sealed class IdempotencyEndpointFilterReplayTests
 
     // ─── harness ─────────────────────────────────────────────────────
 
-    private static ServiceProvider BuildProvider() => BuildProvider(new IdempotencyOptions(), multiplexer: null);
-
     private sealed class LeaseClock : TimeProvider
     {
         private long _offset;
@@ -1289,6 +1287,8 @@ public sealed class IdempotencyEndpointFilterReplayTests
         public override long GetTimestamp() => Interlocked.Read(ref _offset);
         internal void ExpireReservation() => Interlocked.Add(ref _offset, TimeSpan.FromSeconds(61).Ticks);
     }
+
+    private static ServiceProvider BuildProvider() => BuildProvider(new IdempotencyOptions(), multiplexer: null);
 
     private static ServiceProvider BuildProvider(
         IdempotencyOptions options, IConnectionMultiplexer? multiplexer, TimeProvider? clock = null)
