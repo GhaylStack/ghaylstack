@@ -9,21 +9,23 @@ namespace GhaylStack.Modules.Notifications.Features.v1.GetUnreadCount;
 
 public sealed class GetUnreadCountQueryHandler(
     NotificationsDbContext db,
-    ICurrentUser currentUser)
-    : IQueryHandler<GetUnreadCountQuery, int>
+    ICurrentUser currentUser) : IQueryHandler<GetUnreadCountQuery, int>
 {
-    public async ValueTask<int> Handle(GetUnreadCountQuery query, CancellationToken cancellationToken)
+    public async ValueTask<int> Handle(
+        GetUnreadCountQuery query,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty)
+        var owner = currentUser.GetUserId();
+        if (owner == Guid.Empty)
         {
             throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         }
-        var currentUserId = userId.ToString();
 
-        return await db.Notifications.AsNoTracking()
-            .CountAsync(n => n.UserId == currentUserId && n.ReadAtUtc == null, cancellationToken)
+        var userId = owner.ToString("D");
+        return await db.Notifications
+            .AsNoTracking()
+            .CountAsync(item => item.UserId == userId && item.ReadAtUtc == null, cancellationToken)
             .ConfigureAwait(false);
     }
 }

@@ -9,26 +9,24 @@ namespace GhaylStack.Modules.Notifications.Features.v1.MarkAllNotificationsRead;
 
 public sealed class MarkAllNotificationsReadCommandHandler(
     NotificationsDbContext db,
-    ICurrentUser currentUser)
-    : ICommandHandler<MarkAllNotificationsReadCommand, int>
+    ICurrentUser currentUser) : ICommandHandler<MarkAllNotificationsReadCommand, int>
 {
-    public async ValueTask<int> Handle(MarkAllNotificationsReadCommand cmd, CancellationToken cancellationToken)
+    public async ValueTask<int> Handle(
+        MarkAllNotificationsReadCommand cmd,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty)
+        var owner = currentUser.GetUserId();
+        if (owner == Guid.Empty)
         {
             throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         }
-        var currentUserId = userId.ToString();
 
-        var now = DateTime.UtcNow;
-        // Single bulk UPDATE — no row materialization, no domain events fired (none for this aggregate).
-        var updated = await db.Notifications
-            .Where(n => n.UserId == currentUserId && n.ReadAtUtc == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAtUtc, now), cancellationToken)
+        var userId = owner.ToString("D");
+        var readAt = DateTime.UtcNow;
+        return await db.Notifications
+            .Where(item => item.UserId == userId && item.ReadAtUtc == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.ReadAtUtc, readAt), cancellationToken)
             .ConfigureAwait(false);
-
-        return updated;
     }
 }

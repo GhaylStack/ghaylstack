@@ -1,16 +1,24 @@
-using System.Collections.ObjectModel;
 using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
 using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Notifications.IntegrationEventHandlers;
 
-/// <summary>Shared best-effort send for billing emails — a delivery failure must never throw out of an
-/// integration-event handler (it would fail the originating create/renew/scan).</summary>
 internal static class BillingEmailSender
 {
+    private static readonly Action<ILogger, string, string, Exception?> LogFailure =
+        LoggerMessage.Define<string, string>(LogLevel.Warning, default,
+            "Billing email delivery failed for {Context} ({FailureType}).");
+
     public static async Task SendAsync(
-        IMailService mail, ILogger logger, string? email, string subject, string body, string textBody, string context, CancellationToken ct)
+        IMailService mail,
+        ILogger logger,
+        string? email,
+        string subject,
+        string body,
+        string textBody,
+        string context,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(email))
         {
@@ -19,17 +27,13 @@ internal static class BillingEmailSender
 
         try
         {
-            await mail.SendAsync(new MailRequest(
-                to: new Collection<string> { email },
-                subject: subject,
-                body: body,
-                textBody: textBody), ct).ConfigureAwait(false);
+            var request = new MailRequest([email], subject, body, textBody: textBody);
+            await mail.SendAsync(request, ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception failure)
         {
-            // Do not log the recipient address — it is PII and the log is an external sink
-            // (CodeQL cs/exposure-of-sensitive-information). The context identifies the operation.
-            logger.LogWarning(ex, "Failed to send {Context} email", context);
+            // Transport exceptions can quote the recipient or the body. Keep both out of diagnostics.
+            LogFailure(logger, context, failure.GetType().Name, null);
         }
     }
 }

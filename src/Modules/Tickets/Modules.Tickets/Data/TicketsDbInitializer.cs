@@ -8,13 +8,20 @@ public sealed class TicketsDbInitializer(
     TicketsDbContext dbContext,
     ILogger<TicketsDbInitializer> logger) : IDbInitializer
 {
+    private static readonly Action<ILogger, Exception?> LogApplied =
+        LoggerMessage.Define(LogLevel.Information, default, "Applied pending Tickets migrations.");
+
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+        var database = dbContext.Database;
+        var pending = await database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        if (!pending.Any())
         {
-            await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("[Tickets] applied migrations");
+            return;
         }
+
+        await database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        LogApplied(logger, null);
     }
 
     public Task SeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
