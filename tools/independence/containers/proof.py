@@ -62,6 +62,12 @@ def failure(step, error):
                 "address", "endpoint", "dependency", "service", "cannot start", "not running",
             )
             fields["markers"] = [m for m in markers if m.encode() in diagnostic]
+            # Only schema keys explicitly listed by the public Compose model, never values.
+            for prefix in ("GHAYL_", "FSH_"):
+                for suffix in ("S3_PUBLIC_URL", "ADMIN_URL", "DASHBOARD_URL", "API_URL"):
+                    if (prefix + suffix).lower().encode() in diagnostic:
+                        fields.setdefault("public_url_keys", []).append(prefix + suffix)
+            fields["resources"] = [name for name in sorted(SERVICES) if name.encode() in diagnostic]
         for text, category in (
             (b"no space left", "disk"),
             (b"too many requests", "throttling"),
@@ -279,6 +285,7 @@ class Deployment:
         ]
         self.phase = "isolation"
         self.images = {}
+        self.canonical_failure = False
 
     def docker(self, *args, data=None, timeout=45):
         return subprocess.run(
@@ -303,7 +310,20 @@ class Deployment:
 
     def build(self):
         self.phase = "compose-config"
-        model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
+        try:
+            model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
+        except subprocess.CalledProcessError as error:
+            # Some Compose resolvers evaluate the required fallback expression even if
+            # the canonical URL is defined. Record this failure separately. Only retry
+            # the compatibility deployment on that exact diagnostic and equivalent URLs.
+            failure(self.phase, error)
+            keys = ("API_URL", "ADMIN_URL", "DASHBOARD_URL", "S3_PUBLIC_URL")
+            if not any(("FSH_" + key).encode() in (error.stderr or b"") for key in keys):
+                raise
+            self.canonical_failure = True
+            self.env.update({"FSH_" + key: self.env["GHAYL_" + key] for key in keys})
+            self.phase = "compose-with-compatibility"
+            model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
         self.phase = "model"
         validate_model(model, self.root, self.env)
         self.phase = "engine-checks"
@@ -397,6 +417,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix="container-proof-") as folder:
             job = Deployment(root, Path(folder))
             job.run()
+            job.phase = "canonical-only"
+            require(not job.canonical_failure)
     except Exception as error:
         failure(job.phase if job else "source", error)
         return 1
