@@ -2764,10 +2764,12 @@ src/Tests/Framework.Tests/Persistence/SpecificationTests.cs
 src/Tests/Framework.Tests/Persistence/TestAsyncQueryable.cs
 src/Tests/Framework.Tests/Quota/QuotaExtensionsTests.cs
 src/Tests/Framework.Tests/Quota/QuotaPeriodTests.cs
+src/Tests/Framework.Tests/Realtime/MembershipInvalidationTests.cs
 src/Tests/Framework.Tests/Realtime/PresenceTransitionTests.cs
 src/Tests/Framework.Tests/Realtime/RealtimeHubTests.cs
 src/Tests/Framework.Tests/Realtime/RealtimeWiringTests.cs
 src/Tests/Framework.Tests/Realtime/SseDeliveryTests.cs
+src/Tests/Framework.Tests/Realtime/SseHttpContractTests.cs
 src/Tests/Framework.Tests/Storage/FileTypeMetadataTests.cs
 src/Tests/Framework.Tests/Storage/LocalPresignTokenStoreTests.cs
 src/Tests/Framework.Tests/Storage/LocalStorageServiceTests.cs
@@ -2792,6 +2794,7 @@ src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLocalizationTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLogLevelTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerTests.cs
 src/Tests/Framework.Tests/Web/IdempotencyEndpointFilterReplayTests.cs
+src/Tests/Framework.Tests/Web/IdempotencyHttpScopeTests.cs
 src/Tests/Framework.Tests/Web/OptionsDefaultsTests.cs
 src/Tests/Framework.Tests/Web/PlatformCompositionTests.cs
 src/Tests/Framework.Tests/Web/PlatformProxyTrustTests.cs
@@ -2839,6 +2842,7 @@ src/Tests/Identity.Tests/IdentityPermissionScopeTests.cs
 src/Tests/Identity.Tests/IdentityProjectionBoundaryTests.cs
 src/Tests/Identity.Tests/IdentityTokenBoundaryTests.cs
 src/Tests/Identity.Tests/Localization/IdentityResourcesTests.cs
+src/Tests/Identity.Tests/Services/AdministrativeRoleTransactionTests.cs
 src/Tests/Identity.Tests/Services/ClientAppHeaderTests.cs
 src/Tests/Identity.Tests/Services/ConfirmEmailMessageTests.cs
 src/Tests/Identity.Tests/Services/CreateBasicClaimsTests.cs
@@ -2851,6 +2855,7 @@ src/Tests/Identity.Tests/Services/ProfileImageStorageSafetyTests.cs
 src/Tests/Identity.Tests/Services/RequestContextServiceTests.cs
 src/Tests/Identity.Tests/Services/RoleServiceIdentityResultTests.cs
 src/Tests/Identity.Tests/Services/StaleProfileLocalizationTests.cs
+src/Tests/Identity.Tests/Services/TenantPermissionFlowTests.cs
 src/Tests/Identity.Tests/Services/TokenServiceTests.cs
 src/Tests/Identity.Tests/Services/UserLocaleTests.cs
 src/Tests/Identity.Tests/Services/UserPasswordServiceTests.cs
@@ -3090,6 +3095,7 @@ src/Tests/Webhooks.Tests/Support/WebhooksResourcesLocalizerFactory.cs
 src/Tests/Webhooks.Tests/Validators/WebhookValidatorTests.cs
 src/Tests/Webhooks.Tests/WebhookBoundaryContractTests.cs
 src/Tests/Webhooks.Tests/WebhookExecutionContractTests.cs
+src/Tests/Webhooks.Tests/WebhookFailureScopeTests.cs
 src/Tests/Webhooks.Tests/Webhooks.Tests.csproj
 src/Tests/Workflows.Tests/WorkflowValidationTests.cs
 src/Tests/Workflows.Tests/Workflows.Tests.csproj
