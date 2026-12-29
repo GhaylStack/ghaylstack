@@ -1512,6 +1512,8 @@ src/Modules/Billing/Modules.Billing/Domain/UsageSnapshot.cs
 src/Modules/Billing/Modules.Billing/Domain/Wallet.cs
 src/Modules/Billing/Modules.Billing/Domain/WalletTransaction.cs
 src/Modules/Billing/Modules.Billing/Features/v1/BillingPage.cs
+src/Modules/Billing/Modules.Billing/Features/v1/BillingReadPage.cs
+src/Modules/Billing/Modules.Billing/Features/v1/BillingReadScope.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/GenerateInvoices/GenerateInvoicesCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/GenerateInvoices/GenerateInvoicesCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/GetInvoiceById/GetInvoiceByIdQueryHandler.cs
@@ -1524,6 +1526,7 @@ src/Modules/Billing/Modules.Billing/Features/v1/Invoices/IssueInvoice/IssueInvoi
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/MarkInvoicePaid/MarkInvoicePaidCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/VoidInvoice/VoidInvoiceCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/InvoicesOperations.cs
+src/Modules/Billing/Modules.Billing/Features/v1/Plans/ActivePlan.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/CreatePlan/CreatePlanCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/CreatePlan/CreatePlanCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/GetPlanTerm/GetPlanTermQueryHandler.cs
