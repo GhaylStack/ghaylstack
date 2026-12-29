@@ -7,53 +7,43 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetAuditsByCorrelation;
 
-public sealed class GetAuditsByCorrelationQueryHandler : IQueryHandler<GetAuditsByCorrelationQuery, IReadOnlyList<AuditSummaryDto>>
+public sealed class GetAuditsByCorrelationQueryHandler(AuditDbContext dbContext)
+    : IQueryHandler<GetAuditsByCorrelationQuery, IReadOnlyList<AuditSummaryDto>>
 {
-    private readonly AuditDbContext _dbContext;
-
-    public GetAuditsByCorrelationQueryHandler(AuditDbContext dbContext)
-    {
-        _dbContext = dbContext;
-    }
-
-    public async ValueTask<IReadOnlyList<AuditSummaryDto>> Handle(GetAuditsByCorrelationQuery query, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<AuditSummaryDto>> Handle(
+        GetAuditsByCorrelationQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var records = dbContext.AuditRecords.AsNoTracking()
+            .Where(row => row.CorrelationId == query.CorrelationId);
 
-        IQueryable<AuditRecord> audits = _dbContext.AuditRecords
-            .AsNoTracking()
-            .Where(a => a.CorrelationId == query.CorrelationId);
-
-        if (query.FromUtc.HasValue)
+        if (query.FromUtc is { } from)
         {
-            audits = audits.Where(a => a.OccurredAtUtc >= query.FromUtc.Value);
+            records = records.Where(row => row.OccurredAtUtc >= from);
         }
 
-        if (query.ToUtc.HasValue)
+        if (query.ToUtc is { } to)
         {
-            audits = audits.Where(a => a.OccurredAtUtc <= query.ToUtc.Value);
+            records = records.Where(row => row.OccurredAtUtc <= to);
         }
 
-        var list = await audits
-            .OrderBy(a => a.OccurredAtUtc)
-            .Select(a => new AuditSummaryDto
+        return await records
+            .OrderBy(row => row.OccurredAtUtc)
+            .Select(row => new AuditSummaryDto
             {
-                Id = a.Id,
-                OccurredAtUtc = a.OccurredAtUtc,
-                EventType = (AuditEventType)a.EventType,
-                Severity = (AuditSeverity)a.Severity,
-                TenantId = a.TenantId,
-                UserId = a.UserId,
-                UserName = a.UserName,
-                TraceId = a.TraceId,
-                CorrelationId = a.CorrelationId,
-                RequestId = a.RequestId,
-                Source = a.Source,
-                Tags = (AuditTag)a.Tags
+                Id = row.Id,
+                OccurredAtUtc = row.OccurredAtUtc,
+                EventType = (AuditEventType)row.EventType,
+                Severity = (AuditSeverity)row.Severity,
+                TenantId = row.TenantId,
+                UserId = row.UserId,
+                UserName = row.UserName,
+                TraceId = row.TraceId,
+                CorrelationId = row.CorrelationId,
+                RequestId = row.RequestId,
+                Source = row.Source,
+                Tags = (AuditTag)row.Tags
             })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        return list;
+            .ToListAsync(cancellationToken);
     }
 }

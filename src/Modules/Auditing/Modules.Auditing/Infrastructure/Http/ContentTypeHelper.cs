@@ -6,14 +6,17 @@ internal static class ContentTypeHelper
 {
     public static bool IsJsonLike(string? contentType, ISet<string> allowed)
     {
-        if (string.IsNullOrWhiteSpace(contentType)) return false;
+        if (string.IsNullOrWhiteSpace(contentType))
+        {
+            return false;
+        }
 
-        // Prefer robust parse; fallback to naive split if needed.
-        if (MediaTypeHeaderValue.TryParse(contentType, out var mt))
-            return allowed.Contains(mt.MediaType.Value ?? string.Empty);
+        if (MediaTypeHeaderValue.TryParse(contentType, out var parsed))
+        {
+            return allowed.Contains(parsed.MediaType.ToString());
+        }
 
-        var semi = contentType.IndexOf(';', StringComparison.Ordinal);
-        var type = semi >= 0 ? contentType[..semi] : contentType;
-        return allowed.Contains(type.Trim());
+        var boundary = contentType.IndexOf(';', StringComparison.Ordinal);
+        return allowed.Contains((boundary < 0 ? contentType : contentType[..boundary]).Trim());
     }
 }

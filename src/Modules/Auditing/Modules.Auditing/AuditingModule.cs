@@ -1,7 +1,10 @@
 using Asp.Versioning;
+using FluentValidation;
 using GhaylStack.Framework.Persistence;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Auditing.Contracts;
+using GhaylStack.Modules.Auditing.Contracts.Authorization;
 using GhaylStack.Modules.Auditing.Features.v1.GetAuditById;
 using GhaylStack.Modules.Auditing.Features.v1.GetAudits;
 using GhaylStack.Modules.Auditing.Features.v1.GetAuditsByCorrelation;
@@ -11,14 +14,12 @@ using GhaylStack.Modules.Auditing.Features.v1.GetExceptionAudits;
 using GhaylStack.Modules.Auditing.Features.v1.GetSecurityAudits;
 using GhaylStack.Modules.Auditing.Persistence;
 using Hangfire;
-using Hangfire.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 
@@ -29,79 +30,53 @@ public class AuditingModule : IModule
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        GhaylStack.Framework.Shared.Constants.PermissionConstants.Register(
-            GhaylStack.Modules.Auditing.Contracts.Authorization.AuditingPermissions.All);
-
-        var httpOpts = builder.Configuration.GetSection("Auditing").Get<AuditHttpOptions>() ?? new AuditHttpOptions();
-        builder.Services.AddSingleton(httpOpts);
-
-        var retentionOpts = builder.Configuration.GetSection("Auditing:Retention").Get<AuditRetentionOptions>() ?? new AuditRetentionOptions();
-        builder.Services.AddSingleton(retentionOpts);
-        builder.Services.AddTransient<AuditRetentionJob>();
-        builder.Services.AddHttpContextAccessor();
-        builder.Services.AddScoped<IAuditClient, DefaultAuditClient>();
-        builder.Services.AddScoped<ISecurityAudit, SecurityAudit>();
-        builder.Services.AddHeroDbContext<AuditDbContext>();
-        builder.Services.AddScoped<IDbInitializer, AuditDbInitializer>();
-        builder.Services.AddSingleton<IAuditSerializer, SystemTextJsonAuditSerializer>();
-        builder.Services.AddHealthChecks()
-            .AddDbContextCheck<AuditDbContext>(
-                name: "db:auditing",
-                failureStatus: HealthStatus.Unhealthy);
-
-        // Enrichers used by Audit.Configure (scoped, run on request thread)
-        builder.Services.AddScoped<IAuditMaskingService, JsonMaskingService>();
-        builder.Services.AddHostedService<AuditingConfigurator>();
-        builder.Services.AddScoped<IAuditScope, HttpAuditScope>();
-
-        builder.Services.TryAddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton<ChannelAuditPublisher>();
-        builder.Services.AddSingleton<IAuditPublisher>(sp => sp.GetRequiredService<ChannelAuditPublisher>());
-        builder.Services.AddScoped<ISaveChangesInterceptor, AuditingSaveChangesInterceptor>();
-
-        builder.Services.AddSingleton<IAuditSink, SqlAuditSink>();
-        builder.Services.AddSingleton<IAuditDlqSink, FileAuditDlqSink>();
-        builder.Services.AddHostedService<AuditBackgroundWorker>();
+        PermissionConstants.Register(AuditingPermissions.All);
+        var services = builder.Services;
+        var section = builder.Configuration.GetSection("Auditing");
+        services.AddAuditingCore(builder.Configuration, options => section.Bind(options));
+        services.AddSingleton(section.GetSection("Retention").Get<AuditRetentionOptions>() ?? new AuditRetentionOptions());
+        services.AddTransient<AuditRetentionJob>();
+        services.AddScoped<IDbInitializer, AuditDbInitializer>();
+        services.AddScoped<IAuditMaskingService, JsonMaskingService>();
+        services.AddScoped<ISaveChangesInterceptor, AuditingSaveChangesInterceptor>();
+        services.AddHostedService<AuditingConfigurator>();
+        services.AddValidatorsFromAssemblyContaining<AuditingModule>();
+        services.AddHealthChecks().AddDbContextCheck<AuditDbContext>(
+            "db:auditing", failureStatus: HealthStatus.Unhealthy);
     }
 
     public void ConfigureMiddleware(IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        app.UseMiddleware<AuditHttpMiddleware>();
+        app.UseAuditHttp();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        var apiVersionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
-            .ReportApiVersions()
-            .Build();
-
-        var group = endpoints
-            .MapGroup("api/v{version:apiVersion}/audits")
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(new ApiVersion(1, 0))
+            .ReportApiVersions().Build();
+        var group = endpoints.MapGroup("api/v{version:apiVersion}/audits")
             .WithTags("Audits")
-            .WithApiVersionSet(apiVersionSet);
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(new ApiVersion(1, 0));
 
         group.MapGetAuditsEndpoint();
-        group.MapGetAuditByIdEndpoint();
         group.MapGetAuditsByCorrelationEndpoint();
         group.MapGetAuditsByTraceEndpoint();
-        group.MapGetSecurityAuditsEndpoint();
         group.MapGetExceptionAuditsEndpoint();
+        group.MapGetSecurityAuditsEndpoint();
         group.MapGetAuditSummaryEndpoint();
+        group.MapGetAuditByIdEndpoint();
 
-        // Schedule the retention purge. Registering unconditionally is safe — the job is a no-op
-        // when AuditRetentionOptions.Enabled is false; operators flip the switch in config.
-        var jobManager = endpoints.ServiceProvider.GetService<IRecurringJobManager>();
-        var retentionOpts = endpoints.ServiceProvider.GetService<AuditRetentionOptions>();
-        if (jobManager is not null && retentionOpts is not null)
+        var services = endpoints.ServiceProvider;
+        if (services.GetService<IRecurringJobManager>() is { } jobs
+            && services.GetService<AuditRetentionOptions>() is { } retention)
         {
-            jobManager.AddOrUpdate(
+            jobs.AddOrUpdate<AuditRetentionJob>(
                 "auditing-retention",
-                Job.FromExpression<AuditRetentionJob>(j => j.RunAsync(CancellationToken.None)),
-                retentionOpts.Cron,
+                job => job.RunAsync(CancellationToken.None),
+                retention.Cron,
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         }
     }
