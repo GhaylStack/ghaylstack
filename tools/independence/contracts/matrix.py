@@ -17,6 +17,8 @@ REPO = HERE.parents[2]
 PROJECT = HERE / "ContractProbe.csproj"
 DLL = HERE / "bin/Release/net11.0/ContractProbe.dll"
 PROFILES = ("routes", "clients", "sources", "behavior")
+CLIENT_DETAIL = ("screenSources", "navigationPaths", "unresolvedCalls", "excludedCalls")
+CLIENT_LINKS = ("delegatedCalls",)
 INPUTS = ("src", "clients", ".template.config", "templates", "global.json")
 
 
@@ -44,6 +46,28 @@ def schema(snapshot):
     for app in ("mobile", "admin", "dashboard"):
         if not any(screen["app"] == app for screen in snapshot["clients"]["screens"]):
             raise ValueError(f"No screen declarations for {app}")
+    clients = snapshot["clients"]
+    # Older captures predate source links and separate unknown calls.
+    # If any expanded field exists, require the entire expanded schema.
+    if any(field in clients for field in CLIENT_DETAIL):
+        if any(not isinstance(clients.get(field), list) for field in CLIENT_DETAIL):
+            raise ValueError("Incomplete client detail inventory")
+        def screen_keys(rows):
+            return Counter((r["app"], r["path"], bool(r.get("index"))) for r in rows)
+        if screen_keys(clients["screens"]) != screen_keys(clients["screenSources"]):
+            raise ValueError("Client screen evidence mismatch")
+        if any(c["method"] == "dynamic" or c["path"] == "unresolved" for c in clients["calls"]):
+            raise ValueError("Unknown call included in resolved client references")
+        if any(c["method"] != "dynamic" and c["path"] != "unresolved" for c in clients["unresolvedCalls"]):
+            raise ValueError("Resolved client reference included in unknown calls")
+    if "delegatedCalls" in clients:
+        if not isinstance(clients["delegatedCalls"], list) or not all(k in clients for k in CLIENT_DETAIL):
+            raise ValueError("Incomplete delegated call evidence")
+        transports = {(c["app"], c["file"], c["method"], c["path"]) for c in clients["calls"]}
+        for link in clients["delegatedCalls"]:
+            key = link["app"], link["target"], link["method"], link["path"]
+            if key not in transports or link["target"] == link["file"] or not link["member"]:
+                raise ValueError("Delegated call missing a matching direct reference")
     if not snapshot["behavior"] or any(type(check.get("passed")) is not bool for check in snapshot["behavior"]):
         raise ValueError("Missing or invalid behavior evidence")
     if len({check["id"] for check in snapshot["behavior"]}) != len(snapshot["behavior"]):
@@ -154,10 +178,15 @@ def comparison(old, new):
     }
     for profile, fields in (
         ("routes", ("modules", "routes", "handlers", "contracts")),
-        ("clients", ("screens", "mobileFiles", "mobilePermissions", "calls", "catalogs")),
+        ("clients", ("screens", "mobileFiles", "mobilePermissions", "calls", "catalogs", *CLIENT_DETAIL, *CLIENT_LINKS)),
         ("sources", ("apiModules", "migratorModules", "hostRoutes", "cli", "template", "strictParsing")),
     ):
         for name in fields:
+            if profile == "clients" and name in (*CLIENT_DETAIL, *CLIENT_LINKS):
+                if name not in old[profile] and name not in new[profile]:
+                    continue
+                if name not in old[profile] or name not in new[profile]:
+                    raise ValueError("Replay both revisions with the same client detail schema")
             left, right = old[profile][name], new[profile][name]
             if isinstance(left, list):
                 left_counts = Counter(map(signature, left))
