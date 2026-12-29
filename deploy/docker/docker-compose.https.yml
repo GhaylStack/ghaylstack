@@ -2,6 +2,8 @@
 # Only Caddy publishes 80/443 publicly. Base service ports are loopback-only.
 services:
   api:
+    depends_on:
+      caddy: { condition: service_started }
     environment:
       AllowedHosts: ${GHAYL_API_DOMAIN:?Set GHAYL_API_DOMAIN in .env}
       TrustedProxyOptions__KnownProxies__0: ${GHAYL_PROXY_IP:-172.30.241.2}
@@ -11,17 +13,23 @@ services:
 
 #if (frontend)
   admin:
+    depends_on:
+      caddy: { condition: service_started }
     networks:
       - default
       - edge
 
   dashboard:
+    depends_on:
+      caddy: { condition: service_started }
     networks:
       - default
       - edge
 #endif
 
   rustfs:
+    depends_on:
+      caddy: { condition: service_started }
     networks:
       - default
       - edge
@@ -33,7 +41,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-caddy:2.11.9-local
     restart: unless-stopped
     depends_on:
-      - api
+      config-check: { condition: service_completed_successfully }
     environment:
       GHAYL_ACME_EMAIL: ${GHAYL_ACME_EMAIL:?Set an ACME contact email in .env}
       GHAYL_API_DOMAIN: ${GHAYL_API_DOMAIN:?Set GHAYL_API_DOMAIN in .env}

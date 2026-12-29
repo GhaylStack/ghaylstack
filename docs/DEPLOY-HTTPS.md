@@ -43,6 +43,10 @@ docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f caddy
 
 The HTTPS overlay creates a dedicated `edge` Docker network (default `172.30.241.0/24`) and assigns Caddy `GHAYL_PROXY_IP` (default `172.30.241.2`). It configures the API's `TrustedProxyOptions__KnownProxies__0` to **only that IP**, not every internet client. The existing ASP.NET Core middleware already processes `X-Forwarded-For` / `X-Forwarded-Proto` before HTTPS redirects and security checks.
 
+The HTTPS overlay starts Caddy after the environment check and before dynamic attachment of the four upstream services. This reserves the trusted address without broadening the trust policy. During cold start, wait for API readiness before opening the deployment to traffic. The proxy may return 502 until the upstream services are available.
+
+The mandatory configuration check validates resolved URLs before PostgreSQL, object storage or the migrator starts. A Compose configuration render alone cannot confirm readiness. Empty or conflicting URL inputs fail the check without disclosing their values. The API-only template may omit the client API address. Keep both allowed frontend origins for CORS and link generation and the public S3 address for attachments.
+
 If the bridge overlaps with existing networks, change **both** `GHAYL_EDGE_SUBNET` and `GHAYL_PROXY_IP` to a non-conflicting subnet/IP. Never trust `0.0.0.0/0` or enable unrestricted forwarded headers.
 
 The overlay restricts API `AllowedHosts` to the actual API domain. The base Compose already applies `GHAYL_ADMIN_URL` and `GHAYL_DASHBOARD_URL` to API `CorsOptions__AllowedOrigins`, `FrontendOptions` and RustFS CORS. Do not allow wildcard CORS in authenticated production systems. Caddy preserves the HTTP `Host` header to the RustFS backend (no host rewrite) so SigV4 presigned S3 URLs remain valid.

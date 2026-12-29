@@ -2,6 +2,18 @@
 set -eu
 
 check_alias() {
+  if [ "$1" = API_URL ] && [ "${GHAYL_WEB_REQUIRED:-}" = 1 ] && [ -z "$2" ] && [ -z "$3" ]; then
+    printf '%s\n' 'Missing required public setting GHAYL_API_URL' >&2
+    exit 1
+  fi
+  case "$1" in
+    ADMIN_URL|DASHBOARD_URL|S3_PUBLIC_URL)
+      if [ -z "$2" ] && [ -z "$3" ]; then
+        printf 'Missing required public setting GHAYL_%s\n' "$1" >&2
+        exit 1
+      fi
+      ;;
+  esac
   if [ -n "$2" ] && [ -n "$3" ] && [ "$2" != "$3" ]; then
     printf 'Conflicting settings: GHAYL_%s and FSH_%s\n' "$1" "$1" >&2
     exit 1
