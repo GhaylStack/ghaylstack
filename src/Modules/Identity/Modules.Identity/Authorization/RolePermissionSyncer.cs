@@ -78,40 +78,38 @@ public sealed partial class RolePermissionSyncer(
         var desired = targetPermissions.Where(permission => root || !permission.IsRoot)
             .Select(static p => p.Name).ToArray();
         var revoke = options.Value.RemoveRevoked && desired.Length != 0;
-        bool retry = true;
-        while (true)
+        var claims = await context.RoleClaims
+            .Where(c => c.RoleId == role.Id && c.ClaimType == ClaimConstants.Permission)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var changes = RolePermissionChanges.Compare(role.Id, claims, desired, revoke);
+        if (changes.Skipped != 0)
         {
-            var claims = await context.RoleClaims
-                .Where(c => c.RoleId == role.Id && c.ClaimType == ClaimConstants.Permission)
-                .ToListAsync(cancellationToken).ConfigureAwait(false);
-            var changes = RolePermissionChanges.Compare(role.Id, claims, desired, revoke);
-            if (changes.Skipped != 0)
-            {
-                Retained(logger, roleName, changes.Skipped);
-            }
-
-            if (changes.Count == 0)
-            {
-                return 0;
-            }
-
-            try
-            {
-                await changes.SaveAsync(context, role.Id, nameof(RolePermissionSyncer),
-                    timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-                Applied(logger, roleName, changes.Added.Count, changes.Removed.Count);
-                return changes.Count;
-            }
-            catch (DbUpdateException error) when (retry && IsConcurrentChange(error, changes))
-            {
-                // A competing sync may have completed part of this batch. Re-read once to finish the rest.
-                retry = false;
-                ConcurrentChange(logger, roleName);
-            }
+            Retained(logger, roleName, changes.Skipped);
         }
+
+        if (changes.Count == 0)
+        {
+            return 0;
+        }
+
+        try
+        {
+            await changes.SaveAsync(context, role.Id, nameof(RolePermissionSyncer),
+                timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException error) when (IsConcurrentChange(error, changes, role.Id))
+        {
+            // SaveAsync has detached this batch. Preserve the competing writer's result in full.
+            cancellationToken.ThrowIfCancellationRequested();
+            ConcurrentChange(logger, roleName);
+            return 0;
+        }
+
+        Applied(logger, roleName, changes.Added.Count, changes.Removed.Count);
+        return changes.Count;
     }
 
-    private static bool IsConcurrentChange(DbUpdateException error, RolePermissionChanges changes)
+    private static bool IsConcurrentChange(DbUpdateException error, RolePermissionChanges changes, string roleId)
     {
         if (error is DbUpdateConcurrencyException)
         {
@@ -119,7 +117,16 @@ public sealed partial class RolePermissionSyncer(
                 entry => entry.Entity is GhaylRoleClaim claim && changes.Removed.Contains(claim));
         }
 
-        return changes.Added.Count > 0 && RoleClaimUniqueness.IsDuplicateRoleClaim(error);
+        if (changes.Added.Count == 0 || !RoleClaimUniqueness.IsDuplicateRoleClaim(error))
+        {
+            return false;
+        }
+
+        // Some providers report only the constraint. When row details are available, reject
+        // conflicts belonging to other tracked work in this tenant scope.
+        return error.Entries.Count == 0 || error.Entries.Any(entry => entry.Entity is GhaylRoleClaim claim &&
+            claim.RoleId == roleId && claim.ClaimType == ClaimConstants.Permission && claim.ClaimValue is not null &&
+            changes.Added.Contains(claim.ClaimValue, StringComparer.Ordinal));
     }
 
     [LoggerMessage(1, LogLevel.Warning, "Role permission synchronization requires an active tenant.")]
@@ -134,6 +141,6 @@ public sealed partial class RolePermissionSyncer(
     [LoggerMessage(4, LogLevel.Information, "Synchronized {Role}. Added {Added} permissions and revoked {Removed}.")]
     private static partial void Applied(ILogger logger, string role, int added, int removed);
 
-    [LoggerMessage(5, LogLevel.Debug, "Another worker changed permissions for {Role}. Reading the current grants.")]
+    [LoggerMessage(5, LogLevel.Debug, "Another worker changed permissions for {Role}. Abandoned this batch.")]
     private static partial void ConcurrentChange(ILogger logger, string role);
 }
