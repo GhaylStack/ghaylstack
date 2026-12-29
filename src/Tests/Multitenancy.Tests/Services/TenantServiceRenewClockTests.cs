@@ -54,6 +54,7 @@ public sealed class TenantServiceRenewClockTests
             ValidUpto = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         };
         _store.GetAsync(tenantId).Returns(tenant);
+        _store.UpdateAsync(tenant).Returns(true);
 
         var sut = CreateSut();
 
@@ -64,5 +65,32 @@ public sealed class TenantServiceRenewClockTests
         periodStart.ShouldBe(fakeNow.UtcDateTime);
         validUpto.ShouldBe(fakeNow.UtcDateTime.AddMonths(1));
         planChanged.ShouldBeFalse();
+        await _store.Received(1).UpdateAsync(tenant);
+        tenant.ValidUpto.ShouldBe(validUpto);
+    }
+
+    [Fact]
+    public async Task Renewal_rejected_by_catalog_restores_the_active_instance()
+    {
+        var clock = new DateTimeOffset(2031, 3, 15, 0, 0, 0, TimeSpan.Zero);
+        _clock.GetUtcNow().Returns(clock);
+        var priorExpiry = clock.AddDays(20).UtcDateTime;
+        var tenant = new AppTenantInfo("acme", "Acme", connectionString: null, adminEmail: "admin@acme.test")
+        {
+            IsActive = true,
+            Plan = "pro",
+            ValidUpto = priorExpiry
+        };
+        _store.GetAsync(tenant.Id).Returns(tenant);
+        _store.UpdateAsync(tenant).Returns(false);
+
+        var sut = CreateSut();
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => sut.RenewAsync(tenant.Id, "team", 3, CancellationToken.None));
+
+        await _store.Received(1).UpdateAsync(tenant);
+        tenant.ValidUpto.ShouldBe(priorExpiry);
+        tenant.Plan.ShouldBe("pro");
+        tenant.IsActive.ShouldBeTrue();
     }
 }

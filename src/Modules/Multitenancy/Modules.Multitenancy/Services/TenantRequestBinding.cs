@@ -164,5 +164,5 @@ internal static class TenantRequestBinding
     }
 
     private static bool IsRoot(string id)
-        => string.Equals(id, MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase);
+        => string.Equals(id, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
 }
