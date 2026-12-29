@@ -2778,6 +2778,7 @@ src/Tests/Framework.Tests/Web/CorsPolicyTests.cs
 src/Tests/Framework.Tests/Web/DataCommandTracingTests.cs
 src/Tests/Framework.Tests/Web/DevelopmentSettingsTests.cs
 src/Tests/Framework.Tests/Web/ExceptionLocalizationPipelineTests.cs
+src/Tests/Framework.Tests/Web/FeatureBoundaryTests.cs
 src/Tests/Framework.Tests/Web/ForwardedHeadersHostDefaultsTests.cs
 src/Tests/Framework.Tests/Web/FrontendOriginResolverTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLocalizationTests.cs
