@@ -2741,6 +2741,11 @@ src/Tests/Framework.Tests/PermissionConstantsTests.cs
 src/Tests/Framework.Tests/Persistence/AmbientDbTransactionRegistryTests.cs
 src/Tests/Framework.Tests/Persistence/ConnectionStringValidatorTests.cs
 src/Tests/Framework.Tests/Persistence/PaginationExtensionsTests.cs
+src/Tests/Framework.Tests/Persistence/PersistenceConnectionScopeTests.cs
+src/Tests/Framework.Tests/Persistence/PersistenceDomainEventTests.cs
+src/Tests/Framework.Tests/Persistence/PersistenceQueryContractTests.cs
+src/Tests/Framework.Tests/Persistence/PersistenceRegistrationTests.cs
+src/Tests/Framework.Tests/Persistence/PersistenceTenantBoundaryTests.cs
 src/Tests/Framework.Tests/Persistence/SpecificationTests.cs
 src/Tests/Framework.Tests/Persistence/TestAsyncQueryable.cs
 src/Tests/Framework.Tests/Quota/QuotaExtensionsTests.cs

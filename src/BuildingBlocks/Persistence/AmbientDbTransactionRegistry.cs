@@ -3,138 +3,82 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace GhaylStack.Framework.Persistence;
 
-/// <summary>
-/// Tracks the open transaction on each connection in the current DI scope.
-///
-/// <see cref="DbConnection"/> exposes no way to ask "is a transaction open on you?", so a context
-/// that wants to join another context's transaction has no way to find it. This interceptor is
-/// attached to every Hero DbContext and records transactions as they start and end, which is what
-/// lets the outbox write enlist in the business transaction instead of committing separately.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Every method here must match <see cref="IDbTransactionInterceptor"/> exactly, sync *and*
-/// async.</b> The interface supplies default no-op implementations for all of its members, so a
-/// near-miss signature still compiles — it just silently never gets called, leaving this registry
-/// permanently empty and the outbox never enlisted.
-/// </para>
-/// <para>
-/// That failure mode is invisible on PostgreSQL: Npgsql associates a command with whatever
-/// transaction is open on its connection, so the outbox row joins the business transaction anyway.
-/// SQL Server does not — <c>SqlCommand.Transaction</c> must be set explicitly or execution throws
-/// "BeginExecuteReader requires the command to have a transaction…". Guarded by
-/// <c>AmbientDbTransactionRegistryTests</c>.
-/// </para>
-/// </remarks>
+/// <summary>Allows another context in the same scope to join the exact connection's transaction.</summary>
 public sealed class AmbientDbTransactionRegistry : IDbTransactionInterceptor
 {
-    private readonly Dictionary<DbConnection, DbTransaction> _open = [];
+    private readonly Lock _gate = new();
+    private readonly Dictionary<DbConnection, DbTransaction> _active = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>
-    /// The transaction currently open on <paramref name="connection"/>, or null when there is
-    /// none — in which case a write simply commits on its own, as it always has.
-    /// </summary>
     public DbTransaction? Find(DbConnection connection)
-        => connection is not null && _open.TryGetValue(connection, out var transaction) ? transaction : null;
-
-    public DbTransaction TransactionStarted(
-        DbConnection connection,
-        TransactionEndEventData eventData,
-        DbTransaction result)
     {
-        Track(connection, result);
-        return result;
+        lock (_gate)
+        {
+            return connection is null ? null : _active.GetValueOrDefault(connection);
+        }
     }
+
+    public DbTransaction TransactionStarted(DbConnection connection, TransactionEndEventData eventData, DbTransaction result)
+        => Track(connection, result);
 
     public ValueTask<DbTransaction> TransactionStartedAsync(
-        DbConnection connection,
-        TransactionEndEventData eventData,
-        DbTransaction result,
+        DbConnection connection, TransactionEndEventData eventData, DbTransaction result,
         CancellationToken cancellationToken = default)
-    {
-        Track(connection, result);
-        return ValueTask.FromResult(result);
-    }
+        => ValueTask.FromResult(Track(connection, result));
 
-    public DbTransaction TransactionUsed(
-        DbConnection connection,
-        TransactionEventData eventData,
-        DbTransaction result)
-    {
-        Track(connection, result);
-        return result;
-    }
+    public DbTransaction TransactionUsed(DbConnection connection, TransactionEventData eventData, DbTransaction result)
+        => Track(connection, result);
 
     public ValueTask<DbTransaction> TransactionUsedAsync(
-        DbConnection connection,
-        TransactionEventData eventData,
-        DbTransaction result,
+        DbConnection connection, TransactionEventData eventData, DbTransaction result,
         CancellationToken cancellationToken = default)
-    {
-        Track(connection, result);
-        return ValueTask.FromResult(result);
-    }
+        => ValueTask.FromResult(Track(connection, result));
 
     public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData)
-        => Forget(transaction);
+        => Complete(transaction);
 
     public Task TransactionCommittedAsync(
-        DbTransaction transaction,
-        TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default)
-    {
-        Forget(transaction);
-        return Task.CompletedTask;
-    }
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        => Complete(transaction);
 
     public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData)
-        => Forget(transaction);
+        => Complete(transaction);
 
     public Task TransactionRolledBackAsync(
-        DbTransaction transaction,
-        TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default)
-    {
-        Forget(transaction);
-        return Task.CompletedTask;
-    }
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        => Complete(transaction);
 
     public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData)
-        => Forget(transaction);
+        => Complete(transaction);
 
     public Task TransactionFailedAsync(
-        DbTransaction transaction,
-        TransactionErrorEventData eventData,
-        CancellationToken cancellationToken = default)
-    {
-        Forget(transaction);
-        return Task.CompletedTask;
-    }
+        DbTransaction transaction, TransactionErrorEventData eventData, CancellationToken cancellationToken = default)
+        => Complete(transaction);
 
-    private void Track(DbConnection connection, DbTransaction? transaction)
+    private DbTransaction Track(DbConnection connection, DbTransaction transaction)
     {
-        if (connection is not null && transaction is not null)
+        lock (_gate)
         {
-            _open[connection] = transaction;
+            _active[connection] = transaction;
+            return transaction;
         }
     }
 
-    private void Forget(DbTransaction? transaction)
+    private Task Complete(DbTransaction transaction)
     {
-        if (transaction?.Connection is not null)
+        // ADO.NET can detach the connection before notifying EF. Match the transaction
+        // itself so late callbacks cannot remove a successor on the same connection.
+        lock (_gate)
         {
-            _open.Remove(transaction.Connection);
-            return;
-        }
-
-        // A disposed transaction reports a null Connection, so fall back to identity: leaving a
-        // completed transaction in the map would make the next write try to enlist in it.
-        if (transaction is not null)
-        {
-            foreach (var entry in _open.Where(e => ReferenceEquals(e.Value, transaction)).ToList())
+            foreach (var (connection, current) in _active)
             {
-                _open.Remove(entry.Key);
+                if (ReferenceEquals(current, transaction))
+                {
+                    _active.Remove(connection);
+                    break;
+                }
             }
         }
+
+        return Task.CompletedTask;
     }
 }

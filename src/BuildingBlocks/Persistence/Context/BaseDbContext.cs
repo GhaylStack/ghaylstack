@@ -11,87 +11,60 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Framework.Persistence.Context;
 
-/// <summary>
-/// Base database context with multi-tenancy and soft delete support.
-/// </summary>
-/// <param name="multiTenantContextAccessor">Accessor for multi-tenant context information.</param>
-/// <param name="options">Database context options.</param>
-/// <param name="settings">Database configuration settings.</param>
-/// <param name="environment">Host environment information.</param>
-public class BaseDbContext(IMultiTenantContextAccessor<AppTenantInfo> multiTenantContextAccessor,
-    DbContextOptions options,
-    IOptions<DatabaseOptions> settings,
-    IHostEnvironment environment)
-    : MultiTenantDbContext(multiTenantContextAccessor, options)
+public class BaseDbContext : MultiTenantDbContext
 {
-    private readonly DatabaseOptions _settings = settings.Value;
+    private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenants;
+    private readonly IOptions<DatabaseOptions> _settings;
+    private readonly IHostEnvironment _environment;
 
-    /// <summary>
-    /// Configures the model by applying global query filters for soft delete functionality.
-    /// </summary>
-    /// <param name="modelBuilder">The model builder used to configure the database schema.</param>
-    /// <exception cref="ArgumentNullException">Thrown when modelBuilder is null.</exception>
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    public BaseDbContext(
+        IMultiTenantContextAccessor<AppTenantInfo> multiTenantContextAccessor, DbContextOptions options,
+        IOptions<DatabaseOptions> settings, IHostEnvironment environment)
+        : base(multiTenantContextAccessor, options)
     {
-        ArgumentNullException.ThrowIfNull(modelBuilder);
-        modelBuilder.AppendGlobalQueryFilter<ISoftDeletable>(QueryFilters.SoftDelete, s => !s.IsDeleted);
-        base.OnModelCreating(modelBuilder);
-        // Default-on tenant isolation: entities not marked IGlobalEntity get IsMultiTenant().
-        // Subclasses must call base.OnModelCreating AFTER ApplyConfigurationsFromAssembly so per-entity configs are in place.
-        modelBuilder.ApplyTenantIsolationByDefault();
+        _tenants = multiTenantContextAccessor;
+        _settings = settings;
+        _environment = environment;
     }
 
-    /// <summary>
-    /// Configures the database connection using tenant-specific connection string if available.
-    /// </summary>
-    /// <param name="optionsBuilder">The options builder for configuring the database connection.</param>
-    /// <exception cref="ArgumentNullException">Thrown when optionsBuilder is null.</exception>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         ArgumentNullException.ThrowIfNull(optionsBuilder);
+        base.OnConfiguring(optionsBuilder);
 
-        var tenantConnectionString = multiTenantContextAccessor?.MultiTenantContext.TenantInfo?.ConnectionString;
-        if (string.IsNullOrWhiteSpace(tenantConnectionString))
+        var target = _tenants.MultiTenantContext.TenantInfo?.ConnectionString;
+        if (string.IsNullOrWhiteSpace(target))
         {
             return;
         }
 
-        // Route the tenant connection through the scope's connection provider too. Opening a
-        // private connection here would defeat the sharing that lets an outbox write join the
-        // business transaction — a tenant-database context would be the one case that silently
-        // lost atomicity. Falls back to the connection string when no provider is available
-        // (hand-constructed contexts in tests, design-time tooling).
-        var connectionProvider = optionsBuilder.Options
-            .FindExtension<CoreOptionsExtension>()?
-            .ApplicationServiceProvider?
-            .GetService<IScopedDbConnectionProvider>();
-
-        if (connectionProvider is null)
+        var settings = _settings.Value;
+        var development = _environment.IsDevelopment();
+        var application = optionsBuilder.Options.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
+        if (application is null)
         {
-            optionsBuilder.ConfigureHeroDatabase(
-                _settings.Provider,
-                tenantConnectionString,
-                _settings.MigrationsAssembly,
-                environment.IsDevelopment());
+            // Standalone design-time contexts have no scope to own a shared connection.
+            optionsBuilder.ConfigureGhaylDatabase(settings.Provider, target, settings.MigrationsAssembly, development);
             return;
         }
 
-        optionsBuilder.ConfigureHeroDatabase(
-            _settings.Provider,
-            connectionProvider.GetConnection(_settings.Provider, tenantConnectionString),
-            _settings.MigrationsAssembly,
-            environment.IsDevelopment());
+        var connections = application.GetRequiredService<IScopedDbConnectionProvider>();
+        optionsBuilder.ConfigureGhaylDatabase(settings.Provider,
+            connections.GetConnection(settings.Provider, target), settings.MigrationsAssembly, development);
     }
 
-    /// <summary>
-    /// Saves all changes made in this context to the database with tenant overwrite mode.
-    /// </summary>
-    /// <param name="cancellationToken">A cancellation token to cancel the save operation.</param>
-    /// <returns>The number of state entries written to the database.</returns>
-    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
+        modelBuilder.AppendGlobalQueryFilter<ISoftDeletable>(QueryFilters.SoftDelete, row => !row.IsDeleted);
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyTenantIsolationByDefault();
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         TenantNotSetMode = TenantNotSetMode.Overwrite;
-        int result = await base.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return result;
+        return base.SaveChangesAsync(cancellationToken);
     }
 }
