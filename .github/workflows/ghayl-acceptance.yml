@@ -29,7 +29,7 @@ jobs:
       - name: Check out the independently pinned test subject
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: '49e389fba9c010cbb04055a7d1f56dfdf476bb23'
+          ref: '2ebe59652aa94cb70d2f2a3f22777a4eb99201d8'
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -48,10 +48,7 @@ jobs:
           bash .github/scripts/pdf-browser.sh
       - name: Run against disposable test containers
         run: |
-          dotnet test "src/Tests/$SUITE" --no-build -c Release \
-            --blame-hang-timeout 10min --blame-hang-dump-type none \
-            --collect:"XPlat Code Coverage" --settings coverage.runsettings \
-            --results-directory "$RUNNER_TEMP/results" --logger 'trx;LogFileName=acceptance.trx'
+          dotnet test "src/Tests/$SUITE" --no-build -c Release             --blame-hang-timeout 10min --blame-hang-dump-type none             --collect:"XPlat Code Coverage" --settings coverage.runsettings             --results-directory "$RUNNER_TEMP/results" --logger 'trx;LogFileName=acceptance.trx'
       - name: Record counters and check that nothing was silently skipped
         if: always()
         shell: python
@@ -60,8 +57,22 @@ jobs:
           from xml.etree import ElementTree as ET
           import hashlib, json, os
           trx = Path(os.environ['RUNNER_TEMP']) / 'results' / 'acceptance.trx'
-          counters = ET.parse(trx).find('.//{*}Counters').attrib
+          doc = ET.parse(trx)
+          counters = doc.find('.//{*}Counters').attrib
           print('Acceptance counters', json.dumps(counters, sort_keys=True))
           print('TRX SHA-256', hashlib.sha256(trx.read_bytes()).hexdigest())
           if int(counters['passed']) == 0 or counters['passed'] != counters['total']:
               raise SystemExit('Incomplete acceptance run')
+          if os.environ['SUITE'] == 'Integration.Tests':
+              required = (
+                  'ReservationOutagePreventsMutationAndSuppliesRetryDelay',
+                  'IndependentConnectionsEnforceOneCeilingAndRetainEachTenantMonth',
+                  'ExactSignedCorrectionsPreserveStorageExpiryAndNeverMutateInvalidBalances',
+                  'ExplicitNullAssetsReturnBadRequestWithoutPersistingAnyThemeChanges',
+              )
+              results = doc.findall('.//{*}UnitTestResult')
+              for method in required:
+                  hits = [x for x in results if x.get('testName', '').removesuffix('()').split('.')[-1] == method]
+                  if len(hits) != 1 or hits[0].get('outcome') != 'Passed':
+                      raise SystemExit('Missing, duplicated or failed acceptance case ' + method)
+                  print('Acceptance method', method, 'Passed')
