@@ -2,39 +2,17 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Billing.Services;
 
-/// <summary>
-/// Hangfire recurring job that generates draft invoices for the previous billing period. Scheduled
-/// to run shortly after midnight UTC on the 1st of each month. Usage is read for the requested
-/// period (<c>IQuotaService.GetForPeriodAsync</c>), and monthly Redis counters outlive their period
-/// by <c>QuotaOptions:PeriodCounterRetentionDays</c>, so a late or retried run still sees them.
-/// </summary>
-public sealed class MonthlyInvoiceJob
+public sealed class MonthlyInvoiceJob(
+    IBillingService billing, TimeProvider timeProvider, ILogger<MonthlyInvoiceJob> logger)
 {
-    private readonly IBillingService _billing;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<MonthlyInvoiceJob> _logger;
-
-    public MonthlyInvoiceJob(IBillingService billing, TimeProvider timeProvider, ILogger<MonthlyInvoiceJob> logger)
-    {
-        _billing = billing;
-        _timeProvider = timeProvider;
-        _logger = logger;
-    }
+    private static readonly Action<ILogger, int, int, int, Exception?> Completed =
+        LoggerMessage.Define<int, int, int>(LogLevel.Information, new EventId(1, nameof(MonthlyInvoiceJob)),
+            "Generated {DraftCount} invoice drafts for {Year}-{Month}");
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        var previous = _timeProvider.GetUtcNow().UtcDateTime.AddMonths(-1);
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("[Billing] MonthlyInvoiceJob generating invoices for period {Year}-{Month:00}",
-                previous.Year, previous.Month);
-        }
-
-        var count = await _billing.GenerateInvoicesForAllTenantsAsync(previous.Year, previous.Month, cancellationToken).ConfigureAwait(false);
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("[Billing] MonthlyInvoiceJob generated {Count} draft invoices for {Year}-{Month:00}",
-                count, previous.Year, previous.Month);
-        }
+        var period = timeProvider.GetUtcNow().UtcDateTime.AddMonths(-1);
+        var count = await billing.GenerateInvoicesForAllTenantsAsync(period.Year, period.Month, cancellationToken);
+        Completed(logger, count, period.Year, period.Month, null);
     }
 }

@@ -1,9 +1,9 @@
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Billing.Contracts.Dtos;
 using GhaylStack.Modules.Billing.Contracts.v1.Usage;
 using GhaylStack.Modules.Billing.Data;
+using GhaylStack.Modules.Billing.Domain;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,38 +14,39 @@ public sealed class GetUsageSnapshotsQueryHandler(
     IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
     : IQueryHandler<GetUsageSnapshotsQuery, IReadOnlyList<UsageSnapshotDto>>
 {
-    public async ValueTask<IReadOnlyList<UsageSnapshotDto>> Handle(GetUsageSnapshotsQuery query, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<UsageSnapshotDto>> Handle(
+        GetUsageSnapshotsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-
-        // UsageSnapshots is not tenant-filtered. Only the root operator may read across tenants
-        // (optionally narrowed via query.TenantId); any other caller is forced to its own tenant.
-        var callerTenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id
-            ?? throw new UnauthorizedException("Tenant context is required.").Localized("Error.TenantContextRequired");
-        var isRoot = callerTenantId == MultitenancyConstants.Root.Id;
-        var tenantFilter = isRoot ? query.TenantId : callerTenantId;
-
-        var q = dbContext.UsageSnapshots.AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(tenantFilter))
+        var tenant = new BillingReadScope(tenantAccessor).ListFilter(query.TenantId);
+        var snapshots = dbContext.UsageSnapshots.AsNoTracking();
+        if (tenant is not null)
         {
-            q = q.Where(s => s.TenantId == tenantFilter);
-        }
-        if (query.PeriodYear is not null)
-        {
-            q = q.Where(s => s.PeriodYear == query.PeriodYear);
-        }
-        if (query.PeriodMonth is not null)
-        {
-            q = q.Where(s => s.PeriodMonth == query.PeriodMonth);
+            snapshots = snapshots.Where(row => row.TenantId == tenant);
         }
 
-        var snaps = await q
-            .OrderByDescending(s => s.PeriodYear).ThenByDescending(s => s.PeriodMonth)
-            .ThenBy(s => s.TenantId).ThenBy(s => s.Resource)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (query.PeriodYear is { } year)
+        {
+            snapshots = snapshots.Where(row => row.PeriodYear == year);
+        }
 
-        return snaps
-            .Select(s => new UsageSnapshotDto(s.Id, s.TenantId, s.PeriodYear, s.PeriodMonth, s.Resource, s.UsedUnits, s.LimitUnits, s.Overage, s.CapturedAtUtc))
-            .ToList();
+        if (query.PeriodMonth is { } month)
+        {
+            snapshots = snapshots.Where(row => row.PeriodMonth == month);
+        }
+
+        return await snapshots.OrderByDescending(row => row.PeriodYear)
+            .ThenByDescending(row => row.PeriodMonth)
+            .ThenBy(row => row.TenantId)
+            .ThenBy(row => row.Resource)
+            .Select(row => row.ToDto())
+            .ToListAsync(cancellationToken);
     }
+}
+
+internal static class UsageSnapshotMappings
+{
+    internal static UsageSnapshotDto ToDto(this UsageSnapshot row) =>
+        new(row.Id, row.TenantId, row.PeriodYear, row.PeriodMonth, row.Resource,
+            row.UsedUnits, row.LimitUnits, row.Overage, row.CapturedAtUtc);
 }
