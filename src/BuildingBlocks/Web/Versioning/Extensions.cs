@@ -25,8 +25,11 @@ public static class Extensions
             options.SubstituteApiVersionInUrl = true;
         });
 
-        return services.AddSingleton(new VersioningRegistration());
+        return services.AddSingleton(VersioningRegistration.Instance);
     }
 
-    private sealed class VersioningRegistration;
+    private sealed class VersioningRegistration
+    {
+        internal static VersioningRegistration Instance { get; } = new();
+    }
 }

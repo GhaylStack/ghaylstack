@@ -36,12 +36,11 @@ public class HttpRequestContextEnricher(IHttpContextAccessor httpContextAccessor
                 && source is ScalarValue { Value: string category }
                 && category.Contains("ImpersonationGrant", StringComparison.OrdinalIgnoreCase));
 
-        foreach (var key in logEvent.Properties.Keys.ToArray())
+        var fields = logEvent.Properties.Keys;
+        var removed = discardScope ? fields : fields.Where(SensitiveFields.Contains);
+        foreach (var key in removed.ToArray())
         {
-            if (discardScope || SensitiveFields.Contains(key))
-            {
-                logEvent.RemovePropertyIfPresent(key);
-            }
+            logEvent.RemovePropertyIfPresent(key);
         }
 
         var method = http.Request.Method switch

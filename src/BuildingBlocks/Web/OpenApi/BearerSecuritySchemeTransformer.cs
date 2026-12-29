@@ -40,14 +40,14 @@ internal sealed class BearerSecuritySchemeTransformer(IAuthenticationSchemeProvi
             return;
         }
 
-        foreach (var path in document.Paths.Values)
+        foreach (var operations in document.Paths.Values.Select(path => path.Operations))
         {
-            if (path.Operations is null)
+            if (operations is null)
             {
                 continue;
             }
 
-            foreach (var operation in path.Operations.Values)
+            foreach (var operation in operations.Values)
             {
                 operation.Security ??= [];
                 operation.Security.Add(new OpenApiSecurityRequirement

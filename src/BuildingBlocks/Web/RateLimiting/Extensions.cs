@@ -32,7 +32,7 @@ public static class Extensions
         services.AddRateLimiter();
         services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitingOptions>>(
             (options, settings) => ConfigureLimits(options, settings.Value));
-        return services.AddSingleton(new RateLimitRegistration());
+        return services.AddSingleton(RateLimitRegistration.Instance);
     }
 
     public static IApplicationBuilder UseGhaylRateLimiting(this IApplicationBuilder app)
@@ -126,5 +126,8 @@ public static class Extensions
             "application/problem+json", cancellationToken));
     }
 
-    private sealed class RateLimitRegistration;
+    private sealed class RateLimitRegistration
+    {
+        internal static RateLimitRegistration Instance { get; } = new();
+    }
 }
