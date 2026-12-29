@@ -2858,6 +2858,7 @@ src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
+src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
 src/Tests/Identity.Tests/Authorization/JwtOptionsTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionCatalogPublicationTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionDecisionContractTests.cs
@@ -2874,6 +2875,7 @@ src/Tests/Identity.Tests/Handlers/DeleteUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/EnrollTwoFactorCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ForgotPasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/GenerateTokenCommandHandlerTests.cs
+src/Tests/Identity.Tests/Handlers/GroupRoleMutationAcceptanceTests.cs
 src/Tests/Identity.Tests/Handlers/RefreshTokenCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/RegisterUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ResetPasswordCommandHandlerTests.cs
@@ -2894,6 +2896,7 @@ src/Tests/Identity.Tests/Services/CreateBasicClaimsTests.cs
 src/Tests/Identity.Tests/Services/CurrentUserServiceTests.cs
 src/Tests/Identity.Tests/Services/DeviceTypeClassifierTests.cs
 src/Tests/Identity.Tests/Services/ExternalUserNameUniquenessTests.cs
+src/Tests/Identity.Tests/Services/ImpersonationGrantPersistenceTests.cs
 src/Tests/Identity.Tests/Services/PasswordExpiryServiceTests.cs
 src/Tests/Identity.Tests/Services/PasswordExpiryStatusTests.cs
 src/Tests/Identity.Tests/Services/ProfileImageStorageSafetyTests.cs
@@ -2905,6 +2908,7 @@ src/Tests/Identity.Tests/Services/TokenServiceTests.cs
 src/Tests/Identity.Tests/Services/UserLocaleTests.cs
 src/Tests/Identity.Tests/Services/UserPasswordServiceTests.cs
 src/Tests/Identity.Tests/StoredNameTests.cs
+src/Tests/Identity.Tests/Support/IdentityAcceptanceStore.cs
 src/Tests/Identity.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Identity.Tests/Support/TestAsyncQueryable.cs
 src/Tests/Identity.Tests/Support/TestUiCulture.cs
@@ -3036,6 +3040,7 @@ src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyCancellationBindingTest
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyFilterTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyWiringTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/ReservationAvailabilityTests.cs
+src/Tests/Integration.Tests/Tests/Impersonation/GrantTransitionConcurrencyTests.cs
 src/Tests/Integration.Tests/Tests/Impersonation/ImpersonationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/AdjustTenantValidityTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationTests.cs
