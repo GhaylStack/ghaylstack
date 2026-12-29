@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using GhaylStack.Framework.Shared.Identity.Authorization;
 using GhaylStack.Framework.Shared.Identity.Claims;
 using GhaylStack.Modules.Identity.Contracts.Services;
@@ -32,13 +33,13 @@ public sealed class RequiredPermissionAuthorizationHandler : AuthorizationHandle
             return;
         }
 
-        if (context.User?.Identity?.IsAuthenticated != true)
+        if (context.User?.Identity is not ClaimsIdentity { IsAuthenticated: true } identity)
         {
             return;
         }
 
         var userId = context.User.GetUserId();
-        if (string.IsNullOrWhiteSpace(userId))
+        if (string.IsNullOrWhiteSpace(userId) || !MatchesPrimarySubject(identity, userId))
         {
             return;
         }
@@ -56,16 +57,61 @@ public sealed class RequiredPermissionAuthorizationHandler : AuthorizationHandle
         }
 
         var cancellationToken = request?.RequestAborted ?? CancellationToken.None;
-        foreach (var key in keys)
+        cancellationToken.ThrowIfCancellationRequested();
+        bool granted = keys.Count switch
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!await _users.HasPermissionAsync(userId, key, cancellationToken).ConfigureAwait(false))
+            0 => false,
+            1 => await _users.HasPermissionAsync(userId, keys.Single(), cancellationToken).ConfigureAwait(false),
+            _ => await HasAllAsync(userId, keys, cancellationToken).ConfigureAwait(false)
+        };
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (granted)
+        {
+            context.Succeed(requirement);
+        }
+    }
+
+    private static bool MatchesPrimarySubject(ClaimsIdentity identity, string userId)
+    {
+        bool found = false;
+        foreach (var claim in identity.Claims)
+        {
+            if (claim.Type is ClaimTypes.NameIdentifier or "sub")
             {
-                return;
+                if (!string.Equals(claim.Value, userId, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                found = true;
             }
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        context.Succeed(requirement);
+        return found;
+    }
+
+    private async Task<bool> HasAllAsync(string userId, HashSet<string> keys, CancellationToken cancellationToken)
+    {
+        // Separate checks can combine grants that never existed at the same time.
+        var grants = await _users.GetPermissionsAsync(userId, cancellationToken).ConfigureAwait(false);
+        if (grants is null || grants.Count < keys.Count)
+        {
+            return false;
+        }
+
+        // Metadata ignores duplicate spelling variants. Stored permissions require exact matches.
+        var missing = new HashSet<string>(keys, StringComparer.Ordinal);
+        foreach (var grant in grants)
+        {
+            if (string.IsNullOrWhiteSpace(grant))
+            {
+                return false;
+            }
+
+            missing.Remove(grant);
+        }
+
+        return missing.Count == 0;
     }
 }
