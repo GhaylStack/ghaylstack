@@ -1514,6 +1514,8 @@ src/Modules/Billing/Modules.Billing/Domain/UsageSnapshot.cs
 src/Modules/Billing/Modules.Billing/Domain/Wallet.cs
 src/Modules/Billing/Modules.Billing/Domain/WalletTransaction.cs
 src/Modules/Billing/Modules.Billing/Features/v1/BillingPage.cs
+src/Modules/Billing/Modules.Billing/Features/v1/BillingReadPage.cs
+src/Modules/Billing/Modules.Billing/Features/v1/BillingReadScope.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/GenerateInvoices/GenerateInvoicesCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/GenerateInvoices/GenerateInvoicesCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/GetInvoiceById/GetInvoiceByIdQueryHandler.cs
@@ -1526,6 +1528,7 @@ src/Modules/Billing/Modules.Billing/Features/v1/Invoices/IssueInvoice/IssueInvoi
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/MarkInvoicePaid/MarkInvoicePaidCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Invoices/VoidInvoice/VoidInvoiceCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/InvoicesOperations.cs
+src/Modules/Billing/Modules.Billing/Features/v1/Plans/ActivePlan.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/CreatePlan/CreatePlanCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/CreatePlan/CreatePlanCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Plans/GetPlanTerm/GetPlanTermQueryHandler.cs
@@ -1553,6 +1556,7 @@ src/Modules/Billing/Modules.Billing/Features/v1/Wallets/GetTopupRequests/GetTopu
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/GetTopupRequests/GetTopupRequestsQueryValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/RejectTopupRequest/RejectTopupRequestCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/RejectTopupRequest/RejectTopupRequestCommandValidator.cs
+src/Modules/Billing/Modules.Billing/Features/v1/Wallets/TopupDecision.cs
 src/Modules/Billing/Modules.Billing/Features/v1/WalletsOperations.cs
 src/Modules/Billing/Modules.Billing/IntegrationEventHandlers/TenantRenewedIntegrationEventHandler.cs
 src/Modules/Billing/Modules.Billing/IntegrationEventHandlers/TenantSubscribedIntegrationEventHandler.cs
@@ -2596,6 +2600,7 @@ src/Tests/Billing.Tests/Domain/WalletTests.cs
 src/Tests/Billing.Tests/GlobalUsings.cs
 src/Tests/Billing.Tests/Localization/BillingResourcesTests.cs
 src/Tests/Billing.Tests/Mappings/WalletMappingTests.cs
+src/Tests/Billing.Tests/Services/BillingListAuthorityTests.cs
 src/Tests/Billing.Tests/Services/InvoicePdfRendererTests.cs
 src/Tests/Billing.Tests/Services/MonthlyInvoiceJobTests.cs
 src/Tests/Billing.Tests/Services/UsageReporterTests.cs

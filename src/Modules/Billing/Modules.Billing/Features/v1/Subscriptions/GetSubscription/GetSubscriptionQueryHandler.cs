@@ -1,6 +1,6 @@
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
+using GhaylStack.Modules.Billing.Contracts;
 using GhaylStack.Modules.Billing.Contracts.Dtos;
 using GhaylStack.Modules.Billing.Contracts.v1.Subscriptions;
 using GhaylStack.Modules.Billing.Data;
@@ -17,22 +17,13 @@ public sealed class GetSubscriptionQueryHandler(
     public async ValueTask<SubscriptionDto?> Handle(GetSubscriptionQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var tenant = new BillingReadScope(tenantAccessor).Target(query.TenantId);
+        var active = from term in dbContext.Subscriptions.AsNoTracking()
+                     join plan in dbContext.Plans.AsNoTracking() on term.PlanId equals plan.Id
+                     where term.TenantId == tenant && term.Status == SubscriptionStatus.Active
+                     select new SubscriptionDto(term.Id, term.TenantId, term.PlanId, plan.Key,
+                         term.StartUtc, term.EndUtc, term.Status);
 
-        var callerTenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id
-            ?? throw new UnauthorizedException("Tenant context is required.").Localized("Error.TenantContextRequired");
-
-        // BillingDbContext is not tenant-filtered, so a tenant caller is pinned to its OWN
-        // subscription and only root may pass an arbitrary tenant id (else cross-tenant reads).
-        var tenantId = callerTenantId == MultitenancyConstants.Root.Id
-            ? query.TenantId ?? callerTenantId
-            : callerTenantId;
-
-        var sub = await (from s in dbContext.Subscriptions.AsNoTracking()
-                         join p in dbContext.Plans.AsNoTracking() on s.PlanId equals p.Id
-                         where s.TenantId == tenantId
-                            && s.Status == Contracts.SubscriptionStatus.Active
-                         select new SubscriptionDto(s.Id, s.TenantId, s.PlanId, p.Key, s.StartUtc, s.EndUtc, s.Status))
-                        .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return sub;
+        return await active.FirstOrDefaultAsync(cancellationToken);
     }
 }

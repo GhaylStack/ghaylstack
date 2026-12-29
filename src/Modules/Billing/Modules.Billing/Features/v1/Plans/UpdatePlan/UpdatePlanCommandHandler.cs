@@ -7,19 +7,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Billing.Features.v1.Plans.UpdatePlan;
 
-public sealed class UpdatePlanCommandHandler(BillingDbContext dbContext)
-    : ICommandHandler<UpdatePlanCommand, Guid>
+public sealed class UpdatePlanCommandHandler(BillingDbContext dbContext) : ICommandHandler<UpdatePlanCommand, Guid>
 {
     public async ValueTask<Guid> Handle(UpdatePlanCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        var plan = await dbContext.Plans.FirstOrDefaultAsync(p => p.Id == command.PlanId, cancellationToken).ConfigureAwait(false)
+        var plan = await dbContext.Plans.AsTracking()
+            .FirstOrDefaultAsync(row => row.Id == command.PlanId, cancellationToken)
             ?? throw new NotFoundException($"Plan {command.PlanId} not found.")
                 .Localized<BillingResources>("Billing.PlanNotFound", command.PlanId);
 
         plan.Update(command.Name, command.MonthlyBasePrice, command.OverageRates, command.Interval, command.AnnualPrice);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await dbContext.SaveChangesAsync(cancellationToken);
         return plan.Id;
     }
 }

@@ -18,22 +18,15 @@ public sealed class GetInvoiceByIdQueryHandler(
     public async ValueTask<InvoiceDto> Handle(GetInvoiceByIdQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var scope = new BillingReadScope(tenantAccessor);
+        var matches = dbContext.Invoices.AsNoTracking().Where(row => row.Id == query.InvoiceId);
+        if (!scope.IsRoot)
+        {
+            matches = matches.Where(row => row.TenantId == scope.TenantId);
+        }
 
-        // BillingDbContext isn't tenant-filtered (raw DbContext for cross-tenant admin visibility): root
-        // reads any invoice by id; a tenant caller is pinned to its own so it can't read another's. Mirrors GetSubscriptionQueryHandler.
-        var callerTenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id
-            ?? throw new UnauthorizedException("Tenant context is required.").Localized("Error.TenantContextRequired");
-        var isRoot = callerTenantId == MultitenancyConstants.Root.Id;
-
-        var invoice = await dbContext.Invoices.AsNoTracking()
-            .Include(i => i.LineItems)
-            .FirstOrDefaultAsync(
-                i => i.Id == query.InvoiceId && (isRoot || i.TenantId == callerTenantId),
-                cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Invoice {query.InvoiceId} not found.")
-                .Localized<BillingResources>("Billing.InvoiceNotFound", query.InvoiceId);
-
-        return invoice.ToDto();
+        var invoice = await matches.Include(row => row.LineItems).FirstOrDefaultAsync(cancellationToken);
+        return invoice?.ToDto() ?? throw new NotFoundException($"Invoice {query.InvoiceId} not found.")
+            .Localized<BillingResources>("Billing.InvoiceNotFound", query.InvoiceId);
     }
 }

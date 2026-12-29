@@ -5,20 +5,20 @@ namespace GhaylStack.Modules.Billing.Domain;
 
 public sealed class WalletTransaction : BaseEntity<Guid>
 {
+    private WalletTransaction() { }
+
     public Guid WalletId { get; private set; }
-    public string TenantId { get; private set; } = default!;
-    public Money Amount { get; private set; } = default!;
+    public string TenantId { get; private set; } = null!;
+    public Money Amount { get; private set; } = null!;
     public WalletTransactionKind Kind { get; private set; }
-    public string Description { get; private set; } = default!;
+    public string Description { get; private set; } = null!;
     public string? ReferenceId { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
-    private WalletTransaction() { }
-
     internal static WalletTransaction Create(
-        Guid walletId, string tenantId, Money amount,
-        WalletTransactionKind kind, string description, string? referenceId)
-        => new()
+        Guid walletId, string tenantId, Money amount, WalletTransactionKind kind, string description, string? referenceId)
+    {
+        return new WalletTransaction
         {
             Id = Guid.CreateVersion7(),
             WalletId = walletId,
@@ -29,4 +29,5 @@ public sealed class WalletTransaction : BaseEntity<Guid>
             ReferenceId = referenceId,
             CreatedAtUtc = DateTime.UtcNow
         };
+    }
 }
