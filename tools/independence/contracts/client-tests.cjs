@@ -234,3 +234,75 @@ test("rendered section permission references are recorded even if presentation n
   input.set(section,input.get(section).replaceAll("Panel","Renamed").replaceAll("menu","destinations"));
   assert.equal(capture(ts, input).screens.at(-1).path, "/section/room");
 });
+
+test("a reusable resource prefix and named importer preserve two operation identities", () => {
+  const files = new Map([
+    ["clients/dashboard/src/api/loans.ts", [
+      'import {send as publish, id as encode} from "./http";',
+      'const patron = key => "/patrons/" + encode(key);',
+      'export function cancel(patronId,loanId) {',
+      '  return publish("DELETE",patron(patronId)+"/loans/"+encode(loanId));',
+      '}',
+      'export function renew(patronId) {',
+      '  return publish("POST",patron(patronId)+"/loans/renew",{});',
+      '}'
+    ].join("\n")],
+    ["clients/dashboard/src/api/desk.ts", [
+      'import {cancel,renew as extend} from "./loans";',
+      'export function release(owner,id){return cancel(owner,id)}',
+      'export function checkout(owner){return extend(owner)}'
+    ].join("\n")]
+  ]);
+  const result = readCalls(model(ts, files));
+  assert.equal(result.calls.length, 2);
+  assert.equal(result.unresolvedCalls.length, 0);
+  assert.deepEqual(result.delegatedCalls.map(a => [a.helper,a.member,a.method,a.path]), [
+    ["cancel","cancel","DELETE","/api/v1/patrons/{}/loans/{}"],
+    ["extend","renew","POST","/api/v1/patrons/{}/loans/renew"]
+  ]);
+});
+
+test("forwarded mobile GET elides query values and never counts a second transport", () => {
+  const files = new Map([
+    ["clients/mobile/src/native.ts", [
+      'export async function view(id:string) {',
+      '  const result = await call<string>("/albums/"+id+"/cover?size=small");',
+      '  return result;',
+      '}'
+    ].join("\n")],
+    ["clients/mobile/src/features/list.tsx", [
+      'import {view as cover,call as invoke} from "../native";',
+      'export function items(){ return <Preview select={x=>cover(x.id)}/> }',
+      'invoke("/albums")'
+    ].join("\n")]
+  ]);
+  const result = readCalls(model(ts, files));
+  assert.deepEqual(result.calls.map(c => c.path), ["/api/v1/albums/{}/cover","/api/v1/albums"]);
+  assert.equal(result.delegatedCalls.length, 1);
+  const link = result.delegatedCalls[0];
+  assert.equal(link.method, "GET");
+  assert.equal(link.target, "clients/mobile/src/native.ts");
+  assert.equal(link.path, "/api/v1/albums/{}/cover");
+  assert.doesNotMatch(JSON.stringify(result), /small/);
+});
+
+test("do not infer a transport from ambiguous helpers, shadowing or a similarly named export", () => {
+  const files = new Map([
+    ["clients/admin/src/transport.ts", [
+      'export function branch(flag){ if(flag) return fetch("/api/v1/x"); return fetch("/api/v1/y") }',
+      'export function missing(url){ fetch("/api/v1/a"); return fetch(url) }',
+      'export function item(){return fetch("/api/v1/item")}',
+      'export function unrelated(){return () => fetch("/api/v1/b")}'
+    ].join("\n")],
+    ["clients/admin/src/consumers.ts", [
+      'import {branch,missing,item,unrelated} from "./transport";',
+      'import {item as other} from "./other";',
+      'function child(item){ item() }',
+      'branch(true); missing(uri); unrelated(); other();'
+    ].join("\n")],
+    ["clients/admin/src/other.ts", 'export function item(){ return 0 }']
+  ]);
+  const result = readCalls(model(ts, files));
+  assert.equal(result.unresolvedCalls.length, 1);
+  assert.deepEqual(result.delegatedCalls, []);
+});

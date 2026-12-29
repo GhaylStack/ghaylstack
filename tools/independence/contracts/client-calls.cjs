@@ -5,6 +5,34 @@
 function readCalls(ctx) {
   const { ts, files, visit, unwrap, constant, fn, imported, key, find } = ctx;
   const calls = [], unresolvedCalls = [], excludedCalls = [];
+  const imports = [], operations = new Map();
+  // Keep caller references separate from the transport count. A named import
+  // can directly invoke a helper in another module. Require a single exported
+  // function with one recognizable transport before associating a route.
+  function observe(node, item) {
+    let fn = node.parent;
+    while (fn && !ts.isFunctionLike(fn)) fn = fn.parent;
+    if (!fn || !ts.isFunctionDeclaration(fn) || !fn.name || !ts.isSourceFile(fn.parent) ||
+        !fn.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword) ||
+        fn.modifiers.some(m => m.kind === ts.SyntaxKind.DefaultKeyword) ||
+        ctx.declaration(fn.name) !== fn) return;
+    const id = item.file + "#" + fn.name.text;
+    const ambiguous = operations.has(id) || item.path === "unresolved" ||
+      item.method === "dynamic" || item.via;
+    operations.set(id, ambiguous ? null : item);
+  }
+  function delegatedCalls() {
+    const links = [];
+    for (const {file, node, info} of imports) {
+      const matches = ctx.candidates(node, info.specifier);
+      if (matches.length !== 1 || matches[0] === file) continue;
+      const transport = operations.get(matches[0] + "#" + info.name);
+      if (!transport) continue;
+      links.push({ app: transport.app, file, helper: node.expression.text,
+        target: matches[0], member: info.name, method: transport.method, path: transport.path });
+    }
+    return links;
+  }
   const methods = /^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)$/;
   const segment = "\u0001", unknown = "\u0002", origin = "\u0003";
   const leaf = expr => ts.isPropertyAccessExpression(expr) ? key(expr.name) : key(expr);
@@ -270,7 +298,8 @@ function readCalls(ctx) {
       } else if (ts.isIdentifier(callee) && ["apiFetch", "apiBlob"].includes(helper)) {
         input = undefined;
       } else return;
-    } else if (helper === "call" && ts.isIdentifier(callee) && (importedName === "call" || file.endsWith("/native.ts"))) {
+    } else if (ts.isIdentifier(callee) && (importedName === "call" ||
+        (helper === "call" && file.endsWith("/native.ts")))) {
       mode = "relative";
       method = second ? verb(second) : "GET";
     } else if (importedName === "useData") {
@@ -296,6 +325,7 @@ function readCalls(ctx) {
 
     const path = pathOf(input, mode);
     const item = {...source, method, path};
+    observe(node, item);
     if (path === "unresolved" || method === "dynamic") {
       unresolvedCalls.push({...item,line});
       expandLocal(node, input, mode, source, method);
@@ -303,8 +333,12 @@ function readCalls(ctx) {
     else calls.push(item);
   }
   for (const [file, tree] of files) visit(tree, node => {
-    if (ts.isCallExpression(node)) inspect(file, node);
+    if (!ts.isCallExpression(node)) return;
+    const info = imported(node.expression);
+    if (info && info.name !== "default" && (info.specifier.startsWith(".") || info.specifier.startsWith("@/")))
+      imports.push({file, node, info});
+    inspect(file, node);
   });
-  return { calls, unresolvedCalls, excludedCalls };
+  return { calls, unresolvedCalls, excludedCalls, delegatedCalls: delegatedCalls() };
 }
 module.exports = { readCalls };

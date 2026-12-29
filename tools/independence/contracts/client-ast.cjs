@@ -74,15 +74,17 @@ function model(ts, sources) {
     if (decl && ts.isImportClause(decl) && !decl.isTypeOnly)
       return { name: "default", specifier: decl.parent.moduleSpecifier.text };
   }
-  function internal(node, specifier) {
+  function candidates(node, specifier) {
     const file = node.getSourceFile().fileName;
     const base = file.split("/").slice(0, 2).join("/") + "/";
     const full = specifier.startsWith("@/") ? posix.join(base, "src", specifier.slice(2))
       : specifier.startsWith(".") ? posix.join(posix.dirname(file), specifier) : null;
-    requireShape(full?.startsWith(base), node, "Expected a tracked import from the same client");
-    const hits = ["", ".tsx", ".ts", ".jsx", ".js", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"]
+    if (!full?.startsWith(base)) return [];
+    return ["", ".tsx", ".ts", ".jsx", ".js", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"]
       .map(suffix => full + suffix).filter(candidate => files.has(candidate));
-    return only(hits, node, "Missing or ambiguous client module");
+  }
+  function internal(node, specifier) {
+    return only(candidates(node, specifier), node, "Missing or ambiguous client module");
   }
   function exported(node, target, member) {
     const entry = files.get(target);
@@ -108,7 +110,7 @@ function model(ts, sources) {
     return unwrap(node).text;
   }
   return { ts, files, visit, find, fail, only, check: requireShape, declaration,
-    unwrap, constant, fn, imported, internal, exported, key, text };
+    unwrap, constant, fn, imported, internal, candidates, exported, key, text };
 }
 
 module.exports = { model };

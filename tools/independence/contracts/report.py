@@ -170,6 +170,9 @@ def render(manifest, captured):
     dynamic = sum(item["method"] == "dynamic" for item in unknown)
     mapped = sum(c["method"] != "dynamic" and c["path"] != "unresolved" for c in clients["calls"])
     excluded = len(clients.get("excludedCalls", []))
+    delegated = clients.get("delegatedCalls")
+    call_links = (f"The scan links {len(delegated)} one-hop imported calls to their transport helpers. "
+                  "These caller links are separate from the direct reference count. " if delegated is not None else "")
     backend = {route_key(verb, row["path"]) for row in graph["routes"] for verb in row["methods"]}
     unmatched = set(client_refs) - backend
     matched = len(client_refs) - len(unmatched)
@@ -180,6 +183,7 @@ def render(manifest, captured):
                   f"The scan kept {len(unknown)} uncertain calls separate, including {unresolved} unresolved paths "
                   f"and {dynamic} unknown HTTP verbs. These categories can overlap. "
                   f"The scan records {excluded} explicit exclusions for non-network operations. "
+                  f"{call_links}"
                   "An unresolved transport wrapper and a statically identifiable caller may describe the same request. "
                   "References are candidates for review and do not prove that a screen makes a request. "
                   f"The scan indexes keys in {len(clients['catalogs'])} translation catalogs. It does not verify visual RTL, translation accuracy, notification delivery, storage permissions or accessibility.",

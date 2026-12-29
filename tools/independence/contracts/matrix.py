@@ -18,6 +18,7 @@ PROJECT = HERE / "ContractProbe.csproj"
 DLL = HERE / "bin/Release/net11.0/ContractProbe.dll"
 PROFILES = ("routes", "clients", "sources", "behavior")
 CLIENT_DETAIL = ("screenSources", "navigationPaths", "unresolvedCalls", "excludedCalls")
+CLIENT_LINKS = ("delegatedCalls",)
 INPUTS = ("src", "clients", ".template.config", "templates", "global.json")
 
 
@@ -59,6 +60,14 @@ def schema(snapshot):
             raise ValueError("Unknown call included in resolved client references")
         if any(c["method"] != "dynamic" and c["path"] != "unresolved" for c in clients["unresolvedCalls"]):
             raise ValueError("Resolved client reference included in unknown calls")
+    if "delegatedCalls" in clients:
+        if not isinstance(clients["delegatedCalls"], list) or not all(k in clients for k in CLIENT_DETAIL):
+            raise ValueError("Incomplete delegated call evidence")
+        transports = {(c["app"], c["file"], c["method"], c["path"]) for c in clients["calls"]}
+        for link in clients["delegatedCalls"]:
+            key = link["app"], link["target"], link["method"], link["path"]
+            if key not in transports or link["target"] == link["file"] or not link["member"]:
+                raise ValueError("Delegated call missing a matching direct reference")
     if not snapshot["behavior"] or any(type(check.get("passed")) is not bool for check in snapshot["behavior"]):
         raise ValueError("Missing or invalid behavior evidence")
     if len({check["id"] for check in snapshot["behavior"]}) != len(snapshot["behavior"]):
@@ -169,11 +178,11 @@ def comparison(old, new):
     }
     for profile, fields in (
         ("routes", ("modules", "routes", "handlers", "contracts")),
-        ("clients", ("screens", "mobileFiles", "mobilePermissions", "calls", "catalogs", *CLIENT_DETAIL)),
+        ("clients", ("screens", "mobileFiles", "mobilePermissions", "calls", "catalogs", *CLIENT_DETAIL, *CLIENT_LINKS)),
         ("sources", ("apiModules", "migratorModules", "hostRoutes", "cli", "template", "strictParsing")),
     ):
         for name in fields:
-            if profile == "clients" and name in CLIENT_DETAIL:
+            if profile == "clients" and name in (*CLIENT_DETAIL, *CLIENT_LINKS):
                 if name not in old[profile] and name not in new[profile]:
                     continue
                 if name not in old[profile] or name not in new[profile]:
