@@ -4,296 +4,400 @@ export type Tokens = {
   accessTokenExpiresAt: string;
   refreshTokenExpiresAt: string;
 };
+
 export type Stored = {
   origin: string;
   tenant: string;
   refreshToken: string;
   refreshTokenExpiresAt: string;
 };
+
 export type Vault = {
   read(): Promise<Stored | null>;
   write(record: Stored | null): Promise<void>;
 };
+
 export class ApiError extends Error {
   status: number;
   code: string;
+
   constructor(status: number, code = "") {
-    super(code || "Request failed");
+    super("Request failed");
     this.status = status;
     this.code = code;
   }
 }
-// A rejected refresh clears the saved session. Offering another restore would do nothing.
-export function refreshRejected(error: unknown) {
+
+export function refreshRejected(error: unknown): boolean {
   return error instanceof ApiError && [400, 401, 403].includes(error.status);
 }
-export function apiOrigin(raw: string, development: boolean) {
-  const url = new URL(raw);
-  if (
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash ||
-    !(
-      url.protocol === "https:" ||
-      (development &&
-        url.protocol === "http:" &&
-        ["127.0.0.1", "localhost", "10.0.2.2", "[::1]"].includes(url.hostname))
-    )
-  )
-    throw Error("Invalid API origin");
-  return url.origin;
+
+const loopback = new Set(["localhost", "127.0.0.1", "[::1]", "10.0.2.2"]);
+
+export function apiOrigin(raw: string, development: boolean): string {
+  const source = raw.trim();
+  const match = /^https?:\/\/([^/?#\\@\s]+)\/?$/i.exec(source);
+  if (match) {
+    const parsed = new URL(source);
+    const host = match[1].replace(/:\d+$/, "").toLowerCase();
+    const local = development && loopback.has(host) && host === parsed.hostname;
+    if (parsed.protocol === "https:" || (parsed.protocol === "http:" && local)) {
+      return parsed.origin;
+    }
+  }
+  throw new Error("Invalid API origin");
 }
+
+const prefix = "/api/v1/";
+
+function endpoint(origin: string, path: string): string {
+  if (!origin || !path.startsWith(prefix) || /[\\#\u0000-\u001f]/.test(path)) {
+    throw new Error("Invalid API path");
+  }
+  const resource = path.split("?", 1)[0];
+  const parsed = new URL(path, origin);
+  if (
+    parsed.origin !== origin ||
+    !parsed.pathname.startsWith(prefix) ||
+    /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|%(?:2f|5c|25)/i.test(resource)
+  ) {
+    throw new Error("Invalid API path");
+  }
+  return parsed.href;
+}
+
+function present(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function validRenewal(value: Pick<Stored, "refreshToken" | "refreshTokenExpiresAt">): boolean {
+  return (
+    present(value?.refreshToken) &&
+    present(value.refreshTokenExpiresAt) &&
+    Number.isFinite(Date.parse(value.refreshTokenExpiresAt))
+  );
+}
+
+// JWT claims here are only a scheduling hint. The server authenticates every call.
+function expiry(jwt: string): string {
+  try {
+    const payload = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "=")));
+    if (Number.isFinite(exp)) return new Date(exp * 1000).toISOString();
+  } catch {
+    // Unknown expiry requires a fresh token before the next protected request.
+  }
+  return new Date(0).toISOString();
+}
+
+type Rotation = {
+  token: string;
+  refreshToken: string;
+  refreshTokenExpiryTime: string;
+};
+
+function post(data: unknown, headers?: Record<string, string>): RequestInit {
+  return { method: "POST", headers, body: JSON.stringify(data) };
+}
+
+function decode(text: string): unknown {
+  if (!text.trim()) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
 export class Session {
   readonly origin: string;
   private vault: Vault;
   private transport: typeof fetch;
   private cleanup: () => Promise<void>;
-  private pending = Promise.resolve();
-  private rotating?: Promise<Tokens>;
+  private pending: Promise<void> = Promise.resolve();
+  private rotating?: Promise<string>;
   private tokens?: Tokens;
   private controller = new AbortController();
   private epoch = 0;
   tenant = "";
   language = "en";
   changed: () => void = () => {};
-  constructor(
-    origin: string,
-    vault: Vault,
-    cleanup: () => Promise<void>,
-    transport = fetch,
-  ) {
-    this.origin = origin;
+
+  constructor(origin: string, vault: Vault, cleanup: () => Promise<void>, transport = fetch) {
+    this.origin = origin ? apiOrigin(origin, true) : "";
     this.vault = vault;
     this.transport = transport;
     this.cleanup = cleanup;
   }
+
   setLanguage(language: string) {
-    this.language = language;
+    this.language = language === "ar" ? "ar" : "en";
   }
-  get signal() {
+
+  get signal(): AbortSignal {
     return this.controller.signal;
   }
-  get active() {
-    return !!this.tokens;
+
+  get active(): boolean {
+    return this.tokens !== undefined;
   }
-  private persist(value: Stored | null) {
-    this.pending = this.pending
-      .catch(() => {})
-      .then(() => this.vault.write(value));
-    return this.pending;
-  }
-  private async accept(tokens: Tokens, epoch: number) {
+
+  private check(epoch: number) {
     if (epoch !== this.epoch) throw new ApiError(401);
-    if (
-      !tokens.accessToken ||
-      !tokens.refreshToken ||
-      !Number.isFinite(Date.parse(tokens.refreshTokenExpiresAt))
-    )
+  }
+
+  // SecureStore operations cannot be aborted. Queue erasure behind any previous
+  // write and wait for the queue before publishing a new identity.
+  private persist(record: Stored | null): Promise<void> {
+    const commit = this.pending.then(() => this.vault.write(record));
+    this.pending = commit.catch(() => {});
+    return commit;
+  }
+
+  private async accept(epoch: number, tenant: string, tokens: Tokens): Promise<string> {
+    this.check(epoch);
+    if (!present(tokens?.accessToken) || !validRenewal(tokens) || !present(tenant)) {
       throw new ApiError(401);
+    }
     await this.persist({
       origin: this.origin,
-      tenant: this.tenant,
+      tenant,
       refreshToken: tokens.refreshToken,
       refreshTokenExpiresAt: tokens.refreshTokenExpiresAt,
     });
-    if (epoch !== this.epoch) throw new ApiError(401);
+    this.check(epoch);
+    const activation = !this.active;
     this.tokens = tokens;
-    return tokens;
+    this.tenant = tenant;
+    if (activation) this.changed();
+    return tokens.accessToken;
   }
+
   private async send<T>(
     path: string,
     options: RequestInit,
-    token?: string,
+    tenant: string,
+    bearer?: string,
   ): Promise<T> {
-    if (!path.startsWith("/api/v1/") || path.includes("\\"))
-      throw Error("Invalid API path");
+    const url = endpoint(this.origin, path);
+    const epoch = this.epoch;
     const headers = new Headers(options.headers);
-    headers.set("tenant", this.tenant);
+    headers.set("tenant", tenant);
     headers.set("Accept-Language", this.language);
-    if (options.body) headers.set("Content-Type", "application/json");
-    if (token) headers.set("Authorization", "Bearer " + token);
-    const signal = this.signal;
-    const request = new AbortController();
-    const abort = () => request.abort();
-    signal.addEventListener("abort", abort);
-    const deadline = setTimeout(abort, 20000);
-    let response: Response, text: string;
-    try {
-      response = await this.transport(this.origin + path, {
+    if (options.body != null) headers.set("Content-Type", "application/json");
+    if (bearer) headers.set("Authorization", "Bearer " + bearer);
+    else headers.delete("Authorization");
+
+    const session = this.signal;
+    const outer = options.signal;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const stopped = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener(
+        "abort",
+        () => {
+          reject(session.aborted ? new ApiError(401) : new Error("Request cancelled"));
+        },
+        { once: true },
+      );
+    });
+    session.addEventListener("abort", abort);
+    outer?.addEventListener("abort", abort);
+    const timer = setTimeout(abort, 20_000);
+    const execute = async () => {
+      const response = await this.transport(url, {
         ...options,
-        signal: request.signal,
         headers,
         redirect: "error",
+        credentials: "omit",
+        signal: controller.signal,
       });
-      text = await response.text();
-    } finally {
-      clearTimeout(deadline);
-      signal.removeEventListener("abort", abort);
-    }
-    if (signal.aborted) throw new ApiError(401);
-    let data;
+      this.check(epoch);
+      if (response.redirected || (response.status >= 300 && response.status < 400)) {
+        throw new ApiError(response.status);
+      }
+      const data = decode(await response.text());
+      this.check(epoch);
+      if (!response.ok) {
+        const code = (data as { code?: unknown } | null)?.code;
+        throw new ApiError(response.status, typeof code === "string" ? code : "");
+      }
+      return data as T;
+    };
     try {
-      data = text ? JSON.parse(text) : undefined;
-    } catch {
-      data = text;
+      if (outer?.aborted) throw new Error("Request cancelled");
+      const result = await Promise.race([execute(), stopped]);
+      this.check(epoch);
+      return result;
+    } finally {
+      clearTimeout(timer);
+      session.removeEventListener("abort", abort);
+      outer?.removeEventListener("abort", abort);
     }
-    if (!response.ok) throw new ApiError(response.status, data?.code);
-    return data as T;
   }
-  async login(
-    tenant: string,
-    email: string,
-    password: string,
-    twoFactorCode?: string,
-  ) {
-    const clearing = this.clear();
+
+  async login(tenant: string, email: string, password: string, twoFactorCode?: string) {
+    const departing = this.clear();
     const epoch = this.epoch;
-    await clearing;
-    if (epoch !== this.epoch) throw new ApiError(401);
-    this.tenant = tenant.trim();
-    const tokens = await this.send<Tokens>("/api/v1/identity/token/issue", {
-      method: "POST",
-      headers: { "x-ghayl-app": "dashboard" },
-      body: JSON.stringify({
-        email: email.trim(),
-        password,
-        twoFactorCode: twoFactorCode || undefined,
-      }),
-    });
-    await this.accept(tokens, epoch);
-    this.changed();
+    await departing;
+    this.check(epoch);
+    const organization = tenant.trim();
+    const tokens = await this.send<Tokens>(
+      prefix + "identity/token/issue",
+      post(
+        { email: email.trim(), password, ...(twoFactorCode ? { twoFactorCode } : {}) },
+        { "x-ghayl-app": "dashboard" },
+      ),
+      organization,
+    );
+    await this.accept(epoch, organization, tokens);
   }
+
   async restore() {
     const epoch = this.epoch;
-    const stored = await this.vault.read();
+    await this.pending;
+    if (this.active || epoch !== this.epoch) return;
+    let stored: Stored | null;
+    try {
+      stored = await this.vault.read();
+    } catch (error) {
+      if (epoch !== this.epoch) return;
+      if (refreshRejected(error)) await this.clear();
+      throw error;
+    }
     if (epoch !== this.epoch) return;
     if (!stored) {
       await this.cleanup();
       return;
     }
     if (
+      !this.origin ||
       stored.origin !== this.origin ||
+      !present(stored.tenant) ||
+      !validRenewal(stored) ||
       Date.parse(stored.refreshTokenExpiresAt) <= Date.now()
     ) {
       await this.clear();
       return;
     }
-    this.tenant = stored.tenant;
-    await this.rotate(stored.refreshToken);
-    this.changed();
+    await this.rotate(stored);
   }
-  private rotate(refreshToken = this.tokens?.refreshToken): Promise<Tokens> {
+
+  private rotate(saved?: Stored): Promise<string> {
     if (this.rotating) return this.rotating;
-    if (!refreshToken) return Promise.reject(new ApiError(401));
     const epoch = this.epoch;
-    const flight = this.send<{
-      token: string;
-      refreshToken: string;
-      refreshTokenExpiryTime: string;
-    }>("/api/v1/identity/token/refresh", {
-      method: "POST",
-      body: JSON.stringify({
-        token: this.tokens?.accessToken ?? null,
-        refreshToken,
-      }),
-    })
-      .then((value) => {
-        const jwt = value.token
-          .split(".")[1]
-          .replace(/-/g, "+")
-          .replace(/_/g, "/");
-        const expiry = Number(JSON.parse(atob(jwt)).exp) * 1000;
-        return this.accept(
-          {
-            accessToken: value.token,
-            refreshToken: value.refreshToken,
-            accessTokenExpiresAt: new Date(expiry).toISOString(),
-            refreshTokenExpiresAt: value.refreshTokenExpiryTime,
-          },
-          epoch,
+    const tenant = saved?.tenant ?? this.tenant;
+    const renew = async (): Promise<string> => {
+      const current = this.tokens;
+      if (!saved && !current) throw new ApiError(401);
+      try {
+        const dto = await this.send<Rotation>(
+          prefix + "identity/token/refresh",
+          post({
+            token: current?.accessToken ?? null,
+            refreshToken: saved?.refreshToken ?? current?.refreshToken,
+          }),
+          tenant,
         );
-      })
-      .catch(async (error) => {
-        if (epoch === this.epoch && refreshRejected(error)) await this.clear();
+        return await this.accept(epoch, tenant, {
+          accessToken: dto?.token,
+          accessTokenExpiresAt: expiry(dto?.token),
+          refreshToken: dto?.refreshToken,
+          refreshTokenExpiresAt: dto?.refreshTokenExpiryTime,
+        });
+      } catch (error) {
+        if (epoch !== this.epoch) {
+          if (saved) return "";
+          throw new ApiError(401);
+        }
+        if (refreshRejected(error)) await this.clear();
         throw error;
-      })
-      .finally(() => {
-        if (this.rotating === flight) this.rotating = undefined;
-      });
-    this.rotating = flight;
-    return flight;
+      }
+    };
+    const operation = renew().finally(() => {
+      if (this.rotating === operation) this.rotating = undefined;
+    });
+    this.rotating = operation;
+    return operation;
   }
-  async access(force = false) {
+
+  async access(force = false): Promise<string> {
     if (!this.tokens) throw new ApiError(401);
-    if (
-      force ||
-      Date.parse(this.tokens.accessTokenExpiresAt) < Date.now() + 30000
-    )
-      return (await this.rotate()).accessToken;
-    return this.tokens.accessToken;
+    if (this.rotating) return this.rotating;
+    const remaining = Date.parse(this.tokens.accessTokenExpiresAt) - Date.now();
+    return !force && remaining >= 30_000 ? this.tokens.accessToken : this.rotate();
   }
+
   async request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    endpoint(this.origin, path);
     const epoch = this.epoch;
-    const token = await this.access();
-    if (epoch !== this.epoch) throw new ApiError(401);
+    const bearer = await this.access();
+    this.check(epoch);
     try {
-      return await this.send<T>(path, options, token);
+      const result = await this.send<T>(path, options, this.tenant, bearer);
+      this.check(epoch);
+      return result;
     } catch (error) {
-      if (
-        epoch !== this.epoch ||
-        !(error instanceof ApiError) ||
-        error.status !== 401
-      )
+      this.check(epoch);
+      if (!(error instanceof ApiError) || error.status !== 401 || options.signal?.aborted)
         throw error;
-      const fresh = await this.access(this.tokens?.accessToken === token);
-      if (epoch !== this.epoch || (options.method && options.method !== "GET"))
-        throw error;
-      return this.send<T>(path, options, fresh);
+      const replacement =
+        this.tokens?.accessToken === bearer ? await this.access(true) : this.tokens?.accessToken;
+      this.check(epoch);
+      if (!replacement || (options.method ?? "GET").toUpperCase() !== "GET") throw error;
+      const result = await this.send<T>(path, options, this.tenant, replacement);
+      this.check(epoch);
+      return result;
     }
   }
-  async bindDevice(expoToken: string) {
-    const epoch = this.epoch,
-      access = await this.access();
-    if (epoch !== this.epoch) throw new ApiError(401);
+
+  async bindDevice(expoToken: string): Promise<void> {
+    const epoch = this.epoch;
+    const bearer = await this.access();
+    this.check(epoch);
     await this.send(
-      "/api/v1/identity/mobile-device",
+      prefix + "identity/mobile-device",
       {
         method: "PUT",
-        body: JSON.stringify({
-          refreshToken: this.tokens?.refreshToken,
-          expoToken,
-        }),
+        body: JSON.stringify({ refreshToken: this.tokens?.refreshToken, expoToken }),
       },
-      access,
+      this.tenant,
+      bearer,
     );
+    this.check(epoch);
   }
-  async logout() {
-    try {
-      if (this.tokens) {
-        const token = await this.access();
-        await this.send(
-          "/api/v1/identity/mobile-session/logout",
-          {
-            method: "POST",
-            body: JSON.stringify({ refreshToken: this.tokens?.refreshToken }),
-          },
-          token,
-        );
-      }
-    } finally {
-      await this.clear();
-    }
+
+  async logout(): Promise<void> {
+    const tenant = this.tenant;
+    const tokens = this.tokens;
+    // Drop local authority synchronously. Any new login will abort an outstanding
+    // revocation, whose body and header both belong to the departing identity.
+    const erase = this.clear();
+    if (!tokens) return erase;
+    const revoke = this.send(
+      prefix + "identity/mobile-session/logout",
+      post({ refreshToken: tokens.refreshToken }),
+      tenant,
+      tokens.accessToken,
+    );
+    const [, result] = await Promise.allSettled([erase, revoke]);
+    await erase;
+    if (result.status === "rejected") throw result.reason;
   }
+
   async clear() {
+    const old = this.controller;
+    const signedIn = this.active;
     this.epoch++;
-    this.controller.abort();
     this.controller = new AbortController();
-    this.rotating = undefined;
-    this.tokens = undefined;
+    this.tokens = this.rotating = undefined;
     this.tenant = "";
-    this.changed();
-    await Promise.all([this.persist(null), this.cleanup()]);
+    old.abort();
+    const erase = this.persist(null);
+    if (signedIn) this.changed();
+    const results = await Promise.allSettled([erase, this.cleanup()]);
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+    }
   }
 }
