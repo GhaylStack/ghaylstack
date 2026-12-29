@@ -309,11 +309,13 @@ public sealed class IndependentReservationTests
         await failed.InvokeAsync(_ => ValueTask.FromResult<object?>(Results.StatusCode(422)));
         Assert.Equal(422, failed.Http.Response.StatusCode);
         using var streamed = host.Create(key);
-        await streamed.InvokeAsync(async context =>
+        var direct = await streamed.InvokeAsync(async context =>
         {
             await context.HttpContext.Response.Body.WriteAsync("partial"u8.ToArray(), TestContext.Current.CancellationToken).ConfigureAwait(true);
             return null;
         });
+        Assert.Same(Results.Empty, direct);
+        await Assert.IsAssignableFrom<IResult>(direct).ExecuteAsync(streamed.Http);
         Assert.Equal("partial", streamed.Text);
         Assert.Equal(0, host.Cache.Writes);
         using var good = host.Create(key);
