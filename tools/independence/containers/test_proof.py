@@ -44,6 +44,19 @@ def sample():
     })
     services["api"]["networks"] = {"default": None, "edge": None, "scan": None}
     services["api"]["depends_on"] = {"scanner": {"condition": "service_healthy"}}
+    services["config-check"]["environment"] = {
+        "GHAYL_WEB_REQUIRED": "1",
+        **{key: env[key] for key in proof.PUBLIC_URLS},
+    }
+    for portal, idle in (("admin", "420000"), ("dashboard", "660000")):
+        services[portal]["environment"] = {
+            "GHAYL_API_URL": "https://api.localhost",
+            "GHAYL_DEFAULT_TENANT": "root",
+            "GHAYL_DEFAULT_LANGUAGE": "ar",
+            "GHAYL_INACTIVITY_IDLE_MS": idle,
+            "GHAYL_INACTIVITY_WARNING_MS": "45000",
+        }
+    services["admin"]["environment"]["GHAYL_DASHBOARD_URL"] = env["GHAYL_DASHBOARD_URL"]
     services["migrator"]["command"] = ["apply", "--seed"]
     for name in ("migrator", "api"):
         services[name]["environment"] = {
@@ -52,11 +65,20 @@ def sample():
             + env["POSTGRES_PASSWORD"]
             + ";GSS Encryption Mode=Disable",
             "CachingOptions__Redis": "redis,password=" + env["REDIS_PASSWORD"],
+            "CachingOptions__KeyPrefix": PROJECT,
             "Seed__DefaultAdminPassword": env["SEED_ADMIN_PASSWORD"],
         }
     services["api"]["environment"].update(
         {
             "Files__Scanner__Host": "scanner", "Files__Scanner__Port": "3310",
+            "RealtimeOptions__UnprefixedChannel": "ghayl-signalr",
+            "Files__PublicDelivery__Origin": env["GHAYL_API_URL"],
+            "Storage__S3__PresignServiceUrl": env["GHAYL_S3_PUBLIC_URL"],
+            "CorsOptions__AllowedOrigins__0": env["GHAYL_ADMIN_URL"],
+            "CorsOptions__AllowedOrigins__1": env["GHAYL_DASHBOARD_URL"],
+            "FrontendOptions__AllowedOrigins__0": env["GHAYL_ADMIN_URL"],
+            "FrontendOptions__AllowedOrigins__1": env["GHAYL_DASHBOARD_URL"],
+            "FrontendOptions__DefaultOrigin": env["GHAYL_DASHBOARD_URL"],
             "Storage__S3__ServiceUrl": "http://rustfs:9000",
             "MailOptions__Smtp__Host": "mailpit",
             "AllowedHosts": "api.localhost",
@@ -162,6 +184,18 @@ class Safeguards(unittest.TestCase):
             ("services.migrator.command", ["seed-demo"]),
             ("services.migrator.environment.DatabaseOptions__ConnectionString", "Host=remote"),
             ("services.api.environment.CachingOptions__Redis", "remote"),
+            ("services.api.environment.CachingOptions__KeyPrefix", ""),
+            ("services.migrator.environment.CachingOptions__KeyPrefix", "different"),
+            ("services.api.environment.RealtimeOptions__UnprefixedChannel", "different"),
+            ("services.api.environment.Files__PublicDelivery__Origin", "https://remote.invalid"),
+            ("services.api.environment.Storage__S3__PresignServiceUrl", "https://remote.invalid"),
+            ("services.api.environment.CorsOptions__AllowedOrigins__0", "*"),
+            ("services.api.environment.FrontendOptions__DefaultOrigin", "https://remote.invalid"),
+            ("services.config-check.environment.GHAYL_SMTP_PASSWORD", "sentinel"),
+            ("services.config-check.environment.GHAYL_WEB_REQUIRED", "0"),
+            ("services.admin.environment.GHAYL_INACTIVITY_IDLE_MS", "660000"),
+            ("services.dashboard.environment.GHAYL_DEFAULT_LANGUAGE", "en-US"),
+            ("services.dashboard.environment.GHAYL_SMTP_PASSWORD", "sentinel"),
             ("services.api.environment.MailOptions__Smtp__Host", "remote"),
             ("services.api.environment.Storage__S3__ServiceUrl", "https://remote.invalid"),
         ):
@@ -173,6 +207,43 @@ class Safeguards(unittest.TestCase):
             node[last] = value
             with self.subTest(key=key), self.assertRaises(ValueError):
                 proof.validate_model(model, ROOT, env)
+
+    def test_configuration_failure_stops_before_engine_or_retry(self):
+        job = object.__new__(proof.Deployment)
+        job.compose = ["compose", "-p", PROJECT]
+        job.env = proof.fresh_env(ROOT, PROJECT)
+        original = dict(job.env)
+        error = subprocess.CalledProcessError(1, "sentinel", stderr=b"GHAYL_API_URL required sentinel")
+        job.docker = Mock(side_effect=error)
+        with self.assertRaises(subprocess.CalledProcessError):
+            job.build()
+        job.docker.assert_called_once_with(*job.compose, "config", "--format", "json")
+        self.assertEqual(job.env, original)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            proof.failure(job.phase, error)
+        self.assertEqual(json.loads(out.getvalue())["public_url_keys"], ["GHAYL_API_URL"])
+        self.assertNotIn("sentinel", out.getvalue())
+
+    def test_portal_settings_reach_the_rendered_config(self):
+        shell = (200, {"content-type": "text/html"}, b'<script src="/assets/app.js"></script>')
+        bundle = (200, {"content-type": "application/javascript"}, b"x" * 101)
+        for name, idle in (("admin", 420000), ("dashboard", 660000)):
+            config = {
+                "apiBase": "https://" + probes.HOSTS["api"], "defaultTenant": "root",
+                "defaultLanguage": "ar", "inactivityWarningMs": 45000, "inactivityIdleMs": idle,
+            }
+            if name == "admin":
+                config["dashboardUrl"] = "https://" + probes.HOSTS["dashboard"]
+
+            def render(settings):
+                return Mock(side_effect=[shell, bundle, (200, {}, json.dumps(settings).encode())])
+
+            probes.frontend(render(config), name)
+            for key, value in (("defaultLanguage", "en-US"), ("inactivityWarningMs", 0),
+                               ("inactivityIdleMs", str(idle))):
+                with self.assertRaises(ValueError):
+                    probes.frontend(render({**config, key: value}), name)
 
     def test_deny_collision_before_cleanup(self):
         job = object.__new__(proof.Deployment)

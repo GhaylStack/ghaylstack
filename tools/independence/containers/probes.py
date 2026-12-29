@@ -103,6 +103,8 @@ def frontend(get, name):
     require(status == 200)
     config = json.loads(body)
     require(config["apiBase"] == "https://" + HOSTS["api"] and config["defaultTenant"] == "root")
+    require(config.get("defaultLanguage") == "ar" and config.get("inactivityWarningMs") == 45000)
+    require(config.get("inactivityIdleMs") == {"admin": 420000, "dashboard": 660000}[name])
     if name == "admin":
         require(config["dashboardUrl"] == "https://" + HOSTS["dashboard"])
     else:

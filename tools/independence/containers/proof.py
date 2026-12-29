@@ -27,6 +27,7 @@ BUILDS = (
     "caddy",
     "scanner",
 )
+PUBLIC_URLS = ("GHAYL_S3_PUBLIC_URL", "GHAYL_ADMIN_URL", "GHAYL_DASHBOARD_URL", "GHAYL_API_URL")
 JOBS = {"config-check", "rustfs-init", "migrator"}
 SERVICES = set(BUILDS) | JOBS
 HEALTH = {"postgres", "redis", "rustfs", "mailpit", "scanner"}
@@ -75,10 +76,9 @@ def failure(step, error):
             )
             fields["markers"] = [m for m in markers if m.encode() in diagnostic]
             # Only schema keys explicitly listed by the public Compose model, never values.
-            for prefix in ("GHAYL_", "FSH_"):
-                for suffix in ("S3_PUBLIC_URL", "ADMIN_URL", "DASHBOARD_URL", "API_URL"):
-                    if (prefix + suffix).lower().encode() in diagnostic:
-                        fields.setdefault("public_url_keys", []).append(prefix + suffix)
+            for key in PUBLIC_URLS:
+                if key.lower().encode() in diagnostic:
+                    fields.setdefault("public_url_keys", []).append(key)
             fields["resources"] = [name for name in sorted(SERVICES) if name.encode() in diagnostic]
         for text, category in (
             (b"no space left", "disk"),
@@ -157,6 +157,10 @@ def fresh_env(scratch, project):
         "DOCKER_BUILDKIT": "1",
         "GHAYL_ACME_EMAIL": "qa@example.invalid",
         "GHAYL_DEFAULT_TENANT": "root",
+        "GHAYL_DEFAULT_LANGUAGE": "ar",
+        "GHAYL_ADMIN_INACTIVITY_IDLE_MS": "420000",
+        "GHAYL_DASHBOARD_INACTIVITY_IDLE_MS": "660000",
+        "GHAYL_INACTIVITY_WARNING_MS": "45000",
         "GHAYL_REDIS_KEY_PREFIX": project,
         "GHAYL_SMTP_HOST": "mailpit",
         "GHAYL_PROXY_IP": "172.30.241.2",
@@ -267,6 +271,20 @@ def validate_model(model, root, env):
                 require(mount["type"] == "volume" and mount["source"] in VOLUMES)
 
     services = model["services"]
+    # The isolated preflight and web bundles have no use for deployment secrets.
+    public = {key: env[key] for key in PUBLIC_URLS}
+    require(services["config-check"]["environment"] == {**public, "GHAYL_WEB_REQUIRED": "1"})
+    for name in ("admin", "dashboard"):
+        expected = {
+            "GHAYL_API_URL": env["GHAYL_API_URL"],
+            "GHAYL_DEFAULT_TENANT": env["GHAYL_DEFAULT_TENANT"],
+            "GHAYL_DEFAULT_LANGUAGE": env["GHAYL_DEFAULT_LANGUAGE"],
+            "GHAYL_INACTIVITY_IDLE_MS": env[f"GHAYL_{name.upper()}_INACTIVITY_IDLE_MS"],
+            "GHAYL_INACTIVITY_WARNING_MS": env["GHAYL_INACTIVITY_WARNING_MS"],
+        }
+        if name == "admin":
+            expected["GHAYL_DASHBOARD_URL"] = env["GHAYL_DASHBOARD_URL"]
+        require(services[name]["environment"] == expected)
     for name in ("api", "migrator"):
         runtime = services[name]["environment"]
         require(runtime["DOTNET_ENVIRONMENT"] == "Production")
@@ -277,11 +295,19 @@ def validate_model(model, root, env):
             + ";GSS Encryption Mode=Disable"
         )
         require(runtime["CachingOptions__Redis"] == "redis,password=" + env["REDIS_PASSWORD"])
+        require(runtime.get("CachingOptions__KeyPrefix") == env["GHAYL_REDIS_KEY_PREFIX"] == project)
         require(runtime["Seed__DefaultAdminPassword"] == env["SEED_ADMIN_PASSWORD"])
     require(services["migrator"]["command"] == ["apply", "--seed"])
     api = services["api"]["environment"]
     require(api["Files__Scanner__Host"] == "scanner" and api["Files__Scanner__Port"] == "3310")
     require(services["api"]["depends_on"]["scanner"]["condition"] == "service_healthy")
+    require(api.get("RealtimeOptions__UnprefixedChannel") == "ghayl-signalr")
+    require(api.get("Files__PublicDelivery__Origin") == public["GHAYL_API_URL"])
+    require(api.get("Storage__S3__PresignServiceUrl") == public["GHAYL_S3_PUBLIC_URL"])
+    for index, key in enumerate(("GHAYL_ADMIN_URL", "GHAYL_DASHBOARD_URL")):
+        require(api.get(f"CorsOptions__AllowedOrigins__{index}") == public[key])
+        require(api.get(f"FrontendOptions__AllowedOrigins__{index}") == public[key])
+    require(api.get("FrontendOptions__DefaultOrigin") == public["GHAYL_DASHBOARD_URL"])
     require(api["Storage__S3__ServiceUrl"] == "http://rustfs:9000")
     require(api["MailOptions__Smtp__Host"] == "mailpit" and api["AllowedHosts"] == HOSTS["api"])
     require(api["TrustedProxyOptions__KnownProxies__0"] == env["GHAYL_PROXY_IP"])
@@ -321,7 +347,6 @@ class Deployment:
         ]
         self.phase = "isolation"
         self.images = {}
-        self.canonical_failure = False
 
     def docker(self, *args, data=None, timeout=45):
         return subprocess.run(
@@ -346,20 +371,7 @@ class Deployment:
 
     def build(self):
         self.phase = "compose-config"
-        try:
-            model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
-        except subprocess.CalledProcessError as error:
-            # Some Compose resolvers evaluate the required fallback expression even if
-            # the canonical URL is defined. Record this failure separately. Only retry
-            # the compatibility deployment on that exact diagnostic and equivalent URLs.
-            failure(self.phase, error)
-            keys = ("API_URL", "ADMIN_URL", "DASHBOARD_URL", "S3_PUBLIC_URL")
-            if not any(("FSH_" + key).encode() in (error.stderr or b"") for key in keys):
-                raise
-            self.canonical_failure = True
-            self.env.update({"FSH_" + key: self.env["GHAYL_" + key] for key in keys})
-            self.phase = "compose-with-compatibility"
-            model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
+        model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
         self.phase = "model"
         validate_model(model, self.root, self.env)
         self.phase = "engine-checks"
@@ -479,8 +491,6 @@ def main():
         with tempfile.TemporaryDirectory(prefix="container-proof-") as folder:
             job = Deployment(root, Path(folder))
             job.run()
-            job.phase = "canonical-only"
-            require(not job.canonical_failure)
     except Exception as error:
         failure(job.phase if job else "source", error)
         return 1
