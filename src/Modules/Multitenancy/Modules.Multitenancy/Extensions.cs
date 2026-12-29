@@ -1,19 +1,19 @@
-using Finbuckle.MultiTenant;
-using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
-using GhaylStack.Modules.Multitenancy.Data;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GhaylStack.Modules.Multitenancy;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724:Type names should not match namespaces",
+    Justification = "The existing Extensions type is a public entry point in deployed hosts.")]
 public static class Extensions
 {
-    public static WebApplication UseHeroMultiTenantDatabases(this WebApplication app)
+    public static WebApplication UseGhaylMultiTenantDatabases(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
         app.UseMultiTenant();
-
         return app;
     }
+
+    public static WebApplication UseHeroMultiTenantDatabases(this WebApplication app)
+        => app.UseGhaylMultiTenantDatabases();
 }
