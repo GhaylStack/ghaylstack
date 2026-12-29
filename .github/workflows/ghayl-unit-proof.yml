@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     env:
-      CANDIDATE_SHA: 'f8558a8900eea4862aa49d4b7bdc3a9d1113c1c9'
+      CANDIDATE_SHA: '854cdc0aefc2487a90945b56a5b3a71a987a9be8'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
     steps:
