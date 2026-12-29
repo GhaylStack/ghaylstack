@@ -1,3 +1,4 @@
+// Keys and display strings are the public bilingual vocabulary of the mobile app.
 const rows = {
   directmessage: ["Direct conversation", "محادثة فردية"],
   groupmessage: ["Group conversation", "محادثة جماعية"],
@@ -84,12 +85,34 @@ const rows = {
   assignee: ["Assignee ID", "معرف المكلّف"],
   update: ["Save changes", "حفظ التغييرات"],
 } as const;
-export type Label = keyof typeof rows;
+
 export type Language = "ar" | "en";
+export type Label = keyof typeof rows;
+
 export function label(language: Language, key: Label) {
   return rows[key][language === "ar" ? 1 : 0];
 }
-export function display(language: Language, value: string) {
-  const k = value.toLowerCase();
-  return k in rows ? label(language, k as Label) : value;
+
+const categories = new Map<string, Label>([
+  ["directmessage", "directmessage"],
+  ["groupmessage", "groupmessage"],
+  ["channel", "channel"],
+  ["low", "low"],
+  ["medium", "medium"],
+  ["high", "high"],
+  ["critical", "critical"],
+  ["open", "open"],
+  ["inprogress", "inprogress"],
+  ["closed", "closed"],
+  ["resolved", "resolved"],
+  ["firstresponse", "firstresponse"],
+  ["resolution", "resolution"],
+  ["met", "met"],
+  ["pending", "pending"],
+  ["breached", "breached"],
+]);
+
+export function display(language: Language, value: string): string {
+  const key = categories.get(value.toLowerCase());
+  return key ? label(language, key) : value;
 }

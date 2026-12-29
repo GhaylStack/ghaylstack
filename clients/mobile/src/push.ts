@@ -3,49 +3,48 @@ type Tap = {
   notification: { request: { identifier: string } };
 };
 
-// A push is only a wake-up signal. Never interpret its payload as a route,
-// tenant, account or permission. Fetch the current inbox from the server.
-export function listenForInbox(
-  native: {
-    DEFAULT_ACTION_IDENTIFIER: string;
-    getLastNotificationResponse(): Tap | null;
-    clearLastNotificationResponse(): void;
-    addNotificationResponseReceivedListener(cb: (tap: Tap) => void): {
-      remove(): void;
-    };
-  },
-  open: () => void,
-) {
-  let last: string | undefined;
-  let live = true;
-  function receive(tap: Tap | null) {
-    if (
-      !live ||
-      !tap ||
-      tap.actionIdentifier !== native.DEFAULT_ACTION_IDENTIFIER
-    )
-      return;
-    const id = tap.notification.request.identifier;
-    if (!id || id === last) return;
+type Responses = {
+  DEFAULT_ACTION_IDENTIFIER: string;
+  getLastNotificationResponse(): Tap | null;
+  clearLastNotificationResponse(): void;
+  addNotificationResponseReceivedListener(cb: (tap: Tap) => void): { remove(): void };
+};
+
+// Retain the request identifier solely for duplicate suppression. No push payload
+// enters application state or participates in route selection.
+export function listenForInbox(native: Responses, open: () => void): () => void {
+  let disposed = false;
+  let last = "";
+
+  function handle(tap: Tap | null) {
+    if (disposed || !tap || tap.actionIdentifier !== native.DEFAULT_ACTION_IDENTIFIER) return;
+    const id = tap.notification?.request?.identifier;
+    if (!id?.trim() || id === last) return;
     last = id;
-    if (
-      native.getLastNotificationResponse()?.notification.request.identifier ===
-      id
-    )
-      native.clearLastNotificationResponse();
     open();
+    if (disposed) return;
+    const pending = native.getLastNotificationResponse();
+    if (
+      pending?.actionIdentifier === native.DEFAULT_ACTION_IDENTIFIER &&
+      pending.notification.request.identifier === id
+    ) {
+      native.clearLastNotificationResponse();
+    }
   }
-  const subscription = native.addNotificationResponseReceivedListener(receive);
+
+  const listener = native.addNotificationResponseReceivedListener(handle);
+  function detach() {
+    if (disposed) return;
+    disposed = true;
+    listener.remove();
+  }
   try {
-    receive(native.getLastNotificationResponse());
+    handle(native.getLastNotificationResponse());
+    return detach;
   } catch (error) {
-    subscription.remove();
+    detach();
     throw error;
   }
-  return () => {
-    live = false;
-    subscription.remove();
-  };
 }
 
 export function inboxDecision(
@@ -53,7 +52,7 @@ export function inboxDecision(
   active: boolean,
   loaded: boolean,
   allowed: boolean,
-) {
+): "wait" | "discard" | "inbox" {
   if (!ready) return "wait";
   if (!active) return "discard";
   if (!loaded) return "wait";

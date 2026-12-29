@@ -1,18 +1,9 @@
-import { useState } from "react";
 import { Image } from "expo-image";
 import * as Sharing from "expo-sharing";
-import { preview, upload, type Asset } from "../native";
-import {
-  Button,
-  Card,
-  Feedback,
-  Row,
-  Txt,
-  useAction,
-  useData,
-  useUI,
-} from "../ui";
-import { Empty, Pager, Status } from "./shared";
+import { useState } from "react";
+import { api, type Asset, preview, upload } from "../native";
+import { Button, Card, Feedback, Row, Txt, useAction, useData, useUI } from "../ui";
+import { Empty, guid, Pager, Status } from "./shared";
 
 export function Picker({
   owner,
@@ -23,86 +14,116 @@ export function Picker({
   id: string | null;
   done: (asset: Asset) => Promise<void>;
 }) {
-  const u = useUI(),
-    a = useAction();
-  const pick = (photo: boolean) =>
-    a.run(async () => {
-      const v = await upload(owner, id, photo);
-      if (v) await done(v);
-    });
+  const { t } = useUI();
+  const { run, busy, message, setMessage } = useAction();
+  const [pending, setPending] = useState<Asset>();
+
+  async function finish(asset: Asset) {
+    setPending(asset);
+    await done(asset);
+    setPending(undefined);
+    setMessage(t("saved"));
+  }
+
+  async function choose(photo: boolean) {
+    const scope = api.signal;
+    const asset = await upload(owner, id, photo);
+    if (asset && !scope.aborted) await finish(asset);
+  }
+
   return (
     <>
       <Row>
-        <Button
-          title={u.t("upload")}
-          disabled={a.busy}
-          onPress={() => void pick(false)}
-        />
-        <Button
-          title={u.t("photo")}
-          disabled={a.busy}
-          onPress={() => void pick(true)}
-        />
+        <Button title={t("upload")} disabled={busy} onPress={() => run(() => choose(false))} />
+        <Button title={t("photo")} disabled={busy} onPress={() => run(() => choose(true))} />
       </Row>
-      <Status text={a.message} />
+      <Feedback loading={busy} />
+      <Status text={message} />
+      {pending && !busy ? (
+        <Row>
+          <Txt>{pending.originalFileName}</Txt>
+          <Button title={t("retry")} onPress={() => run(() => finish(pending))} />
+        </Row>
+      ) : null}
     </>
   );
 }
+
+type Preview = Awaited<ReturnType<typeof preview>>;
+
 export function OpenFile({ id, name }: { id: string; name?: string }) {
-  const u = useUI(),
-    a = useAction();
-  const [image, setImage] = useState("");
+  const { t } = useUI();
+  const { busy, message, run, setMessage } = useAction();
+  const [inline, setInline] = useState<Preview>();
+  async function show() {
+    const scope = api.signal;
+    const item = await preview(id);
+    if (scope.aborted) return;
+    if (/^image\/(png|jpeg|webp|gif)$/i.test(item.type)) {
+      setInline(item);
+    } else {
+      if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing unavailable");
+      if (!scope.aborted) {
+        await Sharing.shareAsync(item.uri, { mimeType: item.type, dialogTitle: item.name });
+      }
+    }
+  }
   return (
     <>
       <Button
-        title={name || u.t("preview")}
-        disabled={a.busy}
-        onPress={() =>
-          void a.run(async () => {
-            const file = await preview(id);
-            if (/^image\/(png|jpeg|webp|gif)$/i.test(file.type))
-              setImage(file.uri);
-            else if (await Sharing.isAvailableAsync())
-              await Sharing.shareAsync(file.uri, {
-                mimeType: file.type,
-                dialogTitle: file.name,
-              });
-          })
-        }
+        title={name || t("preview")}
+        onPress={() => run(show)}
+        disabled={busy || !guid.test(id)}
       />
-      {!!image && (
+      <Feedback loading={busy} />
+      <Status text={message} />
+      {inline ? (
         <Image
-          accessibilityLabel={name || u.t("preview")}
-          source={{ uri: image }}
-          style={{ height: 240, width: "100%" }}
-          contentFit="contain"
+          accessible
+          accessibilityLabel={inline.name || t("attachment")}
+          source={{ uri: inline.uri }}
           cachePolicy="none"
+          recyclingKey={inline.uri}
+          contentFit="contain"
+          style={{ width: "100%", height: 260 }}
+          onError={() => {
+            setInline(undefined);
+            setMessage(t("error"));
+          }}
         />
-      )}
-      <Status text={a.message} />
+      ) : null}
     </>
   );
 }
+
 export function Files() {
-  const u = useUI(),
-    [page, setPage] = useState(1),
-    data = useData<Asset[]>("files/mine?pageSize=20&page=" + page);
+  const [page, setPage] = useState(1);
+  const { lang, reload } = useUI();
+  const { value, error, denied } = useData<Asset[]>("/files/mine?pageSize=20&page=" + page);
   return (
     <>
-      {u.can("Files.Upload") && (
-        <Picker owner="MyFiles" id={null} done={async () => u.reload()} />
-      )}
-      <Feedback error={data.error} loading={!data.error && !data.value} />
-      <Empty rows={data.value} />
-      {data.value?.map((v) => (
-        <Card key={v.id}>
+      <Card>
+        <Picker
+          owner="MyFiles"
+          id={null}
+          done={async () => {
+            setPage(1);
+            reload();
+          }}
+        />
+      </Card>
+      <Feedback error={error} denied={denied} loading={!value} />
+      <Empty rows={value} />
+      {value?.map((asset) => (
+        <Card key={asset.id}>
+          <Txt variant="heading">{asset.originalFileName}</Txt>
           <Txt muted>
-            {v.contentType} · {Math.ceil(v.sizeBytes / 1024)} KB
+            {asset.contentType} · {Math.ceil(asset.sizeBytes / 1024).toLocaleString(lang)} KiB
           </Txt>
-          <OpenFile id={v.id} name={v.originalFileName} />
+          <OpenFile id={asset.id} />
         </Card>
       ))}
-      <Pager page={page} set={setPage} more={data.value?.length === 20} />
+      <Pager page={page} set={setPage} more={value?.length === 20} />
     </>
   );
 }
