@@ -15,6 +15,8 @@ fail() {
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 export LC_ALL=C AWS_PAGER='' AWS_CLI_AUTO_PROMPT=off AWS_EC2_METADATA_DISABLED=true
+# Select stable service diagnostics across CLI v2 releases. Unknown formats fail closed.
+export AWS_CLI_ERROR_FORMAT=legacy
 export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null
 export AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1 AWS_MAX_ATTEMPTS=1
 
@@ -33,9 +35,12 @@ service_error() {
     [ "$status" -eq 254 ] || return 1
     # CLI v2 may prefix its single diagnostic line with a blank line.
     diagnostic=${reply#"$lf"}
+    diagnostic=${diagnostic#'aws: [ERROR]: '}
     case $diagnostic in
         *"$lf"*|*"$cr"*) return 1 ;;
         "An error occurred ($1) when calling the $2 operation: "?*) return 0 ;;
+        # A single permitted attempt can include the SDK's zero-retry suffix.
+        "An error occurred ($1) when calling the $2 operation (reached max retries: 0): "?*) return 0 ;;
         *) return 1 ;;
     esac
 }
