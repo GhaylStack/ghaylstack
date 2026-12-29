@@ -2875,6 +2875,7 @@ src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
+src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
 src/Tests/Identity.Tests/Authorization/JwtOptionsTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionCatalogPublicationTests.cs
@@ -2883,6 +2884,7 @@ src/Tests/Identity.Tests/Authorization/PermissionSyncLifetimeTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAssigneeContractTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAuthorizationContractTests.cs
 src/Tests/Identity.Tests/Data/IdentityDbContextModelTests.cs
+src/Tests/Identity.Tests/Data/IdentityStoreSelectionTests.cs
 src/Tests/Identity.Tests/Data/PasswordPolicyOptionsTests.cs
 src/Tests/Identity.Tests/Events/UserRegisteredEmailHandlerTests.cs
 src/Tests/Identity.Tests/GlobalUsings.cs
@@ -2892,11 +2894,14 @@ src/Tests/Identity.Tests/Handlers/DeleteUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/EnrollTwoFactorCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ForgotPasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/GenerateTokenCommandHandlerTests.cs
+src/Tests/Identity.Tests/Handlers/GrantConfirmation.cs
 src/Tests/Identity.Tests/Handlers/GroupRoleMutationAcceptanceTests.cs
 src/Tests/Identity.Tests/Handlers/RefreshTokenCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/RegisterUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ResetPasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/RevokeSessionCommandHandlerTests.cs
+src/Tests/Identity.Tests/Handlers/StartImpersonationAuditTests.cs
+src/Tests/Identity.Tests/Handlers/StartImpersonationBoundaryTests.cs
 src/Tests/Identity.Tests/Handlers/StartImpersonationCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ToggleUserStatusCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/UpdateUserCommandHandlerTests.cs
