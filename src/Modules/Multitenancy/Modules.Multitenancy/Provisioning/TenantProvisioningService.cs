@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Data;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Jobs.Services;
@@ -7,181 +10,277 @@ using GhaylStack.Modules.Multitenancy.Data;
 using GhaylStack.Modules.Multitenancy.Localization;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Multitenancy.Provisioning;
 
-public sealed class TenantProvisioningService : ITenantProvisioningService
+public sealed partial class TenantProvisioningService(
+    TenantDbContext dbContext,
+    IMultiTenantStore<AppTenantInfo> tenantStore,
+    IJobService jobService,
+    IServiceScopeFactory scopeFactory,
+    ILogger<TenantProvisioningService> logger) : ITenantProvisioningService
 {
-    private readonly TenantDbContext _dbContext;
-    private readonly IMultiTenantStore<AppTenantInfo> _tenantStore;
-    private readonly IJobService _jobService;
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<TenantProvisioningService> _logger;
-
-    public TenantProvisioningService(
-        TenantDbContext dbContext,
-        IMultiTenantStore<AppTenantInfo> tenantStore,
-        IJobService jobService,
-        IServiceScopeFactory scopeFactory,
-        ILogger<TenantProvisioningService> logger)
-    {
-        _dbContext = dbContext;
-        _tenantStore = tenantStore;
-        _jobService = jobService;
-        _scopeFactory = scopeFactory;
-        _logger = logger;
-    }
+    private static readonly ConcurrentDictionary<string, Task> Reservations = new(StringComparer.Ordinal);
+    private static readonly SearchValues<string> SensitiveTerms = SearchValues.Create(
+        ["password", "passwd", "passphrase", "pwd", "credential", "secret", "token", "authorization",
+            "bearer ", "api key", "apikey", "api_key", "api-key", "private key", "access key", "accesskey",
+            "connectionstring", "connection string", "connection_string", "connection-string", "connect to ",
+            "connection uri", "host:", "server:", "user id:", "username:", "://", "-----BEGIN "],
+        StringComparison.OrdinalIgnoreCase);
+    private static readonly SearchValues<string> ConnectionFields = SearchValues.Create(
+        ["host", "server", "user", "uid", "database", "port", "catalog", "data source", "datasource",
+            "accountkey", "endpoint"], StringComparison.OrdinalIgnoreCase);
 
     public async Task<TenantProvisioning> StartAsync(string tenantId, CancellationToken cancellationToken)
     {
-        var tenant = await _tenantStore.GetAsync(tenantId).ConfigureAwait(false)
-            ?? throw new NotFoundException($"Tenant {tenantId} not found for provisioning.")
-                .Localized<MultitenancyResources>("Multitenancy.TenantNotFoundForProvisioning", tenantId);
-
-        var existing = await GetLatestAsync(tenantId, cancellationToken).ConfigureAwait(false);
-        if (existing is not null && (existing.Status is TenantProvisioningStatus.Running or TenantProvisioningStatus.Pending))
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = await tenantStore.GetAsync(tenantId).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (tenant is null || !string.Equals(tenant.Id, tenantId, StringComparison.Ordinal))
         {
-            throw new CustomException($"Provisioning already running for tenant {tenantId}.")
-                .Localized<MultitenancyResources>("Multitenancy.ProvisioningAlreadyRunning", tenantId);
+            throw new NotFoundException().Localized<MultitenancyResources>(
+                "Multitenancy.TenantNotFoundForProvisioning", tenantId);
         }
 
-        var correlationId = Guid.NewGuid().ToString();
-        var provisioning = new TenantProvisioning(tenant.Id, correlationId);
-
-        provisioning.Steps.Add(new TenantProvisioningStep(provisioning.Id, TenantProvisioningStepName.Database));
-        provisioning.Steps.Add(new TenantProvisioningStep(provisioning.Id, TenantProvisioningStepName.Migrations));
-        provisioning.Steps.Add(new TenantProvisioningStep(provisioning.Id, TenantProvisioningStepName.Seeding));
-        provisioning.Steps.Add(new TenantProvisioningStep(provisioning.Id, TenantProvisioningStepName.CacheWarm));
-
-        _dbContext.Add(provisioning);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        if (!TryEnsureJobStorage())
+        // A worker in another scope must be able to read the complete attempt
+        // as soon as the queue accepts it. Never dispatch from an outer transaction.
+        if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
         {
-            _logger.LogWarning("Background job storage not available; running provisioning inline for tenant {TenantId}.", tenantId);
-            provisioning.SetJobId("inline");
-            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-            await RunInlineProvisioningAsync(tenant.Id, correlationId, cancellationToken).ConfigureAwait(false);
-            return provisioning;
+            throw new InvalidOperationException("Provisioning must start outside an existing catalog transaction.");
         }
 
-        // CancellationToken.None: Hangfire substitutes its own job-cancellation token at execution time; the request token must not flow into the job.
-        var jobId = _jobService.Enqueue<TenantProvisioningJob>(job => job.RunAsync(tenant.Id, correlationId, CancellationToken.None));
-        provisioning.SetJobId(jobId);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return provisioning;
-    }
-
-    public async Task<TenantProvisioning?> GetLatestAsync(string tenantId, CancellationToken cancellationToken)
-    {
-        return await _dbContext.Set<TenantProvisioning>()
-            .Include(p => p.Steps)
-            .Where(p => p.TenantId == tenantId)
-            .OrderByDescending(p => p.CreatedUtc)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    public async Task<TenantProvisioningStatusDto> GetStatusAsync(string tenantId, CancellationToken cancellationToken)
-    {
-        var provisioning = await GetLatestAsync(tenantId, cancellationToken).ConfigureAwait(false)
-            ?? throw new NotFoundException($"Provisioning not found for tenant {tenantId}.")
-                .Localized<MultitenancyResources>("Multitenancy.ProvisioningNotFound", tenantId);
-
-        return ToDto(provisioning);
-    }
-
-    public async Task EnsureCanActivateAsync(string tenantId, CancellationToken cancellationToken)
-    {
-        var provisioning = await GetLatestAsync(tenantId, cancellationToken).ConfigureAwait(false);
-        if (provisioning is null)
+        var inline = !HasJobStorage();
+        var attempt = await ReserveAsync(tenant.Id, inline, cancellationToken).ConfigureAwait(false);
+        var correlation = attempt.CorrelationId;
+        try
         {
-            return;
+            if (inline)
+            {
+                InlineProvisioning(logger, tenant.Id, correlation);
+                var scope = scopeFactory.CreateAsyncScope();
+                await using var lifetime = scope.ConfigureAwait(false);
+                var job = scope.ServiceProvider.GetRequiredService<TenantProvisioningJob>();
+                await job.RunAsync(tenant.Id, correlation, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                // Keep both the enqueue and the job-ID update outside the
+                // reservation retry. An uncertain queue result must not run inline.
+                cancellationToken.ThrowIfCancellationRequested();
+                var id = tenant.Id;
+                var jobId = jobService.Enqueue<TenantProvisioningJob>(
+                    job => job.RunAsync(id, correlation, CancellationToken.None));
+                attempt.SetJobId(jobId);
+                await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return attempt;
         }
-
-        if (provisioning.Status != TenantProvisioningStatus.Completed)
+        finally
         {
-            throw new CustomException($"Tenant {tenantId} is not provisioned. Status: {provisioning.Status}.")
-                .Localized<MultitenancyResources>("Multitenancy.TenantNotProvisioned", tenantId, provisioning.Status);
+            // Inline execution and a fast worker can both update another
+            // context. Do not let a tracked Pending copy mask their results.
+            Detach(attempt);
         }
     }
 
     public async Task<string> RetryAsync(string tenantId, CancellationToken cancellationToken)
     {
-        var provisioning = await StartAsync(tenantId, cancellationToken).ConfigureAwait(false);
-        return provisioning.CorrelationId;
+        var attempt = await StartAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        return attempt.CorrelationId;
     }
 
-    public async Task<bool> MarkRunningAsync(string tenantId, string correlationId, TenantProvisioningStepName step, CancellationToken cancellationToken)
-    {
-        var provisioning = await RequireAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        var stepEntity = provisioning.Steps.First(s => s.Step == step);
+    public Task<TenantProvisioning?> GetLatestAsync(string tenantId, CancellationToken cancellationToken)
+        => Latest(tenantId).Include(attempt => attempt.Steps.OrderBy(step => step.Step))
+            .FirstOrDefaultAsync(cancellationToken);
 
-        if (stepEntity.Status == TenantProvisioningStatus.Completed)
+    public async Task<TenantProvisioningStatusDto> GetStatusAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        var attempt = await GetLatestAsync(tenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw new NotFoundException().Localized<MultitenancyResources>(
+                "Multitenancy.ProvisioningNotFound", tenantId);
+
+        var steps = attempt.Steps.OrderBy(static s => s.Step)
+            .Select(static s => new TenantProvisioningStepDto(s.Step.ToString(), s.Status.ToString(),
+                Utc(s.StartedUtc), Utc(s.CompletedUtc), SafeDetail(s.Error)))
+            .ToArray();
+        return new TenantProvisioningStatusDto(attempt.TenantId, attempt.Status.ToString(), attempt.CorrelationId,
+            attempt.CurrentStep, SafeDetail(attempt.Error), DateTime.SpecifyKind(attempt.CreatedUtc, DateTimeKind.Utc),
+            Utc(attempt.StartedUtc), Utc(attempt.CompletedUtc), steps);
+    }
+
+    public async Task EnsureCanActivateAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        var status = await LatestStatusAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        if (status is not null and not TenantProvisioningStatus.Completed)
+        {
+            throw new CustomException().Localized<MultitenancyResources>(
+                "Multitenancy.TenantNotProvisioned", tenantId, status.Value.ToString());
+        }
+    }
+
+    public async Task<bool> MarkRunningAsync(string tenantId, string correlationId, TenantProvisioningStepName step,
+        CancellationToken cancellationToken)
+    {
+        var attempt = await FindAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
+        var selected = RequireStep(attempt, step);
+        if (selected.Status == TenantProvisioningStatus.Completed)
         {
             return false;
         }
 
-        provisioning.MarkRunning(step.ToString());
-        stepEntity.MarkRunning();
-
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        attempt.MarkRunning(step.ToString());
+        selected.MarkRunning();
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
-    public async Task MarkStepCompletedAsync(string tenantId, string correlationId, TenantProvisioningStepName step, CancellationToken cancellationToken)
+    public async Task MarkStepCompletedAsync(string tenantId, string correlationId, TenantProvisioningStepName step,
+        CancellationToken cancellationToken)
     {
-        var provisioning = await RequireAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        var stepEntity = provisioning.Steps.First(s => s.Step == step);
-
-        if (stepEntity.Status == TenantProvisioningStatus.Completed)
+        var attempt = await FindAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
+        var selected = RequireStep(attempt, step);
+        if (selected.Status != TenantProvisioningStatus.Completed)
         {
-            return;
+            selected.MarkCompleted();
+            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
-
-        stepEntity.MarkCompleted();
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task MarkFailedAsync(string tenantId, string correlationId, TenantProvisioningStepName step, string error, CancellationToken cancellationToken)
+    public async Task MarkFailedAsync(string tenantId, string correlationId, TenantProvisioningStepName step,
+        string error, CancellationToken cancellationToken)
     {
-        var provisioning = await RequireAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        provisioning.MarkFailed(step.ToString(), error);
-
-        var stepEntity = provisioning.Steps.First(s => s.Step == step);
-        stepEntity.MarkFailed(error);
-
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var attempt = await FindAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
+        var selected = RequireStep(attempt, step);
+        var detail = SafeDetail(error) ?? string.Empty;
+        selected.MarkFailed(detail);
+        attempt.MarkFailed(step.ToString(), detail);
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task MarkCompletedAsync(string tenantId, string correlationId, CancellationToken cancellationToken)
     {
-        var provisioning = await RequireAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-
-        if (provisioning.Status == TenantProvisioningStatus.Completed)
+        var attempt = await FindAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
+        if (attempt.Status != TenantProvisioningStatus.Completed)
         {
-            return;
+            attempt.MarkCompleted();
+            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private IQueryable<TenantProvisioning> Latest(string tenantId)
+        => dbContext.TenantProvisionings.AsNoTracking().Where(p => p.TenantId == tenantId)
+            .OrderByDescending(p => p.CreatedUtc);
+
+    private Task<TenantProvisioningStatus?> LatestStatusAsync(string tenantId, CancellationToken ct)
+        => Latest(tenantId).Select(p => (TenantProvisioningStatus?)p.Status).FirstOrDefaultAsync(ct);
+
+    private async Task<TenantProvisioning> FindAsync(string tenantId, string correlationId, CancellationToken ct)
+        => await dbContext.TenantProvisionings.Include(p => p.Steps)
+            .SingleOrDefaultAsync(p => p.TenantId == tenantId && p.CorrelationId == correlationId, ct)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException().Localized<MultitenancyResources>(
+                "Multitenancy.ProvisioningCorrelationNotFound", correlationId, tenantId);
+
+    private static TenantProvisioningStep RequireStep(TenantProvisioning attempt, TenantProvisioningStepName step)
+        => attempt.Steps.SingleOrDefault(s => s.Step == step)
+            ?? throw new InvalidOperationException("The provisioning attempt does not contain the requested step.");
+
+    private async Task<TenantProvisioning> ReserveAsync(string tenantId, bool inline, CancellationToken ct)
+    {
+        // Only serialize the short eligibility check and insert. The gate is
+        // removed on every exit and never holds a per-tenant disposable object.
+        var owner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
+        {
+            var current = Reservations.GetOrAdd(tenantId, owner.Task);
+            if (ReferenceEquals(current, owner.Task))
+            {
+                break;
+            }
+
+            await current.WaitAsync(ct).ConfigureAwait(false);
         }
 
-        provisioning.MarkCompleted();
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var attempt = new TenantProvisioning(tenantId, Guid.NewGuid().ToString("D"));
+            foreach (var step in Enum.GetValues<TenantProvisioningStepName>())
+            {
+                attempt.Steps.Add(new TenantProvisioningStep(attempt.Id, step));
+            }
+
+            if (inline)
+            {
+                attempt.SetJobId("inline");
+            }
+
+            await InsertAsync(attempt, ct).ConfigureAwait(false);
+            return attempt;
+        }
+        finally
+        {
+            Reservations.TryRemove(tenantId, out _);
+            owner.SetResult();
+        }
     }
 
-    private async Task<TenantProvisioning> RequireAsync(string tenantId, string correlationId, CancellationToken cancellationToken)
+    private async Task InsertAsync(TenantProvisioning attempt, CancellationToken ct)
     {
-        return await _dbContext.Set<TenantProvisioning>()
-            .Include(p => p.Steps)
-            .FirstOrDefaultAsync(p => p.TenantId == tenantId && p.CorrelationId == correlationId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Provisioning {correlationId} for tenant {tenantId} not found.")
-                .Localized<MultitenancyResources>("Multitenancy.ProvisioningCorrelationNotFound", correlationId, tenantId);
+        try
+        {
+            if (dbContext.Database.IsRelational())
+            {
+                var strategy = dbContext.Database.CreateExecutionStrategy();
+                await strategy.ExecuteInTransactionAsync(
+                    token => CheckAndSaveAsync(attempt, token),
+                    token => dbContext.TenantProvisionings.AsNoTracking().AnyAsync(
+                        p => p.Id == attempt.Id && p.TenantId == attempt.TenantId &&
+                            p.CorrelationId == attempt.CorrelationId, token),
+                    IsolationLevel.Serializable, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await CheckAndSaveAsync(attempt, ct).ConfigureAwait(false);
+            }
+
+            dbContext.ChangeTracker.AcceptAllChanges();
+        }
+        catch
+        {
+            Detach(attempt);
+            throw;
+        }
     }
 
-    private static bool TryEnsureJobStorage()
+    private async Task CheckAndSaveAsync(TenantProvisioning attempt, CancellationToken ct)
+    {
+        var status = await LatestStatusAsync(attempt.TenantId, ct).ConfigureAwait(false);
+        if (status is TenantProvisioningStatus.Pending or TenantProvisioningStatus.Running)
+        {
+            throw new CustomException().Localized<MultitenancyResources>(
+                "Multitenancy.ProvisioningAlreadyRunning", attempt.TenantId);
+        }
+
+        dbContext.TenantProvisionings.Add(attempt);
+        await dbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct).ConfigureAwait(false);
+    }
+
+    private void Detach(TenantProvisioning attempt)
+    {
+        foreach (var step in attempt.Steps.ToArray())
+        {
+            dbContext.Entry(step).State = EntityState.Detached;
+        }
+
+        dbContext.Entry(attempt).State = EntityState.Detached;
+    }
+
+    private static bool HasJobStorage()
     {
         try
         {
@@ -194,34 +293,23 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
         }
     }
 
-    private async Task RunInlineProvisioningAsync(string tenantId, string correlationId, CancellationToken cancellationToken)
+    private static DateTime? Utc(DateTime? time)
+        => time.HasValue ? DateTime.SpecifyKind(time.Value, DateTimeKind.Utc) : null;
+
+    private static string? SafeDetail(string? error)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var job = scope.ServiceProvider.GetRequiredService<TenantProvisioningJob>();
-        await job.RunAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(error))
+        {
+            return error;
+        }
+
+        var text = error.AsSpan();
+        return text.ContainsAny(SensitiveTerms) || (text.Contains('=') && text.ContainsAny(ConnectionFields))
+            ? "[redacted]"
+            : error;
     }
 
-    private static TenantProvisioningStatusDto ToDto(TenantProvisioning provisioning)
-    {
-        var steps = provisioning.Steps
-            .OrderBy(s => s.Step)
-            .Select(s => new TenantProvisioningStepDto(
-                s.Step.ToString(),
-                s.Status.ToString(),
-                s.StartedUtc,
-                s.CompletedUtc,
-                s.Error))
-            .ToArray();
-
-        return new TenantProvisioningStatusDto(
-            provisioning.TenantId,
-            provisioning.Status.ToString(),
-            provisioning.CorrelationId,
-            provisioning.CurrentStep,
-            provisioning.Error,
-            provisioning.CreatedUtc,
-            provisioning.StartedUtc,
-            provisioning.CompletedUtc,
-            steps);
-    }
+    [LoggerMessage(12005, LogLevel.Warning,
+        "No job storage configured. Running provisioning for tenant {TenantId} and correlation {CorrelationId} inline.")]
+    private static partial void InlineProvisioning(ILogger logger, string tenantId, string correlationId);
 }
