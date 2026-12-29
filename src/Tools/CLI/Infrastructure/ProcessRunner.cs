@@ -1,146 +1,197 @@
+using System.ComponentModel;
 using System.Diagnostics;
-using Spectre.Console;
 
 namespace GhaylStack.CLI.Infrastructure;
 
-/// <summary>
-/// Shared process execution with cancellation, timeout, and output streaming.
-/// </summary>
+internal sealed record ProcessResult(int Code, string Output, string Error)
+{
+    internal bool Success => Code == 0;
+
+    internal string Details => string.IsNullOrWhiteSpace(Error)
+        ? Output.Trim()
+        : Error.Trim();
+}
+
+/// <summary>All starts use an explicit executable and leave the CLI working directory untouched.</summary>
 internal static class ProcessRunner
 {
-    /// <summary>
-    /// Runs a process and returns its exit code. Output is streamed to the console in real-time.
-    /// </summary>
-    internal static async Task<int> RunAsync(
-        string fileName,
-        string arguments,
-        string? workingDirectory = null,
-        bool showOutput = true,
-        CancellationToken cancellationToken = default)
+    internal static Task<ProcessResult> QueryAsync(
+        string tool, string[] arguments, CancellationToken cancellationToken,
+        string? directory = null) =>
+        ExecuteAsync(tool, arguments, directory, stream: false, launch: false, cancellationToken);
+
+    internal static Task<ProcessResult> StreamAsync(
+        string tool, string[] arguments, CancellationToken cancellationToken,
+        string? directory = null, bool launch = false) =>
+        ExecuteAsync(tool, arguments, directory, stream: true, launch, cancellationToken);
+
+    internal static Task<ProcessResult> InstallWebAsync(string directory, CancellationToken cancellationToken) =>
+        QueryAsync("npm", ["ci", "--no-audit", "--no-fund"], cancellationToken, directory);
+
+    private static async Task<ProcessResult> ExecuteAsync(string tool, string[] arguments,
+        string? directory, bool stream, bool launch, CancellationToken cancellationToken)
     {
-        var psi = new ProcessStartInfo(fileName, arguments)
+        cancellationToken.ThrowIfCancellationRequested();
+        try
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = workingDirectory ?? Directory.GetCurrentDirectory()
-        };
+            using var process = new Process
+            {
+                StartInfo = StartInfo(tool, arguments, directory),
+            };
+            if (!process.Start())
+            {
+                return new(1, string.Empty, $"Could not start {tool}.");
+            }
 
-        using var process = Process.Start(psi);
-        if (process is null) return 1;
-
-        using var registration = cancellationToken.Register(() =>
+            // Drain both pipes from the start, including during graceful shutdown.
+            var output = DrainAsync(process.StandardOutput, stream ? Console.Out : null, string.Empty);
+            var error = DrainAsync(process.StandardError, stream ? Console.Error : null, "stderr: ");
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                await Task.WhenAll(output, error).WaitAsync(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                return new(process.ExitCode, await output.ConfigureAwait(false), await error.ConfigureAwait(false));
+            }
+            catch (OperationCanceledException)
+            {
+                await StopAsync(process, launch).ConfigureAwait(false);
+                throw;
+            }
+        }
+        catch (Win32Exception e)
         {
-            try { process.Kill(entireProcessTree: true); }
-            catch { /* process may have already exited */ }
-        });
-
-        Task outputTask = showOutput
-            ? StreamOutputAsync(process.StandardOutput, GhaylConstants.DimColor)
-            : process.StandardOutput.ReadToEndAsync(cancellationToken);
-
-        Task errorTask = showOutput
-            ? StreamOutputAsync(process.StandardError, GhaylConstants.ErrorColor)
-            : process.StandardError.ReadToEndAsync(cancellationToken);
-
-        await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-
-        return process.ExitCode;
+            return new(127, string.Empty, $"Cannot start {tool}. {e.Message}");
+        }
+        catch (IOException e)
+        {
+            return new(1, string.Empty, $"{tool} failed. {e.Message}");
+        }
     }
 
-    /// <summary>
-    /// Runs a process and captures its stdout. Returns (exitCode == 0, stdout).
-    /// </summary>
-    internal static async Task<(bool success, string output)> CaptureAsync(
-        string fileName,
-        string arguments,
-        CancellationToken cancellationToken = default)
+    private static async Task<string> DrainAsync(StreamReader reader, TextWriter? writer, string prefix)
+    {
+        if (writer is null)
+        {
+            return await reader.ReadToEndAsync().ConfigureAwait(false);
+        }
+
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            await writer.WriteLineAsync(prefix + Terminal.Plain(line)).ConfigureAwait(false);
+        }
+
+        return string.Empty;
+    }
+
+    private static async Task StopAsync(Process process, bool launch)
     {
         try
         {
-            var psi = new ProcessStartInfo(fileName, arguments)
+            if (launch && !process.HasExited)
             {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                // The attached child receives the same console interrupt as g.
+                using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                try
+                {
+                    await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
+                    return;
+                }
+                catch (OperationCanceledException) when (grace.IsCancellationRequested)
+                {
+                    // The launcher exhausted its grace period.
+                }
+            }
 
-            using var process = Process.Start(psi);
-            if (process is null) return (false, string.Empty);
-
-            using var registration = cancellationToken.Register(() =>
+            if (!process.HasExited)
             {
-                try { process.Kill(entireProcessTree: true); }
-                catch { /* process may have already exited */ }
-            });
-
-            // Drain stderr too, even though it's discarded: a full stderr pipe blocks the child.
-            Task<string> stderr = process.StandardError.ReadToEndAsync(cancellationToken);
-            string output = await process.StandardOutput.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            await stderr.ConfigureAwait(false);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-
-            return (process.ExitCode == 0, output.Trim());
-        }
-        catch (OperationCanceledException)
-        {
-            return (false, string.Empty);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException)
-        {
-            return (false, string.Empty);
-        }
-    }
-
-    /// <summary>
-    /// Runs a process without echoing it and returns its exit code with stdout and stderr
-    /// combined, so a caller can show the output only when the step fails.
-    /// </summary>
-    internal static async Task<(int exitCode, string output)> RunQuietAsync(
-        string fileName,
-        IEnumerable<string> arguments,
-        CancellationToken cancellationToken = default)
-    {
-        var psi = new ProcessStartInfo(fileName)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        foreach (string argument in arguments) psi.ArgumentList.Add(argument);
-        using var process = Process.Start(psi);
-        if (process is null) return (1, $"Could not start '{fileName}'.");
-
-        using var registration = cancellationToken.Register(() =>
-        {
-            try { process.Kill(entireProcessTree: true); }
-            catch { /* process may have already exited */ }
-        });
-
-        // Read both streams concurrently: a full stderr pipe blocks the child otherwise.
-        Task<string> stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        Task<string> stderr = process.StandardError.ReadToEndAsync(cancellationToken);
-        string[] streams = await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-
-        string output = string.Join(Environment.NewLine,
-            streams.Select(s => s.Trim()).Where(s => s.Length > 0));
-        return (process.ExitCode, output);
-    }
-
-    private static async Task StreamOutputAsync(StreamReader reader, string color)
-    {
-        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-        {
-            if (!string.IsNullOrWhiteSpace(line))
-            {
-                AnsiConsole.MarkupLine($"  [{color}]{line.EscapeMarkup()}[/]");
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             }
         }
+        catch (InvalidOperationException)
+        {
+            // Exit and process-tree shutdown can race.
+        }
+        catch (Exception e) when (e is Win32Exception or AggregateException or NotSupportedException)
+        {
+            Terminal.Warn($"Check the launched process. {e.Message}");
+        }
+    }
+
+    private static ProcessStartInfo StartInfo(string tool, string[] arguments, string? directory)
+    {
+        string path = Resolve(tool);
+        var info = new ProcessStartInfo(path)
+        {
+            WorkingDirectory = directory ?? Environment.CurrentDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (OperatingSystem.IsWindows() && path.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
+        {
+            // npm.cmd is the sole batch entry point. Its arguments are fixed. No project
+            // name, working directory or other user argument enters cmd's command text.
+            info.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            info.Environment["GHAYL_NPM_SHIM"] = path;
+            info.Arguments = "/d /v:off /s /c \"\"%GHAYL_NPM_SHIM%\" ci --no-audit --no-fund\"";
+            return info;
+        }
+
+        foreach (string argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        if (tool == "git")
+        {
+            // Respect the user's identity without inheriting redirects into a parent repository.
+            foreach (string key in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                "GIT_NAMESPACE", "GIT_PREFIX", "GIT_QUARANTINE_PATH" })
+            {
+                info.Environment.Remove(key);
+            }
+        }
+
+        return info;
+    }
+
+    private static string Resolve(string tool)
+    {
+        if (Path.IsPathFullyQualified(tool))
+        {
+            return tool;
+        }
+
+        string name = OperatingSystem.IsWindows() && !tool.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? tool + ".exe" : tool;
+        string path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (string item in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string folder = item.Trim('"');
+            if (!Path.IsPathFullyQualified(folder))
+            {
+                continue;
+            }
+
+            string file = Path.Combine(folder, name);
+            if (File.Exists(file))
+            {
+                return file;
+            }
+
+            if (OperatingSystem.IsWindows() && tool == "npm")
+            {
+                string shim = Path.Combine(folder, "npm.cmd");
+                if (File.Exists(shim))
+                {
+                    return shim;
+                }
+            }
+        }
+
+        throw new FileNotFoundException($"Cannot find {tool} on PATH.");
     }
 }

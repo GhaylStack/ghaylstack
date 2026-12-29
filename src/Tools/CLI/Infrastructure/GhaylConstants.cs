@@ -1,36 +1,39 @@
+using System.Reflection;
+
 namespace GhaylStack.CLI.Infrastructure;
 
 internal static class GhaylConstants
 {
-    // NuGet package identifiers
-    internal const string CliPackageId = "GhaylStack.CLI";
-    internal const string TemplatePackageId = "GhaylStack.NET.StarterKit";
-    internal const string TemplateShortName = "ghaylstack";
+    internal const string Tool = "GhaylStack.CLI";
+    internal const string Template = "GhaylStack.NET.StarterKit";
+    internal const string Docs = "https://ghaylstack.github.io/";
+    internal const string Releases = "https://github.com/ghaylstack/ghaylstack/releases";
+    internal const string LocalSettings = "appsettings.Development.local.json";
+    internal const string DevelopmentSettings = "appsettings.Development.json";
+    internal const string DotEnv = "deploy/docker/.env";
+    internal const string Admin = "clients/admin";
+    internal const string Dashboard = "clients/dashboard";
+    internal const string Dotnet = "dotnet";
+}
 
-    // URLs
-    internal const string NuGetFlatContainerUrl = "https://api.nuget.org/v3-flatcontainer";
-    internal const string GitHubRepoUrl = "https://github.com/ghaylstack/ghaylstack";
-    internal const string ReleaseNotesUrl = $"{GitHubRepoUrl}/releases";
-    internal const string DocsUrl = "https://ghaylstack.github.io/";
+internal static class CliVersion
+{
+    public static string Current { get; } = ReadVersion();
 
-    // Default ports
-    internal const int ApiHttpPort = 5030;
-    internal const int ApiHttpsPort = 7030;
-    internal const int AspireDashboardPort = 15888;
-
-    // Theming
-    internal const string AccentColor = "dodgerblue1";
-    internal const string SuccessColor = "green";
-    internal const string WarningColor = "yellow";
-    internal const string ErrorColor = "red";
-    internal const string DimColor = "dim";
-
-    // Reserved names that cannot be used as project names
-    internal static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    private static string ReadVersion()
     {
-        "CON", "PRN", "AUX", "NUL",
-        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-        "GhaylStack","Ghayl", "System", "Microsoft", "NuGet"
-    };
+        Assembly assembly = typeof(CliVersion).Assembly;
+        string? label = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(label))
+        {
+            string plain = label.Split('+', 2)[0];
+            if (plain.Length > 0)
+            {
+                return plain;
+            }
+        }
+
+        Version? version = assembly.GetName().Version;
+        return version is { Build: >= 0 } ? version.ToString(3) : "unknown";
+    }
 }
