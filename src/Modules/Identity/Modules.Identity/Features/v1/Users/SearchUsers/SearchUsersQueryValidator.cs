@@ -11,13 +11,7 @@ public sealed class SearchUsersQueryValidator : AbstractValidator<SearchUsersQue
     public SearchUsersQueryValidator(IStringLocalizer<SharedResources> localizer)
     {
         Include(new PagedQueryValidator<SearchUsersQuery>(localizer));
-
-        RuleFor(q => q.Search)
-            .MaximumLength(200)
-            .When(q => !string.IsNullOrEmpty(q.Search));
-
-        RuleFor(q => q.RoleId)
-            .MaximumLength(450)
-            .When(q => !string.IsNullOrEmpty(q.RoleId));
+        RuleFor(filter => filter.Search).MaximumLength(200);
+        RuleFor(filter => filter.RoleId).MaximumLength(450);
     }
 }

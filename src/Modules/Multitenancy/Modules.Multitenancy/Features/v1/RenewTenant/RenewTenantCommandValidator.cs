@@ -9,11 +9,7 @@ public sealed class RenewTenantCommandValidator : AbstractValidator<RenewTenantC
 {
     public RenewTenantCommandValidator(IStringLocalizer<MultitenancyResources> localizer)
     {
-        RuleFor(t => t.TenantId).NotEmpty();
-
-        RuleFor(t => t.PlanKey)
-            .Matches("^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$")
-            .When(t => !string.IsNullOrWhiteSpace(t.PlanKey))
-            .WithMessage(_ => localizer["Validation.PlanKeySlug"]);
+        RuleFor(renewal => renewal.TenantId).NotEmpty();
+        RuleFor(renewal => renewal.PlanKey).OptionalPlanKey(localizer);
     }
 }

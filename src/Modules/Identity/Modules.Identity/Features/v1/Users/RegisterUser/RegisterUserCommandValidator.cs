@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using FluentValidation;
 using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.RegisterUser;
@@ -9,33 +10,32 @@ public sealed class RegisterUserCommandValidator : AbstractValidator<RegisterUse
 {
     public RegisterUserCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.FirstName)
-            .NotEmpty().WithMessage(_ => localizer["Validation.FirstNameRequired"])
-            .MaximumLength(100).WithMessage(_ => localizer["Validation.FirstNameMaxLength"]);
+        CheckName(user => user.FirstName, "Validation.FirstNameRequired", "Validation.FirstNameMaxLength");
+        CheckName(user => user.LastName, "Validation.LastNameRequired", "Validation.LastNameMaxLength");
 
-        RuleFor(x => x.LastName)
-            .NotEmpty().WithMessage(_ => localizer["Validation.LastNameRequired"])
-            .MaximumLength(100).WithMessage(_ => localizer["Validation.LastNameMaxLength"]);
-
-        RuleFor(x => x.Email)
+        RuleFor(user => user.Email)
             .NotEmpty().WithMessage(_ => localizer["Validation.EmailRequired"])
             .EmailAddress().WithMessage(_ => localizer["Validation.EmailInvalid"]);
-
-        RuleFor(x => x.UserName)
+        RuleFor(user => user.UserName)
             .NotEmpty().WithMessage(_ => localizer["Validation.UsernameRequired"])
             .MinimumLength(3).WithMessage(_ => localizer["Validation.UsernameMinLength"])
             .MaximumLength(50).WithMessage(_ => localizer["Validation.UsernameMaxLength"]);
 
-        RuleFor(x => x.Password)
+        RuleFor(user => user.Password)
             .NotEmpty().WithMessage(_ => localizer["Validation.PasswordRequired"])
             .MinimumLength(6).WithMessage(_ => localizer["Validation.PasswordMinLength"]);
-
-        RuleFor(x => x.ConfirmPassword)
+        RuleFor(user => user.ConfirmPassword)
             .NotEmpty().WithMessage(_ => localizer["Validation.PasswordConfirmationRequired"])
-            .Equal(x => x.Password).WithMessage(_ => localizer["Validation.PasswordsDoNotMatch"]);
+            .Equal(user => user.Password).WithMessage(_ => localizer["Validation.PasswordsDoNotMatch"]);
 
-        RuleFor(x => x.PhoneNumber)
-            .MaximumLength(20).WithMessage(_ => localizer["Validation.PhoneNumberMaxLength"])
-            .When(x => x.PhoneNumber is not null);
+        RuleFor(user => user.PhoneNumber)
+            .MaximumLength(20).WithMessage(_ => localizer["Validation.PhoneNumberMaxLength"]);
+
+        void CheckName(Expression<Func<RegisterUserCommand, string>> name, string requiredKey, string limitKey)
+        {
+            RuleFor(name)
+                .NotEmpty().WithMessage(_ => localizer[requiredKey])
+                .MaximumLength(100).WithMessage(_ => localizer[limitKey]);
+        }
     }
 }

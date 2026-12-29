@@ -7,27 +7,32 @@ namespace GhaylStack.Modules.Chat.Features.v1.Messages.SendMessage;
 
 public sealed class SendMessageCommandValidator : AbstractValidator<SendMessageCommand>
 {
+    private const int BodyLimit = 32_768;
+    private const int AttachmentLimit = 10;
+
     public SendMessageCommandValidator(IStringLocalizer<ChatResources> localizer)
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
-        // Body is optional when an attachment is present (Slack/Teams parity — "here's the file" with
-        // no text). Length cap still applies whenever body is populated.
-        RuleFor(x => x.Body)
+        RuleFor(message => message.ChannelId).NotEmpty();
+        RuleFor(message => message.Body)
             .NotEmpty()
-            .When(x => x.Attachments is null || x.Attachments.Count == 0)
-            .WithMessage(_ => localizer["Validation.BodyOrAttachmentRequired"]);
-        RuleFor(x => x.Body)
-            .MaximumLength(32_768)
-            .When(x => !string.IsNullOrEmpty(x.Body));
-        RuleFor(x => x.Attachments).NotNull();
-        RuleFor(x => x.Attachments.Count).LessThanOrEqualTo(10)
-            .When(x => x.Attachments is not null);
-        RuleForEach(x => x.Attachments).ChildRules(att =>
-        {
-            att.RuleFor(a => a.Url).NotEmpty().MaximumLength(2048);
-            att.RuleFor(a => a.ContentType).NotEmpty().MaximumLength(255);
-            att.RuleFor(a => a.FileName).NotEmpty().MaximumLength(512);
-            att.RuleFor(a => a.SizeBytes).GreaterThanOrEqualTo(0);
-        });
+            .WithMessage(_ => localizer["Validation.BodyOrAttachmentRequired"])
+            .When(message => message.Attachments is null or { Count: 0 });
+        RuleFor(message => message.Body).MaximumLength(BodyLimit);
+
+        RuleFor(message => message.Attachments).NotNull();
+        RuleFor(message => message.Attachments.Count)
+            .LessThanOrEqualTo(AttachmentLimit)
+            .When(message => message.Attachments is not null);
+        RuleForEach(message => message.Attachments)
+            .NotNull()
+            .ChildRules(CheckAttachment);
+    }
+
+    private static void CheckAttachment(InlineValidator<SendMessageAttachmentInput> attachment)
+    {
+        attachment.RuleFor(file => file.Url).NotEmpty().MaximumLength(2048);
+        attachment.RuleFor(file => file.ContentType).NotEmpty().MaximumLength(255);
+        attachment.RuleFor(file => file.FileName).NotEmpty().MaximumLength(512);
+        attachment.RuleFor(file => file.SizeBytes).GreaterThanOrEqualTo(0L);
     }
 }

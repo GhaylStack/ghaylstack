@@ -9,11 +9,6 @@ public sealed class CreateGroupCommandValidator : AbstractValidator<CreateGroupC
 {
     public CreateGroupCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.Name)
-            .NotEmpty().WithMessage(_ => localizer["Validation.GroupNameRequired"])
-            .MaximumLength(256).WithMessage(_ => localizer["Validation.GroupNameMaxLength"]);
-
-        RuleFor(x => x.Description)
-            .MaximumLength(1024).WithMessage(_ => localizer["Validation.DescriptionMaxLength"]);
+        this.CheckGroupDetails(localizer, group => group.Name, group => group.Description);
     }
 }

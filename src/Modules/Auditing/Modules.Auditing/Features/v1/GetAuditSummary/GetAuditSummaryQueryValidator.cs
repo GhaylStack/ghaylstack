@@ -9,18 +9,9 @@ public sealed class GetAuditSummaryQueryValidator : AbstractValidator<GetAuditSu
 {
     public GetAuditSummaryQueryValidator(IStringLocalizer<AuditingResources> localizer)
     {
-        RuleFor(q => q)
-            .Must(q => !q.FromUtc.HasValue || !q.ToUtc.HasValue || q.FromUtc <= q.ToUtc)
-            .WithMessage(_ => localizer["Validation.DateRangeOrder"]);
-
-        RuleFor(q => q)
-            .Must(q =>
-                !q.FromUtc.HasValue
-                || !q.ToUtc.HasValue
-                || (q.ToUtc.Value - q.FromUtc.Value) <= GetAuditSummaryQueryHandler.MaxWindow)
-            // MaxWindowDays, not MaxWindow.TotalDays: the localizer formats arguments with
-            // string.Format under the current culture, and a double in a localized message is
-            // culture-sensitive by construction. An int cannot render a decimal separator.
-            .WithMessage(_ => localizer["Validation.SummaryWindowExceeded", GetAuditSummaryQueryHandler.MaxWindowDays]);
+        this.CheckPeriod(
+            localizer,
+            static summary => (summary.FromUtc, summary.ToUtc),
+            "Validation.SummaryWindowExceeded");
     }
 }

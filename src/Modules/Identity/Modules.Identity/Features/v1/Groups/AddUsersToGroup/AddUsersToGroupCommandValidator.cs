@@ -9,12 +9,10 @@ public sealed class AddUsersToGroupCommandValidator : AbstractValidator<AddUsers
 {
     public AddUsersToGroupCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.GroupId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.GroupIdRequired"]);
-
-        RuleFor(x => x.UserIds)
+        RuleFor(membership => membership.GroupId).RequireGroupId(localizer);
+        RuleFor(membership => membership.UserIds)
             .NotEmpty().WithMessage(_ => localizer["Validation.AtLeastOneUserIdRequired"])
-            .Must(ids => ids.All(id => !string.IsNullOrWhiteSpace(id)))
+            .Must(ids => ids is null || !ids.Any(string.IsNullOrWhiteSpace))
             .WithMessage(_ => localizer["Validation.UserIdsNotEmptyOrWhitespace"]);
     }
 }

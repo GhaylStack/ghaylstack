@@ -7,13 +7,8 @@ public sealed class GenerateTokenCommandValidator : AbstractValidator<GenerateTo
 {
     public GenerateTokenCommandValidator()
     {
-        RuleFor(p => p.Email)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty()
-            .EmailAddress();
-
-        RuleFor(p => p.Password)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty();
+        RuleLevelCascadeMode = CascadeMode.Stop;
+        RuleFor(credentials => credentials.Email).NotEmpty().EmailAddress();
+        RuleFor(credentials => credentials.Password).NotEmpty();
     }
 }

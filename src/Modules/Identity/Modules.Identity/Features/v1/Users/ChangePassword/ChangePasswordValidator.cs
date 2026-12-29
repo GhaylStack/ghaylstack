@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentValidation;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Localization;
@@ -9,45 +10,38 @@ namespace GhaylStack.Modules.Identity.Features.v1.Users.ChangePassword;
 
 public sealed class ChangePasswordValidator : AbstractValidator<ChangePasswordCommand>
 {
-    private readonly IPasswordHistoryService _passwordHistoryService;
-    private readonly ICurrentUser _currentUser;
-
     public ChangePasswordValidator(
         IPasswordHistoryService passwordHistoryService,
         ICurrentUser currentUser,
         IStringLocalizer<SharedResources> localizer)
     {
-        _passwordHistoryService = passwordHistoryService;
-        _currentUser = currentUser;
+        ArgumentNullException.ThrowIfNull(passwordHistoryService);
+        ArgumentNullException.ThrowIfNull(currentUser);
 
-        RuleFor(p => p.Password)
-            .NotEmpty()
-            .WithMessage(_ => localizer["Validation.CurrentPasswordRequired"]);
+        RuleFor(change => change.Password)
+            .NotEmpty().WithMessage(_ => localizer["Validation.CurrentPasswordRequired"]);
 
-        RuleFor(p => p.NewPassword)
-            .NotEmpty()
-            .WithMessage(_ => localizer["Validation.NewPasswordRequired"])
-            .NotEqual(p => p.Password)
-            .WithMessage(_ => localizer["Validation.NewPasswordMustDiffer"])
-            .MustAsync(NotBeInPasswordHistoryAsync)
-            .WithMessage(_ => localizer["Validation.PasswordRecentlyUsed"]);
+        RuleFor(change => change.NewPassword)
+            .NotEmpty().WithMessage(_ => localizer["Validation.NewPasswordRequired"])
+            .NotEqual(change => change.Password).WithMessage(_ => localizer["Validation.NewPasswordMustDiffer"]);
 
-        RuleFor(p => p.ConfirmNewPassword)
-            .Equal(p => p.NewPassword)
-            .WithMessage(_ => localizer["Validation.PasswordsDoNotMatch"]);
-    }
-
-    private async Task<bool> NotBeInPasswordHistoryAsync(string newPassword, CancellationToken cancellationToken)
-    {
-        if (!_currentUser.IsAuthenticated())
+        When(_ => currentUser.IsAuthenticated(), () =>
         {
-            return true; // Let other validation handle unauthorized access
+            RuleFor(change => change.NewPassword)
+                .MustAsync(IsUnusedAsync)
+                .WithMessage(_ => localizer["Validation.PasswordRecentlyUsed"]);
+        });
+
+        RuleFor(change => change.ConfirmNewPassword)
+            .Equal(change => change.NewPassword).WithMessage(_ => localizer["Validation.PasswordsDoNotMatch"]);
+
+        async Task<bool> IsUnusedAsync(string candidate, CancellationToken cancellationToken)
+        {
+            string actor = currentUser.GetUserId().ToString("D", CultureInfo.InvariantCulture);
+            bool used = await passwordHistoryService
+                .IsPasswordInHistoryAsync(actor, candidate, cancellationToken)
+                .ConfigureAwait(false);
+            return !used;
         }
-
-        var userId = _currentUser.GetUserId().ToString();
-
-        // Check if password is in history
-        var isInHistory = await _passwordHistoryService.IsPasswordInHistoryAsync(userId, newPassword, cancellationToken);
-        return !isInHistory; // Return true if NOT in history (validation passes)
     }
 }

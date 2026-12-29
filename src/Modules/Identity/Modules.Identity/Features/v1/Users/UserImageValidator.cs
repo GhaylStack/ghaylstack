@@ -8,26 +8,36 @@ namespace GhaylStack.Modules.Identity.Features.v1.Users;
 
 public sealed class UserImageValidator : AbstractValidator<FileUploadRequest>
 {
-    public UserImageValidator(IStringLocalizer<SharedResources> localizer) : this(FileType.Image, localizer) { }
+    private const int BytesPerMiB = 1024 * 1024;
+
+    public UserImageValidator(IStringLocalizer<SharedResources> localizer)
+        : this(FileType.Image, localizer)
+    {
+    }
+
     public UserImageValidator(FileType fileType, IStringLocalizer<SharedResources> localizer)
     {
-        var rules = FileTypeMetadata.GetRules(fileType);
+        var policy = FileTypeMetadata.GetRules(fileType);
+        var extensions = policy.AllowedExtensions;
+        int maxBytes = checked(policy.MaxSizeInMB * BytesPerMiB);
 
-        RuleFor(x => x.FileName)
+        RuleFor(upload => upload.FileName)
             .NotEmpty()
-            .Must(file => rules.AllowedExtensions.Any(ext => file.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-            .WithMessage(_ => localizer["Validation.AllowedExtensions", string.Join(", ", rules.AllowedExtensions)]);
+            .Must(name => name is not null && extensions.Any(ext => name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+            .WithMessage(_ => localizer["Validation.AllowedExtensions", string.Join(", ", extensions)]);
 
-        RuleFor(x => x.Data)
+        RuleFor(upload => upload.Data)
             .NotEmpty()
-            .Must(data => data.Count <= rules.MaxSizeInMB * 1024 * 1024)
-            .WithMessage(_ => localizer["Validation.MaxFileSize", rules.MaxSizeInMB]);
+            .Must(bytes => bytes is null || bytes.Count <= maxBytes)
+            .WithMessage(_ => localizer["Validation.MaxFileSize", policy.MaxSizeInMB]);
 
-        // The extension decides how the stored file is served; the bytes must actually be that type.
-        RuleFor(x => x)
-            .Must(request => FileSignatures.Matches(Path.GetExtension(request.FileName), request.Data))
-            .When(x => !string.IsNullOrWhiteSpace(x.FileName) && x.Data is { Count: > 0 })
+        RuleFor(upload => upload)
+            .Must(HeaderMatches)
+            .WithMessage(upload => localizer["Validation.FileContentMismatch", Path.GetExtension(upload.FileName)])
             .WithName(nameof(FileUploadRequest.Data))
-            .WithMessage(x => localizer["Validation.FileContentMismatch", Path.GetExtension(x.FileName)]);
+            .When(upload => !string.IsNullOrWhiteSpace(upload.FileName) && upload.Data is { Count: > 0 });
     }
+
+    private static bool HeaderMatches(FileUploadRequest upload) =>
+        FileSignatures.Matches(Path.GetExtension(upload.FileName), upload.Data);
 }

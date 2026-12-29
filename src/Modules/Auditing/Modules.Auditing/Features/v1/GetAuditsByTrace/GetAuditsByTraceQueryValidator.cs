@@ -9,11 +9,7 @@ public sealed class GetAuditsByTraceQueryValidator : AbstractValidator<GetAudits
 {
     public GetAuditsByTraceQueryValidator(IStringLocalizer<AuditingResources> localizer)
     {
-        RuleFor(q => q.TraceId)
-            .NotEmpty();
-
-        RuleFor(q => q)
-            .Must(q => !q.FromUtc.HasValue || !q.ToUtc.HasValue || q.FromUtc <= q.ToUtc)
-            .WithMessage(_ => localizer["Validation.DateRangeOrder"]);
+        RuleFor(filter => filter.TraceId).NotEmpty();
+        this.CheckPeriod(localizer, static filter => (filter.FromUtc, filter.ToUtc));
     }
 }

@@ -7,8 +7,7 @@ public sealed class UpdateChannelCommandValidator : AbstractValidator<UpdateChan
 {
     public UpdateChannelCommandValidator()
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Description).MaximumLength(2000).When(x => x.Description is not null);
+        RuleFor(channel => channel.ChannelId).NotEmpty();
+        this.CheckDetails(channel => channel.Name, channel => channel.Description);
     }
 }

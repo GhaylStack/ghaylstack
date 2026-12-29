@@ -9,11 +9,7 @@ public sealed class AdminRevokeAllSessionsCommandValidator : AbstractValidator<A
 {
     public AdminRevokeAllSessionsCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.UserIdRequired"]);
-
-        RuleFor(x => x.Reason)
-            .MaximumLength(500).WithMessage(_ => localizer["Validation.ReasonMaxLength"])
-            .When(x => x.Reason is not null);
+        RuleFor(revocation => revocation.UserId).RequireUserId(localizer);
+        RuleFor(revocation => revocation.Reason).LimitRevocationReason(localizer);
     }
 }

@@ -7,11 +7,13 @@ public sealed class CreatePlanCommandValidator : AbstractValidator<CreatePlanCom
 {
     public CreatePlanCommandValidator()
     {
-        RuleFor(x => x.Key).NotEmpty().MaximumLength(64);
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(128);
-        RuleFor(x => x.Currency).NotEmpty().Length(3);
-        RuleFor(x => x.MonthlyBasePrice).GreaterThanOrEqualTo(0);
-        RuleFor(x => x.Interval).IsInEnum();
-        RuleFor(x => x.AnnualPrice).GreaterThanOrEqualTo(0).When(x => x.AnnualPrice.HasValue);
+        RuleFor(plan => plan.Key).NotEmpty().MaximumLength(64);
+        RuleFor(plan => plan.Name).RequirePlanName();
+        RuleFor(plan => plan.Currency).NotEmpty().Length(3);
+
+        this.CheckPricing(
+            plan => plan.MonthlyBasePrice,
+            plan => plan.Interval,
+            plan => plan.AnnualPrice);
     }
 }
