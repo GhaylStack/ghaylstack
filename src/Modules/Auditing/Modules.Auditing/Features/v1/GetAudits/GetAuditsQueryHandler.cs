@@ -29,7 +29,7 @@ public sealed class GetAuditsQueryHandler(
         ArgumentNullException.ThrowIfNull(query);
         var read = new AuditRead(dbContext, currentUser, permissions, timeProvider);
         var visible = await read.WindowAsync(query.TenantId, query.FromUtc, query.ToUtc,
-            "Error.Auditing.CrossTenantAccessForbidden", cancellationToken).ConfigureAwait(false);
+            summary: false, cancellationToken).ConfigureAwait(false);
         var filtered = Filter(visible, query, dbContext.Database.IsNpgsql());
         var total = await filtered.LongCountAsync(cancellationToken).ConfigureAwait(false);
         var size = Math.Clamp(query.PageSize ?? 20, 1, 100);
@@ -129,7 +129,7 @@ internal sealed class AuditRead(
     };
 
     internal async ValueTask<IQueryable<AuditRecord>> WindowAsync(
-        string? tenantId, DateTime? from, DateTime? to, string forbiddenKey, CancellationToken ct)
+        string? tenantId, DateTime? from, DateTime? to, bool summary, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var rows = database.AuditRecords.AsNoTracking();
@@ -139,7 +139,9 @@ internal sealed class AuditRead(
                 AuditingPermissions.AuditTrails.ViewCrossTenant, ct).ConfigureAwait(false);
             if (!granted)
             {
-                throw new ForbiddenException().Localized<AuditingResources>(forbiddenKey);
+                throw summary
+                    ? new ForbiddenException().Localized<AuditingResources>("Error.Auditing.CrossTenantSummaryForbidden")
+                    : new ForbiddenException().Localized<AuditingResources>("Error.Auditing.CrossTenantAccessForbidden");
             }
 
             // AuditRecords has a tenant filter. Replace it only for this authorized, exact target.
