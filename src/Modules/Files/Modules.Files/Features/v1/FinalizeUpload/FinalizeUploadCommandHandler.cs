@@ -152,8 +152,7 @@ public sealed partial class FinalizeUploadCommandHandler(
         work.Rejection = UploadPublication.Rejection(path, asset, metadata);
         if (work.Rejection is not null)
         {
-            db.FileAssets.Remove(asset);
-            await db.SaveChangesAsync(token).ConfigureAwait(false);
+            await PreserveRejectedAsync(work, asset, token).ConfigureAwait(false);
             return;
         }
 
@@ -181,5 +180,29 @@ public sealed partial class FinalizeUploadCommandHandler(
         work.Result = new FileAssetDto(asset.Id, asset.OwnerType, asset.OwnerId, asset.OriginalFileName,
             asset.ContentType, asset.SizeBytes, asset.Visibility, asset.Status, (int)asset.ScanStatus, asset.CreatedAtUtc,
             null, asset.CreatedByUserId, asset.DeletedOnUtc, asset.DeletedBy);
+    }
+
+    private async Task PreserveRejectedAsync(UploadOutcome work, FileAsset asset, CancellationToken token)
+    {
+        var deadline = asset.UploadDeadline;
+        if (UploadBoundary.Tenant(db, currentUser) != work.Tenant || UploadBoundary.Actor(currentUser) != work.Actor)
+        {
+            throw UploadBoundary.Denied();
+        }
+
+        db.FileAssets.Remove(asset);
+        await db.SaveChangesAsync(token).ConfigureAwait(false);
+
+        // The worker needs the original pending identity to retire even a rejected PUT after drain.
+        // Verify the interceptor persisted a tombstone inside this transaction before returning the 400.
+        var retained = await UploadLock.Rows(db, work.Tenant, work.Id, includeDeleted: true).AsNoTracking()
+            .SingleOrDefaultAsync(token).ConfigureAwait(false);
+        if (retained is not { IsDeleted: true, DeletedOnUtc: not null, Status: FileAssetStatus.PendingUpload } ||
+            retained.StorageKey != work.Path?.Source || retained.CreatedByUserId != work.Actor ||
+            retained.UploadDeadline != deadline || UploadBoundary.Tenant(db, currentUser) != work.Tenant ||
+            UploadBoundary.Actor(currentUser) != work.Actor)
+        {
+            throw UploadBoundary.Unverified();
+        }
     }
 }
