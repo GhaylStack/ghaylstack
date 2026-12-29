@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
 namespace GhaylStack.Framework.Persistence;
 
-public static class OptionsBuilderExtensions
+public static partial class OptionsBuilderExtensions
 {
     public static DbContextOptionsBuilder ConfigureGhaylDatabase(
         this DbContextOptionsBuilder builder, string dbProvider, string connectionString,
@@ -29,16 +29,6 @@ public static class OptionsBuilderExtensions
             configure => builder.UseNpgsql(connection, contextOwnsConnection: false, configure),
             configure => builder.UseSqlServer(connection, contextOwnsConnection: false, configure));
     }
-
-    public static DbContextOptionsBuilder ConfigureHeroDatabase(
-        this DbContextOptionsBuilder builder, string dbProvider, string connectionString,
-        string migrationsAssembly, bool isDevelopment)
-        => builder.ConfigureGhaylDatabase(dbProvider, connectionString, migrationsAssembly, isDevelopment);
-
-    public static DbContextOptionsBuilder ConfigureHeroDatabase(
-        this DbContextOptionsBuilder builder, string dbProvider, DbConnection connection,
-        string migrationsAssembly, bool isDevelopment)
-        => builder.ConfigureGhaylDatabase(dbProvider, connection, migrationsAssembly, isDevelopment);
 
     private static DbContextOptionsBuilder Configure(
         DbContextOptionsBuilder builder, string dbProvider, string migrationsAssembly, bool isDevelopment,

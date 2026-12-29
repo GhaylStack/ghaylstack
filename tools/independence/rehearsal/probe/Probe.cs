@@ -65,7 +65,7 @@ internal static class Probe
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(settings);
         services.AddLogging();
-        services.AddHeroCaching(settings);
+        services.AddGhaylCaching(settings);
         using var provider = services.BuildServiceProvider();
         using var redis = provider.GetRequiredService<IConnectionMultiplexer>();
         var cache = redis.GetDatabase();

@@ -258,13 +258,13 @@ public sealed class DedicatedTenantRoutingTests(GhaylWebApplicationFactory facto
                 .WithDistributedCacheStore(TimeSpan.FromMinutes(60))
                 .WithStore<EFCoreStore<TenantDbContext, AppTenantInfo>>(ServiceLifetime.Scoped);
             services.AddEventingCore(configuration);
-            services.AddHeroDbContext<CatalogDbContext>();
+            services.AddGhaylDbContext<CatalogDbContext>();
             services.Replace(ServiceDescriptor.Singleton<IEventTenantScope, FinbuckleEventTenantScope>());
             services.Replace(ServiceDescriptor.Singleton<IEventingDrainScope, FinbuckleEventingDrainScope>());
             services.AddScoped<IIntegrationEventHandler<FileFinalizedIntegrationEvent>, FileEventMarkerHandler>();
             if (webhooks)
             {
-                services.AddHeroDbContext<WebhookDbContext>();
+                services.AddGhaylDbContext<WebhookDbContext>();
                 services.AddSingleton<IWebhookDispatcher>(recorder);
                 services.AddScoped(typeof(IIntegrationEventHandler<>), typeof(WebhookFanoutHandler<>));
             }

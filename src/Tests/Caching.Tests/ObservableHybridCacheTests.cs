@@ -90,7 +90,7 @@ public sealed class ObservableHybridCacheTests : IDisposable
         var services = new ServiceCollection();
         var config = new ConfigurationBuilder().Build();
         services.AddSingleton<IConfiguration>(config);
-        services.AddHeroCaching(config);
+        services.AddGhaylCaching(config);
         return services.BuildServiceProvider().GetRequiredService<HybridCache>();
     }
 

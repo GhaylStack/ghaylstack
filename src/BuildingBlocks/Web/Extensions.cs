@@ -45,15 +45,15 @@ public static partial class Extensions
         configure?.Invoke(options);
 
         PermissionConstants.Register(SystemPermissions.All);
-        builder.AddHeroLogging();
+        builder.AddGhaylLogging();
         if (options.EnableOpenTelemetry)
         {
-            builder.AddHeroOpenTelemetry();
+            builder.AddGhaylOpenTelemetry();
         }
 
         var services = builder.Services;
         var configuration = builder.Configuration;
-        services.AddHeroDatabaseOptions(configuration);
+        services.AddGhaylDatabaseOptions(configuration);
         services.AddGhaylRateLimiting(configuration);
         services.AddGhaylVersioning();
         services.AddGhaylLocalization(configuration);
@@ -71,11 +71,11 @@ public static partial class Extensions
         configure?.Invoke(options);
 
         PlatformHttp.ConfigureTransport(app, options);
-        app.UseHeroJobDashboard(app.Configuration);
+        app.UseGhaylJobDashboard(app.Configuration);
         app.UseRouting();
         if (PlatformHttp.DocumentsEnabled(app.Configuration, options.UseOpenApi))
         {
-            app.UseHeroOpenApi();
+            app.UseGhaylOpenApi();
         }
 
         app.UseAuthentication();
@@ -84,7 +84,7 @@ public static partial class Extensions
         app.UseGhaylRateLimiting();
         if (options.UseQuotas)
         {
-            app.UseHeroQuotas();
+            app.UseGhaylQuotas();
         }
 
         app.UseAuthorization();
@@ -122,13 +122,13 @@ public static partial class Extensions
         health.AddCheck("self", static () => HealthCheckResult.Healthy());
         if (options.EnableJobs)
         {
-            services.AddHeroJobs();
+            services.AddGhaylJobs();
             health.AddCheck<HangfireHealthCheck>("hangfire");
         }
 
         if (options.EnableCaching)
         {
-            services.AddHeroCaching(configuration);
+            services.AddGhaylCaching(configuration);
             if (!string.IsNullOrWhiteSpace(configuration["CachingOptions:Redis"]))
             {
                 health.AddCheck<RedisHealthCheck>("redis");
@@ -137,17 +137,17 @@ public static partial class Extensions
 
         if (PlatformHttp.CorsEnabled(configuration, options.EnableCors))
         {
-            services.AddHeroCors(PlatformHttp.CorsConfiguration(configuration));
+            services.AddGhaylCors(PlatformHttp.CorsConfiguration(configuration));
         }
 
         if (PlatformHttp.DocumentsEnabled(configuration, options.EnableOpenApi))
         {
-            services.AddHeroOpenApi(configuration);
+            services.AddGhaylOpenApi(configuration);
         }
 
         if (options.EnableIdempotency)
         {
-            services.AddHeroIdempotency(configuration);
+            services.AddGhaylIdempotency(configuration);
         }
 
         if (options.EnableMailing)
@@ -157,22 +157,22 @@ public static partial class Extensions
 
         if (options.EnableFeatureFlags)
         {
-            services.AddHeroFeatureFlags(configuration);
+            services.AddGhaylFeatureFlags(configuration);
         }
 
         if (options.EnableSse)
         {
-            services.AddHeroSse();
+            services.AddGhaylSse();
         }
 
         if (options.EnableRealtime)
         {
-            services.AddHeroRealtime(configuration);
+            services.AddGhaylRealtime(configuration);
         }
 
         if (options.EnableQuotas)
         {
-            services.AddHeroQuotas(configuration);
+            services.AddGhaylQuotas(configuration);
         }
     }
 
@@ -183,15 +183,15 @@ public static partial class Extensions
             app.MapModules();
         }
 
-        app.MapHeroHealthEndpoints();
+        app.MapGhaylHealthEndpoints();
         if (options.MapSseEndpoints)
         {
-            app.MapHeroSseEndpoints();
+            app.MapGhaylSseEndpoints();
         }
 
         if (options.MapRealtime)
         {
-            app.MapHeroRealtime();
+            app.MapGhaylRealtime();
         }
     }
 }

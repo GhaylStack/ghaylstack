@@ -30,7 +30,7 @@ public sealed class PlatformProxyTrustTests
     public void LateHostConfigurationCannotBroadenTrust()
     {
         var builder = Host.CreateApplicationBuilder();
-        builder.AddHeroPlatform(DisableOptionalServices);
+        builder.AddGhaylPlatform(DisableOptionalServices);
         builder.Services.Configure<ForwardedHeadersOptions>(static options =>
         {
             options.KnownIPNetworks.Clear();

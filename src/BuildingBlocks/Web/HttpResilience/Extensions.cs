@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GhaylStack.Framework.Web.HttpResilience;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724", Justification = "Existing callers use the fully qualified Extensions class.")]
-public static class Extensions
+public static partial class Extensions
 {
     public static IHttpClientBuilder AddGhaylResilience(this IHttpClientBuilder builder, IConfiguration configuration)
     {
@@ -37,7 +37,4 @@ public static class Extensions
         return builder;
     }
 
-    // Public compatibility entry point for existing clients.
-    public static IHttpClientBuilder AddHeroResilience(this IHttpClientBuilder builder, IConfiguration configuration)
-        => builder.AddGhaylResilience(configuration);
 }

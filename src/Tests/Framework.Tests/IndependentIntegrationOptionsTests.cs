@@ -28,7 +28,7 @@ public sealed class IndependentIntegrationOptionsTests
     }
 
     [Fact]
-    public void LegacyRegistrationHonorsTheSameConfiguration()
+    public void ReservationRegistrationUsesTheConfiguredSettings()
     {
         using var config = new ConfigurationManager
         {
@@ -36,7 +36,7 @@ public sealed class IndependentIntegrationOptionsTests
             ["IdempotencyOptions:MaxKeyLength"] = "37"
         };
         var services = new ServiceCollection();
-        Assert.Same(services, services.AddHeroIdempotency(config));
+        Assert.Same(services, services.AddGhaylIdempotency(config));
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<IdempotencyOptions>>().Value;
         Assert.Equal("Sequence", options.HeaderName);
@@ -53,7 +53,7 @@ public sealed class IndependentIntegrationOptionsTests
         using var config = new ConfigurationManager { ["HttpResilienceOptions:Enabled"] = "false" };
         var before = services.ToArray();
         Assert.Same(builder, builder.AddGhaylResilience(config));
-        Assert.Same(builder, builder.AddHeroResilience(config));
+        Assert.Same(builder, builder.AddGhaylResilience(config));
         Assert.Equal(before, services.ToArray());
     }
 

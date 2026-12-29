@@ -19,7 +19,7 @@ public sealed class S3PrefixValidationTests
     [InlineData("apps/ghayl")]
     [InlineData("publicity")]
     [InlineData("files/public")]
-    public async Task AddHeroStorage_Should_PassStartupValidation_When_PrefixDoesNotStartWithAVisibilityRoot(string? prefix)
+    public async Task AddGhaylStorage_Should_PassStartupValidation_When_PrefixDoesNotStartWithAVisibilityRoot(string? prefix)
     {
         // Arrange
         using var provider = BuildProvider(prefix);
@@ -39,7 +39,7 @@ public sealed class S3PrefixValidationTests
     [InlineData("public/apps")]
     [InlineData("/private/apps")]
     [InlineData("  public  ")]
-    public async Task AddHeroStorage_Should_FailAtStartup_When_PrefixStartsWithAVisibilityRoot(string prefix)
+    public async Task AddGhaylStorage_Should_FailAtStartup_When_PrefixStartsWithAVisibilityRoot(string prefix)
     {
         // Arrange
         using var provider = BuildProvider(prefix);
@@ -54,7 +54,7 @@ public sealed class S3PrefixValidationTests
 
     // The rule belongs to the S3 provider; a host on local storage (the DbMigrator, dev) never sees it.
     [Fact]
-    public async Task AddHeroStorage_Should_NotValidatePrefix_When_ProviderIsLocal()
+    public async Task AddGhaylStorage_Should_NotValidatePrefix_When_ProviderIsLocal()
     {
         // Arrange
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -64,7 +64,7 @@ public sealed class S3PrefixValidationTests
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddHeroStorage(configuration);
+        services.AddGhaylStorage(configuration);
         using var provider = services.BuildServiceProvider();
 
         // Act — local storage registers no S3 options validation, so there may be no validator at all.
@@ -95,7 +95,7 @@ public sealed class S3PrefixValidationTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddHeroStorage(configuration);
+        services.AddGhaylStorage(configuration);
         return services.BuildServiceProvider();
     }
 }

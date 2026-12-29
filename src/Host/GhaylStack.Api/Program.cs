@@ -131,7 +131,7 @@ builder.Services.AddHostedService<GhaylStack.Api.OrphanedOutboxRecurringJobClean
 
 var app = builder.Build();
 
-app.UseHeroMultiTenantDatabases();
+app.UseGhaylMultiTenantDatabases();
 app.UseGhaylPlatform(p =>
 {
     p.MapModules = true;

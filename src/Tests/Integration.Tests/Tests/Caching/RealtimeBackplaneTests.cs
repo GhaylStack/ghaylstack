@@ -65,9 +65,10 @@ public sealed class RealtimeBackplaneTests
         {
             ["CachingOptions:Redis"] = redis,
             ["CachingOptions:KeyPrefix"] = prefix,
+            ["RealtimeOptions:UnprefixedChannel"] = "rehearsal-v1",
         });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddHeroRealtime(builder.Configuration);
+        builder.Services.AddGhaylRealtime(builder.Configuration);
         var app = builder.Build();
         app.MapHub<ProbeHub>("/probe");
         return app;

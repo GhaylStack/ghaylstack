@@ -7,7 +7,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace GhaylStack.Framework.Web.Health;
 
-public static class HealthEndpoints
+public static partial class HealthEndpoints
 {
     private const string Hidden = "[redacted]";
 
@@ -22,7 +22,7 @@ public static class HealthEndpoints
         double DurationMs,
         Dictionary<string, object>? Details = default);
 
-    public static IEndpointRouteBuilder MapHeroHealthEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapGhaylHealthEndpoints(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 

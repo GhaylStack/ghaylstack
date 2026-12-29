@@ -45,7 +45,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<AmbientDbTransactionRegistry>();
         if (services.All(descriptor => descriptor.ServiceType != typeof(EventingDbContext)))
         {
-            services.AddHeroDbContext<EventingDbContext>();
+            services.AddGhaylDbContext<EventingDbContext>();
         }
 
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IDbInitializer, EventingDbInitializer>());
