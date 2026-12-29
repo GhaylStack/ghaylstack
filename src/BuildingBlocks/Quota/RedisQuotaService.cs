@@ -1,3 +1,4 @@
+using System.Globalization;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Common;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -7,22 +8,18 @@ using StackExchange.Redis;
 
 namespace GhaylStack.Framework.Quota;
 
-/// <summary>
-/// Redis-backed quota counter. Counter-based resources use atomic <c>INCRBY</c> on a key of the
-/// form <c>{KeyPrefix}quota:{tenantId}:{resource}:{YYYYMM}</c> with a TTL that expires after the
-/// configured retention period. Gauge-based resources delegate to <see cref="IQuotaGaugeProvider"/>
-/// instances that modules register to report live usage from their own state stores.
-/// </summary>
-public sealed class RedisQuotaService : IQuotaService
+public sealed class RedisQuotaService : IQuotaService, IQuotaCounters
 {
+    private static readonly Action<ILogger, QuotaResource, Exception?> InvalidCounter =
+        LoggerMessage.Define<QuotaResource>(
+            LogLevel.Warning, new EventId(1501, nameof(InvalidCounter)),
+            "The stored quota for {Resource} is not a signed 64-bit counter.");
+
     private readonly IConnectionMultiplexer _redis;
-    private readonly QuotaOptions _options;
-    private readonly string _keyPrefix;
-    private readonly QuotaPlanResolver _planResolver;
-    private readonly IMultiTenantContextAccessor<AppTenantInfo>? _tenantAccessor;
-    private readonly Dictionary<QuotaResource, IQuotaGaugeProvider> _gauges;
-    private readonly TimeProvider _timeProvider;
     private readonly ILogger<RedisQuotaService> _logger;
+    private readonly string _prefix;
+    private readonly int _retentionDays;
+    private readonly QuotaMeter _meter;
 
     public RedisQuotaService(
         IConnectionMultiplexer redis,
@@ -35,219 +32,160 @@ public sealed class RedisQuotaService : IQuotaService
     {
         ArgumentNullException.ThrowIfNull(redis);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(planResolver);
-        ArgumentNullException.ThrowIfNull(gauges);
-        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
-
         _redis = redis;
-        _options = options;
-        // Normalized once: BuildCounterKey runs on every quota check.
-        _keyPrefix = RedisKeyPrefix.Normalize(options.KeyPrefix);
-        _planResolver = planResolver;
-        _tenantAccessor = tenantAccessor;
-        _timeProvider = timeProvider;
         _logger = logger;
-
-        // Fail fast on duplicate gauge registrations — two providers for the same resource is a bug.
-        _gauges = gauges.ToDictionary(g => g.Resource);
+        _prefix = RedisKeyPrefix.Normalize(options.KeyPrefix);
+        _retentionDays = options.PeriodCounterRetentionDays;
+        _meter = new QuotaMeter(this, options, planResolver, gauges, timeProvider, tenantAccessor);
     }
 
-    public async ValueTask<QuotaCheckResult> CheckAsync(string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
+    public ValueTask<QuotaCheckResult> CheckAsync(
+        string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
+        => _meter.DecideAsync(tenantId, resource, amount, commit: false, ct);
+
+    public ValueTask<QuotaCheckResult> CheckAndRecordAsync(
+        string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
+        => _meter.DecideAsync(tenantId, resource, amount, commit: true, ct);
+
+    public ValueTask<long> RecordAsync(
+        string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
+        => _meter.AdjustAsync(tenantId, resource, amount, ct);
+
+    public ValueTask<long> GetCurrentAsync(
+        string tenantId, QuotaResource resource, CancellationToken ct = default)
+        => _meter.CurrentAsync(tenantId, resource, ct);
+
+    public ValueTask<long> GetForPeriodAsync(
+        string tenantId, QuotaResource resource, int year, int month, CancellationToken ct = default)
+        => _meter.HistoryAsync(tenantId, resource, year, month, ct);
+
+    async ValueTask<long> IQuotaCounters.ReadAsync(QuotaCounter counter, bool forAdmission, CancellationToken ct)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        var (limit, exempt) = ResolveLimit(tenantId, resource);
-        var current = await GetCurrentAsync(tenantId, resource, ct).ConfigureAwait(false);
-
-        if (exempt || limit == long.MaxValue)
+        var raw = await _redis.GetDatabase().StringGetAsync(_prefix + counter.Key)
+            .WaitAsync(ct).ConfigureAwait(false);
+        if (raw.IsNull)
         {
-            return QuotaCheckResult.Unlimited(resource, current);
-        }
-
-        var allowed = current + amount <= limit;
-        return new QuotaCheckResult(allowed, resource, current, limit, GetPeriodResetUtc(resource));
-    }
-
-    public async ValueTask<long> RecordAsync(string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        if (!IsCounterResource(resource))
-        {
-            // Gauges are read from module state; we have no counter to increment here.
-            return await GetCurrentAsync(tenantId, resource, ct).ConfigureAwait(false);
-        }
-
-        var db = _redis.GetDatabase();
-        var key = BuildCounterKey(tenantId, resource);
-        var newValue = await db.StringIncrementAsync(key, amount).ConfigureAwait(false);
-
-        // Keep monthly counters available for late billing capture. Set the absolute retention
-        // deadline every time so counters created by an older version also get the extended TTL.
-        var reset = GetPeriodResetUtc(resource);
-        var expiration = GetCounterExpirationUtc(reset);
-        if (expiration is not null)
-        {
-            await db.KeyExpireAsync(key, expiration.Value.UtcDateTime, ExpireWhen.Always).ConfigureAwait(false);
-        }
-
-        return newValue;
-    }
-
-    public async ValueTask<QuotaCheckResult> CheckAndRecordAsync(string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        var (limit, exempt) = ResolveLimit(tenantId, resource);
-
-        if (exempt || limit == long.MaxValue)
-        {
-            var after = await RecordAsync(tenantId, resource, amount, ct).ConfigureAwait(false);
-            return QuotaCheckResult.Unlimited(resource, after);
-        }
-
-        if (!IsCounterResource(resource))
-        {
-            // Gauges are not counters — we can't "record" them, so delegate to CheckAsync.
-            return await CheckAsync(tenantId, resource, amount, ct).ConfigureAwait(false);
-        }
-
-        var db = _redis.GetDatabase();
-        var key = BuildCounterKey(tenantId, resource);
-        var newValue = await db.StringIncrementAsync(key, amount).ConfigureAwait(false);
-        var reset = GetPeriodResetUtc(resource);
-        var expiration = GetCounterExpirationUtc(reset);
-        if (expiration is not null)
-        {
-            await db.KeyExpireAsync(key, expiration.Value.UtcDateTime, ExpireWhen.Always).ConfigureAwait(false);
-        }
-
-        if (newValue <= limit)
-        {
-            return new QuotaCheckResult(true, resource, newValue, limit, reset);
-        }
-
-        // Overshoot: roll the increment back so repeated checks don't keep inflating the counter.
-        await db.StringIncrementAsync(key, -amount).ConfigureAwait(false);
-
-        if (_logger.IsEnabled(LogLevel.Warning))
-        {
-            _logger.LogWarning(
-                "Quota exceeded for tenant {TenantId} resource {Resource}: {Current}/{Limit}",
-                tenantId, resource, newValue, limit);
-        }
-
-        return new QuotaCheckResult(false, resource, newValue - amount, limit, reset);
-    }
-
-    public async ValueTask<long> GetCurrentAsync(string tenantId, QuotaResource resource, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        if (!IsCounterResource(resource))
-        {
-            if (_gauges.TryGetValue(resource, out var provider))
-            {
-                return await provider.GetCurrentAsync(tenantId, ct).ConfigureAwait(false);
-            }
-
             return 0;
         }
 
-        var db = _redis.GetDatabase();
-        var now = _timeProvider.GetUtcNow();
-        var value = await db.StringGetAsync(BuildCounterKey(tenantId, resource, now.Year, now.Month)).ConfigureAwait(false);
-        return value.TryParse(out long parsed) ? parsed : 0;
-    }
-
-    public async ValueTask<long> GetForPeriodAsync(
-        string tenantId,
-        QuotaResource resource,
-        int year,
-        int month,
-        CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        QuotaPeriodValidator.Validate(year, month);
-
-        if (!IsPeriodic(resource))
+        string text = raw.ToString();
+        if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long usage)
+            && string.Equals(text, usage.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
         {
-            return await GetCurrentAsync(tenantId, resource, ct).ConfigureAwait(false);
+            return usage;
         }
 
-        var db = _redis.GetDatabase();
-        var value = await db.StringGetAsync(BuildCounterKey(tenantId, resource, year, month)).ConfigureAwait(false);
-        return value.TryParse(out long parsed) ? parsed : 0;
-    }
-
-    private (long Limit, bool Exempt) ResolveLimit(string tenantId, QuotaResource resource)
-    {
-        if (_options.ExemptRootTenant && string.Equals(tenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal))
+        InvalidCounter(_logger, counter.Resource, null);
+        if (forAdmission)
         {
-            return (long.MaxValue, true);
+            throw new InvalidDataException("Cannot check an invalid quota balance.");
         }
 
-        var tenant = _tenantAccessor?.MultiTenantContext?.TenantInfo;
-        // If the accessor resolved a different tenant than the one being checked (e.g. the caller
-        // passed an explicit tenantId for a cross-tenant operation), we fall back to plan defaults.
-        if (tenant is not null && !string.Equals(tenant.Id, tenantId, StringComparison.Ordinal))
+        // Legacy reporting treats malformed data as absent. Admission must fail closed.
+        return 0;
+    }
+
+    async ValueTask<CounterDecision> IQuotaCounters.ApplyAsync(
+        QuotaCounter counter, long amount, long limit, CancellationToken ct)
+    {
+        RedisValue ceiling = limit == long.MaxValue ? RedisValue.EmptyString : limit;
+        RedisValue expires = counter.ResetAtUtc is { } reset
+            ? reset.AddDays(_retentionDays).ToUnixTimeSeconds()
+            : RedisValue.EmptyString;
+        var database = _redis.GetDatabase();
+        ct.ThrowIfCancellationRequested();
+
+        // Cancellation after dispatch cannot tell us if the server committed. Observe
+        // the outcome without issuing a second write or a speculative compensation.
+        var reply = await database.ScriptEvaluateAsync(
+            ApplyCharge, [_prefix + counter.Key], [amount, ceiling, expires]).ConfigureAwait(false);
+        if ((RedisResult[]?)reply is not [var status, var balance])
         {
-            tenant = null;
+            throw new InvalidDataException("Unexpected quota reply.");
         }
 
-        return (_planResolver.ResolveLimit(tenant, resource), false);
-    }
-
-    private static bool IsCounterResource(QuotaResource resource) => resource switch
-    {
-        QuotaResource.ApiCalls => true,
-        QuotaResource.StorageBytes => true,
-        _ => false
-    };
-
-    // Periodic counters reset at the billing period boundary (monthly).
-    // Perpetual counters (e.g. StorageBytes) accumulate until explicitly decremented.
-    private static bool IsPeriodic(QuotaResource resource) => resource switch
-    {
-        QuotaResource.ApiCalls => true,
-        _ => false
-    };
-
-    private string BuildCounterKey(string tenantId, QuotaResource resource)
-    {
-        var now = _timeProvider.GetUtcNow();
-        return BuildCounterKey(tenantId, resource, now.Year, now.Month);
-    }
-
-    private string BuildCounterKey(string tenantId, QuotaResource resource, int year, int month)
-    {
-        if (!IsPeriodic(resource))
+        switch ((int)status)
         {
-            return $"{_keyPrefix}quota:{tenantId}:{resource}";
+            case 1:
+                return new(true, (long)balance);
+            case 0 when limit != long.MaxValue:
+                return new(false, (long)balance);
+            case -1:
+                throw new OverflowException("The quota adjustment exceeds signed 64-bit capacity.");
+            case -2:
+                InvalidCounter(_logger, counter.Resource, null);
+                throw new InvalidDataException("Cannot adjust an invalid quota balance.");
+            default:
+                throw new InvalidDataException("Unexpected quota decision.");
         }
-
-        // Monthly billing period is the coarsest useful window for SaaS; hourly/daily windows can be
-        // added as additional QuotaResource values if needed later.
-        var period = $"{year:D4}{month:D2}";
-        return $"{_keyPrefix}quota:{tenantId}:{resource}:{period}";
     }
 
-    private DateTimeOffset? GetCounterExpirationUtc(DateTimeOffset? periodEnd) =>
-        periodEnd?.AddDays(_options.PeriodCounterRetentionDays);
+    // Redis Lua represents numbers as doubles. Keep whole balances as decimal strings
+    // and add or subtract at most 19 digits. The only mutation is the final SET, so
+    // an invalid value, overflow or expiry error cannot leave an intermediate charge.
+    private const string ApplyCharge = """
+        local current = redis.call('GET', KEYS[1]) or '0'
+        local delta, limit, expiry = ARGV[1], ARGV[2], ARGV[3]
 
-    private DateTimeOffset? GetPeriodResetUtc(QuotaResource resource)
-    {
-        if (!IsPeriodic(resource))
-        {
-            return null;
-        }
+        local function greater(a, b)
+            return #a > #b or (#a == #b and a > b)
+        end
 
-        var now = _timeProvider.GetUtcNow();
-        // Reset at the first moment of the next UTC month.
-        var nextMonth = now.Month == 12
-            ? new DateTimeOffset(now.Year + 1, 1, 1, 0, 0, 0, TimeSpan.Zero)
-            : new DateTimeOffset(now.Year, now.Month + 1, 1, 0, 0, 0, TimeSpan.Zero);
-        return nextMonth;
-    }
+        local function parts(value)
+            if value:sub(1, 1) == '-' then return true, value:sub(2) end
+            return false, value
+        end
+
+        local function outOfRange(negative, magnitude)
+            return greater(magnitude, negative and '9223372036854775808' or '9223372036854775807')
+        end
+
+        if #current > 20 then return {-2, '0'} end
+        local negative, left = parts(current)
+        if #left == 0 or left:find('[^0-9]') or
+           (left:sub(1, 1) == '0' and current ~= '0') or outOfRange(negative, left) then
+            return {-2, '0'}
+        end
+
+        local subtract, right = parts(delta)
+        local direction = negative == subtract and 1 or -1
+        if greater(right, left) then
+            left, right = right, left
+            negative = subtract
+        end
+
+        local digits, j, carry = {}, #right, 0
+        for i = #left, 1, -1 do
+            local n = left:byte(i) - 48 + carry
+            if j > 0 then
+                n = n + direction * (right:byte(j) - 48)
+                j = j - 1
+            end
+            if n < 0 then
+                carry, n = -1, n + 10
+            elseif n > 9 then
+                carry, n = 1, n - 10
+            else
+                carry = 0
+            end
+            digits[i] = string.char(n + 48)
+        end
+
+        local magnitude = table.concat(digits)
+        if carry == 1 then magnitude = '1' .. magnitude end
+        magnitude = magnitude:gsub('^0+', '')
+        if magnitude == '' then negative, magnitude = false, '0' end
+        if limit ~= '' and not negative and greater(magnitude, limit) then return {0, current} end
+        if outOfRange(negative, magnitude) then return {-1, '0'} end
+
+        local updated = negative and '-' .. magnitude or magnitude
+        local result = {1, updated}
+        if expiry == '' then
+            redis.call('SET', KEYS[1], updated, 'KEEPTTL')
+        else
+            redis.call('SET', KEYS[1], updated, 'EXAT', expiry)
+        end
+        return result
+        """;
 }

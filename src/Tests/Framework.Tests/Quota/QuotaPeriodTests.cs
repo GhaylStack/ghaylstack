@@ -153,16 +153,21 @@ public sealed class QuotaPeriodTests
         var options = new QuotaOptions { PeriodCounterRetentionDays = 90 };
         var (service, database) = CreateRedisService(now, options);
         var expectedKey = (RedisKey)"quota:tenant-1:ApiCalls:202610";
-        database.StringIncrementAsync(expectedKey, 1, CommandFlags.None).Returns(1L);
-        var expectedExpiration = new DateTime(2027, 1, 30, 0, 0, 0, DateTimeKind.Utc);
-        database.KeyExpireAsync(expectedKey, expectedExpiration, ExpireWhen.Always, CommandFlags.None).Returns(true);
+        var expectedExpiration = new DateTimeOffset(2027, 1, 30, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        database.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>())
+            .Returns(RedisResult.Create(new RedisValue[] { 1L, "1" }));
 
         // Act
         var result = await service.RecordAsync("tenant-1", QuotaResource.ApiCalls, 1);
 
         // Assert
         result.ShouldBe(1);
-        await database.Received(1).KeyExpireAsync(expectedKey, expectedExpiration, ExpireWhen.Always, CommandFlags.None);
+        await database.Received(1).ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Is<RedisKey[]>(keys => keys.Length == 1 && keys[0] == expectedKey),
+            Arg.Is<RedisValue[]>(args => args.Length == 3 && args[0] == 1L
+                && args[1] == RedisValue.EmptyString && args[2] == expectedExpiration));
+        await database.DidNotReceive().StringIncrementAsync(Arg.Any<RedisKey>(), Arg.Any<long>(), Arg.Any<CommandFlags>());
     }
 
     [Fact]
@@ -177,16 +182,21 @@ public sealed class QuotaPeriodTests
         };
         var (service, database) = CreateRedisService(now, options);
         var expectedKey = (RedisKey)"quota:tenant-1:ApiCalls:202610";
-        database.StringIncrementAsync(expectedKey, 1, CommandFlags.None).Returns(1L);
-        var expectedExpiration = new DateTime(2027, 1, 30, 0, 0, 0, DateTimeKind.Utc);
-        database.KeyExpireAsync(expectedKey, expectedExpiration, ExpireWhen.Always, CommandFlags.None).Returns(true);
+        var expectedExpiration = new DateTimeOffset(2027, 1, 30, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        database.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>())
+            .Returns(RedisResult.Create(new RedisValue[] { 1L, "1" }));
 
         // Act
         var result = await service.CheckAndRecordAsync("tenant-1", QuotaResource.ApiCalls, 1);
 
         // Assert
         result.Allowed.ShouldBeTrue();
-        await database.Received(1).KeyExpireAsync(expectedKey, expectedExpiration, ExpireWhen.Always, CommandFlags.None);
+        await database.Received(1).ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Is<RedisKey[]>(keys => keys.Length == 1 && keys[0] == expectedKey),
+            Arg.Is<RedisValue[]>(args => args.Length == 3 && args[0] == 1L
+                && args[1] == 100L && args[2] == expectedExpiration));
+        await database.DidNotReceive().StringIncrementAsync(Arg.Any<RedisKey>(), Arg.Any<long>(), Arg.Any<CommandFlags>());
     }
 
     #endregion

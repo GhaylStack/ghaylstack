@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Auditing;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -7,26 +8,23 @@ using GhaylStack.Framework.Shared.Quota;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 
 namespace GhaylStack.Framework.Quota;
 
-/// <summary>
-/// Per-request quota enforcement for <see cref="QuotaResource.ApiCalls"/>. Runs after auth and the
-/// rate limiter so only authenticated, counted calls charge the meter. Skips health probes, the
-/// root tenant, and unresolved tenants. Rejects with HTTP 429 + RFC 9457 ProblemDetails and a
-/// <c>Retry-After</c> header; flags the request via <see cref="HttpContextItemKeys.QuotaRejected"/>
-/// so the audit middleware can tag the activity event with <c>AuditTag.OutOfQuota</c> without this
-/// middleware taking a dependency on the auditing module.
-/// </summary>
 public sealed class QuotaEnforcementMiddleware : IMiddleware
 {
-    private const string QuotaExceededType = "https://datatracker.ietf.org/doc/html/rfc6585#section-4";
+    private static readonly PathString[] ExemptPaths = ["/health", "/healthz", "/ready", "/live", "/alive", "/metrics"];
+    private static readonly Action<ILogger, QuotaResource, long, long, Exception?> Rejected =
+        LoggerMessage.Define<QuotaResource, long, long>(
+            LogLevel.Warning, new EventId(1502, nameof(Rejected)),
+            "Quota refused for {Resource} at usage {CurrentUsage} with limit {Limit}.");
 
     private readonly IQuotaService _quotaService;
     private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantAccessor;
     private readonly QuotaOptions _options;
     private readonly ILogger<QuotaEnforcementMiddleware> _logger;
-    private readonly TimeProvider _timeProvider;
+    private readonly TimeProvider _clock;
 
     public QuotaEnforcementMiddleware(
         IQuotaService quotaService,
@@ -40,12 +38,11 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(timeProvider);
-
         _quotaService = quotaService;
         _tenantAccessor = tenantAccessor;
         _options = options;
         _logger = logger;
-        _timeProvider = timeProvider;
+        _clock = timeProvider;
     }
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -53,98 +50,76 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        if (!_options.Enabled || IsExempt(context))
+        if (_options.Enabled && !IsExempt(context.Request.Path))
         {
-            await next(context).ConfigureAwait(false);
-            return;
+            var tenantId = _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
+            if (!string.IsNullOrWhiteSpace(tenantId))
+            {
+                var result = await _quotaService.CheckAndRecordAsync(
+                    tenantId, QuotaResource.ApiCalls, 1, context.RequestAborted).ConfigureAwait(false);
+                if (!result.Allowed)
+                {
+                    await RejectAsync(context, result).ConfigureAwait(false);
+                    return;
+                }
+            }
         }
 
-        var tenantId = _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            await next(context).ConfigureAwait(false);
-            return;
-        }
-
-        var result = await _quotaService
-            .CheckAndRecordAsync(tenantId, QuotaResource.ApiCalls, 1, context.RequestAborted)
-            .ConfigureAwait(false);
-
-        if (result.Allowed)
-        {
-            await next(context).ConfigureAwait(false);
-            return;
-        }
-
-        await RejectAsync(context, tenantId, result).ConfigureAwait(false);
+        await next(context).ConfigureAwait(false);
     }
 
-    private async Task RejectAsync(HttpContext context, string tenantId, QuotaCheckResult result)
+    private static bool IsExempt(PathString path)
+    {
+        foreach (var prefix in ExemptPaths.AsSpan())
+        {
+            if (path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private Task RejectAsync(HttpContext context, QuotaCheckResult result)
     {
         context.Items[HttpContextItemKeys.QuotaRejected] = true;
+        Rejected(_logger, result.Resource, result.CurrentUsage, result.Limit, null);
 
-        var retryAfterSeconds = CalculateRetryAfter(result.ResetAtUtc);
-        if (retryAfterSeconds is > 0)
-        {
-            context.Response.Headers.RetryAfter = retryAfterSeconds.Value
-                .ToString(CultureInfo.InvariantCulture);
-        }
-
-        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.Response.ContentType = "application/problem+json";
-
+        const int status = StatusCodes.Status429TooManyRequests;
         var problem = new ProblemDetails
         {
-            Status = StatusCodes.Status429TooManyRequests,
+            Status = status,
             Title = "Quota Exceeded",
-            Detail = $"Monthly quota for {result.Resource} has been reached ({result.CurrentUsage}/{result.Limit}).",
-            Type = QuotaExceededType,
-            Instance = context.Request.Path
+            Type = "https://datatracker.ietf.org/doc/html/rfc6585#section-4",
+            Instance = context.Request.Path.Value,
+            Detail = string.Create(CultureInfo.InvariantCulture,
+                $"Monthly quota for {result.Resource} exceeded ({result.CurrentUsage}/{result.Limit})."),
+            Extensions =
+            {
+                ["traceId"] = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier,
+                ["correlationId"] = context.Request.Headers["X-Correlation-ID"].FirstOrDefault() ?? context.TraceIdentifier,
+                ["resource"] = result.Resource.ToString(),
+                ["currentUsage"] = result.CurrentUsage,
+                ["limit"] = result.Limit
+            }
         };
 
-        var traceId = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier;
-        problem.Extensions["traceId"] = traceId;
-
-        var correlationId = context.Request.Headers["X-Correlation-ID"].FirstOrDefault()
-            ?? context.TraceIdentifier;
-        problem.Extensions["correlationId"] = correlationId;
-        problem.Extensions["resource"] = result.Resource.ToString();
-        problem.Extensions["limit"] = result.Limit;
-        problem.Extensions["currentUsage"] = result.CurrentUsage;
-        if (result.ResetAtUtc is not null)
+        var response = context.Response;
+        response.StatusCode = status;
+        response.Headers.Remove(HeaderNames.RetryAfter);
+        if (result.ResetAtUtc is { } reset)
         {
-            problem.Extensions["resetAtUtc"] = result.ResetAtUtc.Value.ToString("o", CultureInfo.InvariantCulture);
+            problem.Extensions["resetAtUtc"] = reset.ToString("O", CultureInfo.InvariantCulture);
+            long ticks = (reset - _clock.GetUtcNow()).Ticks;
+            if (ticks > 0)
+            {
+                long seconds = 1 + ((ticks - 1) / TimeSpan.TicksPerSecond);
+                response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+            }
         }
 
-        if (_logger.IsEnabled(LogLevel.Warning))
-        {
-            _logger.LogWarning(
-                "Rejected request for tenant {TenantId} — {Resource} quota exceeded ({Current}/{Limit})",
-                tenantId, result.Resource, result.CurrentUsage, result.Limit);
-        }
-
-        await context.Response.WriteAsJsonAsync(problem, context.RequestAborted).ConfigureAwait(false);
-    }
-
-    private int? CalculateRetryAfter(DateTimeOffset? resetAtUtc)
-    {
-        if (resetAtUtc is null)
-        {
-            return null;
-        }
-
-        var delta = resetAtUtc.Value - _timeProvider.GetUtcNow();
-        return delta.TotalSeconds > 0 ? (int)Math.Ceiling(delta.TotalSeconds) : null;
-    }
-
-    private static bool IsExempt(HttpContext context)
-    {
-        var path = context.Request.Path;
-        return path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWithSegments("/healthz", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWithSegments("/ready", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWithSegments("/live", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWithSegments("/alive", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWithSegments("/metrics", StringComparison.OrdinalIgnoreCase);
+        return response.WriteAsJsonAsync(
+            problem, JsonSerializerOptions.Web, "application/problem+json", context.RequestAborted);
     }
 }
