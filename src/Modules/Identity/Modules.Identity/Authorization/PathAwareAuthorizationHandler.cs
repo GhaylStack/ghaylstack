@@ -1,3 +1,4 @@
+using GhaylStack.Framework.Shared.Identity.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
@@ -6,9 +7,9 @@ namespace GhaylStack.Modules.Identity.Authorization;
 
 public class PathAwareAuthorizationHandler : IAuthorizationMiddlewareResultHandler
 {
-    private readonly AuthorizationMiddlewareResultHandler _fallback = new();
+    private readonly AuthorizationMiddlewareResultHandler _standard = new();
 
-    public async Task HandleAsync(
+    public Task HandleAsync(
         RequestDelegate next,
         HttpContext context,
         AuthorizationPolicy policy,
@@ -19,29 +20,32 @@ public class PathAwareAuthorizationHandler : IAuthorizationMiddlewareResultHandl
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(authorizeResult);
 
-        var path = context.Request.Path;
-        var allowedPaths = new[]
+        if (IsDocumentationPath(context.Request.Path))
         {
-            new PathString("/scalar"),
-            new PathString("/openapi"),
-            new PathString("/favicon.ico")
-        };
-        if (allowedPaths.Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase)))
-        {
-            // ✅ Respect routing + continue the pipeline
             var endpoint = context.GetEndpoint();
-            if (endpoint != null)
+            if (endpoint is null)
             {
-                await next(context);
-                return;
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return context.Response.WriteAsync("Endpoint not found.", context.RequestAborted);
             }
 
-            // If no endpoint is found, return 404 explicitly
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            await context.Response.WriteAsync("Endpoint not found.", context.RequestAborted).ConfigureAwait(false);
-            return;
+            // The exception is for the fallback policy only. Route and group policies still apply.
+            var metadata = endpoint.Metadata;
+            if (metadata.GetMetadata<IAuthorizeData>() is null &&
+                metadata.GetMetadata<AuthorizationPolicy>() is null &&
+                metadata.GetMetadata<IAuthorizationRequirementData>() is null &&
+                metadata.GetMetadata<IAuthorizationRequirement>() is null &&
+                metadata.GetMetadata<IRequiredPermissionMetadata>() is null)
+            {
+                return next(context);
+            }
         }
 
-        await _fallback.HandleAsync(next, context, policy, authorizeResult);
+        return _standard.HandleAsync(next, context, policy, authorizeResult);
     }
+
+    private static bool IsDocumentationPath(PathString path) =>
+        path.StartsWithSegments("/scalar", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/openapi", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/favicon.ico", StringComparison.OrdinalIgnoreCase);
 }

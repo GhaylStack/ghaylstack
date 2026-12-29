@@ -1,10 +1,9 @@
+using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Caching;
 using GhaylStack.Framework.Shared.Constants;
-using GhaylStack.Framework.Shared.Identity.Claims;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
-using Finbuckle.MultiTenant.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -13,15 +12,7 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Identity.Authorization;
 
-/// <summary>
-/// Reconciles the permission claims of the built-in roles (<see cref="RoleConstants.Admin"/>,
-/// <see cref="RoleConstants.Basic"/>) with the permission catalog for the current Finbuckle tenant
-/// context: adds the missing ones and removes the ones the catalog no longer grants. Authoritative
-/// because those roles are locked against manual edits, so no operator change can be lost.
-/// Idempotent, so it can run on every startup safely. Removal can be turned off with
-/// <see cref="PermissionSyncOptions.RemoveRevoked"/>.
-/// </summary>
-public sealed class RolePermissionSyncer(
+public sealed partial class RolePermissionSyncer(
     IdentityDbContext context,
     RoleManager<GhaylRole> roleManager,
     IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor,
@@ -32,161 +23,116 @@ public sealed class RolePermissionSyncer(
 {
     public async Task SyncAsync(CancellationToken cancellationToken)
     {
-        var tenantId = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
-        bool isRoot = tenantId == MultitenancyConstants.Root.Id;
-
-        int basicChanged = await SyncRoleAsync(RoleConstants.Basic, PermissionConstants.Basic, cancellationToken).ConfigureAwait(false);
-
-        // Admin gets all non-root permissions; the root tenant's Admin additionally gets Root permissions.
-        var adminPermissions = isRoot
-            ? PermissionConstants.Admin.Concat(PermissionConstants.Root).Distinct().ToList()
-            : PermissionConstants.Admin.ToList();
-        int adminChanged = await SyncRoleAsync(RoleConstants.Admin, adminPermissions, cancellationToken).ConfigureAwait(false);
-
-        // If we wrote anything, drop the per-user permission cache so already-logged-in
-        // sessions see the change on their next request rather than waiting for TTL.
-        if (basicChanged + adminChanged > 0)
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
+        if (string.IsNullOrWhiteSpace(tenantId))
         {
-            await cache.RemoveByTagAsync(CacheKeys.Tags.Permissions, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    internal async Task<int> SyncRoleAsync(string roleName, IReadOnlyList<GhaylPermission> targetPermissions, CancellationToken cancellationToken)
-    {
-        var role = await roleManager.Roles
-            .SingleOrDefaultAsync(r => r.Name == roleName, cancellationToken)
-            .ConfigureAwait(false);
-        if (role is null)
-        {
-            // Role not yet seeded — full IdentityDbInitializer.SeedAsync will create it the first time.
-            return 0;
+            MissingTenant(logger);
+            return;
         }
 
-        var existing = await context.RoleClaims
-            .Where(rc => rc.RoleId == role.Id && rc.ClaimType == ClaimConstants.Permission)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var existingSet = existing.Select(rc => rc.ClaimValue).ToHashSet(StringComparer.Ordinal);
-        var targetSet = targetPermissions.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-
-        var toAdd = targetPermissions
-            .Where(p => !existingSet.Contains(p.Name))
-            .Select(p => new GhaylRoleClaim
-            {
-                RoleId = role.Id,
-                ClaimType = ClaimConstants.Permission,
-                ClaimValue = p.Name,
-                CreatedBy = "RolePermissionSyncer",
-                CreatedOn = timeProvider.GetUtcNow(),
-            })
-            .ToList();
-
-        var toRemove = SelectRevokedClaims(roleName, existing, targetSet);
-
-        if (toAdd.Count == 0 && toRemove.Count == 0)
+        var root = string.Equals(tenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
+        var admin = PermissionConstants.Admin;
+        if (root)
         {
-            return 0;
+            admin = [.. admin, .. PermissionConstants.Root];
         }
 
-        context.RoleClaims.RemoveRange(toRemove);
-        await context.RoleClaims.AddRangeAsync(toAdd, cancellationToken).ConfigureAwait(false);
-        switch (await TrySaveAsync(cancellationToken).ConfigureAwait(false))
-        {
-            case SaveOutcome.LostDeleteRace:
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    logger.LogInformation(
-                        "Permission sync for '{Role}' in tenant '{Tenant}' lost a race with another instance; its changes are already applied",
-                        roleName,
-                        tenantAccessor.MultiTenantContext.TenantInfo?.Id);
-                }
-
-                return 0;
-            case SaveOutcome.AlreadyInserted:
-                logger.LogRoleClaimsAlreadyInserted(roleName, tenantAccessor.MultiTenantContext.TenantInfo?.Id);
-                return 0;
-        }
-
-        if (toRemove.Count > 0 && logger.IsEnabled(LogLevel.Warning))
-        {
-            foreach (var claim in toRemove)
-            {
-                logger.LogWarning(
-                    "Removed permission claim '{Permission}' from '{Role}' for tenant '{Tenant}': the permission catalog no longer grants it",
-                    claim.ClaimValue,
-                    roleName,
-                    tenantAccessor.MultiTenantContext.TenantInfo?.Id);
-            }
-        }
-
-        if (toAdd.Count > 0 && logger.IsEnabled(LogLevel.Information))
-        {
-            logger.LogInformation(
-                "Synced {Count} new permission claim(s) to '{Role}' for tenant '{Tenant}'",
-                toAdd.Count,
-                roleName,
-                tenantAccessor.MultiTenantContext.TenantInfo?.Id);
-        }
-
-        return toAdd.Count + toRemove.Count;
-    }
-
-    private enum SaveOutcome
-    {
-        Saved,
-        LostDeleteRace,
-        AlreadyInserted,
-    }
-
-    /// <summary>
-    /// Saves the pending claim changes. Another instance starting at the same time can get there first:
-    /// it deleted the same rows (a delete matched 0 rows) or inserted the same grant (the unique index on
-    /// role claims rejected ours). Its write already reached the same end state, so neither is an error.
-    /// </summary>
-    private async Task<SaveOutcome> TrySaveAsync(CancellationToken cancellationToken)
-    {
+        int count = 0;
         try
         {
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return SaveOutcome.Saved;
+            count = await SyncRoleAsync(RoleConstants.Basic, PermissionConstants.Basic, cancellationToken).ConfigureAwait(false);
+            count += await SyncRoleAsync(RoleConstants.Admin, admin, cancellationToken).ConfigureAwait(false);
         }
-        catch (DbUpdateConcurrencyException)
+        finally
         {
-            // Drop the failed entries, or the next role's save in this scope would retry them.
-            context.ChangeTracker.Clear();
-            return SaveOutcome.LostDeleteRace;
-        }
-        catch (DbUpdateException ex) when (RoleClaimUniqueness.IsDuplicateRoleClaim(ex))
-        {
-            context.ChangeTracker.Clear();
-            return SaveOutcome.AlreadyInserted;
+            // The first role may already have committed when the second role fails or is canceled.
+            if (count > 0)
+            {
+                await cache.RemoveByTagAsync(CacheKeys.Tags.Permissions, CancellationToken.None).ConfigureAwait(false);
+            }
         }
     }
 
-    private List<GhaylRoleClaim> SelectRevokedClaims(string roleName, List<GhaylRoleClaim> existing, HashSet<string> targetSet)
+    internal async Task<int> SyncRoleAsync(
+        string roleName,
+        IReadOnlyList<GhaylPermission> targetPermissions,
+        CancellationToken cancellationToken)
     {
-        if (!options.Value.RemoveRevoked)
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
+        if (string.IsNullOrWhiteSpace(tenant) || !RoleConstants.DefaultRoles.Contains(roleName, StringComparer.Ordinal))
         {
-            return [];
+            return 0;
         }
 
-        // An empty target means the catalog is missing, not that the role should hold nothing.
-        if (targetSet.Count == 0)
+        var role = await roleManager.FindByNameAsync(roleName).ConfigureAwait(false);
+        if (role is null)
         {
-            if (logger.IsEnabled(LogLevel.Warning))
+            MissingRole(logger, roleName);
+            return 0;
+        }
+
+        var root = string.Equals(tenant, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
+        var desired = targetPermissions.Where(permission => root || !permission.IsRoot)
+            .Select(static p => p.Name).ToArray();
+        var revoke = options.Value.RemoveRevoked && desired.Length != 0;
+        bool retry = true;
+        while (true)
+        {
+            var claims = await context.RoleClaims
+                .Where(c => c.RoleId == role.Id && c.ClaimType == ClaimConstants.Permission)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var changes = RolePermissionChanges.Compare(role.Id, claims, desired, revoke);
+            if (changes.Skipped != 0)
             {
-                logger.LogWarning(
-                    "Skipped permission removal for '{Role}' in tenant '{Tenant}': the permission catalog grants it nothing",
-                    roleName,
-                    tenantAccessor.MultiTenantContext.TenantInfo?.Id);
+                Retained(logger, roleName, changes.Skipped);
             }
 
-            return [];
+            if (changes.Count == 0)
+            {
+                return 0;
+            }
+
+            try
+            {
+                await changes.SaveAsync(context, role.Id, nameof(RolePermissionSyncer),
+                    timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                Applied(logger, roleName, changes.Added.Count, changes.Removed.Count);
+                return changes.Count;
+            }
+            catch (DbUpdateException error) when (retry && IsConcurrentChange(error, changes))
+            {
+                // A competing sync may have completed part of this batch. Re-read once to finish the rest.
+                retry = false;
+                ConcurrentChange(logger, roleName);
+            }
+        }
+    }
+
+    private static bool IsConcurrentChange(DbUpdateException error, RolePermissionChanges changes)
+    {
+        if (error is DbUpdateConcurrencyException)
+        {
+            return changes.Removed.Count != 0 && error.Entries.Count > 0 && error.Entries.All(
+                entry => entry.Entity is GhaylRoleClaim claim && changes.Removed.Contains(claim));
         }
 
-        // A null value grants nothing, so it is as stale as a retired permission.
-        return existing
-            .Where(rc => rc.ClaimValue is null || !targetSet.Contains(rc.ClaimValue))
-            .ToList();
+        return changes.Added.Count > 0 && RoleClaimUniqueness.IsDuplicateRoleClaim(error);
     }
+
+    [LoggerMessage(1, LogLevel.Warning, "Role permission synchronization requires an active tenant.")]
+    private static partial void MissingTenant(ILogger logger);
+
+    [LoggerMessage(2, LogLevel.Debug, "Role {Role} has not been seeded.")]
+    private static partial void MissingRole(ILogger logger, string role);
+
+    [LoggerMessage(3, LogLevel.Information, "Retained {Count} claims during add-only synchronization of {Role}.")]
+    private static partial void Retained(ILogger logger, string role, int count);
+
+    [LoggerMessage(4, LogLevel.Information, "Synchronized {Role}. Added {Added} permissions and revoked {Removed}.")]
+    private static partial void Applied(ILogger logger, string role, int added, int removed);
+
+    [LoggerMessage(5, LogLevel.Debug, "Another worker changed permissions for {Role}. Reading the current grants.")]
+    private static partial void ConcurrentChange(ILogger logger, string role);
 }

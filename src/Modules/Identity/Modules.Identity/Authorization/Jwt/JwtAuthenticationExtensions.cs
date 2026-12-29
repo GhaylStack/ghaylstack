@@ -8,36 +8,23 @@ internal static class JwtAuthenticationExtensions
 {
     internal static IServiceCollection ConfigureJwtAuth(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
         services.AddOptions<JwtOptions>()
             .BindConfiguration(nameof(JwtOptions))
             .ValidateDataAnnotations()
             .ValidateOnStart();
-
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
-        services
-            .AddAuthentication(authentication =>
-            {
-                authentication.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-                authentication.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-            })
-            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, null!);
-
-        services.AddAuthorizationBuilder().AddRequiredPermissionPolicy();
-        services.AddAuthorization(options =>
+        services.AddAuthentication(static options =>
         {
-            // Permission evaluation lives in the RequiredPermission policy (it reads each
-            // endpoint's RequiredPermissionAttribute metadata). Wire it as BOTH the default
-            // AND the fallback policy:
-            //   - FallbackPolicy covers endpoints with no auth metadata at all.
-            //   - DefaultPolicy covers endpoints that opt in via .RequireAuthorization() —
-            //     including the module route-groups (Catalog/Billing/Chat/Files/…). Without
-            //     this, a group-level .RequireAuthorization() applied the built-in
-            //     authenticated-only default, which SUPPRESSED the fallback, so
-            //     .RequirePermission(...) was never evaluated and any authenticated tenant
-            //     member could perform gated writes. Both must point at the permission policy.
-            options.DefaultPolicy = options.GetPolicy(RequiredPermissionDefaults.PolicyName)!;
-            options.FallbackPolicy = options.GetPolicy(RequiredPermissionDefaults.PolicyName);
-        });
+            options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+            options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+        }).AddJwtBearer();
+
+        var policy = RequiredPermissionAuthorizationExtensions.BuildPolicy();
+        RequiredPermissionAuthorizationExtensions.RegisterPolicy(services.AddAuthorizationBuilder(), policy)
+            .SetDefaultPolicy(policy)
+            .SetFallbackPolicy(policy);
+
         return services;
     }
 }

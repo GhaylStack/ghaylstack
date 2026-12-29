@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 namespace GhaylStack.Framework.Shared.Identity.Authorization;
 
 public interface IRequiredPermissionMetadata
@@ -8,32 +5,28 @@ public interface IRequiredPermissionMetadata
     HashSet<string> RequiredPermissions { get; }
 }
 
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
 public sealed class RequiredPermissionAttribute : Attribute, IRequiredPermissionMetadata
 {
-    public HashSet<string> RequiredPermissions { get; }
-    public string? RequiredPermission { get; }
-    public string[]? AdditionalRequiredPermissions { get; }
-
     public RequiredPermissionAttribute(string? requiredPermission, params string[]? additionalRequiredPermissions)
     {
         RequiredPermission = requiredPermission;
         AdditionalRequiredPermissions = additionalRequiredPermissions;
 
-        var permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(requiredPermission))
         {
-            permissions.Add(requiredPermission);
+            RequiredPermissions.Add(requiredPermission);
         }
 
-        if (additionalRequiredPermissions is { Length: > 0 })
+        if (additionalRequiredPermissions is not null)
         {
-            foreach (var p in additionalRequiredPermissions.Where(p => !string.IsNullOrWhiteSpace(p)))
-            {
-                permissions.Add(p);
-            }
+            RequiredPermissions.UnionWith(additionalRequiredPermissions.Where(static p => !string.IsNullOrWhiteSpace(p)));
         }
-
-        RequiredPermissions = permissions;
     }
+
+    public string? RequiredPermission { get; }
+
+    public string[]? AdditionalRequiredPermissions { get; }
+
+    public HashSet<string> RequiredPermissions { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -1,56 +1,63 @@
+using System.Collections.ObjectModel;
+
 namespace GhaylStack.Framework.Shared.Constants;
 
-/// <summary>
-/// Central permission registry. Each module/component contributes its own permissions
-/// via <see cref="Register"/> during startup. The registry has no built-ins — every
-/// permission is owned by the module it belongs to.
-/// </summary>
+public record GhaylPermission(
+    string Description,
+    string Action,
+    string Resource,
+    bool IsBasic = false,
+    bool IsRoot = false)
+{
+    public string Name => NameFor(Action, Resource);
+
+    public static string NameFor(string action, string resource) => $"Permissions.{resource}.{action}";
+}
+
+/// <summary>Module catalogs publish one consistent snapshot per registration.</summary>
 public static class PermissionConstants
 {
-    private static readonly Lock Gate = new();
-    private static volatile Snapshot _current = new([]);
-
-    // Publish the four views together. Readers never enumerate a list undergoing registration.
-    private sealed class Snapshot(GhaylPermission[] permissions)
-    {
-        public IReadOnlyList<GhaylPermission> AllView { get; } = Array.AsReadOnly(permissions);
-        public IReadOnlyList<GhaylPermission> RootView { get; } = Array.AsReadOnly(Array.FindAll(permissions, p => p.IsRoot));
-        public IReadOnlyList<GhaylPermission> AdminView { get; } = Array.AsReadOnly(Array.FindAll(permissions, p => !p.IsRoot));
-        public IReadOnlyList<GhaylPermission> BasicView { get; } = Array.AsReadOnly(Array.FindAll(permissions, p => p.IsBasic));
-    }
-
     public const string RequiredPermissionPolicyName = "RequiredPermission";
 
-    /// <summary>
-    /// Registers permissions from a module/component. Duplicates (by Name) are skipped.
-    /// </summary>
+    private static readonly Lock RegistrationLock = new();
+    private static Catalog _published = new([]);
+
+    public static IReadOnlyList<GhaylPermission> All => Volatile.Read(ref _published).Entries;
+    public static IReadOnlyList<GhaylPermission> Root => Volatile.Read(ref _published).RootGrants;
+    public static IReadOnlyList<GhaylPermission> Admin => Volatile.Read(ref _published).AdministratorGrants;
+    public static IReadOnlyList<GhaylPermission> Basic => Volatile.Read(ref _published).BasicGrants;
+
     public static void Register(IEnumerable<GhaylPermission> additionalPermissions)
     {
         ArgumentNullException.ThrowIfNull(additionalPermissions);
-        GhaylPermission[] incoming = additionalPermissions.ToArray();
-        lock (Gate)
+
+        // Never run a module's iterator under the publication lock.
+        var incoming = additionalPermissions.ToArray();
+        if (incoming.Length == 0)
         {
-            var existing = _current.AllView;
-            var names = existing.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            return;
+        }
+
+        lock (RegistrationLock)
+        {
+            var current = _published.Entries;
+            var names = current.Select(static p => p.Name).ToHashSet(StringComparer.Ordinal);
             var additions = incoming.Where(p => names.Add(p.Name)).ToArray();
-            if (additions.Length != 0)
+            if (additions.Length > 0)
             {
-                _current = new Snapshot([.. existing, .. additions]);
+                Volatile.Write(ref _published, new Catalog([.. current, .. additions]));
             }
         }
     }
 
-    public static IReadOnlyList<GhaylPermission> All => _current.AllView;
-    public static IReadOnlyList<GhaylPermission> Root => _current.RootView;
-    public static IReadOnlyList<GhaylPermission> Admin => _current.AdminView;
-    public static IReadOnlyList<GhaylPermission> Basic => _current.BasicView;
-}
-
-public record GhaylPermission(string Description, string Action, string Resource, bool IsBasic = false, bool IsRoot = false)
-{
-    public string Name => NameFor(Action, Resource);
-    public static string NameFor(string action, string resource)
+    private sealed class Catalog(GhaylPermission[] entries)
     {
-        return $"Permissions.{resource}.{action}";
+        public ReadOnlyCollection<GhaylPermission> Entries { get; } = Array.AsReadOnly(entries);
+        public ReadOnlyCollection<GhaylPermission> RootGrants { get; } = Filter(entries, static p => p.IsRoot);
+        public ReadOnlyCollection<GhaylPermission> AdministratorGrants { get; } = Filter(entries, static p => !p.IsRoot);
+        public ReadOnlyCollection<GhaylPermission> BasicGrants { get; } = Filter(entries, static p => p.IsBasic);
+
+        private static ReadOnlyCollection<GhaylPermission> Filter(GhaylPermission[] source, Predicate<GhaylPermission> include)
+            => Array.AsReadOnly(Array.FindAll(source, include));
     }
 }
