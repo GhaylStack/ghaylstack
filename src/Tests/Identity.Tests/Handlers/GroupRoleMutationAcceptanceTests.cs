@@ -14,7 +14,10 @@ using GhaylStack.Modules.Identity.Services;
 using Identity.Tests.Support;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace Identity.Tests.Handlers;
@@ -205,7 +208,62 @@ public sealed class GroupRoleMutationAcceptanceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SuccessfulChangeRemovesPreviouslyCachedGroupPermissionsForAllMembers()
+    public async Task ASecondWorkerDeniesTheRemovedPermissionOnItsFirstNewRequest()
+    {
+        var shared = new SharedStore(Options.Create(new MemoryDistributedCacheOptions()));
+        await using var writer = CreateWorker(shared);
+        await using var peer = CreateWorker(shared);
+
+        // Both workers resolve the same membership before either sees a change.
+        Assert.True(await CanEditAsync(writer));
+        Assert.True(await CanEditAsync(peer));
+        await DropEditorAsync(writer);
+
+        Assert.False(await CanEditAsync(writer));
+        Assert.False(await CanEditAsync(peer));
+    }
+
+    [Fact]
+    public async Task AFailedEvictionFollowedByAnIdenticalReplayCannotKeepAuthorizingEdits()
+    {
+        await using var worker = CreateWorker();
+        Assert.True(await CanEditAsync(worker));
+        var failure = new IOException("Persistent invalidation failure.");
+        _permissions.InvalidatePermissionCacheAsync("one", _ct).Returns(_ => Task.FromException(failure));
+        var observed = await Assert.ThrowsAsync<IOException>(() => DropEditorAsync(worker, _permissions));
+        Assert.Same(failure, observed);
+        await using (var reader = _store.Open())
+        {
+            Assert.Equal(["reader"], await RoleIdsAsync(reader));
+        }
+
+        // Restore the real permission service for the identical command and
+        // for the next authorization decision, each in a fresh request scope.
+        await DropEditorAsync(worker);
+        Assert.False(await CanEditAsync(worker));
+    }
+
+    private async Task DropEditorAsync(IServiceProvider worker, IUserPermissionService? eviction = null)
+    {
+        await using var scope = worker.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var handler = new UpdateGroupCommandHandler(services.GetRequiredService<IdentityDbContext>(), _actor,
+            eviction ?? services.GetRequiredService<IUserPermissionService>());
+        await handler.Handle(new UpdateGroupCommand(_team.Id, _team.Name, null, false, [_keep.Id]), _ct);
+    }
+
+    private async Task<bool> CanEditAsync(IServiceProvider worker)
+    {
+        await using var scope = worker.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IUserPermissionService>()
+            .HasPermissionAsync("one", "review.edit", _ct);
+    }
+
+    // A separate concrete type enables HybridCache's distributed path. Both
+    // providers share the same bytes but retain independent local cache layers.
+    private sealed class SharedStore(IOptions<MemoryDistributedCacheOptions> options) : MemoryDistributedCache(options);
+
+    private ServiceProvider CreateWorker(IDistributedCache? shared = null)
     {
         var services = new ServiceCollection().AddLogging()
             .AddSingleton<IMultiTenantContextAccessor<AppTenantInfo>>(
@@ -213,9 +271,16 @@ public sealed class GroupRoleMutationAcceptanceTests : IAsyncLifetime
             .AddSingleton(Substitute.For<IHttpContextAccessor>())
             .AddScoped(_ => _store.Open())
             .AddScoped<IUserPermissionService, UserPermissionService>();
+        if (shared is not null) services.AddSingleton(shared);
         services.AddHybridCache();
         services.AddIdentityCore<GhaylUser>().AddRoles<GhaylRole>().AddEntityFrameworkStores<IdentityDbContext>();
-        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        return services.BuildServiceProvider(validateScopes: true);
+    }
+
+    [Fact]
+    public async Task SuccessfulChangeRemovesPreviouslyCachedGroupPermissionsForAllMembers()
+    {
+        await using var provider = CreateWorker();
         await using var scope = provider.CreateAsyncScope();
         var permissions = scope.ServiceProvider.GetRequiredService<IUserPermissionService>();
         var members = new[] { "one", "two" };
