@@ -4,6 +4,7 @@ using GhaylStack.Framework.Storage.Local;
 using GhaylStack.Framework.Web;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Auditing;
+using GhaylStack.Modules.Files.Services.Delivery;
 using GhaylStack.Modules.Identity;
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
@@ -119,6 +120,7 @@ builder.AddGhaylPlatform(o =>
 builder.Services.AddEventingCore(builder.Configuration);
 
 builder.AddModules(moduleAssemblies);
+builder.Services.AddManagedFileDelivery(builder.Configuration);
 
 // Self-heal deployments carrying retired per-module `{module}-outbox-dispatcher` Hangfire recurring jobs
 // (the outbox is now dispatched by OutboxDispatcherHostedService). No-op once the storage is clean.
@@ -134,7 +136,12 @@ app.UseGhaylPlatform(p =>
 {
     p.MapModules = true;
     p.ServeStaticFiles = true;
-    p.BeforeStaticFiles = static pipeline => pipeline.UseLocalDownloadProtection();
+    p.BeforeStaticFiles = static pipeline =>
+    {
+        // Admission precedes all object aliases, static responses and caching.
+        pipeline.UseManagedFileDelivery();
+        pipeline.UseLocalDownloadProtection();
+    };
     p.UseQuotas = true;
     p.MapSseEndpoints = true;
     p.MapRealtime = true;
