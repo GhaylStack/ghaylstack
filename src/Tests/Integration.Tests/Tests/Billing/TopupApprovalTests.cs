@@ -40,6 +40,100 @@ public sealed class TopupApprovalTests
         _auth = new AuthHelper(factory);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task Concurrent_decisions_commit_exactly_one_outcome(bool firstApproval, bool secondApproval)
+    {
+        var requestId = await SeedPendingTopupRequestAsync(TestConstants.RootTenantId, 165m);
+        using var client = await _auth.CreateRootAdminClientAsync();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        var invoices = db.Invoices.AsNoTracking()
+            .Where(row => row.TenantId == TestConstants.RootTenantId && row.Purpose == InvoicePurpose.Topup);
+        var before = await invoices.Select(row => row.Id).ToArrayAsync();
+
+        // Force both independent HTTP transactions to wait on this one real PostgreSQL row.
+        await using var block = new Npgsql.NpgsqlConnection(db.Database.GetConnectionString());
+        await block.OpenAsync();
+        await using var transaction = await block.BeginTransactionAsync();
+        await using var gate = new Npgsql.NpgsqlCommand(
+            """SELECT "Id" FROM billing."TopupRequests" WHERE "Id" = $1 FOR UPDATE""", block, transaction);
+        gate.Parameters.Add(new Npgsql.NpgsqlParameter<Guid> { TypedValue = requestId });
+        (await gate.ExecuteScalarAsync()).ShouldBe(requestId);
+
+        var first = DecideAsync(firstApproval);
+        var second = DecideAsync(secondApproval);
+        bool blocked;
+        try
+        {
+            blocked = await BothWaitingAsync(block, transaction);
+        }
+        finally
+        {
+            await transaction.RollbackAsync();
+        }
+
+        using var left = await first;
+        using var right = await second;
+        blocked.ShouldBeTrue("both requests must exercise the PostgreSQL critical section");
+        var won = left.StatusCode == HttpStatusCode.OK;
+        var winner = won ? left : right;
+        var loser = won ? right : left;
+        winner.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var lostApproval = won ? secondApproval : firstApproval;
+        loser.StatusCode.ShouldBe(lostApproval ? HttpStatusCode.NotFound : HttpStatusCode.Conflict);
+
+        var approved = won ? firstApproval : secondApproval;
+        var result = await winner.DeserializeAsync<Guid>();
+        var stored = await db.TopupRequests.AsNoTracking().SingleAsync(row => row.Id == requestId);
+        stored.Status.ShouldBe(approved ? TopupRequestStatus.Invoiced : TopupRequestStatus.Rejected);
+        var added = (await invoices.Select(row => row.Id).ToArrayAsync()).Except(before).ToArray();
+        if (approved)
+        {
+            result.ShouldNotBe(Guid.Empty);
+            stored.InvoiceId.ShouldBe(result);
+            added.ShouldBe(new[] { result });
+        }
+        else
+        {
+            result.ShouldBe(requestId);
+            stored.InvoiceId.ShouldBeNull();
+            added.ShouldBeEmpty();
+        }
+
+        async Task<HttpResponseMessage> DecideAsync(bool approve)
+        {
+            var path = $"{BillingBasePath}/wallet/topup-requests/{requestId}";
+            return approve
+                ? await client.PostAsJsonAsync(path + "/approve", new { note = "race approval" })
+                : await client.PostAsJsonAsync(path + "/reject", new { reason = "race rejection" });
+        }
+    }
+
+    private static async Task<bool> BothWaitingAsync(Npgsql.NpgsqlConnection connection, Npgsql.NpgsqlTransaction transaction)
+    {
+        const string query = """
+            SELECT COUNT(DISTINCT pid) FROM pg_catalog.pg_locks
+            WHERE relation = 'billing."TopupRequests"'::regclass AND mode = 'RowShareLock'
+                AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+                AND pid <> pg_backend_pid() AND cardinality(pg_blocking_pids(pid)) > 0
+            """;
+        await using var command = new Npgsql.NpgsqlCommand(query, connection, transaction);
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            if (await command.ExecuteScalarAsync() is long count && count == 2)
+            {
+                return true;
+            }
+
+            await Task.Delay(40);
+        }
+
+        return false;
+    }
+
     // ─── Approve: happy path ──────────────────────────────────────────
 
     [Fact]

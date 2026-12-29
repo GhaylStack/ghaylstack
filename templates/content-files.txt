@@ -1553,6 +1553,7 @@ src/Modules/Billing/Modules.Billing/Features/v1/Wallets/GetTopupRequests/GetTopu
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/GetTopupRequests/GetTopupRequestsQueryValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/RejectTopupRequest/RejectTopupRequestCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/RejectTopupRequest/RejectTopupRequestCommandValidator.cs
+src/Modules/Billing/Modules.Billing/Features/v1/Wallets/TopupDecision.cs
 src/Modules/Billing/Modules.Billing/Features/v1/WalletsOperations.cs
 src/Modules/Billing/Modules.Billing/IntegrationEventHandlers/TenantRenewedIntegrationEventHandler.cs
 src/Modules/Billing/Modules.Billing/IntegrationEventHandlers/TenantSubscribedIntegrationEventHandler.cs
@@ -2585,6 +2586,7 @@ src/Tests/Billing.Tests/Domain/WalletTests.cs
 src/Tests/Billing.Tests/GlobalUsings.cs
 src/Tests/Billing.Tests/Localization/BillingResourcesTests.cs
 src/Tests/Billing.Tests/Mappings/WalletMappingTests.cs
+src/Tests/Billing.Tests/Services/BillingListAuthorityTests.cs
 src/Tests/Billing.Tests/Services/InvoicePdfRendererTests.cs
 src/Tests/Billing.Tests/Services/MonthlyInvoiceJobTests.cs
 src/Tests/Billing.Tests/Services/UsageReporterTests.cs
