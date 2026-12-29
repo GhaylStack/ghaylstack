@@ -130,7 +130,16 @@ internal sealed class FileGrantIdentity(
         }
 
         var actor = subject.ActorTenantId == home.Id ? home : await ResolveAsync(subject.ActorTenantId).ConfigureAwait(false);
-        return actor is not null && await InTenantAsync(actor, CheckActorAsync, ct).ConfigureAwait(false);
+        if (actor is null || !await InTenantAsync(actor, CheckActorAsync, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        var grants = scope.ServiceProvider.GetRequiredService<IImpersonationGrantService>();
+        var binding = new ImpersonationBinding(
+            subject.ActorId!, subject.ActorTenantId, subject.SubjectId, subject.HomeTenantId);
+        return grants is IImpersonationGrantAuthority authority
+            && !await authority.IsUnavailableAsync(subject.GrantId!, binding, ct).ConfigureAwait(false);
 
         async Task<AppTenantInfo?> ResolveAsync(string id)
         {
@@ -161,12 +170,9 @@ internal sealed class FileGrantIdentity(
                 .ConfigureAwait(false);
         }
 
-        async Task<bool> CheckActorAsync(IServiceProvider provider, CancellationToken token)
-        {
-            var db = provider.GetRequiredService<IdentityDbContext>();
-            return await AccountAsync(db, subject.ActorTenantId, subject.ActorId!, clock, token).ConfigureAwait(false)
-                && await MatchesGrantAsync(db, subject, clock, token).ConfigureAwait(false);
-        }
+        Task<bool> CheckActorAsync(IServiceProvider provider, CancellationToken token) =>
+            AccountAsync(provider.GetRequiredService<IdentityDbContext>(),
+                subject.ActorTenantId, subject.ActorId!, clock, token);
     }
 
     private Task<bool> CheckOperatorAsync(AppTenantInfo home, string userId, CancellationToken ct)
@@ -233,34 +239,6 @@ internal sealed class FileGrantIdentity(
         return account is { IsActive: true, EmailConfirmed: true }
             && account.Id == userId && account.Tenant == tenantId
             && (!account.LockoutEnabled || account.LockoutEnd is null || account.LockoutEnd <= clock.GetUtcNow());
-    }
-
-    private static async Task<bool> MatchesGrantAsync(
-        IdentityDbContext db, FileGrantSubject subject, TimeProvider clock, CancellationToken ct)
-    {
-        // Global rows have no tenant filter. Read only from the actor's home
-        // store and require every persisted binding, not just an existing JTI.
-        var grant = await db.ImpersonationGrants.AsNoTracking()
-            .Where(row => row.Jti == subject.GrantId)
-            .Select(row => new
-            {
-                row.Jti,
-                row.ActorUserId,
-                row.ActorTenantId,
-                row.ImpersonatedUserId,
-                row.ImpersonatedTenantId,
-                row.EndedAtUtc,
-                row.RevokedAtUtc,
-                row.ExpiresAtUtc
-            })
-            .SingleOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-
-        return grant is { EndedAtUtc: null, RevokedAtUtc: null }
-            && grant.Jti == subject.GrantId
-            && grant.ActorUserId == subject.ActorId && grant.ActorTenantId == subject.ActorTenantId
-            && grant.ImpersonatedUserId == subject.SubjectId && grant.ImpersonatedTenantId == subject.HomeTenantId
-            && grant.ExpiresAtUtc > clock.GetUtcNow().UtcDateTime;
     }
 
     private static ClaimsPrincipal Principal(FileGrantSubject subject)

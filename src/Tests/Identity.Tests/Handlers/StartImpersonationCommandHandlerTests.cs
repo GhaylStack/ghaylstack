@@ -67,6 +67,7 @@ public sealed class StartImpersonationCommandHandlerTests
                 Arg.Any<CancellationToken>())
             .Returns(("access-token", DateTime.UtcNow.AddMinutes(15)));
 
+        GrantConfirmation.ReturnCreated(_grantService);
         var sut = CreateSut();
 
         // Act
