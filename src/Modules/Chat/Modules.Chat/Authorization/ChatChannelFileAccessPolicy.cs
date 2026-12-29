@@ -1,51 +1,40 @@
 using GhaylStack.Modules.Chat.Data;
+using GhaylStack.Modules.Chat.Features.v1.Internal;
 using GhaylStack.Modules.Files.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Authorization;
 
-/// <summary>
-/// IFileAccessPolicy for chat-channel attachments (OwnerType=ChatChannel).
-///
-/// - Attach: caller must be a current member of the target channel (ownerId).
-/// - Read: caller must be a current member of the channel that owns the file.
-/// - Delete: uploader-only. Channel admins can already moderate the message itself
-///   (Messages.DeleteAny), which cascades to attachments through the message FK.
-///
-/// Tenant scoping is enforced upstream by Finbuckle; this policy only needs to gate by
-/// channel membership.
-/// </summary>
 public sealed class ChatChannelFileAccessPolicy(ChatDbContext db) : IFileAccessPolicy
 {
-    /// <summary>Owner-type token clients pass on RequestUploadUrl (and that we read here).</summary>
     public const string OwnerTypeName = "ChatChannel";
 
     public string OwnerType => OwnerTypeName;
 
-    public async Task<bool> CanAttachAsync(Guid? ownerId, string currentUserId, CancellationToken cancellationToken)
+    // Public channel discovery never grants anonymous access to message files.
+    bool IFileAccessPolicy.RequiresPrivateFiles => true;
+
+    public Task<bool> CanAttachAsync(Guid? ownerId, string currentUserId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(currentUserId)) return false;
-        if (ownerId is not { } channelId) return false;
-        return await db.Channels.AsNoTracking()
-            .AnyAsync(c => c.Id == channelId && c.Members.Any(m => m.UserId == currentUserId), cancellationToken)
-            .ConfigureAwait(false);
+        if (ownerId is not Guid channelId || string.IsNullOrEmpty(currentUserId))
+        {
+            return Task.FromResult(false);
+        }
+
+        return db.Channels.ForMember(currentUserId).AnyAsync(c => c.Id == channelId, cancellationToken);
     }
 
-    public async Task<bool> CanReadAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken)
+    public Task<bool> CanReadAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (string.IsNullOrEmpty(currentUserId)) return false;
-        if (context.OwnerId is not { } channelId) return false;
-        return await db.Channels.AsNoTracking()
-            .AnyAsync(c => c.Id == channelId && c.Members.Any(m => m.UserId == currentUserId), cancellationToken)
-            .ConfigureAwait(false);
+        return CanAttachAsync(context.OwnerId, currentUserId, cancellationToken);
     }
 
     public Task<bool> CanDeleteAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return Task.FromResult(
-            !string.IsNullOrEmpty(currentUserId)
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(!string.IsNullOrEmpty(currentUserId)
             && string.Equals(currentUserId, context.CreatedByUserId, StringComparison.Ordinal));
     }
 }

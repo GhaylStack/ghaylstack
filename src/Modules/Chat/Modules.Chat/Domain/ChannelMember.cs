@@ -5,13 +5,15 @@ namespace GhaylStack.Modules.Chat.Domain;
 
 public sealed class ChannelMember : BaseEntity<Guid>
 {
+    private ChannelMember()
+    {
+    }
+
     public Guid ChannelId { get; private set; }
-    public string UserId { get; private set; } = default!;
+    public string UserId { get; private set; } = string.Empty;
     public ChannelMemberRole Role { get; private set; }
     public DateTime JoinedAtUtc { get; private set; }
     public Guid? LastReadMessageId { get; private set; }
-
-    private ChannelMember() { }
 
     internal static ChannelMember Create(Guid channelId, string userId, ChannelMemberRole role)
     {
@@ -21,8 +23,8 @@ public sealed class ChannelMember : BaseEntity<Guid>
             Id = Guid.CreateVersion7(),
             ChannelId = channelId,
             UserId = userId,
-            Role = role,
             JoinedAtUtc = DateTime.UtcNow,
+            Role = role
         };
     }
 

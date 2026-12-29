@@ -4,15 +4,6 @@ using Mediator;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Internal;
 
-/// <summary>
-/// Resolves message attachment URLs at <b>read</b> time. Chat files are uploaded Private, so the URL
-/// persisted on a <see cref="MessageAttachmentDto"/> is a short-lived presigned URL captured at send
-/// time — it expires, breaking historical images. For every attachment that carries a
-/// <c>FileAssetId</c> we mint a fresh presigned URL via <see cref="GetFileDownloadUrlQuery"/> (which
-/// also enforces the file's access policy), so the link is always valid when the page is fetched.
-/// If a file can't be resolved (deleted / access denied) the stored URL is kept as a best-effort
-/// fallback rather than failing the whole page.
-/// </summary>
 internal static class ChatAttachmentUrls
 {
     public static async Task<List<MessageDto>> ResolveAsync(
@@ -22,45 +13,43 @@ internal static class ChatAttachmentUrls
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(mediator);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var ids = messages
-            .SelectMany(m => m.Attachments)
-            .Where(a => a.FileAssetId is { } id && id != Guid.Empty)
-            .Select(a => a.FileAssetId!.Value)
-            .Distinct()
-            .ToList();
+        var resolved = new Dictionary<Guid, string>();
+        var assets = messages.SelectMany(message => message.Attachments)
+            .Select(file => file.FileAssetId.GetValueOrDefault())
+            .Where(id => id != Guid.Empty)
+            .Distinct();
 
-        if (ids.Count == 0)
+        // The mediator can share a scoped DbContext. Resolve each asset once, sequentially.
+        foreach (var id in assets)
         {
-            return [.. messages];
-        }
-
-        // Sequential by design: each Send resolves through the Files module's scoped DbContext, so
-        // firing them concurrently would race that single context. The set is small (images per page).
-        var resolved = new Dictionary<Guid, string>(ids.Count);
-        foreach (var id in ids)
-        {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var presigned = await mediator
-                    .Send(new GetFileDownloadUrlQuery(id, Inline: true), cancellationToken)
-                    .ConfigureAwait(false);
-                resolved[id] = presigned.Url.ToString();
+                var query = new GetFileDownloadUrlQuery(id, Inline: true);
+                var download = await mediator.Send(query, cancellationToken).ConfigureAwait(false);
+                resolved.Add(id, download.Url.OriginalString);
             }
-#pragma warning disable CA1031 // a missing/forbidden file must not break the whole message page
-            catch (Exception ex) when (ex is not OperationCanceledException)
-#pragma warning restore CA1031
+            catch (Exception error) when (error is not OperationCanceledException)
             {
-                // Keep the stored URL as a best-effort fallback.
+                // One unavailable file leaves its stored reference intact. Never expose the error or signed URL in logs.
+                continue;
             }
         }
 
-        return [.. messages.Select(m => m with
+        cancellationToken.ThrowIfCancellationRequested();
+        if (resolved.Count == 0)
         {
-            Attachments = [.. m.Attachments.Select(a =>
-                a.FileAssetId is { } fid && resolved.TryGetValue(fid, out var url)
-                    ? a with { Url = url }
-                    : a)],
-        })];
+            return messages.ToList();
+        }
+
+        return messages.Select(message => message with
+        {
+            Attachments = message.Attachments.Select(file =>
+                file.FileAssetId is Guid id && resolved.TryGetValue(id, out var url)
+                    ? file with { Url = url }
+                    : file).ToArray()
+        }).ToList();
     }
 }
