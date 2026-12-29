@@ -46,3 +46,16 @@ Finbuckle.MultiTenant 10.2.0 is Apache-2.0. The two EF Core adapters are compile
 The Terraform CLI is optional. HashiCorp distributes its current CLI under BUSL-1.1 with an additional use grant. Review [HashiCorp licensing](https://www.hashicorp.com/en/license) before using it in a competing hosted offering. Running this kit locally requires no paid NuGet or npm subscription. Cloud resources, store distribution and optional hosted services may have separate charges.
 
 The source kit uses Playwright for PDF rendering. The supplied showcase and brand artwork are separate from third-party library licenses. Keep the attribution and applicable source offers for redistributed MPL components. Review the individual package files flagged in the inventories before shipping binaries.
+
+
+### Finbuckle package version clarification
+
+The 10.2.0 binary version in the historical paragraph above describes an earlier dependency set. The two locally compiled adapter sources retain their 10.2.0 attribution and modification notices. The current central [package declarations](src/Directory.Packages.props) select 10.2.1 for the three binary packages below.
+
+| NuGet package | Version | License expression in the package |
+| --- | --- | --- |
+| [Finbuckle.MultiTenant](https://www.nuget.org/packages/Finbuckle.MultiTenant/10.2.1) | 10.2.1 | Apache-2.0 |
+| [Finbuckle.MultiTenant.Abstractions](https://www.nuget.org/packages/Finbuckle.MultiTenant.Abstractions/10.2.1) | 10.2.1 | Apache-2.0 |
+| [Finbuckle.MultiTenant.AspNetCore](https://www.nuget.org/packages/Finbuckle.MultiTenant.AspNetCore/10.2.1) | 10.2.1 | Apache-2.0 |
+
+The three 10.2.1 archives identify [the same upstream revision](https://github.com/Finbuckle/Finbuckle.MultiTenant/commit/fcb24bb18470898e9ec9f808643b9689cb6cc211). This clarification preserves the original notices and does not change any license or dependency.
