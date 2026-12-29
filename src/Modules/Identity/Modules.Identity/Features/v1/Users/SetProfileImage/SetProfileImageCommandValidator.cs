@@ -10,12 +10,8 @@ public sealed class SetProfileImageCommandValidator : AbstractValidator<SetProfi
 {
     public SetProfileImageCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        // Empty/null is allowed (clears the image). When set, it must be an http(s) URL or a
-        // server-relative path — never a file path, which the profile service would otherwise store and
-        // later hand to the storage layer.
-        RuleFor(x => x.ImageUrl)
-            .Must(ClientImageUrl.IsValid)
-            .When(x => !string.IsNullOrWhiteSpace(x.ImageUrl))
+        RuleFor(profile => profile.ImageUrl)
+            .Must(value => string.IsNullOrWhiteSpace(value) || ClientImageUrl.IsValid(value))
             .WithMessage(_ => localizer["Validation.ImageUrlInvalid"]);
     }
 }

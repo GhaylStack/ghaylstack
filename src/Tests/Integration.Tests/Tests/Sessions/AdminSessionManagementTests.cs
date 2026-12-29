@@ -224,6 +224,30 @@ public sealed class AdminSessionManagementTests
     #region AdminRevokeAllSessions
 
     [Fact]
+    public async Task DifferentRouteAndBodyUsersMustLeaveBothSessionsUsable()
+    {
+        using var admin = await _auth.CreateRootAdminClientAsync();
+        var route = await IdentityUserSeeder.CreateLoginableUserAsync(_factory, admin, "route-owner");
+        var body = await IdentityUserSeeder.CreateLoginableUserAsync(_factory, admin, "body-owner");
+        using var first = await _auth.CreateAuthenticatedClientAsync(route.Email, route.Password);
+        using var second = await _auth.CreateAuthenticatedClientAsync(body.Email, body.Password);
+
+        using var rejected = await admin.PostAsJsonAsync(
+            $"{TestConstants.IdentityBasePath}/users/{route.UserId}/sessions/revoke-all",
+            new { userId = body.UserId, reason = "review" });
+        rejected.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        foreach (var client in new[] { first, second })
+        {
+            using var response = await client.GetAsync($"{TestConstants.IdentityBasePath}/sessions");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var sessions = await response.DeserializeAsync<List<UserSessionDto>>();
+            sessions.ShouldNotBeNull();
+            sessions.ShouldNotBeEmpty();
+        }
+    }
+
+    [Fact]
     public async Task AdminRevokeAllSessions_Should_RevokeEverySession_When_AdminRequests()
     {
         // Arrange — issue two tokens so the user has two sessions.

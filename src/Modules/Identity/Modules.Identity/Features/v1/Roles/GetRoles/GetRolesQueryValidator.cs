@@ -9,10 +9,11 @@ public sealed class GetRolesQueryValidator : AbstractValidator<GetRolesQuery>
 {
     public GetRolesQueryValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.PageNumber)
-            .GreaterThanOrEqualTo(1).WithMessage(_ => localizer["Validation.PageNumberMinimum"]);
-
-        RuleFor(x => x.PageSize)
-            .GreaterThanOrEqualTo(1).WithMessage(_ => localizer["Validation.PageSizeMinimum"]);
+        RuleFor(roles => roles.PageNumber)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage(_ => localizer["Validation.PageNumberMinimum"]);
+        RuleFor(roles => roles.PageSize)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage(_ => localizer["Validation.PageSizeMinimum"]);
     }
 }

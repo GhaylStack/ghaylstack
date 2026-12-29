@@ -9,13 +9,10 @@ public sealed class ConfirmEmailCommandValidator : AbstractValidator<ConfirmEmai
 {
     public ConfirmEmailCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.UserIdRequired"]);
-
-        RuleFor(x => x.Code)
+        RuleFor(confirmation => confirmation.UserId).RequireUserId(localizer);
+        RuleFor(confirmation => confirmation.Code)
             .NotEmpty().WithMessage(_ => localizer["Validation.ConfirmationCodeRequired"]);
-
-        RuleFor(x => x.Tenant)
+        RuleFor(confirmation => confirmation.Tenant)
             .NotEmpty().WithMessage(_ => localizer["Validation.TenantRequired"]);
     }
 }

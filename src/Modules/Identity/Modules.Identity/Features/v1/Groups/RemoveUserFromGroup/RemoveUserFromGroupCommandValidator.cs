@@ -9,10 +9,7 @@ public sealed class RemoveUserFromGroupCommandValidator : AbstractValidator<Remo
 {
     public RemoveUserFromGroupCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.GroupId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.GroupIdRequired"]);
-
-        RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.UserIdRequired"]);
+        RuleFor(membership => membership.GroupId).RequireGroupId(localizer);
+        RuleFor(membership => membership.UserId).RequireUserId(localizer);
     }
 }

@@ -9,10 +9,11 @@ public sealed class GetTenantSessionsValidator : AbstractValidator<GetTenantSess
 {
     public GetTenantSessionsValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.PageNumber)
-            .GreaterThanOrEqualTo(1).WithMessage(_ => localizer["Validation.PageNumberMinimum"]);
-
-        RuleFor(x => x.PageSize)
-            .GreaterThanOrEqualTo(1).WithMessage(_ => localizer["Validation.PageSizeMinimum"]);
+        RuleFor(sessions => sessions.PageNumber)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage(_ => localizer["Validation.PageNumberMinimum"]);
+        RuleFor(sessions => sessions.PageSize)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage(_ => localizer["Validation.PageSizeMinimum"]);
     }
 }
