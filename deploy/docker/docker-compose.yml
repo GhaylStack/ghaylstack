@@ -150,13 +150,7 @@ services:
       - "127.0.0.1:${GHAYL_S3_PORT:-${FSH_S3_PORT:-9000}}:9000"   # S3 API
     #   - "9001:9001"   # Web console
 
-  # One-shot: create the bucket the Files module writes to and open public/*
-  # to anonymous reads. The app never auto-creates the bucket (S3StorageService
-  # just PutObjects into Storage:S3:Bucket), so without this the first upload
-  # fails with NoSuchBucket. Visibility lives in the object key: public files
-  # go under public/ and are served through the configured S3 public URL;
-  # everything else (private/, and keys from before public/ existed) needs a
-  # presigned URL. Re-applied on every `up`, so it also narrows older policies.
+  # Dedicated development store. Unknown policies block startup and require operator review.
   rustfs-init:
     build:
       context: ./maintenance
@@ -169,14 +163,8 @@ services:
       AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
-    entrypoint: /bin/sh
-    command:
-      - -c
-      - |
-        set -e
-        aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket ghaylstack-uploads 2>/dev/null ||
-          aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket ghaylstack-uploads
-        aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --bucket ghaylstack-uploads --policy '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::ghaylstack-uploads/public/*"]}]}'
+    entrypoint: ["/bin/sh"]
+    command: ["/aws/private-origin.sh"]
 
   # Local mail catcher, started only with the mail-catcher profile
   # (COMPOSE_PROFILES in .env). SMTP (1025) stays on the compose network.
@@ -239,9 +227,11 @@ services:
       Storage__S3__ServiceUrl: http://rustfs:9000
       # Presigned upload/download URLs go to browsers, which cannot resolve rustfs:9000.
       Storage__S3__PresignServiceUrl: ${GHAYL_S3_PUBLIC_URL:-${FSH_S3_PUBLIC_URL:-}}
-      # Durable URLs for public files (avatars, product images): path-style
-      # <public S3 URL>/<bucket>/public/..., readable through the public/* policy.
-      Storage__S3__PublicBaseUrl: ${GHAYL_S3_PUBLIC_URL:-${FSH_S3_PUBLIC_URL}}/ghaylstack-uploads
+      # Managed browser URLs use the API. Keep signed uploads on the S3 endpoint.
+      Storage__S3__PublicRead: "false"
+      Storage__S3__PublicBaseUrl: ${GHAYL_API_URL:-${FSH_API_URL}}/ghaylstack-uploads
+      Files__PublicDelivery__PathPrefix: ghaylstack-uploads
+      Files__PublicDelivery__Origin: &public-api-origin ${GHAYL_API_URL:-${FSH_API_URL:-}}
       Storage__S3__AccessKey: ${RUSTFS_ACCESS_KEY}
       Storage__S3__SecretKey: ${RUSTFS_SECRET_KEY}
       Storage__S3__Bucket: ghaylstack-uploads
@@ -276,7 +266,7 @@ services:
     depends_on:
       migrator: { condition: service_completed_successfully }
     environment:
-      GHAYL_API_URL: ${GHAYL_API_URL:-${FSH_API_URL:-}}
+      GHAYL_API_URL: *public-api-origin
       GHAYL_DASHBOARD_URL: ${GHAYL_DASHBOARD_URL:-${FSH_DASHBOARD_URL}}
       GHAYL_DEFAULT_TENANT: ${GHAYL_DEFAULT_TENANT:-${FSH_DEFAULT_TENANT:-root}}
       GHAYL_INACTIVITY_IDLE_MS: ${GHAYL_ADMIN_INACTIVITY_IDLE_MS:-${FSH_ADMIN_INACTIVITY_IDLE_MS:-}}
@@ -293,7 +283,7 @@ services:
     depends_on:
       migrator: { condition: service_completed_successfully }
     environment:
-      GHAYL_API_URL: ${GHAYL_API_URL:-${FSH_API_URL}}
+      GHAYL_API_URL: *public-api-origin
       GHAYL_DEFAULT_TENANT: ${GHAYL_DEFAULT_TENANT:-${FSH_DEFAULT_TENANT:-root}}
       GHAYL_INACTIVITY_IDLE_MS: ${GHAYL_DASHBOARD_INACTIVITY_IDLE_MS:-${FSH_DASHBOARD_INACTIVITY_IDLE_MS:-}}
       GHAYL_INACTIVITY_WARNING_MS: ${GHAYL_INACTIVITY_WARNING_MS:-${FSH_INACTIVITY_WARNING_MS:-}}

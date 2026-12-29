@@ -827,6 +827,7 @@ deploy/docker/docker-compose.https.yml
 deploy/docker/docker-compose.yml
 deploy/docker/maintenance/Dockerfile
 deploy/docker/maintenance/check-environment.sh
+deploy/docker/maintenance/private-origin.sh
 deploy/docker/postgres-init/01-create-databases.sql
 deploy/docker/postgres/Dockerfile
 deploy/docker/postgres/README.md
@@ -1919,6 +1920,11 @@ src/Modules/Files/Modules.Files/Localization/FilesResources.cs
 src/Modules/Files/Modules.Files/Localization/FilesResources.pt-BR.resx
 src/Modules/Files/Modules.Files/Localization/FilesResources.resx
 src/Modules/Files/Modules.Files/Modules.Files.csproj
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryExtensions.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryMiddleware.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFilePath.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileReader.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileResponse.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyExtensions.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
