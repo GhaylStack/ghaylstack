@@ -3,34 +3,26 @@ using GhaylStack.Modules.Billing.Contracts;
 
 namespace GhaylStack.Modules.Billing.Domain;
 
-/// <summary>
-/// An invoice for a tenant covering a single monthly period. Starts as Draft, transitions to
-/// Issued when sent to the customer, then to Paid or Void. Totals are recomputed every time a
-/// line is added so callers don't have to.
-/// </summary>
 public sealed class Invoice : AggregateRoot<Guid>
 {
-    private readonly List<InvoiceLineItem> _lineItems = new();
+    private readonly List<InvoiceLineItem> _lineItems = [];
+    private readonly IReadOnlyList<InvoiceLineItem> _lineItemView;
 
-    public string TenantId { get; private set; } = default!;
-    public string InvoiceNumber { get; private set; } = default!;
+    private Invoice()
+    {
+        _lineItemView = _lineItems.AsReadOnly();
+    }
+
+    public string TenantId { get; private set; } = null!;
+    public string InvoiceNumber { get; private set; } = null!;
     public int PeriodYear { get; private set; }
     public int PeriodMonth { get; private set; }
-
-    /// <summary>
-    /// What this invoice bills. <see cref="InvoicePurpose.Subscription"/> covers a plan term (created
-    /// on tenant create/renew); <see cref="InvoicePurpose.Usage"/> covers metered overage for a month
-    /// (created by the monthly job). The two streams never collide on idempotency keys.
-    /// </summary>
-    public InvoicePurpose Purpose { get; private set; } = InvoicePurpose.Usage;
-
-    /// <summary>Start of the billed term (subscription invoices only).</summary>
+    public InvoicePurpose Purpose { get; private set; }
     public DateTime? PeriodStartUtc { get; private set; }
-
-    /// <summary>End of the billed term (subscription invoices only).</summary>
     public DateTime? PeriodEndUtc { get; private set; }
-    public Money SubtotalAmount { get; private set; } = default!;
+    public Money SubtotalAmount { get; private set; } = null!;
     public string Currency => SubtotalAmount.Currency;
+    public IReadOnlyList<InvoiceLineItem> LineItems => _lineItemView;
     public InvoiceStatus Status { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? IssuedAtUtc { get; private set; }
@@ -39,40 +31,21 @@ public sealed class Invoice : AggregateRoot<Guid>
     public DateTime? VoidedAtUtc { get; private set; }
     public string? Notes { get; private set; }
 
-    public IReadOnlyList<InvoiceLineItem> LineItems => _lineItems;
-
-    private Invoice() { }
+    public static Invoice CreateDraft(
+        string tenantId, string invoiceNumber, int periodYear, int periodMonth, string currency)
+        => CreateDraft(tenantId, invoiceNumber, periodYear, periodMonth, currency, InvoicePurpose.Usage, null, null);
 
     public static Invoice CreateDraft(
-        string tenantId,
-        string invoiceNumber,
-        int periodYear,
-        int periodMonth,
-        string currency)
-        => CreateDraft(tenantId, invoiceNumber, periodYear, periodMonth, currency,
-            InvoicePurpose.Usage, periodStartUtc: null, periodEndUtc: null);
-
-    public static Invoice CreateDraft(
-        string tenantId,
-        string invoiceNumber,
-        int periodYear,
-        int periodMonth,
-        string currency,
-        InvoicePurpose purpose,
-        DateTime? periodStartUtc,
-        DateTime? periodEndUtc)
+        string tenantId, string invoiceNumber, int periodYear, int periodMonth, string currency,
+        InvoicePurpose purpose, DateTime? periodStartUtc, DateTime? periodEndUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(invoiceNumber);
         ArgumentException.ThrowIfNullOrWhiteSpace(currency);
-        if (periodYear is < 2000 or > 2100)
-        {
-            throw new ArgumentOutOfRangeException(nameof(periodYear));
-        }
-        if (periodMonth is < 1 or > 12)
-        {
-            throw new ArgumentOutOfRangeException(nameof(periodMonth));
-        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(periodYear, 2000);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(periodYear, 2100);
+        ArgumentOutOfRangeException.ThrowIfLessThan(periodMonth, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(periodMonth, 12);
 
         return new Invoice
         {
@@ -82,103 +55,89 @@ public sealed class Invoice : AggregateRoot<Guid>
             PeriodYear = periodYear,
             PeriodMonth = periodMonth,
             Purpose = purpose,
-            PeriodStartUtc = periodStartUtc is { } s ? DateTime.SpecifyKind(s, DateTimeKind.Utc) : null,
-            PeriodEndUtc = periodEndUtc is { } e ? DateTime.SpecifyKind(e, DateTimeKind.Utc) : null,
-            SubtotalAmount = Money.Zero(currency.ToUpperInvariant()),
+            PeriodStartUtc = AsUtc(periodStartUtc),
+            PeriodEndUtc = AsUtc(periodEndUtc),
+            SubtotalAmount = Money.Zero(currency),
             Status = InvoiceStatus.Draft,
             CreatedAtUtc = DateTime.UtcNow
         };
     }
 
-    /// <summary>
-    /// Convenience factory for top-up invoices: creates a Draft with <c>InvoicePurpose.Topup</c>
-    /// and immediately adds a single <see cref="InvoiceLineItemKind.Adjustment"/> line item so that
-    /// <see cref="SubtotalAmount"/> is set before the invoice is issued.
-    /// </summary>
     public static Invoice CreateTopupDraft(
-        string tenantId,
-        string invoiceNumber,
-        int periodYear,
-        int periodMonth,
-        string currency,
-        decimal amount,
-        string lineItemDescription)
+        string tenantId, string invoiceNumber, int periodYear, int periodMonth, string currency,
+        decimal amount, string lineItemDescription)
     {
-        var invoice = CreateDraft(tenantId, invoiceNumber, periodYear, periodMonth, currency,
-            InvoicePurpose.Topup, periodStartUtc: null, periodEndUtc: null);
+        var invoice = CreateDraft(
+            tenantId, invoiceNumber, periodYear, periodMonth, currency, InvoicePurpose.Topup, null, null);
         invoice.AddLineItem(InvoiceLineItemKind.Adjustment, lineItemDescription, 1m, amount);
         return invoice;
     }
 
     public InvoiceLineItem AddLineItem(InvoiceLineItemKind kind, string description, decimal quantity, decimal unitPrice)
     {
-        RequireStatus(InvoiceStatus.Draft);
+        RequireStatus(InvoiceStatus.Draft, "add a line item");
         var line = InvoiceLineItem.Create(Id, kind, description, quantity, unitPrice, Currency);
+
+        // The factory rounds each line. Compute the new amount before changing the
+        // navigation so a failed decimal addition leaves the draft intact.
+        var next = SubtotalAmount.Add(line.Amount);
         _lineItems.Add(line);
-        RecalculateTotals();
+        SubtotalAmount = next;
         return line;
     }
 
     public void Issue(DateTime? dueAtUtc = null)
     {
-        RequireStatus(InvoiceStatus.Draft);
+        RequireStatus(InvoiceStatus.Draft, "issue");
+        var issued = DateTime.UtcNow;
+        IssuedAtUtc = issued;
+        DueAtUtc = AsUtc(dueAtUtc) ?? issued.AddDays(14);
         Status = InvoiceStatus.Issued;
-        IssuedAtUtc = DateTime.UtcNow;
-        DueAtUtc = dueAtUtc is null
-            ? IssuedAtUtc.Value.AddDays(14)
-            : DateTime.SpecifyKind(dueAtUtc.Value, DateTimeKind.Utc);
     }
 
     public void MarkPaid()
     {
-        if (Status is InvoiceStatus.Paid)
+        if (Status == InvoiceStatus.Paid)
         {
             return;
         }
-        if (Status is not InvoiceStatus.Issued)
-        {
-            throw new InvalidOperationException($"Cannot mark invoice as paid from status {Status}.");
-        }
-        Status = InvoiceStatus.Paid;
+
+        RequireStatus(InvoiceStatus.Issued, "record payment");
         PaidAtUtc = DateTime.UtcNow;
+        Status = InvoiceStatus.Paid;
     }
 
     public void Void(string? reason = null)
     {
-        if (Status is InvoiceStatus.Paid)
+        if (Status == InvoiceStatus.Void)
         {
-            throw new InvalidOperationException("Paid invoices cannot be voided.");
-        }
-        if (Status is InvoiceStatus.Void)
-        {
-            // Idempotent: re-voiding must not re-stamp VoidedAtUtc or append the reason again.
             return;
         }
-        Status = InvoiceStatus.Void;
-        VoidedAtUtc = DateTime.UtcNow;
+
+        if (Status is not (InvoiceStatus.Draft or InvoiceStatus.Issued))
+        {
+            throw new InvalidOperationException($"Cannot void an invoice in state {Status}. Expected Draft or Issued.");
+        }
+
         if (!string.IsNullOrWhiteSpace(reason))
         {
             Notes = string.IsNullOrWhiteSpace(Notes) ? reason : $"{Notes}; Voided: {reason}";
         }
+
+        VoidedAtUtc = DateTime.UtcNow;
+        Status = InvoiceStatus.Void;
     }
 
-    public void SetNotes(string? notes)
-    {
-        Notes = notes;
-    }
+    public void SetNotes(string? notes) => Notes = notes;
 
-    private void RequireStatus(InvoiceStatus expected)
+    private void RequireStatus(InvoiceStatus expected, string operation)
     {
         if (Status != expected)
         {
-            throw new InvalidOperationException($"Operation requires invoice status {expected} but was {Status}.");
+            throw new InvalidOperationException($"Cannot {operation} in state {Status}. Expected {expected}.");
         }
     }
 
-    private void RecalculateTotals()
-    {
-        SubtotalAmount = _lineItems.Aggregate(
-            Money.Zero(SubtotalAmount.Currency),
-            (acc, l) => acc.Add(l.Amount));
-    }
+    private static DateTime? AsUtc(DateTime? value)
+        => value is { } clock ? DateTime.SpecifyKind(clock, DateTimeKind.Utc) : null;
 }
