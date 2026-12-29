@@ -136,6 +136,22 @@ public sealed class TenantThemeTests : IAsyncLifetime
     #region Validation
 
     [Fact]
+    public async Task ExplicitNullAssetsReturnBadRequestWithoutPersistingAnyThemeChanges()
+    {
+        using var client = await _auth.CreateAuthenticatedClientAsync(
+            _tenantAAdminEmail, TestConstants.DefaultPassword, _tenantA);
+        var ct = TestContext.Current.CancellationToken;
+        var before = await client.GetFromJsonAsync<JsonElement>(ThemePath, ct);
+        var payload = JsonSerializer.SerializeToNode(ValidTheme(primary: "#D9A811"))!.AsObject();
+        payload["brandAssets"] = null;
+        using var rejected = await client.PutAsJsonAsync(ThemePath, payload, ct);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var after = await client.GetFromJsonAsync<JsonElement>(ThemePath, ct);
+        JsonElement.DeepEquals(before, after).ShouldBeTrue();
+    }
+
+
+    [Fact]
     public async Task UpdateTheme_Should_Return400_When_PaletteColorIsNotHex()
     {
         // Arrange

@@ -1,119 +1,121 @@
+using System.Buffers;
+using System.Linq.Expressions;
 using FluentValidation;
 using GhaylStack.Framework.Storage;
 using GhaylStack.Modules.Multitenancy.Contracts.Dtos;
 using GhaylStack.Modules.Multitenancy.Contracts.v1.UpdateTenantTheme;
 using GhaylStack.Modules.Multitenancy.Localization;
 using Microsoft.Extensions.Localization;
-using System.Text.RegularExpressions;
 
 namespace GhaylStack.Modules.Multitenancy.Features.v1.UpdateTenantTheme;
 
-public partial class UpdateTenantThemeCommandValidator : AbstractValidator<UpdateTenantThemeCommand>
+public class UpdateTenantThemeCommandValidator : AbstractValidator<UpdateTenantThemeCommand>
 {
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
+
     public UpdateTenantThemeCommandValidator(IStringLocalizer<MultitenancyResources> localizer)
     {
-        RuleFor(x => x.Theme)
-            .NotNull()
-            .WithMessage(_ => localizer["Validation.ThemeRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+        var palette = PaletteRules(localizer);
 
-        RuleFor(x => x.Theme.LightPalette)
-            .NotNull()
-            .SetValidator(new PaletteValidator(localizer));
-
-        RuleFor(x => x.Theme.DarkPalette)
-            .NotNull()
-            .SetValidator(new PaletteValidator(localizer));
-
-        RuleFor(x => x.Theme.Typography)
-            .NotNull()
-            .SetValidator(new TypographyValidator(localizer));
-
-        RuleFor(x => x.Theme.Layout)
-            .NotNull()
-            .SetValidator(new LayoutValidator(localizer));
-
-        // Logo URLs end up in <img src> for every user of the tenant, so only http(s) URLs or
-        // server-relative paths. A data: URL is the editor's unsaved preview and is ignored on save.
-        RuleFor(x => x.Theme.BrandAssets.LogoUrl).Must(BeAcceptableAssetUrl)
-            .When(x => x.Theme?.BrandAssets is not null)
-            .WithMessage(_ => localizer["Validation.BrandAssetUrlInvalid", "LogoUrl"]);
-        RuleFor(x => x.Theme.BrandAssets.LogoDarkUrl).Must(BeAcceptableAssetUrl)
-            .When(x => x.Theme?.BrandAssets is not null)
-            .WithMessage(_ => localizer["Validation.BrandAssetUrlInvalid", "LogoDarkUrl"]);
-        RuleFor(x => x.Theme.BrandAssets.FaviconUrl).Must(BeAcceptableAssetUrl)
-            .When(x => x.Theme?.BrandAssets is not null)
-            .WithMessage(_ => localizer["Validation.BrandAssetUrlInvalid", "FaviconUrl"]);
+        RuleFor(command => command.Theme)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage(_ => localizer["Validation.ThemeRequired"])
+            .ChildRules(theme =>
+            {
+                theme.RuleFor(t => t.LightPalette).NotNull().SetValidator(palette);
+                theme.RuleFor(t => t.DarkPalette).NotNull().SetValidator(palette);
+                theme.RuleFor(t => t.Typography).NotNull().SetValidator(TypographyRules(localizer));
+                theme.RuleFor(t => t.Layout).NotNull().SetValidator(LayoutRules(localizer));
+                theme.RuleFor(t => t.BrandAssets).NotNull().SetValidator(AssetRules(localizer));
+            });
     }
 
-    private static bool BeAcceptableAssetUrl(string? url) =>
-        string.IsNullOrEmpty(url)
-        || url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)
-        || ClientImageUrl.IsValid(url);
-
-    [GeneratedRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$")]
-    private static partial Regex HexColorRegex();
-
-    private sealed class PaletteValidator : AbstractValidator<PaletteDto>
+    private static InlineValidator<PaletteDto> PaletteRules(IStringLocalizer<MultitenancyResources> localizer)
     {
-        public PaletteValidator(IStringLocalizer<MultitenancyResources> localizer)
+        var rules = new InlineValidator<PaletteDto>();
+        Color(p => p.Primary);
+        Color(p => p.Secondary);
+        Color(p => p.Tertiary);
+        Color(p => p.Background);
+        Color(p => p.Surface);
+        Color(p => p.Error);
+        Color(p => p.Warning);
+        Color(p => p.Success);
+        Color(p => p.Info);
+        return rules;
+
+        void Color(Expression<Func<PaletteDto, string>> field)
         {
-            RuleFor(x => x.Primary).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Primary"]);
-            RuleFor(x => x.Secondary).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Secondary"]);
-            RuleFor(x => x.Tertiary).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Tertiary"]);
-            RuleFor(x => x.Background).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Background"]);
-            RuleFor(x => x.Surface).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Surface"]);
-            RuleFor(x => x.Error).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Error"]);
-            RuleFor(x => x.Warning).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Warning"]);
-            RuleFor(x => x.Success).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Success"]);
-            RuleFor(x => x.Info).Must(BeValidHexColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", "Info"]);
+            var name = ((MemberExpression)field.Body).Member.Name;
+            rules.RuleFor(field).Cascade(CascadeMode.Stop).NotEmpty()
+                .Must(IsColor).WithMessage(_ => localizer["Validation.ColorMustBeHex", name]);
+        }
+    }
+
+    private static bool IsColor(string? value)
+        => value is { Length: 7 or 9 } && value[0] == '#' &&
+           !value.AsSpan(1).ContainsAnyExcept(HexDigits);
+
+    private static InlineValidator<TypographyDto> TypographyRules(IStringLocalizer<MultitenancyResources> localizer)
+    {
+        var rules = new InlineValidator<TypographyDto>();
+        Font(t => t.FontFamily);
+        Font(t => t.HeadingFontFamily);
+        rules.RuleFor(t => t.FontSizeBase).InclusiveBetween(10d, 24d)
+            .WithMessage(_ => localizer["Validation.FontSizeBaseRange"]);
+        rules.RuleFor(t => t.LineHeightBase).InclusiveBetween(1d, 2.5d)
+            .WithMessage(_ => localizer["Validation.LineHeightBaseRange"]);
+        return rules;
+
+        void Font(Expression<Func<TypographyDto, string>> field)
+        {
+            var name = ((MemberExpression)field.Body).Member.Name;
+            rules.RuleFor(field).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(200)
+                .Must(static font => TypographyDto.WebSafeFonts.Contains(font, StringComparer.Ordinal))
+                .WithMessage(_ => localizer["Validation.FontFamilyWebSafe", name]);
+        }
+    }
+
+    private static InlineValidator<LayoutDto> LayoutRules(IStringLocalizer<MultitenancyResources> localizer)
+    {
+        var rules = new InlineValidator<LayoutDto>();
+        rules.RuleFor(layout => layout.BorderRadius).Cascade(CascadeMode.Stop)
+            .NotEmpty().MaximumLength(20).Must(IsRadius)
+            .WithMessage(_ => localizer["Validation.BorderRadiusInvalid"]);
+        rules.RuleFor(layout => layout.DefaultElevation).InclusiveBetween(0, 24)
+            .WithMessage(_ => localizer["Validation.DefaultElevationRange"]);
+        return rules;
+    }
+
+    private static bool IsRadius(string value)
+    {
+        // Decimal digits are intentionally Unicode-aware. The complete suffix
+        // must be a supported unit, with no trailing spaces or line breaks.
+        var position = 0;
+        while (position < value.Length && char.IsDigit(value[position]))
+        {
+            position++;
         }
 
-        private static bool BeValidHexColor(string color) =>
-            !string.IsNullOrWhiteSpace(color) && HexColorRegex().IsMatch(color);
+        return position > 0 && value.AsSpan(position) is "px" or "rem" or "em" or "%";
     }
 
-    private sealed class TypographyValidator : AbstractValidator<TypographyDto>
+    private static InlineValidator<BrandAssetsDto> AssetRules(IStringLocalizer<MultitenancyResources> localizer)
     {
-        public TypographyValidator(IStringLocalizer<MultitenancyResources> localizer)
+        var rules = new InlineValidator<BrandAssetsDto>();
+        Asset(a => a.LogoUrl);
+        Asset(a => a.LogoDarkUrl);
+        Asset(a => a.FaviconUrl);
+        return rules;
+
+        void Asset(Expression<Func<BrandAssetsDto, string?>> field)
         {
-            RuleFor(x => x.FontFamily)
-                .NotEmpty()
-                .MaximumLength(200)
-                .Must(BeValidFontFamily)
-                .WithMessage(_ => localizer["Validation.FontFamilyWebSafe", "FontFamily"]);
-
-            RuleFor(x => x.HeadingFontFamily)
-                .NotEmpty()
-                .MaximumLength(200)
-                .Must(BeValidFontFamily)
-                .WithMessage(_ => localizer["Validation.FontFamilyWebSafe", "HeadingFontFamily"]);
-
-            RuleFor(x => x.FontSizeBase)
-                .InclusiveBetween(10, 24)
-                .WithMessage(_ => localizer["Validation.FontSizeBaseRange"]);
-
-            RuleFor(x => x.LineHeightBase)
-                .InclusiveBetween(1.0, 2.5)
-                .WithMessage(_ => localizer["Validation.LineHeightBaseRange"]);
-        }
-
-        private static bool BeValidFontFamily(string fontFamily) =>
-            TypographyDto.WebSafeFonts.Contains(fontFamily);
-    }
-
-    private sealed class LayoutValidator : AbstractValidator<LayoutDto>
-    {
-        public LayoutValidator(IStringLocalizer<MultitenancyResources> localizer)
-        {
-            RuleFor(x => x.BorderRadius)
-                .NotEmpty()
-                .MaximumLength(20)
-                .Matches(@"^\d+(px|rem|em|%)$")
-                .WithMessage(_ => localizer["Validation.BorderRadiusInvalid"]);
-
-            RuleFor(x => x.DefaultElevation)
-                .InclusiveBetween(0, 24)
-                .WithMessage(_ => localizer["Validation.DefaultElevationRange"]);
+            var name = ((MemberExpression)field.Body).Member.Name;
+            rules.RuleFor(field).Must(static url => string.IsNullOrEmpty(url)
+                    || url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)
+                    || ClientImageUrl.IsValid(url))
+                .WithMessage(_ => localizer["Validation.BrandAssetUrlInvalid", name]);
         }
     }
 }
