@@ -1,38 +1,37 @@
+using System.Diagnostics;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Shared.Identity.Claims;
 using Microsoft.AspNetCore.Http;
-using System.Diagnostics;
 
 namespace GhaylStack.Framework.Web.Auth;
 
 public class CurrentUserMiddleware(ICurrentUserInitializer currentUserInitializer) : IMiddleware
 {
-    private readonly ICurrentUserInitializer _currentUserInitializer = currentUserInitializer;
+    private readonly ICurrentUserInitializer _initializer = currentUserInitializer
+        ?? throw new ArgumentNullException(nameof(currentUserInitializer));
 
-    public async Task InvokeAsync(HttpContext context, RequestDelegate next)
+    public Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        _currentUserInitializer.SetCurrentUser(context.User);
-
-        var activity = Activity.Current;
-        if (activity is not null && context.User?.Identity?.IsAuthenticated == true)
+        var principal = context.User;
+        _initializer.SetCurrentUser(principal);
+        if (principal.Identity?.IsAuthenticated is true && Activity.Current is { } trace)
         {
-            var userId = context.User.GetUserId();
-            var tenant = context.User.GetTenant();
-            var correlationId = context.Request.HttpContext.TraceIdentifier;
-
-            if (!string.IsNullOrEmpty(userId))
-                activity.SetTag("ghayl.user_id", userId);
-
-            if (!string.IsNullOrEmpty(tenant))
-                activity.SetTag("ghayl.tenant_id", tenant);
-
-            if (!string.IsNullOrEmpty(correlationId))
-                activity.SetTag("ghayl.correlation_id", correlationId);
+            AddTag(trace, "ghayl.user_id", principal.GetUserId());
+            AddTag(trace, "ghayl.tenant_id", principal.GetTenant());
+            AddTag(trace, "ghayl.correlation_id", context.TraceIdentifier);
         }
 
-        await next(context);
+        return next(context);
+    }
+
+    private static void AddTag(Activity trace, string key, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            trace.SetTag(key, value);
+        }
     }
 }

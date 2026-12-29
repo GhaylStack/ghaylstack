@@ -1,30 +1,26 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using GhaylStack.Modules.Identity.Authorization.Jwt;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-public sealed class TokenService : ITokenService
+public sealed class TokenService(
+    IOptions<JwtOptions> options,
+    ILogger<TokenService> logger,
+    IdentityMetrics metrics,
+    TimeProvider timeProvider) : ITokenService
 {
-    private readonly JwtOptions _options;
-    private readonly ILogger<TokenService> _logger;
-    private readonly IdentityMetrics _metrics;
-    private readonly TimeProvider _timeProvider;
+    private static readonly Action<ILogger, Exception?> LogIssued =
+        LoggerMessage.Define(LogLevel.Debug, new EventId(1, "AccessIssued"), "Issued an access token.");
 
-    public TokenService(IOptions<JwtOptions> options, ILogger<TokenService> logger, IdentityMetrics metrics, TimeProvider timeProvider)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        _options = options.Value;
-        _logger = logger;
-        _metrics = metrics;
-        _timeProvider = timeProvider;
-    }
+    private readonly JwtOptions _settings = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
     public Task<TokenResponse> IssueAsync(
         string subject,
@@ -32,22 +28,13 @@ public sealed class TokenService : ITokenService
         string? tenant = null,
         CancellationToken ct = default)
     {
-        var (accessToken, accessTokenExpiry) = BuildAccessToken(subject, claims, lifetime: null);
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        // The full opaque value, including this version marker, is authenticated by
-        // the existing stored hash. Older credentials were unprefixed Base64.
-        var refreshToken = BoundSession.RefreshPrefix + Convert.ToBase64String(
-            System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-        var refreshTokenExpiry = now.AddDays(_options.RefreshTokenDays);
-
-        var response = new TokenResponse(
-            AccessToken: accessToken,
-            RefreshToken: refreshToken,
-            RefreshTokenExpiresAt: refreshTokenExpiry,
-            AccessTokenExpiresAt: accessTokenExpiry);
-
-        return Task.FromResult(response);
+        ct.ThrowIfCancellationRequested();
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var accessExpiry = now.AddMinutes(_settings.AccessTokenMinutes);
+        var refreshExpiry = now.AddDays(_settings.RefreshTokenDays);
+        string access = Sign(subject, claims, accessExpiry);
+        string refresh = BoundSession.RefreshPrefix + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        return Task.FromResult(new TokenResponse(access, refresh, refreshExpiry, accessExpiry));
     }
 
     public Task<(string AccessToken, DateTime ExpiresAtUtc)> IssueAccessOnlyAsync(
@@ -56,39 +43,30 @@ public sealed class TokenService : ITokenService
         TimeSpan? lifetime = null,
         CancellationToken ct = default)
     {
-        var result = BuildAccessToken(subject, claims, lifetime);
-        return Task.FromResult(result);
+        ct.ThrowIfCancellationRequested();
+        var duration = lifetime ?? TimeSpan.FromMinutes(_settings.AccessTokenMinutes);
+        var expires = timeProvider.GetUtcNow().UtcDateTime.Add(duration);
+        return Task.FromResult((Sign(subject, claims, expires), expires));
     }
 
-    private (string AccessToken, DateTime ExpiresAtUtc) BuildAccessToken(
-        string subject,
-        IEnumerable<Claim> claims,
-        TimeSpan? lifetime = null)
+    private string Sign(string subject, IEnumerable<Claim> claims, DateTime expires)
     {
-        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SigningKey));
-        var creds = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(claims);
 
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        // Caller-supplied lifetime wins over the configured default; the caller
-        // (e.g. StartImpersonationCommandHandler) must cap it to a safe upper bound.
-        var accessTokenExpiry = lifetime is { } span
-            ? now.Add(span)
-            : now.AddMinutes(_options.AccessTokenMinutes);
-        var jwtToken = new JwtSecurityToken(
-            _options.Issuer,
-            _options.Audience,
-            claims,
-            expires: accessTokenExpiry,
-            signingCredentials: creds);
+        // Use the projected claim types verbatim. Only the verified caller supplies
+        // the subject and tenant claims, including during impersonation.
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.SigningKey));
+        var jwt = new JwtSecurityToken(
+            issuer: _settings.Issuer,
+            audience: _settings.Audience,
+            claims: claims,
+            expires: expires,
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
-        var accessToken = new JwtSecurityTokenHandler().WriteToken(jwtToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("Issued JWT for subject {Subject}", subject);
-        }
-        _metrics.TokenGenerated(subject);
-
-        return (accessToken, accessTokenExpiry);
+        string token = new JwtSecurityTokenHandler().WriteToken(jwt);
+        metrics.TokenGenerated(subject);
+        LogIssued(logger, null);
+        return token;
     }
 }

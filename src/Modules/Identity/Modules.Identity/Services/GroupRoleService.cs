@@ -4,37 +4,29 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-public sealed class GroupRoleService : IGroupRoleService
+public sealed class GroupRoleService(IdentityDbContext dbContext) : IGroupRoleService
 {
-    private readonly IdentityDbContext _dbContext;
-
-    public GroupRoleService(IdentityDbContext dbContext)
-    {
-        _dbContext = dbContext;
-    }
-
-    public async Task<IReadOnlyList<string>> GetUserGroupRolesAsync(string userId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> GetUserGroupRolesAsync(
+        string userId,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(userId);
-
-        // Get all group IDs the user belongs to
-        var userGroupIds = await _dbContext.UserGroups
-            .Where(ug => ug.UserId == userId)
-            .Select(ug => ug.GroupId)
-            .ToListAsync(ct);
-
-        if (userGroupIds.Count == 0)
-        {
-            return [];
-        }
-
-        // Get all distinct role names from those groups
-        var groupRoles = await _dbContext.GroupRoles
-            .Where(gr => userGroupIds.Contains(gr.GroupId))
-            .Select(gr => gr.Role!.Name!)
+        var roleIds = GroupRoleIds(dbContext, userId);
+        return await dbContext.Roles
+            .Where(role => role.Name != null && roleIds.Contains(role.Id))
+            .Select(role => role.Name!)
             .Distinct()
-            .ToListAsync(ct);
-
-        return groupRoles;
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
     }
+
+    // Keep all four filtered sets in the query. A dangling membership or a
+    // group owned by a different tenant must not yield even a valid role ID.
+    internal static IQueryable<string> GroupRoleIds(IdentityDbContext db, string userId) =>
+        from user in db.Users
+        join member in db.UserGroups on user.Id equals member.UserId
+        join team in db.Groups on member.GroupId equals team.Id
+        join assignment in db.GroupRoles on team.Id equals assignment.GroupId
+        where user.Id == userId
+        select assignment.RoleId;
 }

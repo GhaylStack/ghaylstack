@@ -2776,6 +2776,9 @@ src/Tests/Identity.Tests/Handlers/ToggleUserStatusCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/UpdateUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/UpsertRoleCommandHandlerTests.cs
 src/Tests/Identity.Tests/Identity.Tests.csproj
+src/Tests/Identity.Tests/IdentityPermissionScopeTests.cs
+src/Tests/Identity.Tests/IdentityProjectionBoundaryTests.cs
+src/Tests/Identity.Tests/IdentityTokenBoundaryTests.cs
 src/Tests/Identity.Tests/Localization/IdentityResourcesTests.cs
 src/Tests/Identity.Tests/Services/ClientAppHeaderTests.cs
 src/Tests/Identity.Tests/Services/ConfirmEmailMessageTests.cs
