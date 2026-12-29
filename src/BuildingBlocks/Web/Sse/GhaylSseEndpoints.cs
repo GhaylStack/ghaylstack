@@ -50,15 +50,14 @@ public static class GhaylSseEndpoints
     }
 
     private static async Task StreamAsync(
-        [FromQuery] string? token,
+        [FromQuery] Guid token,
         [FromServices] ISseTokenService tickets,
         [FromServices] SseConnectionManager streams,
         HttpContext context)
     {
         CancellationToken cancellation = context.RequestAborted;
-        var principal = Guid.TryParse(token, out Guid id)
-            ? await tickets.ConsumeAsync(id, cancellation).ConfigureAwait(false)
-            : null;
+        // The framework rejects missing or malformed query values before any ticket access.
+        SsePrincipal? principal = await tickets.ConsumeAsync(token, cancellation).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(principal?.UserId) || string.IsNullOrWhiteSpace(principal.TenantId))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;

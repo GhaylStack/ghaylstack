@@ -126,6 +126,10 @@ public sealed class RealtimeWiringTests
             .OfType<RouteEndpoint>().ToArray();
         RouteEndpoint hub = Assert.Single(routes, route => route.RoutePattern.RawText == "/api/v1/realtime/hub");
         Assert.NotNull(hub.Metadata.GetMetadata<IAuthorizeData>());
+        Assert.Single(hub.Metadata.GetOrderedMetadata<IAuthorizeData>());
+        RouteEndpoint negotiate = Assert.Single(routes,
+            route => route.RoutePattern.RawText == "/api/v1/realtime/hub/negotiate");
+        Assert.Single(negotiate.Metadata.GetOrderedMetadata<IAuthorizeData>());
         RouteEndpoint presence = Find(routes, "GetPresence");
         Assert.Equal("/api/v1/realtime/presence", presence.RoutePattern.RawText);
         Assert.NotNull(presence.Metadata.GetMetadata<IAuthorizeData>());
