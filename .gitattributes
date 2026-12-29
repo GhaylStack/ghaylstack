@@ -31,3 +31,6 @@ src/ThirdParty/Finbuckle/** -text
 # Keep the third-party font license files byte-for-byte as distributed upstream.
 clients/*/public/fonts/licenses/*.txt -text -whitespace
 licenses/packages/Microsoft.Data.SqlClient.SNI.runtime/7.1.2/LICENSE.txt -text -whitespace
+
+# Preserve upstream browser attribution on all checkouts.
+clients/*/public/licenses/** text eol=lf
