@@ -1,57 +1,24 @@
 namespace GhaylStack.Framework.Eventing.RabbitMq;
 
-/// <summary>
-/// Configuration options for RabbitMQ event bus.
-/// </summary>
 public sealed class RabbitMqOptions
 {
-    /// <summary>
-    /// RabbitMQ host name or connection string.
-    /// </summary>
     public string Host { get; set; } = "localhost";
-
-    /// <summary>
-    /// RabbitMQ port. Default is 5672.
-    /// </summary>
     public int Port { get; set; } = 5672;
-
-    /// <summary>
-    /// Username for RabbitMQ authentication.
-    /// </summary>
-    public string UserName { get; set; } = "guest";
-
-    /// <summary>
-    /// Password for RabbitMQ authentication.
-    /// </summary>
-    public string Password { get; set; } = "guest";
-
-    /// <summary>
-    /// Virtual host. Default is "/".
-    /// </summary>
+    public string UserName { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
     public string VirtualHost { get; set; } = "/";
-
-    /// <summary>
-    /// Exchange name for publishing events. Default is "fsh.events".
-    /// </summary>
-    public string ExchangeName { get; set; } = "fsh.events";
-
-    /// <summary>
-    /// Queue name prefix for consuming events. Default is "fsh".
-    /// </summary>
-    public string QueuePrefix { get; set; } = "fsh";
-
-    /// <summary>
-    /// Enable SSL/TLS connection. Default is false.
-    /// </summary>
+    public string ExchangeName { get; set; } = string.Empty;
+    public string QueuePrefix { get; set; } = string.Empty;
     public bool UseSsl { get; set; }
-
-    /// <summary>
-    /// Number of retry attempts for publishing. Default is 3.
-    /// </summary>
     public int PublishRetryCount { get; set; } = 3;
-
-    /// <summary>
-    /// Delay between retries in milliseconds. Default is 1000.
-    /// </summary>
     public int PublishRetryDelayMs { get; set; } = 1000;
+
+    internal const string ConfigurationError =
+        "Configure RabbitMQ host, port, virtual host, credentials, existing exchange and queue prefix explicitly. Retry settings must be nonnegative.";
+
+    internal bool IsConfigured() =>
+        Port is > 0 and <= 65535 && PublishRetryCount >= 0 && PublishRetryDelayMs >= 0
+        && !string.IsNullOrWhiteSpace(Host) && !string.IsNullOrWhiteSpace(VirtualHost)
+        && !string.IsNullOrWhiteSpace(UserName) && !string.IsNullOrWhiteSpace(Password)
+        && !string.IsNullOrWhiteSpace(ExchangeName) && !string.IsNullOrWhiteSpace(QueuePrefix);
 }

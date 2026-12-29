@@ -4,33 +4,22 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Framework.Eventing.Persistence;
 
-/// <summary>
-/// Migrates the framework eventing schema. Runs per tenant like every other
-/// <see cref="IDbInitializer"/>, so a tenant with a dedicated database gets its
-/// own outbox/inbox tables next to the business data they accompany.
-/// </summary>
-public sealed partial class EventingDbInitializer : IDbInitializer
+public sealed partial class EventingDbInitializer(
+    EventingDbContext context,
+    ILogger<EventingDbInitializer> logger) : IDbInitializer
 {
-    private readonly EventingDbContext _context;
-    private readonly ILogger<EventingDbInitializer> _logger;
-
-    public EventingDbInitializer(EventingDbContext context, ILogger<EventingDbInitializer> logger)
-    {
-        _context = context;
-        _logger = logger;
-    }
-
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await _context.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+        var pending = await context.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        if (pending.Any())
         {
-            await _context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            LogMigrated(_context.TenantInfo?.Identifier);
+            ApplyingMigrations(logger);
+            await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     public Task SeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "[{Tenant}] applied database migrations for the eventing schema")]
-    private partial void LogMigrated(string? tenant);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Applying pending event store migrations.")]
+    private static partial void ApplyingMigrations(ILogger logger);
 }

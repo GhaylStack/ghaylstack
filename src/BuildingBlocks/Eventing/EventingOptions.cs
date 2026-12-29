@@ -1,57 +1,40 @@
 namespace GhaylStack.Framework.Eventing;
 
-/// <summary>
-/// Configuration options for the eventing building block.
-/// </summary>
+public static class EventingConstants
+{
+    public const string SchemaName = "framework";
+}
+
 public sealed class EventingOptions
 {
-    /// <summary>
-    /// Provider for the event bus implementation. Supported: "InMemory", "RabbitMQ".
-    /// </summary>
+    private const int BatchSize = 100;
+    private const int RetryLimit = 5;
+    private const int FirstDelay = 30;
+    private const int MaxDelay = 3600;
+    private const int Lease = 300;
+    private const int Interval = 10;
+
     public string Provider { get; set; } = "InMemory";
-
-    /// <summary>
-    /// Batch size for outbox dispatching.
-    /// </summary>
-    public int OutboxBatchSize { get; set; } = 100;
-
-    /// <summary>
-    /// Maximum number of retries before an outbox message is marked as dead.
-    /// </summary>
-    public int OutboxMaxRetries { get; set; } = 5;
-
-    /// <summary>
-    /// Base delay (seconds) for exponential retry backoff after a failed dispatch. The n-th retry
-    /// waits <c>base * 2^(n-1)</c>, capped at <see cref="OutboxRetryMaxDelaySeconds"/>.
-    /// </summary>
-    public int OutboxRetryBaseDelaySeconds { get; set; } = 30;
-
-    /// <summary>
-    /// Upper bound (seconds) on the exponential retry backoff.
-    /// </summary>
-    public int OutboxRetryMaxDelaySeconds { get; set; } = 3600;
-
-    /// <summary>
-    /// Seconds a claimed outbox row stays leased to one dispatcher. Must exceed the worst-case
-    /// time to publish a batch, or a second instance re-claims rows still in flight and
-    /// double-publishes them.
-    /// </summary>
-    public int OutboxClaimLeaseSeconds { get; set; } = 300;
-
-    /// <summary>
-    /// Whether inbox-based idempotent handling is enabled.
-    /// </summary>
+    public int OutboxBatchSize { get; set; } = BatchSize;
+    public int OutboxMaxRetries { get; set; } = RetryLimit;
+    public int OutboxRetryBaseDelaySeconds { get; set; } = FirstDelay;
+    public int OutboxRetryMaxDelaySeconds { get; set; } = MaxDelay;
+    public int OutboxClaimLeaseSeconds { get; set; } = Lease;
+    public int OutboxDispatchIntervalSeconds { get; set; } = Interval;
     public bool EnableInbox { get; set; } = true;
-
-    /// <summary>
-    /// Interval in seconds for the outbox dispatcher background service.
-    /// Set to 0 to disable the background service (use Hangfire instead).
-    /// </summary>
-    public int OutboxDispatchIntervalSeconds { get; set; } = 10;
-
-    /// <summary>
-    /// Whether to use the hosted service for outbox dispatching.
-    /// If false, you should configure Hangfire or another scheduler.
-    /// </summary>
     public bool UseHostedServiceDispatcher { get; set; } = true;
+
+    internal int Batch => OutboxBatchSize > 0 ? OutboxBatchSize : BatchSize;
+    internal int Attempts => OutboxMaxRetries > 0 ? OutboxMaxRetries : RetryLimit;
+    internal TimeSpan ClaimDuration => TimeSpan.FromSeconds(OutboxClaimLeaseSeconds > 0 ? OutboxClaimLeaseSeconds : Lease);
+    internal TimeSpan PollDelay => TimeSpan.FromSeconds(OutboxDispatchIntervalSeconds > 0 ? OutboxDispatchIntervalSeconds : Interval);
+
+    internal TimeSpan RetryDelay(int previousFailures)
+    {
+        int start = OutboxRetryBaseDelaySeconds > 0 ? OutboxRetryBaseDelaySeconds : FirstDelay;
+        int cap = OutboxRetryMaxDelaySeconds > 0 ? OutboxRetryMaxDelaySeconds : MaxDelay;
+        // After 31 doublings every positive int has reached any possible configured cap.
+        long seconds = (long)start << Math.Clamp(previousFailures, 0, 31);
+        return TimeSpan.FromSeconds(Math.Min(seconds, cap));
+    }
 }
