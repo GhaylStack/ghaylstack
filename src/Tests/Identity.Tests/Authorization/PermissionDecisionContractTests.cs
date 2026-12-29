@@ -42,18 +42,58 @@ public sealed class PermissionDecisionContractTests
         Assert.Same(route, route.RequirePermission(First.ToUpperInvariant(), Second));
 
         var users = Substitute.For<IUserService>();
-        users.HasPermissionAsync(Subject, First, CancellationToken.None).Returns(true);
+        users.GetPermissionsAsync(Subject, CancellationToken.None).Returns(new List<string> { First });
         var endpoint = route.Build();
 
         Assert.Equal(2, endpoint.Metadata.GetOrderedMetadata<IRequiredPermissionMetadata>().Count);
         var denied = await EvaluateAsync(users, endpoint);
         Assert.False(denied.HasSucceeded);
-        await users.Received(1).HasPermissionAsync(Subject, First, CancellationToken.None);
-        await users.Received(1).HasPermissionAsync(Subject, Second, CancellationToken.None);
+        await users.Received(1).GetPermissionsAsync(Subject, CancellationToken.None);
+        Assert.Single(users.ReceivedCalls());
 
-        users.HasPermissionAsync(Subject, Second, CancellationToken.None).Returns(true);
+        users.GetPermissionsAsync(Subject, CancellationToken.None).Returns(new List<string> { Second, First });
         Assert.True((await EvaluateAsync(users, endpoint)).HasSucceeded);
-        Assert.Equal(4, users.ReceivedCalls().Count());
+        await users.Received(2).GetPermissionsAsync(Subject, CancellationToken.None);
+        Assert.Equal(2, users.ReceivedCalls().Count());
+    }
+
+    [Fact]
+    public async Task IndependentPositiveLookupsCannotCombineIncompatibleSnapshots()
+    {
+        var users = Substitute.For<IUserService>();
+        users.HasPermissionAsync(Subject, Arg.Any<string>(), CancellationToken.None).Returns(true);
+        var snapshots = new Queue<List<string>?>([null, [], [First], [Second], [First, First],
+            [First, Second.ToUpperInvariant()], [First, Second, " "], [First, Second]]);
+        users.GetPermissionsAsync(Subject, CancellationToken.None)
+            .Returns(_ => Task.FromResult(snapshots.Dequeue()));
+
+        var endpoint = Route(new RequiredPermissionAttribute(First, Second));
+        for (int i = 0; i < 7; i++)
+        {
+            Assert.False((await EvaluateAsync(users, endpoint)).HasSucceeded);
+        }
+
+        Assert.True((await EvaluateAsync(users, endpoint)).HasSucceeded);
+        await users.Received(8).GetPermissionsAsync(Subject, CancellationToken.None);
+        Assert.Equal(8, users.ReceivedCalls().Count());
+    }
+
+    [Fact]
+    public async Task AnAbortedSnapshotCannotAuthorizeAfterTheLookup()
+    {
+        using var abort = new CancellationTokenSource();
+        var users = Substitute.For<IUserService>();
+        var http = new DefaultHttpContext { RequestAborted = abort.Token };
+        http.SetEndpoint(Route(new RequiredPermissionAttribute(First, Second)));
+        users.GetPermissionsAsync(Subject, abort.Token).Returns(async Task<List<string>?> (_) =>
+        {
+            await abort.CancelAsync();
+            return new List<string> { First, Second };
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => EvaluateAsync(users, http));
+        await users.Received(1).GetPermissionsAsync(Subject, abort.Token);
+        Assert.Single(users.ReceivedCalls());
     }
 
     [Theory]
@@ -125,7 +165,7 @@ public sealed class PermissionDecisionContractTests
             Route(new RequiredPermissionAttribute(First, Second)), new ClaimsPrincipal(identity));
 
         Assert.False(decision.HasSucceeded);
-        await users.Received(1).HasPermissionAsync(Subject, First, CancellationToken.None);
+        await users.Received(1).GetPermissionsAsync(Subject, CancellationToken.None);
         Assert.Single(users.ReceivedCalls());
     }
 
