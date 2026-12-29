@@ -38,7 +38,7 @@ public sealed class WorkflowsModule : IModule
         PermissionConstants.Register(WorkflowPermissions.All);
         builder.Services.AddSingleton<IOrganizationScopePermissions, WorkflowScopePermissions>();
         builder.Services.AddScoped<IFileAccessPolicy, WorkflowFilePolicy>();
-        builder.Services.AddHeroDbContext<WorkflowsDbContext>();
+        builder.Services.AddGhaylDbContext<WorkflowsDbContext>();
         builder.Services.AddScoped<IDbInitializer, WorkflowsDbInitializer>();
         builder.Services.AddScoped<WorkflowAccess>();
         builder.Services.AddScoped<WorkflowWriter>();

@@ -15,12 +15,8 @@ using StackExchange.Redis;
 namespace GhaylStack.Framework.Caching;
 
 [SuppressMessage("Naming", "CA1724", Justification = "Extensions is the published type for host registration.")]
-public static class Extensions
+public static partial class Extensions
 {
-    /// <summary>Compatibility entry point for hosts using the released registration name.</summary>
-    public static IServiceCollection AddHeroCaching(this IServiceCollection services, IConfiguration configuration)
-        => services.AddGhaylCaching(configuration);
-
     public static IServiceCollection AddGhaylCaching(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);

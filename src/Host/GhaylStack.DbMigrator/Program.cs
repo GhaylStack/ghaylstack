@@ -133,7 +133,7 @@ var moduleAssemblies = new Assembly[]
 
 // Disable runtime-only concerns; persistence + multitenancy stay on so DbInitializers resolve. Caching
 // stays on because some modules' ctor wiring touches IDistributedCache (in-memory fallback if no Redis).
-builder.AddHeroPlatform(o =>
+builder.AddGhaylPlatform(o =>
 {
     o.EnableOpenTelemetry = false;
     o.EnableCors = false;

@@ -15,15 +15,13 @@ namespace GhaylStack.Framework.Caching.Tests.Independent;
 public sealed class CacheCompositionTests
 {
     [Fact]
-    public void BothEntryPointsRequireServiceAndConfigurationArguments()
+    public void RegistrationRequiresServiceAndConfigurationArguments()
     {
         using var config = new ConfigurationManager();
         IServiceCollection missing = null!;
         var services = new ServiceCollection();
         Assert.Throws<ArgumentNullException>("configuration", () => services.AddGhaylCaching(null!));
         Assert.Throws<ArgumentNullException>("services", () => missing.AddGhaylCaching(config));
-        Assert.Throws<ArgumentNullException>("configuration", () => services.AddHeroCaching(null!));
-        Assert.Throws<ArgumentNullException>("services", () => missing.AddHeroCaching(config));
     }
 
     [Fact]
@@ -31,7 +29,7 @@ public sealed class CacheCompositionTests
     {
         using var config = new ConfigurationManager { ["MaximumKeyLength"] = "8" };
         var services = new ServiceCollection();
-        Assert.Same(services, services.AddHeroCaching(config));
+        Assert.Same(services, services.AddGhaylCaching(config));
         using var host = Build(services);
 
         var actual = OptionsFor<CachingOptions>(host);

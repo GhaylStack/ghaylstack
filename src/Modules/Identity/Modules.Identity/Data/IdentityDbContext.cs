@@ -68,7 +68,7 @@ public class IdentityDbContext : MultiTenantIdentityDbContext<GhaylUser,
     {
         if (!string.IsNullOrWhiteSpace(TenantInfo?.ConnectionString))
         {
-            optionsBuilder.ConfigureHeroDatabase(
+            optionsBuilder.ConfigureGhaylDatabase(
                 _settings.Provider,
                 TenantInfo.ConnectionString,
                 _settings.MigrationsAssembly,

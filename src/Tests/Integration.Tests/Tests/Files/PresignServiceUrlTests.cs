@@ -92,7 +92,7 @@ public sealed class PresignServiceUrlTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddHeroStorage(configuration);
+        services.AddGhaylStorage(configuration);
         return services.BuildServiceProvider();
     }
 }

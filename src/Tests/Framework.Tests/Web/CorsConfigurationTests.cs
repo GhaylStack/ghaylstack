@@ -49,9 +49,9 @@ public sealed class CorsConfigurationTests
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "HostConfiguration", fileName));
         builder.Configuration["CorsOptions:AllowedOrigins:0"] = origin;
-        builder.Services.AddHeroCors(builder.Configuration);
+        builder.Services.AddGhaylCors(builder.Configuration);
         await using var app = builder.Build();
-        app.UseHeroCors();
+        app.UseGhaylCors();
         var pipeline = ((IApplicationBuilder)app).Build();
 
         foreach (var requestOrigin in new[] { origin, "https://other.example" })

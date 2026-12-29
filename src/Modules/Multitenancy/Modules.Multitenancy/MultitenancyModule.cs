@@ -34,7 +34,7 @@ public sealed class MultitenancyModule : IModule
         PermissionConstants.Register(MultitenancyPermissions.All);
         var services = builder.Services;
         services.Configure<TenantBillingOptions>(builder.Configuration.GetSection(TenantBillingOptions.SectionName));
-        services.AddHeroDbContext<TenantDbContext>();
+        services.AddGhaylDbContext<TenantDbContext>();
         // Assembly scanning covers public validators. This rule belongs to the module boundary.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IValidator<ChangeTenantActivationCommand>,
             ChangeTenantActivationCommandValidator>());

@@ -7,58 +7,33 @@ using Scalar.AspNetCore;
 
 namespace GhaylStack.Framework.Web.OpenApi;
 
-public static class Extensions
+public static partial class Extensions
 {
-    /// <summary>
-    /// Registers OpenAPI documents per API version. Each version gets a separate document
-    /// (e.g., /openapi/v1.json) with endpoints filtered to that version group.
-    /// To add a new version, add another entry to the <c>OpenApiOptions:Versions</c> array
-    /// or call <c>AddOpenApi("v2", ...)</c> after this method.
-    /// </summary>
-    public static IServiceCollection AddHeroOpenApi(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddGhaylOpenApi(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services
-            .AddOptions<OpenApiOptions>()
-            .Bind(configuration.GetSection(nameof(OpenApiOptions)))
-            .Validate(o => !string.IsNullOrWhiteSpace(o.Title), "OpenApi:Title is required.")
-            .Validate(o => !string.IsNullOrWhiteSpace(o.Description), "OpenApi:Description is required.")
+        var section = configuration.GetSection(nameof(OpenApiOptions));
+        services.AddOptions<OpenApiOptions>()
+            .Bind(section)
+            .Validate(static options => !string.IsNullOrWhiteSpace(options.Title), "OpenApi:Title is required.")
+            .Validate(static options => !string.IsNullOrWhiteSpace(options.Description), "OpenApi:Description is required.")
             .ValidateOnStart();
 
-        var ghaylOptions = configuration.GetSection(nameof(OpenApiOptions)).Get<OpenApiOptions>();
-
-        // One OpenAPI document per API version. Asp.Versioning's GroupNameFormat "'v'VVV" groups
-        // endpoints as "v1", "v2", …; each AddOpenApi(groupName) includes only that group's endpoints.
-        var versions = ghaylOptions?.Versions is { Length: > 0 } ? ghaylOptions.Versions : ["v1"];
-        foreach (var version in versions)
+        var names = section.GetSection(nameof(OpenApiOptions.Versions)).Get<string[]>() ?? [];
+        var documents = new Documents(names.Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Select(static name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).DefaultIfEmpty("v1").ToArray());
+        services.AddSingleton(documents);
+        foreach (var version in documents.Names)
         {
-            services.AddOpenApi(version, options =>
+            services.AddOpenApi(version, document =>
             {
-                options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
-                options.AddDocumentTransformer((document, context, _) =>
+                document.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+                document.AddDocumentTransformer((api, context, _) =>
                 {
-                    var provider = context.ApplicationServices;
-                    var openApi = provider.GetRequiredService<IOptions<OpenApiOptions>>().Value;
-
-                    document.Info = new OpenApiInfo
-                    {
-                        Title = openApi.Title,
-                        Version = version,
-                        Description = openApi.Description,
-                        Contact = openApi.Contact is null ? null : new OpenApiContact
-                        {
-                            Name = openApi.Contact.Name,
-                            Url = openApi.Contact.Url,
-                            Email = openApi.Contact.Email
-                        },
-                        License = openApi.License is null ? null : new OpenApiLicense
-                        {
-                            Name = openApi.License.Name,
-                            Url = openApi.License.Url
-                        }
-                    };
+                    var options = context.ApplicationServices.GetRequiredService<IOptions<OpenApiOptions>>().Value;
+                    api.Info = Describe(options, context.DocumentName);
                     return Task.CompletedTask;
                 });
             });
@@ -67,24 +42,49 @@ public static class Extensions
         return services;
     }
 
-    public static void UseHeroOpenApi(
-        this WebApplication app,
-        string openApiPath = "/openapi/{documentName}.json")
+    public static void UseGhaylOpenApi(this WebApplication app, string openApiPath = "/openapi/{documentName}.json")
     {
         ArgumentNullException.ThrowIfNull(app);
+        ArgumentException.ThrowIfNullOrWhiteSpace(openApiPath);
 
         app.MapOpenApi(openApiPath);
-
-        app.MapScalarApiReference(options =>
+        var documents = app.Services.GetRequiredService<Documents>();
+        app.MapScalarApiReference(reference =>
         {
-            var configuration = app.Configuration;
-            options
-                .WithTitle(configuration["OpenApi:Title"] ?? "GhaylStack API")
-                .WithTheme(Scalar.AspNetCore.ScalarTheme.Alternate)
+            reference.WithTitle(app.Configuration["OpenApi:Title"] ?? "GhaylStack API")
+                .WithOpenApiRoutePattern(openApiPath)
+                .WithTheme(ScalarTheme.Alternate)
                 .EnableDarkMode()
                 .HideModels()
-                .WithOpenApiRoutePattern(openApiPath)
                 .AddPreferredSecuritySchemes("Bearer");
+
+            foreach (var version in documents.Names)
+            {
+                reference.AddDocument(version);
+            }
         });
+    }
+
+    private sealed record Documents(string[] Names);
+
+    private static OpenApiInfo Describe(OpenApiOptions options, string documentName)
+    {
+        var info = new OpenApiInfo
+        {
+            Title = options.Title,
+            Description = options.Description,
+            Version = string.IsNullOrWhiteSpace(options.Version) ? documentName : options.Version
+        };
+        if (options.Contact is { } contact)
+        {
+            info.Contact = new OpenApiContact { Name = contact.Name, Email = contact.Email, Url = contact.Url };
+        }
+
+        if (options.License is { } license)
+        {
+            info.License = new OpenApiLicense { Name = license.Name, Url = license.Url };
+        }
+
+        return info;
     }
 }

@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Framework.Persistence;
 
-public static class PersistenceExtensions
+public static partial class PersistenceExtensions
 {
     public static IServiceCollection AddGhaylDatabaseOptions(
         this IServiceCollection services, IConfiguration configuration)
@@ -54,9 +54,4 @@ public static class PersistenceExtensions
         });
     }
 
-    public static IServiceCollection AddHeroDatabaseOptions(this IServiceCollection services, IConfiguration configuration)
-        => services.AddGhaylDatabaseOptions(configuration);
-
-    public static IServiceCollection AddHeroDbContext<TContext>(this IServiceCollection services) where TContext : DbContext
-        => services.AddGhaylDbContext<TContext>();
 }

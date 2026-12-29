@@ -41,12 +41,12 @@ internal static partial class PlatformHttp
         app.UseExceptionHandler();
         app.UseForwardedHeaders();
         app.UseResponseCompression();
-        app.UseHeroSecurityHeaders();
+        app.UseGhaylSecurityHeaders();
 
         // Complete browser preflight before the HTTPS redirect or a static file can end the request.
         if (CorsEnabled(app.Configuration, options.UseCors))
         {
-            app.UseHeroCors();
+            app.UseGhaylCors();
         }
 
         app.UseHttpsRedirection();

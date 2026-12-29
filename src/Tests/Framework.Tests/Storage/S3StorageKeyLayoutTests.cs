@@ -15,7 +15,7 @@ namespace Framework.Tests.Storage;
 
 /// <summary>
 /// Bucket policies grant anonymous read on <c>public/*</c> only, so where <c>S3StorageService</c> puts
-/// objects decides whether they can be read. These run the real <c>AddHeroStorage</c> wiring against a
+/// objects decides whether they can be read. These run the real <c>AddGhaylStorage</c> wiring against a
 /// substituted <see cref="IAmazonS3"/> and assert on the requests it receives.
 /// </summary>
 public sealed class S3StorageKeyLayoutTests
@@ -218,7 +218,7 @@ public sealed class S3StorageKeyLayoutTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddHeroStorage(configuration);
+        services.AddGhaylStorage(configuration);
 
         // Last registration wins for a single-service resolve.
         services.AddSingleton(s3);

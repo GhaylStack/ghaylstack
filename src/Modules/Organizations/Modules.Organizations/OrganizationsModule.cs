@@ -43,7 +43,7 @@ public sealed class OrganizationsModule : IModule
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddScoped<IReportDirectoryScope, DirectoryScope>();
         PermissionConstants.Register(OrganizationsPermissions.All);
-        builder.Services.AddHeroDbContext<OrganizationsDbContext>();
+        builder.Services.AddGhaylDbContext<OrganizationsDbContext>();
         builder.Services.AddScoped<IDbInitializer, OrganizationsDbInitializer>();
         builder.Services.AddScoped<OrganizationAccess>();
         builder.Services.AddScoped<IOrganizationAccess>(sp => sp.GetRequiredService<OrganizationAccess>());

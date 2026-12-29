@@ -52,7 +52,7 @@ public sealed class FilesModule : IModule
         PermissionConstants.Register(FilesPermissions.All);
 
         builder.Services.Configure<FilesOptions>(builder.Configuration.GetSection("Files"));
-        builder.Services.AddHeroDbContext<FilesDbContext>();
+        builder.Services.AddGhaylDbContext<FilesDbContext>();
         builder.Services.AddScoped<IDbInitializer, FilesDbInitializer>();
 
         builder.Services.AddScoped<FileAccessPolicyRegistry>();

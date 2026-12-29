@@ -24,13 +24,13 @@ public sealed class RedisKeyPrefixWiringTests
         var configuration = Config(values);
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddHeroRealtime(configuration);
+        services.AddGhaylRealtime(configuration);
         using var provider = services.BuildServiceProvider();
         return provider.GetRequiredService<IOptions<RedisOptions>>().Value;
     }
 
     [Fact]
-    public void AddHeroRealtime_Should_NamespaceTheBackplaneChannel_When_KeyPrefixIsSet()
+    public void AddGhaylRealtime_Should_NamespaceTheBackplaneChannel_When_KeyPrefixIsSet()
     {
         var options = SignalRRedisOptions(new()
         {
@@ -46,19 +46,20 @@ public sealed class RedisKeyPrefixWiringTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public void AddHeroRealtime_Should_KeepTheHistoricalChannel_When_KeyPrefixIsEmpty(string? prefix)
+    public void AddGhaylRealtime_Should_UseTheSelectedChannel_When_KeyPrefixIsEmpty(string? prefix)
     {
         var options = SignalRRedisOptions(new()
         {
             ["CachingOptions:Redis"] = "localhost:6379",
             ["CachingOptions:KeyPrefix"] = prefix,
+            ["RealtimeOptions:UnprefixedChannel"] = "rehearsal-v1",
         });
 
-        options.Configuration.ChannelPrefix.ToString().ShouldBe("fsh-signalr");
+        options.Configuration.ChannelPrefix.ToString().ShouldBe("rehearsal-v1");
     }
 
     [Fact]
-    public void AddHeroQuotas_Should_InheritTheCachingKeyPrefix_When_QuotaHasNone()
+    public void AddGhaylQuotas_Should_InheritTheCachingKeyPrefix_When_QuotaHasNone()
     {
         var configuration = Config(new()
         {
@@ -67,14 +68,14 @@ public sealed class RedisKeyPrefixWiringTests
         });
         var services = new ServiceCollection();
         services.AddSingleton(configuration);
-        services.AddHeroQuotas(configuration);
+        services.AddGhaylQuotas(configuration);
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<QuotaOptions>().KeyPrefix.ShouldBe("MyApp:prod");
     }
 
     [Fact]
-    public void AddHeroQuotas_Should_PreferItsOwnKeyPrefix_When_Configured()
+    public void AddGhaylQuotas_Should_PreferItsOwnKeyPrefix_When_Configured()
     {
         var configuration = Config(new()
         {
@@ -84,14 +85,14 @@ public sealed class RedisKeyPrefixWiringTests
         });
         var services = new ServiceCollection();
         services.AddSingleton(configuration);
-        services.AddHeroQuotas(configuration);
+        services.AddGhaylQuotas(configuration);
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<QuotaOptions>().KeyPrefix.ShouldBe("quota-store");
     }
 
     [Fact]
-    public void AddHeroQuotas_Should_ExposeTheSameKeyPrefix_Through_IOptions_And_TheSingleton()
+    public void AddGhaylQuotas_Should_ExposeTheSameKeyPrefix_Through_IOptions_And_TheSingleton()
     {
         var configuration = Config(new()
         {
@@ -100,7 +101,7 @@ public sealed class RedisKeyPrefixWiringTests
         });
         var services = new ServiceCollection();
         services.AddSingleton(configuration);
-        services.AddHeroQuotas(configuration);
+        services.AddGhaylQuotas(configuration);
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<QuotaOptions>>().Value.KeyPrefix.ShouldBe("MyApp:prod");
@@ -110,17 +111,17 @@ public sealed class RedisKeyPrefixWiringTests
     [Theory]
     [InlineData("{MyApp}")]
     [InlineData("My App")]
-    public void AddHeroCaching_Should_FailAtStartup_When_KeyPrefixIsInvalid(string keyPrefix)
+    public void AddGhaylCaching_Should_FailAtStartup_When_KeyPrefixIsInvalid(string keyPrefix)
     {
         // No Redis configured: the prefix must still be validated, so a bad value fails the first
         // deployment that has no Redis yet rather than the one that adds it.
         var configuration = Config(new() { ["CachingOptions:KeyPrefix"] = keyPrefix });
 
-        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddHeroCaching(configuration));
+        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddGhaylCaching(configuration));
     }
 
     [Fact]
-    public void AddHeroRealtime_Should_FailAtStartup_When_KeyPrefixIsInvalid()
+    public void AddGhaylRealtime_Should_FailAtStartup_When_KeyPrefixIsInvalid()
     {
         var configuration = Config(new()
         {
@@ -128,11 +129,11 @@ public sealed class RedisKeyPrefixWiringTests
             ["CachingOptions:KeyPrefix"] = "{MyApp}",
         });
 
-        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddHeroRealtime(configuration));
+        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddGhaylRealtime(configuration));
     }
 
     [Fact]
-    public void AddHeroQuotas_Should_FailAtStartup_When_KeyPrefixIsInvalid()
+    public void AddGhaylQuotas_Should_FailAtStartup_When_KeyPrefixIsInvalid()
     {
         var configuration = Config(new()
         {
@@ -140,6 +141,6 @@ public sealed class RedisKeyPrefixWiringTests
             ["QuotaOptions:KeyPrefix"] = "quota {store}",
         });
 
-        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddHeroQuotas(configuration));
+        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddGhaylQuotas(configuration));
     }
 }

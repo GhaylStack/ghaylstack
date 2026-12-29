@@ -1037,6 +1037,7 @@ src/BuildingBlocks/Jobs/Extensions.cs
 src/BuildingBlocks/Jobs/GhaylJobActivator.cs
 src/BuildingBlocks/Jobs/GhaylJobFilter.cs
 src/BuildingBlocks/Jobs/HangfireCustomBasicAuthenticationFilter.cs
+src/BuildingBlocks/Jobs/HangfireHostRegistration.cs
 src/BuildingBlocks/Jobs/HangfireOptions.cs
 src/BuildingBlocks/Jobs/HangfireStaleLockCleanupService.cs
 src/BuildingBlocks/Jobs/HangfireTelemetryFilter.cs
@@ -1117,7 +1118,6 @@ src/BuildingBlocks/Shared/Storage/PresignedUploadUrl.cs
 src/BuildingBlocks/Shared/Storage/StoredObjectMetadata.cs
 src/BuildingBlocks/Storage/ClientImageUrl.cs
 src/BuildingBlocks/Storage/DTOs/FileDownloadResponse.cs
-src/BuildingBlocks/Storage/Extensions.Compatibility.cs
 src/BuildingBlocks/Storage/Extensions.cs
 src/BuildingBlocks/Storage/FileValidation.cs
 src/BuildingBlocks/Storage/Local/LocalConditionalWrite.cs
@@ -1173,19 +1173,21 @@ src/BuildingBlocks/Web/Modules/IModuleConstants.cs
 src/BuildingBlocks/Web/Modules/ModuleLoader.cs
 src/BuildingBlocks/Web/Observability/Logging/Serilog/Extensions.cs
 src/BuildingBlocks/Web/Observability/Logging/Serilog/HttpRequestContextEnricher.cs
+src/BuildingBlocks/Web/Observability/Logging/Serilog/LogPrivacy.cs
 src/BuildingBlocks/Web/Observability/Logging/Serilog/StaticLogger.cs
 src/BuildingBlocks/Web/Observability/OpenTelemetry/DataCommandTracing.cs
 src/BuildingBlocks/Web/Observability/OpenTelemetry/EfCommandListener.cs
 src/BuildingBlocks/Web/Observability/OpenTelemetry/Extensions.cs
+src/BuildingBlocks/Web/Observability/OpenTelemetry/HttpActivityPrivacy.cs
 src/BuildingBlocks/Web/Observability/OpenTelemetry/MediatorTracingBehavior.cs
 src/BuildingBlocks/Web/Observability/OpenTelemetry/OpenTelemetryOptions.cs
+src/BuildingBlocks/Web/Observability/OpenTelemetry/OtlpDestination.cs
 src/BuildingBlocks/Web/OpenApi/BearerSecuritySchemeTransformer.cs
 src/BuildingBlocks/Web/OpenApi/Extensions.cs
 src/BuildingBlocks/Web/OpenApi/OpenApiOptions.cs
 src/BuildingBlocks/Web/Operations/HttpReply.cs
 src/BuildingBlocks/Web/Operations/OperationMetadata.cs
 src/BuildingBlocks/Web/Origin/OriginOptions.cs
-src/BuildingBlocks/Web/PlatformCompatibility.cs
 src/BuildingBlocks/Web/PlatformHttp.cs
 src/BuildingBlocks/Web/ProxyTrust.cs
 src/BuildingBlocks/Web/RateLimiting/Extensions.cs
@@ -1193,7 +1195,6 @@ src/BuildingBlocks/Web/RateLimiting/FixedWindowPolicyOptions.cs
 src/BuildingBlocks/Web/RateLimiting/RateLimitingOptions.cs
 src/BuildingBlocks/Web/Realtime/AppHub.cs
 src/BuildingBlocks/Web/Realtime/AppHubLog.cs
-src/BuildingBlocks/Web/Realtime/Compatibility/HeroRealtimeExtensions.cs
 src/BuildingBlocks/Web/Realtime/GhaylRealtimeExtensions.cs
 src/BuildingBlocks/Web/Realtime/IChannelMembershipChecker.cs
 src/BuildingBlocks/Web/Realtime/IPresenceTracker.cs
@@ -1207,7 +1208,6 @@ src/BuildingBlocks/Web/Realtime/RealtimeSessions.cs
 src/BuildingBlocks/Web/Security/SecurityExtensions.cs
 src/BuildingBlocks/Web/Security/SecurityHeadersMiddleware.cs
 src/BuildingBlocks/Web/Security/SecurityHeadersOptions.cs
-src/BuildingBlocks/Web/Sse/Compatibility/Extensions.cs
 src/BuildingBlocks/Web/Sse/GhaylSseEndpoints.cs
 src/BuildingBlocks/Web/Sse/GhaylSseExtensions.cs
 src/BuildingBlocks/Web/Sse/ISseTokenService.cs
@@ -2658,8 +2658,8 @@ src/Tests/Caching.Tests/CacheObservationTests.cs
 src/Tests/Caching.Tests/CacheRuntimeTests.cs
 src/Tests/Caching.Tests/CachedTypeContractTests.cs
 src/Tests/Caching.Tests/Caching.Tests.csproj
+src/Tests/Caching.Tests/CachingRegistrationTests.cs
 src/Tests/Caching.Tests/GlobalUsings.cs
-src/Tests/Caching.Tests/HeroCachingRegistrationTests.cs
 src/Tests/Caching.Tests/HybridCacheBehaviorTests.cs
 src/Tests/Caching.Tests/ObservableHybridCacheTests.cs
 src/Tests/Caching.Tests/ScopedAddressTests.cs

@@ -30,12 +30,18 @@ Revocation affects subsequent authenticated requests and client calls on the app
 
 For a new deployment sharing Valkey, set a unique `CachingOptions__KeyPrefix` per application and environment before first use, for example `portal:prod`. Use the same value on every replica. Prefer separate infrastructure for unrelated trust domains. A prefix separates names and grants no access rights.
 
-| Effective setting | SignalR prefix | Data Protection key |
+| Effective setting before migration | SignalR prefix | Data Protection key |
 | --- | --- | --- |
 | Absent or empty | `fsh-signalr` | `DataProtection-Keys` |
 | `portal:prod` or `portal:prod:` | `portal:prod:signalr` | `portal:prod:DataProtection-Keys` |
 
 Redis database numbers do not isolate pub/sub. Two different channel prefixes cannot exchange broadcasts. Keep the current setting throughout mixed-version operation. There is no dual-channel bridge.
+
+### Dedicated channels during an upgrade
+
+The API host now supplies `ghayl-signalr` for a fresh unprefixed deployment. A standalone worker with Redis must supply a prefix or set `RealtimeOptions__UnprefixedChannel` explicitly. A nonempty normalized prefix always wins. Dedicated channels accept 1–128 ASCII letters, digits, dots, underscores or hyphens. Colons are reserved for prefix-derived channels.
+
+For an unprefixed upgrade, record the running channel from the table above and explicitly select that **same** channel on every new replica before adding it to the fleet. Check cross-replica delivery, membership revocation and a negative test against an unrelated application. Keep the existing key ring and prefix. After the last previous worker leaves, drain connections and senders, switch all replicas together and repeat the checks before reopening traffic. To roll back, drain again and restore the recorded channel on all replicas before reconnecting clients. Do not switch the channel and the Redis key namespace in one operation.
 
 ## Changing a prefix in a maintenance window
 
@@ -73,7 +79,9 @@ Restore into fresh volumes. Compare migration history and counts plus membership
 
 ### الانتقال والتراجع
 
-للتثبيت الجديد الذي يشارك Valkey، اختر قيمة فريدة لكل تطبيق وبيئة في `CachingOptions__KeyPrefix` قبل أول تشغيل، ووحّدها بين النسخ. يوضح الجدول أعلاه أسماء القنوات والمفاتيح. تبقي القيمة الفارغة الأسماء القديمة. تشترك قواعد Redis المرقّمة في نطاق النشر والاشتراك، وتنقطع الرسائل بين نسخ ذات بادئات مختلفة. لا تغيّر البادئة أثناء الترقية التدريجية.
+للتثبيت الجديد الذي يشارك Valkey، اختر قيمة فريدة لكل تطبيق وبيئة في `CachingOptions__KeyPrefix` قبل أول تشغيل، ووحّدها بين النسخ. تشترك قواعد Redis المرقّمة في نطاق النشر والاشتراك، وتنقطع الرسائل بين نسخ ذات بادئات مختلفة. لا تغيّر البادئة أثناء الترقية التدريجية.
+
+عند غياب البادئة، يستخدم مضيف API الجديد قناة `ghayl-signalr`. يحتاج العامل المستقل المتصل بـ Redis إلى بادئة أو قناة صريحة. في ترقية تثبيت سابق بلا بادئة، اضبط `RealtimeOptions__UnprefixedChannel` على القناة المسجلة في الجدول قبل ضمّ أي نسخة جديدة. اختبر التسليم بين نسختين وإلغاء العضوية وعدم وصول الرسائل إلى تطبيق آخر. أبقِ حلقة المفاتيح والبادئة دون تغيير. بعد إيقاف آخر نسخة سابقة، أوقف الإرسال وصفِّ الاتصالات ثم بدّل القناة على جميع النسخ واختبرها قبل استقبال الحركة. للتراجع كرّر التصريف واستعد القناة السابقة على جميع النسخ قبل إعادة اتصال العملاء.
 
 1. جرّب الاستعادة في مساحة معزولة وحدّد ملكية المفاتيح. أوقف الانتقال إذا التبست الملكية أو احتوى الهدف بيانات تخصّ تطبيقًا آخر.
 2. خصّص نافذة صيانة وأوقف الكتابة والمهام والاتصالات في جميع النسخ. انسخ قاعدة البيانات والكائنات وValkey احتياطيًا. انقل حلقة المفاتيح كاملة دون الكتابة فوق الوجهة. احتفظ بالأصل واسم التطبيق ومفاتيح التشفير.

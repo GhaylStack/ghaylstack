@@ -54,7 +54,7 @@ public sealed class TicketsModule : IModule
         builder.Services.AddSingleton<IOrganizationScopePermissions, TicketScopePermissions>();
         builder.Services.AddOptions<TicketSlaOptions>().BindConfiguration("Tickets:Sla")
             .Validate(o => o.BatchSize is >= 1 and <= 500 && o.RetryMinutes is >= 1 and <= 1440).ValidateOnStart();
-        builder.Services.AddHeroDbContext<TicketsDbContext>();
+        builder.Services.AddGhaylDbContext<TicketsDbContext>();
         builder.Services.AddScoped<IDbInitializer, TicketsDbInitializer>();
 
         builder.Services.AddHealthChecks()

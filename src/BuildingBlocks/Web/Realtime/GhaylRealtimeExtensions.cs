@@ -16,13 +16,7 @@ internal sealed record RealtimeSettings(string KeyPrefix, string? BackplanePrefi
 
 public static class GhaylRealtimeExtensions
 {
-    public static IServiceCollection AddGhaylRealtime(this IServiceCollection services, IConfiguration configuration) =>
-        Register(services, configuration, null);
-
-    internal static IServiceCollection Register(
-        IServiceCollection services,
-        IConfiguration configuration,
-        string? compatibilityChannel)
+    public static IServiceCollection AddGhaylRealtime(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -33,8 +27,7 @@ public static class GhaylRealtimeExtensions
         {
             channel = prefix.Length > 0
                 ? prefix + "signalr"
-                : compatibilityChannel ?? throw new InvalidOperationException(
-                    "Configure CachingOptions:KeyPrefix before enabling the realtime backplane.");
+                : DedicatedChannel(configuration["RealtimeOptions:UnprefixedChannel"]);
         }
 
         var signalR = services.AddSignalR();
@@ -63,6 +56,19 @@ public static class GhaylRealtimeExtensions
             services.AddHostedService(provider => provider.GetRequiredService<MembershipRevoker>());
         }
         return services;
+    }
+
+    // Never let a dedicated channel intersect a prefix-derived channel or a Redis glob.
+    private static string DedicatedChannel(string? value)
+    {
+        if (value is not { Length: > 0 and <= 128 } ||
+            value.Any(static c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))
+        {
+            throw new InvalidOperationException(
+                "Configure CachingOptions:KeyPrefix or a valid RealtimeOptions:UnprefixedChannel for Redis.");
+        }
+
+        return value;
     }
 
     public static IEndpointRouteBuilder MapGhaylRealtime(this IEndpointRouteBuilder endpoints)

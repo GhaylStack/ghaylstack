@@ -5,7 +5,7 @@ namespace GhaylStack.Modules.Multitenancy;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724:Type names should not match namespaces",
     Justification = "The existing Extensions type is a public entry point in deployed hosts.")]
-public static class Extensions
+public static partial class Extensions
 {
     public static WebApplication UseGhaylMultiTenantDatabases(this WebApplication app)
     {
@@ -14,6 +14,4 @@ public static class Extensions
         return app;
     }
 
-    public static WebApplication UseHeroMultiTenantDatabases(this WebApplication app)
-        => app.UseGhaylMultiTenantDatabases();
 }

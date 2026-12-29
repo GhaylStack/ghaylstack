@@ -34,7 +34,7 @@ public sealed class IdentityStoreSelectionTests
             .AddSingleton(Substitute.For<IHostEnvironment>())
             .AddScoped<IScopedDbConnectionProvider, ScopedDbConnectionProvider>()
             .AddScoped<AmbientDbTransactionRegistry>()
-            .AddHeroDbContext<IdentityDbContext>();
+            .AddGhaylDbContext<IdentityDbContext>();
         services.AddMultiTenant<AppTenantInfo>().WithInMemoryStore();
         await using var root = services.BuildServiceProvider(validateScopes: true);
         await using var request = root.CreateAsyncScope();
