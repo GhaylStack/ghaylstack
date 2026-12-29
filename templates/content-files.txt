@@ -2919,6 +2919,7 @@ src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationT
 src/Tests/Integration.Tests/Tests/Multitenancy/MissingTenantTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/MyTenantStatusTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/RenewTenantTests.cs
+src/Tests/Integration.Tests/Tests/Multitenancy/RenewalCommitTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/RetryTenantProvisioningTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantActivationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantCreationTests.cs
