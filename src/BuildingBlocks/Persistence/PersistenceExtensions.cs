@@ -10,61 +10,53 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Framework.Persistence;
 
-/// <summary>
-/// Extension methods for configuring persistence services and database contexts.
-/// </summary>
 public static class PersistenceExtensions
 {
-    /// <summary>
-    /// Adds database configuration options to the service collection with validation.
-    /// </summary>
-    /// <param name="services">The service collection to add options to.</param>
-    /// <param name="configuration">The configuration instance containing database settings.</param>
-    /// <returns>The service collection for method chaining.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when configuration is null.</exception>
-    public static IServiceCollection AddHeroDatabaseOptions(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddGhaylDatabaseOptions(
+        this IServiceCollection services, IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
+
         services.AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(nameof(DatabaseOptions)))
             .ValidateDataAnnotations()
-            .Validate(o => !string.IsNullOrWhiteSpace(o.Provider), "DatabaseOptions.Provider is required.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Provider), "Database provider is required.")
             .ValidateOnStart();
+
         services.AddHostedService<DatabaseOptionsStartupLogger>();
         services.TryAddSingleton(TimeProvider.System);
-        services.AddScoped<ISaveChangesInterceptor, AuditableEntitySaveChangesInterceptor>();
-        services.AddScoped<ISaveChangesInterceptor, DomainEventsInterceptor>();
         services.TryAddScoped<IScopedDbConnectionProvider, ScopedDbConnectionProvider>();
         services.TryAddScoped<AmbientDbTransactionRegistry>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ISaveChangesInterceptor, AuditableEntitySaveChangesInterceptor>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ISaveChangesInterceptor, DomainEventsInterceptor>());
         return services;
     }
 
-    /// <summary>
-    /// Adds a configured Entity Framework DbContext to the service collection.
-    /// </summary>
-    /// <typeparam name="TContext">The type of the DbContext to configure.</typeparam>
-    /// <param name="services">The service collection to add the context to.</param>
-    /// <returns>The service collection for method chaining.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when services is null.</exception>
-    public static IServiceCollection AddHeroDbContext<TContext>(this IServiceCollection services)
+    public static IServiceCollection AddGhaylDbContext<TContext>(this IServiceCollection services)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-
-        services.AddDbContext<TContext>((sp, options) =>
+        return services.AddDbContext<TContext>((scope, builder) =>
         {
-            var env = sp.GetRequiredService<IHostEnvironment>();
-            var dbConfig = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+            var settings = scope.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+            var environment = scope.GetRequiredService<IHostEnvironment>();
+            var connection = scope.GetRequiredService<IScopedDbConnectionProvider>()
+                .GetConnection(settings.Provider, settings.ConnectionString);
 
-            // Every context in the scope gets the same DbConnection object, so a write on one can
-            // join a transaction opened on another (see IScopedDbConnectionProvider).
-            var connection = sp.GetRequiredService<IScopedDbConnectionProvider>()
-                .GetConnection(dbConfig.Provider, dbConfig.ConnectionString);
-
-            options.ConfigureHeroDatabase(dbConfig.Provider, connection, dbConfig.MigrationsAssembly, env.IsDevelopment());
-            options.AddInterceptors(sp.GetServices<ISaveChangesInterceptor>());
-            options.AddInterceptors(sp.GetRequiredService<AmbientDbTransactionRegistry>());
+            builder.ConfigureGhaylDatabase(
+                settings.Provider, connection, settings.MigrationsAssembly, environment.IsDevelopment());
+            var interceptors = scope.GetServices<ISaveChangesInterceptor>()
+                .Concat<IInterceptor>(scope.GetServices<IDbTransactionInterceptor>())
+                .Append(scope.GetRequiredService<AmbientDbTransactionRegistry>())
+                .Distinct<IInterceptor>(ReferenceEqualityComparer.Instance);
+            builder.AddInterceptors(interceptors);
         });
-        return services;
     }
+
+    public static IServiceCollection AddHeroDatabaseOptions(this IServiceCollection services, IConfiguration configuration)
+        => services.AddGhaylDatabaseOptions(configuration);
+
+    public static IServiceCollection AddHeroDbContext<TContext>(this IServiceCollection services) where TContext : DbContext
+        => services.AddGhaylDbContext<TContext>();
 }

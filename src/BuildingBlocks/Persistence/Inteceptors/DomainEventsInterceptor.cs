@@ -5,75 +5,54 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Framework.Persistence.Inteceptors;
 
-/// <summary>
-/// Entity Framework interceptor that automatically publishes domain events after saving changes.
-/// </summary>
-public sealed class DomainEventsInterceptor : SaveChangesInterceptor
+public sealed partial class DomainEventsInterceptor(
+    IPublisher publisher,
+    ILogger<DomainEventsInterceptor> logger) : SaveChangesInterceptor
 {
-    private readonly IPublisher _publisher;
-    private readonly ILogger<DomainEventsInterceptor> _logger;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="DomainEventsInterceptor"/> class.
-    /// </summary>
-    /// <param name="publisher">The mediator publisher for publishing domain events.</param>
-    /// <param name="logger">Logger for tracking domain event publication.</param>
-    public DomainEventsInterceptor(IPublisher publisher, ILogger<DomainEventsInterceptor> logger)
-    {
-        _publisher = publisher;
-        _logger = logger;
-    }
-
-    /// <summary>
-    /// Called after changes have been saved to the database. Publishes all domain events from tracked entities.
-    /// </summary>
-    /// <param name="eventData">Contextual information about the completed save operation.</param>
-    /// <param name="result">The number of state entries written to the database.</param>
-    /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
-    /// <returns>The number of state entries written to the database.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when eventData is null.</exception>
     public override async ValueTask<int> SavedChangesAsync(
-        SaveChangesCompletedEventData eventData,
-        int result,
-        CancellationToken cancellationToken = default)
+        SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(eventData);
-        var context = eventData.Context;
-        if (context == null)
-            return await base.SavedChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
-
-        var domainEvents = context.ChangeTracker
-            .Entries<IHasDomainEvents>()
-            .SelectMany(e =>
-            {
-                var pending = e.Entity.DomainEvents.ToArray();
-                e.Entity.ClearDomainEvents();
-                return pending;
-            })
-            .ToArray();
-
-        if (domainEvents.Length == 0)
-            return await base.SavedChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
-
-        if (_logger.IsEnabled(LogLevel.Debug))
+        if (eventData.Context is not { } context)
         {
-            _logger.LogDebug("Publishing {Count} domain events...", domainEvents.Length);
+            return result;
         }
 
-        foreach (var domainEvent in domainEvents)
+        var sources = context.ChangeTracker.Entries<IHasDomainEvents>()
+            .Select(entry => entry.Entity)
+            .Where(source => source.DomainEvents.Count > 0)
+            .ToArray();
+        if (sources.Length == 0)
         {
+            return result;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        // A handler can save another entity in this context. Detach the entire batch
+        // from the aggregates first so that nested saves see only their own events.
+        var pending = sources.SelectMany(source => source.DomainEvents).ToArray();
+        foreach (var source in sources)
+        {
+            source.ClearDomainEvents();
+        }
+
+        foreach (var notification in pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await _publisher.Publish(domainEvent, cancellationToken).ConfigureAwait(false);
+                await publisher.Publish(notification, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception failure) when (failure is not OperationCanceledException)
             {
-                // Handler failures must not fail the already-committed save (events collected post-
-                // SaveChanges). Handlers needing guaranteed delivery should use the outbox pattern.
-                _logger.LogError(ex, "Failed to publish domain event {EventType}", domainEvent.GetType().Name);
+                LogHandlerFailure(logger, notification.GetType().Name, failure.GetType().Name);
             }
         }
 
-        return await base.SavedChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
+        return result;
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message =
+        "A handler for {EventType} failed after persistence with {FailureType}.")]
+    private static partial void LogHandlerFailure(ILogger logger, string eventType, string failureType);
 }

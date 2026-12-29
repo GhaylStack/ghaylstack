@@ -6,51 +6,34 @@ using Npgsql;
 
 namespace GhaylStack.Framework.Persistence;
 
-/// <summary>
-/// Validates database connection strings for supported providers (PostgreSQL, SQL Server).
-/// </summary>
-/// <param name="dbSettings">Database configuration options.</param>
-/// <param name="logger">Logger instance for error tracking.</param>
-public sealed class ConnectionStringValidator(IOptions<DatabaseOptions> dbSettings, ILogger<ConnectionStringValidator> logger) : IConnectionStringValidator
+public sealed partial class ConnectionStringValidator(
+    IOptions<DatabaseOptions> dbSettings,
+    ILogger<ConnectionStringValidator> logger) : IConnectionStringValidator
 {
-    private readonly DatabaseOptions _dbSettings = dbSettings.Value;
-    private readonly ILogger<ConnectionStringValidator> _logger = logger;
-
     public bool TryValidate(string connectionString, string? dbProvider = null)
     {
-        if (string.IsNullOrWhiteSpace(dbProvider))
-        {
-            dbProvider = _dbSettings.Provider;
-        }
-
+        var provider = string.IsNullOrWhiteSpace(dbProvider) ? dbSettings.Value.Provider : dbProvider;
         try
         {
-            switch (dbProvider?.ToUpperInvariant())
+            if (string.Equals(provider, DbProviders.PostgreSQL, StringComparison.OrdinalIgnoreCase))
             {
-                case DbProviders.PostgreSQL:
-                    _ = new NpgsqlConnectionStringBuilder(connectionString);
-                    break;
-                case DbProviders.MSSQL:
-                    _ = new SqlConnectionStringBuilder(connectionString);
-                    break;
-                default:
-                    break;
+                _ = new NpgsqlConnectionStringBuilder(connectionString);
+            }
+            else if (string.Equals(provider, DbProviders.MSSQL, StringComparison.OrdinalIgnoreCase))
+            {
+                _ = new SqlConnectionStringBuilder(connectionString);
             }
 
             return true;
         }
-        catch (ArgumentException ex)
+        catch (Exception error) when (error is ArgumentException or FormatException or OverflowException)
         {
-            // Catches invalid connection string format from both NpgsqlConnectionStringBuilder
-            // and SqlConnectionStringBuilder (both throw ArgumentException for malformed strings).
-            _logger.LogError(ex, "Connection String Validation Exception : {Error}", ex.Message);
-            return false;
-        }
-        catch (FormatException ex)
-        {
-            // Catches format-related parsing failures in connection string values.
-            _logger.LogError(ex, "Connection String Validation Exception : {Error}", ex.Message);
+            // Builder exceptions can include fragments of the input.
+            LogInvalidSyntax(logger);
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Database connection string syntax is invalid.")]
+    private static partial void LogInvalidSyntax(ILogger logger);
 }
