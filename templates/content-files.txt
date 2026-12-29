@@ -1919,6 +1919,11 @@ src/Modules/Files/Modules.Files/Localization/FilesResources.cs
 src/Modules/Files/Modules.Files/Localization/FilesResources.pt-BR.resx
 src/Modules/Files/Modules.Files/Localization/FilesResources.resx
 src/Modules/Files/Modules.Files/Modules.Files.csproj
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryExtensions.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryMiddleware.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFilePath.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileReader.cs
+src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileResponse.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyExtensions.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
