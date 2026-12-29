@@ -1,0 +1,170 @@
+"""Offline contract tests. No Docker, database, package feed or network required."""
+
+from copy import deepcopy
+from dataclasses import replace
+from io import StringIO
+from contextlib import redirect_stdout
+from pathlib import Path
+import json
+import sys
+import unittest
+
+from evidence import Backup, RehearsalError, canonical, compare, digest, external_counts, migrations, read_snapshot, report
+from run import BASE, POSTGRES, RUNTIME, RUSTFS, VALKEY, call, guard, image_args
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOW = ROOT / ".github/workflows/ghayl-data-rehearsal.yml"
+ENVIRONMENT = {
+    "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
+    "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/codex/qa-rehearsal",
+    "GITHUB_REPOSITORY": "GhaylStack/ghaylstack", "BASE_SHA": BASE, "CANDIDATE_SHA": "f" * 40,
+}
+SIDECAR = {
+    "Ring": ["private-key-marker"],
+    "Assets": [{"Key": name, "Type": "application/octet-stream", "Bytes": "file-marker"}
+               for name in ("one", "two", "three")],
+}
+
+
+class RunnerTests(unittest.TestCase):
+    def test_seed_before_first_snapshot(self):
+        from unittest.mock import patch
+        from run import rehearse
+
+        with patch("run.stack") as launch:
+            source = launch.return_value.__enter__.return_value
+            source.observe.side_effect = RehearsalError("stop after the first snapshot request")
+            with self.assertRaisesRegex(RehearsalError, "first snapshot request"):
+                rehearse("base", "subject", ["one"])
+        self.assertEqual([c[0] for c in source.method_calls],
+                         ["migrate", "migrate", "check_catalog", "probe", "observe"])
+        self.assertEqual(source.probe.call_args.args[0::2], ("base", "seed"))
+        self.assertEqual(source.observe.call_args.args[-1], "baseline")
+
+    def test_matching_driver(self):
+        self.assertEqual(guard(ENVIRONMENT, []), "f" * 40)
+
+    def test_no_external_inputs(self):
+        for name in ["PGHOST", "PGSERVICE", "PGPASSWORD", "POSTGRES_DB", "DatabaseOptions__ConnectionString",
+                     "CachingOptions__Redis", "ConnectionStrings__Default", "RUSTFS_ACCESS_KEY",
+                     "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT"]:
+            with self.subTest(name=name), self.assertRaises(RehearsalError):
+                guard({**ENVIRONMENT, name: "untrusted"}, [])
+        with self.assertRaises(RehearsalError):
+            guard(ENVIRONMENT, ["--restore"])
+
+    def test_local_or_wrong_revision(self):
+        for key, value in [
+            ("RUNNER_ENVIRONMENT", "self-hosted"), ("GITHUB_EVENT_NAME", "pull_request"),
+            ("GITHUB_REF", "refs/heads/main"), ("GITHUB_REPOSITORY", "fork/repository"),
+            ("BASE_SHA", "0" * 40), ("CANDIDATE_SHA", BASE), ("CANDIDATE_SHA", "main"),
+        ]:
+            with self.subTest(key=key), self.assertRaises(RehearsalError):
+                guard({**ENVIRONMENT, key: value}, [])
+
+    def test_private_subprocess_output(self):
+        self.assertEqual(image_args({"PRIVATE": "sensitive"}), ["-e", "PRIVATE"])
+        with self.assertRaises(RehearsalError) as failure:
+            call([sys.executable, "-c", "import sys; print('sensitive'); sys.exit('sensitive')"])
+        self.assertNotIn("sensitive", str(failure.exception))
+
+    def test_pinned_workflow(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("branches: [codex/qa-rehearsal]", workflow)
+        self.assertIn("paths: ['.github/workflows/ghayl-data-rehearsal.yml']", workflow)
+        self.assertIn("github.event.repository.private == false", workflow)
+        self.assertIn("runs-on: ubuntu-latest", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertIn(f"BASE_SHA: '{BASE}'", workflow)
+        self.assertEqual(workflow.count("persist-credentials: false"), 3)
+        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 3)
+        self.assertEqual(workflow.count("uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73"), 1)
+        self.assertEqual(workflow.count("uses:"), 4)
+        for forbidden in ["pull_request", "workflow_dispatch", "secrets.", "vars.", "environment:",
+                          "upload-artifact", ": write", "self-hosted"]:
+            self.assertNotIn(forbidden, workflow)
+
+    def test_frozen_inputs(self):
+        self.assertEqual(len(migrations(ROOT)), 59)
+        for image, path in [
+            (POSTGRES, "deploy/docker/postgres/Dockerfile"),
+            (VALKEY, "deploy/docker/maintenance/Dockerfile"),
+            (RUSTFS, "deploy/docker/maintenance/Dockerfile"),
+            (RUNTIME, "src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj"),
+        ]:
+            self.assertRegex(image, r"@sha256:[a-f0-9]{64}$")
+            self.assertIn(image, (ROOT / path).read_text(encoding="utf-8"))
+
+
+class BackupTests(unittest.TestCase):
+    def test_corrupt_archive_or_sidecar(self):
+        backup = Backup.capture(b"PGDMPfixture", canonical(SIDECAR))
+        backup.verify()
+        for key in ["database", "external"]:
+            with self.subTest(key=key), self.assertRaises(RehearsalError):
+                replace(backup, **{key: getattr(backup, key) + b"x"}).verify()
+        self.assertNotIn("private-key-marker", repr(backup))
+
+    def test_invalid_inventory(self):
+        with self.assertRaises(RehearsalError):
+            Backup.capture(b"text", canonical(SIDECAR))
+        for copy in [{"Ring": []}, {"Assets": []}, {"Assets": SIDECAR["Assets"][:1] * 3}]:
+            with self.subTest(field=next(iter(copy))), self.assertRaises(RehearsalError):
+                external_counts(canonical({**SIDECAR, **copy}))
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            ["engine", "180007", "i", "en-US-u-ka-shifted", "78.1", "UTF8"],
+            ["migration", "first"], ["violation", "invalid indexes", 0],
+            ["violation", "tenant role mismatch", 0], ["violation", "unvalidated constraints", 0],
+            ["ddl", "column", "id"], ["ddl", "extension", "plpgsql"], ["ddl", "constraint", "pk"],
+            ["ddl", "index", "UNIQUE"], ["sequence", "public.example", 1, False],
+        ]
+        for table in ["tenant.Tenants", "identity.Users", "identity.Roles", "identity.UserRoles",
+                      "identity.RoleClaims", "webhooks.Subscriptions", "files.FileAssets", "audit.AuditRecords",
+                      "public.__EFMigrationsHistory"]:
+            hashes = [digest(bytes([i])) for i in range({"tenant.Tenants": 3, "public.__EFMigrationsHistory": 1}.get(table, 7))]
+            self.rows.append(["table", table, len(hashes), hashes])
+        self.reference = self.read(self.rows)
+
+    def read(self, rows):
+        result = read_snapshot(b"\n".join(map(canonical, rows)), ["first"])
+        result["external"] = digest(canonical(SIDECAR))
+        result["external_counts"] = external_counts(canonical(SIDECAR))
+        return result
+
+    def test_order_does_not_change_identity(self):
+        rows = deepcopy(self.rows)
+        rows[-2][-1].reverse()
+        compare(self.reference, self.read(reversed(rows)))
+
+    def test_fail_closed(self):
+        for index, field, value in [
+            (0, 1, "180006"), (0, 3, "en-US"), (1, 1, "missing"), (2, 2, 1), (3, 2, 1), (4, 2, 1),
+            (-2, 2, 3), (-2, 1, "other.Table"),
+        ]:
+            rows = deepcopy(self.rows)
+            rows[index][field] = value
+            with self.subTest(index=index, field=field), self.assertRaises(RehearsalError):
+                self.read(rows)
+
+    def test_digest_drift_even_if_counts_match(self):
+        for index, field, value in [(8, 2, "NONUNIQUE"), (9, 3, True), (-2, 3, ["e" * 64] * 7)]:
+            rows = deepcopy(self.rows)
+            rows[index][field] = value
+            with self.subTest(index=index), self.assertRaises(RehearsalError):
+                compare(self.reference, self.read(rows))
+        with self.assertRaises(RehearsalError):
+            compare(self.reference, {**self.reference, "external": digest(b"changed")})
+
+    def test_only_aggregate_evidence_logged(self):
+        stream = StringIO()
+        with redirect_stdout(stream):
+            report("stage", self.reference)
+        line = stream.getvalue()
+        self.assertNotIn("file-marker", line)
+        self.assertNotIn("private-key-marker", line)
+        self.assertNotIn(digest(bytes([0])), line)
+        self.assertEqual(json.loads(line.split(" ", 1)[1])["objects"], 3)
