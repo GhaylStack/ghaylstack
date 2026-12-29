@@ -61,7 +61,8 @@ public sealed partial class RolePermissionSyncer(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tenant = tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
-        if (string.IsNullOrWhiteSpace(tenant) || !RoleConstants.DefaultRoles.Contains(roleName, StringComparer.Ordinal))
+        // SyncAsync chooses the built-ins. An explicit request may name any role in this tenant.
+        if (string.IsNullOrWhiteSpace(tenant) || string.IsNullOrWhiteSpace(roleName))
         {
             return 0;
         }

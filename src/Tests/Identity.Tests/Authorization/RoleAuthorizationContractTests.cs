@@ -4,15 +4,21 @@ using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
+using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Identity.Authorization;
 using GhaylStack.Modules.Identity.Authorization.Jwt;
+using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -95,6 +101,29 @@ public sealed class RoleAuthorizationContractTests
         Assert.Equal("Edit", Assert.Single(changes.Added));
         Assert.Equal([stale, malformed], changes.Removed);
         Assert.Equal(3, changes.Count);
+    }
+
+    [Fact]
+    public async Task ExplicitCustomRoleIsResolvedInTheActiveTenant()
+    {
+        var tenant = new AppTenantInfo { Id = "acme", Identifier = "acme" };
+        var accessor = Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>();
+        accessor.MultiTenantContext.Returns(new MultiTenantContext<AppTenantInfo>(tenant));
+        using var context = new IdentityDbContext(accessor, new DbContextOptionsBuilder<IdentityDbContext>().Options,
+            Options.Create(new DatabaseOptions()), Substitute.For<IHostEnvironment>());
+        var store = Substitute.For<IRoleStore<GhaylRole>>();
+        using var manager = new RoleManager<GhaylRole>(store, [], new UpperInvariantLookupNormalizer(),
+            new IdentityErrorDescriber(), NullLogger<RoleManager<GhaylRole>>.Instance);
+        var syncer = new RolePermissionSyncer(context, manager, accessor, Substitute.For<HybridCache>(),
+            TimeProvider.System, Options.Create(new PermissionSyncOptions { RemoveRevoked = false }),
+            NullLogger<RolePermissionSyncer>.Instance);
+
+        // The role is not seeded. The tenant store must still be asked to resolve it.
+        var changed = await syncer.SyncRoleAsync("Invoice reviewer",
+            [new GhaylPermission("Review", "Review", "Invoices")], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, changed);
+        await store.Received(1).FindByNameAsync("INVOICE REVIEWER", Arg.Any<CancellationToken>());
     }
 
     [Fact]
