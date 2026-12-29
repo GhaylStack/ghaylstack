@@ -5,40 +5,67 @@ public sealed class S3StorageOptions
     public string? Bucket { get; set; }
     public string? Region { get; set; }
     public string? Prefix { get; set; }
-    public bool PublicRead { get; set; } = true;
     public string? PublicBaseUrl { get; set; }
-
-    /// <summary>
-    /// Custom S3 endpoint URL. Set this to point at MinIO or any other S3-compatible
-    /// service (e.g. "http://localhost:9000"). Leave empty to target AWS S3.
-    /// </summary>
     public string? ServiceUrl { get; set; }
-
-    /// <summary>
-    /// Endpoint that presigned upload/download URLs point at, for when browsers reach the store on a
-    /// different address than the API does (e.g. compose: <see cref="ServiceUrl"/> "http://rustfs:9000",
-    /// this "https://s3.example.com"). SigV4 signs the host, so the URL has to be signed for the public
-    /// one; every other S3 call keeps using <see cref="ServiceUrl"/>. Leave empty to presign against
-    /// <see cref="ServiceUrl"/>.
-    /// </summary>
     public string? PresignServiceUrl { get; set; }
-
-    // One place decides the presign endpoint, so the client's host and the URL's scheme cannot disagree.
-    // Trimmed because validation (Uri.TryCreate) tolerates padding that the SDK's endpoint parser rejects.
-    internal string? PresignEndpoint => string.IsNullOrWhiteSpace(PresignServiceUrl) ? ServiceUrl : PresignServiceUrl.Trim();
-
-    /// <summary>
-    /// Explicit access key. When either <see cref="AccessKey"/> or <see cref="SecretKey"/>
-    /// is empty, the AWS SDK's ambient credential chain is used instead.
-    /// </summary>
     public string? AccessKey { get; set; }
-
     public string? SecretKey { get; set; }
-
-    /// <summary>
-    /// Required for MinIO and most non-AWS S3-compatible services (they do not support
-    /// virtual-hosted-style subdomains). Applies to each client that has a custom endpoint
-    /// (<see cref="ServiceUrl"/> or <see cref="PresignServiceUrl"/>); ignored for plain AWS S3.
-    /// </summary>
+    public bool PublicRead { get; set; } = true;
     public bool ForcePathStyle { get; set; }
+
+    internal string? PresignEndpoint =>
+        string.IsNullOrWhiteSpace(PresignServiceUrl) ? ServiceUrl?.Trim() : PresignServiceUrl.Trim();
+
+    internal static bool ValidOrigin(string? setting)
+    {
+        if (string.IsNullOrWhiteSpace(setting))
+        {
+            return true;
+        }
+
+        var address = setting.Trim();
+        var start = address.IndexOf("://", StringComparison.Ordinal);
+        if (start < 0 || !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+            !StoragePath.TryParse(address, out _, out var origin, image: true) || origin is null ||
+            uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath != "/")
+        {
+            return false;
+        }
+
+        var authority = address.AsSpan(start + 3);
+        var slash = authority.IndexOf('/');
+        return slash < 0 || slash == authority.Length - 1;
+    }
+
+    internal static bool ValidBase(string? setting)
+    {
+        if (string.IsNullOrWhiteSpace(setting))
+        {
+            return true;
+        }
+
+        return StoragePath.TryParse(setting.Trim().TrimEnd('/'), out _, out var uri, image: true) &&
+            uri is not null && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+    }
+
+    internal static bool ValidPrefix(string? setting)
+    {
+        var prefix = NormalizePrefix(setting);
+        if (prefix.Length == 0)
+        {
+            return true;
+        }
+
+        if (!StoragePath.TryParse(prefix, out var key, out var uri) || uri is not null || key != prefix)
+        {
+            return false;
+        }
+
+        // Anonymous bucket policies match a leading visibility segment.
+        var first = key.Split('/', 2)[0].Trim();
+        return !first.Equals("public", StringComparison.OrdinalIgnoreCase) &&
+            !first.Equals("private", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string NormalizePrefix(string? setting) => setting?.Trim().Trim('/').Trim() ?? string.Empty;
 }
