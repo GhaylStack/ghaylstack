@@ -136,26 +136,17 @@ internal static class HttpBodyReader
 
     private static object? ConvertValue(JsonElement element)
     {
-        switch (element.ValueKind)
+        return element.ValueKind switch
         {
-            case JsonValueKind.Object:
-                return element.EnumerateObject().ToDictionary(
-                    property => property.Name, property => ConvertValue(property.Value), StringComparer.Ordinal);
-            case JsonValueKind.Array:
-                return element.EnumerateArray().Select(ConvertValue).ToList();
-            case JsonValueKind.String:
-                return element.GetString();
-            case JsonValueKind.Number when element.TryGetInt64(out long integer):
-                return integer;
-            case JsonValueKind.Number when element.TryGetDouble(out double number) && double.IsFinite(number):
-                return number;
-            case JsonValueKind.Number:
-                throw new JsonException("Number is outside the supported range.");
-            case JsonValueKind.True:
-            case JsonValueKind.False:
-                return element.GetBoolean();
-            default:
-                return null;
-        }
+            JsonValueKind.Object => element.EnumerateObject().ToDictionary(
+                property => property.Name, property => ConvertValue(property.Value), StringComparer.Ordinal),
+            JsonValueKind.Array => element.EnumerateArray().Select(ConvertValue).ToList(),
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Number when element.TryGetInt64(out long integer) => integer,
+            JsonValueKind.Number when element.TryGetDouble(out double number) && double.IsFinite(number) => number,
+            JsonValueKind.Number => throw new JsonException("Number is outside the supported range."),
+            JsonValueKind.True or JsonValueKind.False => element.GetBoolean(),
+            _ => null
+        };
     }
 }
