@@ -116,8 +116,7 @@ internal sealed class ImpersonationGrantService(
             null,
             (grant, now) => grant.Revoke(now, revokedByUserId, revokedByUserName, reason),
             ct).ConfigureAwait(false);
-        const string key = "Identity.ImpersonationGrantNotFound";
-        return result ?? throw new NotFoundException(key).Localized<IdentityResources>(key);
+        return result ?? throw new NotFoundException("Identity.ImpersonationGrantNotFound").Localized<IdentityResources>("Identity.ImpersonationGrantNotFound");
     }
 
     public async Task<bool> IsRevokedOrEndedAsync(string jti, CancellationToken ct = default)

@@ -96,22 +96,19 @@ public sealed class UpdateGroupCommandHandler(
             .ConfigureAwait(false);
         if (group is null)
         {
-            const string key = "Identity.GroupNotFound";
-            throw new NotFoundException(key).Localized<IdentityResources>(key, command.Id);
+            throw new NotFoundException("Identity.GroupNotFound").Localized<IdentityResources>("Identity.GroupNotFound", command.Id);
         }
 
         if (group.IsSystemGroup)
         {
-            const string key = "Identity.SystemGroupsCannotBeModified";
-            throw new ForbiddenException(key).Localized<IdentityResources>(key);
+            throw new ForbiddenException("Identity.SystemGroupsCannotBeModified").Localized<IdentityResources>("Identity.SystemGroupsCannotBeModified");
         }
 
         if (await dbContext.Groups.AnyAsync(item => item.Id != command.Id && item.Name == command.Name, ct)
             .ConfigureAwait(false))
         {
-            const string key = "Identity.GroupNameAlreadyExists";
-            throw new CustomException(key, errors: null, statusCode: HttpStatusCode.Conflict)
-                .Localized<IdentityResources>(key, command.Name);
+            throw new CustomException("Identity.GroupNameAlreadyExists", errors: null, statusCode: HttpStatusCode.Conflict)
+                .Localized<IdentityResources>("Identity.GroupNameAlreadyExists", command.Name);
         }
 
         var names = await ValidateRolesAsync(requested, ct).ConfigureAwait(false);
@@ -154,8 +151,7 @@ public sealed class UpdateGroupCommandHandler(
         string[] missing = requested.Except(visible.Select(role => role.Id), StringComparer.Ordinal).ToArray();
         if (missing.Length != 0)
         {
-            const string key = "Identity.RolesNotFoundWithIds";
-            throw new NotFoundException(key).Localized<IdentityResources>(key, string.Join(", ", missing));
+            throw new NotFoundException("Identity.RolesNotFoundWithIds").Localized<IdentityResources>("Identity.RolesNotFoundWithIds", string.Join(", ", missing));
         }
 
         return visible.Select(role => role.Name).OfType<string>().ToArray();
