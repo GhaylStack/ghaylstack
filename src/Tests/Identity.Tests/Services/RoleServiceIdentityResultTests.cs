@@ -52,7 +52,11 @@ public sealed class RoleServiceIdentityResultTests : IDisposable
         _context.Database.EnsureCreated();
     }
 
-    public void Dispose() => _context.Dispose();
+    public void Dispose()
+    {
+        _roleManager.Dispose();
+        _context.Dispose();
+    }
 
     private RoleService CreateSut() =>
         new(_roleManager, _context, _tenants, _actor, Substitute.For<IUserPermissionService>());
