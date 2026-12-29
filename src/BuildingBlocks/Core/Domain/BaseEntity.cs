@@ -1,32 +1,31 @@
+using System.Collections;
+
 namespace GhaylStack.Framework.Core.Domain;
 
-/// <summary>
-/// Provides a base implementation for entities with identity and domain events.
-/// </summary>
-/// <typeparam name="TId">The type of the entity identifier.</typeparam>
 public abstract class BaseEntity<TId> : IEntity<TId>, IHasDomainEvents
 {
-    private readonly List<IDomainEvent> _domainEvents = [];
+    private readonly List<IDomainEvent> _pending = [];
 
-    /// <summary>
-    /// Gets the entity identifier.
-    /// </summary>
+    protected BaseEntity()
+    {
+        DomainEvents = new EventView(_pending);
+    }
+
     public TId Id { get; protected set; } = default!;
 
-    /// <summary>
-    /// Gets the domain events raised by this entity.
-    /// </summary>
-    public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents;
+    public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
 
-    /// <summary>
-    /// Raises and records a domain event for later dispatch.
-    /// </summary>
-    /// <param name="event">The domain event to add.</param>
-    protected void AddDomainEvent(IDomainEvent @event)
-        => _domainEvents.Add(@event);
+    protected void AddDomainEvent(IDomainEvent @event) => _pending.Add(@event);
 
-    /// <summary>
-    /// Clears all recorded domain events.
-    /// </summary>
-    public void ClearDomainEvents() => _domainEvents.Clear();
+    public void ClearDomainEvents() => _pending.Clear();
+
+    // List.AsReadOnly exposes the backing list through ICollection.SyncRoot.
+    private sealed class EventView(List<IDomainEvent> pending) : IReadOnlyCollection<IDomainEvent>
+    {
+        public int Count => pending.Count;
+
+        public IEnumerator<IDomainEvent> GetEnumerator() => pending.GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

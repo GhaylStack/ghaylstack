@@ -1,6 +1,8 @@
+using System.Reflection;
+
 namespace GhaylStack.Framework.Core;
 
-/// <summary>Persistent identifiers used by audit history and existing upload paths.</summary>
+/// <summary>Preserves a durable identifier when a CLR class changes name.</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class StoredNameAttribute(string name) : Attribute
 {
@@ -9,6 +11,6 @@ public sealed class StoredNameAttribute(string name) : Attribute
     public static string For(Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return (GetCustomAttribute(type, typeof(StoredNameAttribute), false) as StoredNameAttribute)?.Name ?? type.Name;
+        return type.GetCustomAttribute<StoredNameAttribute>(inherit: false)?.Name ?? type.Name;
     }
 }
