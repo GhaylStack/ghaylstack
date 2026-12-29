@@ -50,6 +50,18 @@ def failure(step, error):
     if isinstance(error, subprocess.CalledProcessError):
         fields["exit"] = error.returncode
         diagnostic = (error.stderr or b"").lower()
+        # Report fixed categories only, even for malformed or untrusted tool output.
+        if step in ("isolation", "compose-config", "engine-checks", "startup", "cleanup"):
+            markers = (
+                "unknown flag", "unrecognized", "is not a docker command", "not installed",
+                "network", "volume", "compose", "port", "interpolation", "not set", "required",
+                "no such file", "cannot connect", "must be", "mapping", "reset", "unknown command",
+                "no matching", "incompatible", "failed to read", "permission denied", "image", "env file",
+                "invalid", "cannot parse", "docker daemon", "template", "undefined", "unsupported",
+                "yaml", "not found", "configured", "cannot", "name", "denied", "context", "socket",
+                "address", "endpoint", "dependency", "service", "cannot start", "not running",
+            )
+            fields["markers"] = [m for m in markers if m.encode() in diagnostic]
         for text, category in (
             (b"no space left", "disk"),
             (b"too many requests", "throttling"),
@@ -66,6 +78,12 @@ def failure(step, error):
             if text in diagnostic:
                 fields["category"] = category
                 break
+    tb = None if step == "source" else error.__traceback__
+    while tb:
+        filename = Path(tb.tb_frame.f_code.co_filename).name
+        if filename in ("proof.py", "probes.py"):
+            fields.setdefault("frames", []).append((filename, tb.tb_lineno))
+        tb = tb.tb_next
     emit(step, False, **fields)
 
 
@@ -284,11 +302,14 @@ class Deployment:
         require(self.project.encode() not in self.docker("network", "ls", "--format", "{{.Name}}"))
 
     def build(self):
+        self.phase = "compose-config"
         model = json.loads(self.docker(*self.compose, "config", "--format", "json"))
+        self.phase = "model"
         validate_model(model, self.root, self.env)
+        self.phase = "engine-checks"
         self.ensure_unused()
         require(self.project.encode() not in self.docker("image", "ls", "--format", "{{.Repository}}"))
-        emit(self.phase, True)
+        emit("isolation", True)
         # A failed dependency should not hide independent image results.
         for name in BUILDS:
             self.phase = "build-" + name
