@@ -1,15 +1,15 @@
 using Finbuckle.MultiTenant.Abstractions;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Configuration;
 using Microsoft.FeatureManagement;
 
 namespace GhaylStack.Framework.Web.FeatureFlags;
 
-/// <summary>
-/// A feature filter that enables/disables features based on the current tenant.
-/// Configure in appsettings.json with allowed tenant IDs.
-/// </summary>
 [FilterAlias("Tenant")]
 public sealed class TenantFeatureFilter(
     IHttpContextAccessor httpContextAccessor,
@@ -18,21 +18,36 @@ public sealed class TenantFeatureFilter(
     public Task<bool> EvaluateAsync(FeatureFilterEvaluationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        var tenantId = tenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        if (string.IsNullOrWhiteSpace(tenantId))
+        var http = httpContextAccessor?.HttpContext;
+        var tenant = tenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
+        if (http?.User.Identities.Any(identity => identity.IsAuthenticated) == true)
         {
-            // Fall back to header if tenant context not yet resolved
-            tenantId = httpContextAccessor.HttpContext?.Request.Headers[MultitenancyConstants.Identifier].ToString();
+            var claims = http.User.Identities.Where(identity => identity.IsAuthenticated)
+                .SelectMany(identity => identity.FindAll(ClaimConstants.Tenant))
+                .Take(2).ToArray();
+            if (claims.Length != 1 || !string.Equals(claims[0].Value, tenant, StringComparison.Ordinal))
+            {
+                return Task.FromResult(false);
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(tenant) && http is not null && IsPublicDiscovery(http))
+        {
+            // Anonymous discovery can use a hint. A feature flag never grants a permission.
+            var hints = http.Request.Headers[MultitenancyConstants.Identifier];
+            tenant = hints.Count == 1 ? hints[0] : null;
         }
 
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            return Task.FromResult(false);
-        }
-
-        var allowedTenants = context.Parameters.GetSection("AllowedTenants").Get<string[]>() ?? [];
-        var result = allowedTenants.Contains(tenantId, StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult(result);
+        var allowed = !string.IsNullOrWhiteSpace(tenant)
+            && context.Parameters?.GetSection("AllowedTenants").GetChildren()
+                .Any(item => string.Equals(item.Value, tenant, StringComparison.OrdinalIgnoreCase)) == true;
+        return Task.FromResult(allowed);
     }
+
+    private static bool IsPublicDiscovery(HttpContext http) =>
+        HttpMethods.IsGet(http.Request.Method)
+        && http.GetEndpoint() is RouteEndpoint route
+        && route.Metadata.GetMetadata<IAllowAnonymous>() is not null
+        && route.RoutePattern.PathSegments.Any(segment =>
+            segment.Parts is [RoutePatternLiteralPart part]
+            && part.Content.Equals("tenants", StringComparison.OrdinalIgnoreCase));
 }
