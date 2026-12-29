@@ -140,6 +140,7 @@ public sealed class ImpersonationGrantPersistenceTests : IAsyncLifetime
         Assert.True(await grants.IsRevokedOrEndedAsync("acceptance-id", _ct));
         Assert.False(await grants.IsRevokedOrEndedAsync(grant.Jti, _ct));
         Assert.False(await grants.IsRevokedOrEndedAsync("  ", _ct));
+        Assert.True(await grants.IsUnavailableAsync("  ", null, _ct));
         await Assert.ThrowsAsync<ArgumentException>(() => grants.MarkEndedByJtiAsync("  ", _ct));
         await Assert.ThrowsAsync<ArgumentException>(() => grants.RevokeAsync(grant.Id, "  ", null, null, _ct));
         var missing = Guid.NewGuid();
@@ -147,6 +148,46 @@ public sealed class ImpersonationGrantPersistenceTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<NotFoundException>(() => grants.RevokeAsync(missing, "owner", null, null, _ct));
         Assert.Equal("Identity.ImpersonationGrantNotFound", error.MessageKey);
         Assert.Equal(grant, await grants.GetByIdAsync(grant.Id, _ct));
+    }
+
+    [Fact]
+    public async Task EndAndRevokeSelectDifferentRowsWhenOneTokenIdMatchesAnotherGrantId()
+    {
+        await using var db = _store.Open();
+        var grants = Service(db);
+        var first = await grants.CreateAsync(Input(), _ct);
+        var second = await grants.CreateAsync(Input() with { Jti = first.Id.ToString("D") }, _ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(_ct);
+
+        var ended = await grants.MarkEndedByJtiAsync(second.Jti, _ct);
+        Assert.NotNull(ended);
+        Assert.Equal(second.Id, ended.Id);
+        Assert.Equal(ImpersonationGrantStatus.Ended, ended.Status);
+        Assert.Equal(first, await grants.GetByIdAsync(first.Id, _ct));
+        var revoked = await grants.RevokeAsync(first.Id, "reviewer", null, "review", _ct);
+        Assert.Equal(first.Jti, revoked.Jti);
+        Assert.Equal(ImpersonationGrantStatus.Revoked, revoked.Status);
+        Assert.Same(transaction, db.Database.CurrentTransaction);
+        await transaction.CommitAsync(_ct);
+
+        await using var reader = _store.Open();
+        Assert.Equal(ended, await Service(reader).GetByIdAsync(second.Id, _ct));
+        Assert.Equal(revoked, await Service(reader).GetByIdAsync(first.Id, _ct));
+    }
+
+    [Fact]
+    public async Task DirectGrantWritesRejectOversizedReasonsBeforeMutation()
+    {
+        await using var db = _store.Open();
+        var grants = Service(db);
+        var active = await grants.CreateAsync(Input(), _ct);
+        var tooLong = new string('a', 501);
+        var create = await Assert.ThrowsAsync<CustomException>(() => grants.CreateAsync(Input() with { Reason = tooLong }, _ct));
+        var revoke = await Assert.ThrowsAsync<CustomException>(() => grants.RevokeAsync(active.Id, "reviewer", null, tooLong, _ct));
+        Assert.Equal("Validation.ReasonMaxLength", create.MessageKey);
+        Assert.Equal("Validation.ReasonMaxLength", revoke.MessageKey);
+        Assert.Equal(active, Assert.Single(await grants.ListAsync(null, null, null, 10, _ct)));
+        Assert.False(db.ChangeTracker.HasChanges());
     }
 
     [Fact]

@@ -26,9 +26,11 @@ internal sealed class IdentityAcceptanceStore : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
 
-    internal IdentityDbContext Open(string tenant = "acme")
+    internal IdentityDbContext Open(string tenant = "acme") =>
+        Open(new StaticMultiTenantContextAccessor<AppTenantInfo>(new(tenant, tenant)));
+
+    internal IdentityDbContext Open(IMultiTenantContextAccessor<AppTenantInfo> selection)
     {
-        var selection = new StaticMultiTenantContextAccessor<AppTenantInfo>(new(tenant, tenant));
         var options = new DbContextOptionsBuilder<IdentityDbContext>().UseSqlite(_connection).Options;
         return new IdentityDbContext(selection, options, Options.Create(new DatabaseOptions()), Substitute.For<IHostEnvironment>());
     }

@@ -129,7 +129,17 @@ public sealed class FileVisibilityAndSharingTests
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var download = await response.DeserializeAsync<PresignedDownloadResponse>();
         download.Url.ShouldNotBeNull();
-        download.Url.AbsoluteUri.ShouldContain("X-Amz-Signature");
+        StorageFlowTests.AssertGatewayUrl(download);
+        using var reader = _factory.CreateClient();
+        using var read = await reader.GetAsync(download.Url);
+        read.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await read.Content.ReadAsByteArrayAsync()).Length.ShouldBe(256);
+        using var revoked = await granteeClient.PostAsync($"{TestConstants.IdentityBasePath}/sessions/revoke-all", null);
+        revoked.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var denied = await reader.GetAsync(download.Url);
+        denied.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        denied.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        (await denied.Content.ReadAsByteArrayAsync()).ShouldBeEmpty();
     }
 
     [Fact]

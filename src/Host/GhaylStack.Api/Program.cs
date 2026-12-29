@@ -5,7 +5,9 @@ using GhaylStack.Framework.Web;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Auditing;
 using GhaylStack.Modules.Files.Services.Delivery;
+using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity;
+using GhaylStack.Modules.Identity.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Multitenancy;
@@ -120,7 +122,14 @@ builder.AddGhaylPlatform(o =>
 builder.Services.AddEventingCore(builder.Configuration);
 
 builder.AddModules(moduleAssemblies);
+var billing = builder.Configuration.GetSection(TenantBillingOptions.SectionName).Get<TenantBillingOptions>()
+    ?? new TenantBillingOptions();
+var fileAccessWindow = new TenantAccessWindow(billing.GracePeriodDays);
+builder.Services.AddSingleton(fileAccessWindow);
+builder.Services.AddFileGrantIdentity(fileAccessWindow.Allows);
 builder.Services.AddManagedFileDelivery(builder.Configuration);
+builder.Services.AddPublicBrandImage<GhaylStack.Modules.Identity.Domain.GhaylUser>();
+builder.Services.AddPublicBrandImage<GhaylStack.Modules.Multitenancy.Domain.TenantTheme>();
 
 // Self-heal deployments carrying retired per-module `{module}-outbox-dispatcher` Hangfire recurring jobs
 // (the outbox is now dispatched by OutboxDispatcherHostedService). No-op once the storage is clean.

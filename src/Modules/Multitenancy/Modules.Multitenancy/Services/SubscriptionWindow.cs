@@ -1,3 +1,5 @@
+using GhaylStack.Framework.Shared.Multitenancy;
+
 namespace GhaylStack.Modules.Multitenancy.Services;
 
 /// <summary>
@@ -29,10 +31,7 @@ internal readonly record struct SubscriptionWindow(DateTime Now, DateTime ValidU
     public static SubscriptionWindow Observe(DateTime now, DateTime validity, int graceDays)
     {
         var end = DateTime.SpecifyKind(validity, DateTimeKind.Utc);
-        var daysAvailable = (DateTime.MaxValue - end).Days;
-        var boundary = graceDays > daysAvailable
-            ? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc)
-            : end.AddDays(Math.Max(0, graceDays));
+        var boundary = TenantAccessWindow.LastValidInstant(end, graceDays);
         return new SubscriptionWindow(now, end, boundary);
     }
 

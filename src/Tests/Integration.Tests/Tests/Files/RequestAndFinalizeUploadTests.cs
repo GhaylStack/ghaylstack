@@ -74,7 +74,7 @@ public sealed class RequestAndFinalizeUploadTests
 
         var download = await response.DeserializeAsync<PresignedDownloadResponse>();
         download.Url.ShouldNotBeNull();
-        download.Url.AbsoluteUri.ShouldContain("X-Amz-Signature");
+        StorageFlowTests.AssertGatewayUrl(download);
     }
 
     [Fact]

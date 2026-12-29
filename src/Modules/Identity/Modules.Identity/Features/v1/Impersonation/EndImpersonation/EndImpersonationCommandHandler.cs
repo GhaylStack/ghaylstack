@@ -1,129 +1,148 @@
+using System.Net;
+using System.Security.Claims;
+using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
-using GhaylStack.Framework.Shared.Constants;
+using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Auditing.Contracts;
+using GhaylStack.Modules.Identity.Authorization.Jwt;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation.EndImpersonation;
 using GhaylStack.Modules.Identity.Localization;
 using GhaylStack.Modules.Identity.Services;
 using Mediator;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
-using System.IdentityModel.Tokens.Jwt;
-using System.Linq;
+using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Impersonation.EndImpersonation;
 
-public sealed class EndImpersonationCommandHandler
+public sealed class EndImpersonationCommandHandler(
+    IIdentityService identityService,
+    IServiceProvider services,
+    ISecurityAudit securityAudit,
+    ICurrentUser currentUser,
+    IRequestContext requestContext,
+    IImpersonationGrantService grantService,
+    ILogger<EndImpersonationCommandHandler> logger)
     : ICommandHandler<EndImpersonationCommand, TokenResponse>
 {
-    private readonly IIdentityService _identityService;
-    private readonly IServiceProvider _services;
-    private readonly ISecurityAudit _securityAudit;
-    private readonly ICurrentUser _currentUser;
-    private readonly IRequestContext _requestContext;
-    private readonly IImpersonationGrantService _grantService;
-    private readonly ILogger<EndImpersonationCommandHandler> _logger;
+    private static readonly Action<ILogger, Exception?> Ended =
+        LoggerMessage.Define(LogLevel.Warning, new EventId(1, "ImpersonationEnded"),
+            "An impersonation session ended. Details were recorded in the security audit.");
 
-    public EndImpersonationCommandHandler(
-        IIdentityService identityService,
-        IServiceProvider services,
-        ISecurityAudit securityAudit,
-        ICurrentUser currentUser,
-        IRequestContext requestContext,
-        IImpersonationGrantService grantService,
-        ILogger<EndImpersonationCommandHandler> logger)
-    {
-        _identityService = identityService;
-        _services = services;
-        _securityAudit = securityAudit;
-        _currentUser = currentUser;
-        _requestContext = requestContext;
-        _grantService = grantService;
-        _logger = logger;
-    }
-
-    public async ValueTask<TokenResponse> Handle(
-        EndImpersonationCommand request,
-        CancellationToken cancellationToken)
+    public async ValueTask<TokenResponse> Handle(EndImpersonationCommand request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        if (!_currentUser.IsAuthenticated())
+        cancellationToken.ThrowIfCancellationRequested();
+        var (jti, binding) = RequireBinding();
+        if (grantService is not IImpersonationGrantAuthority authority
+            || await authority.IsUnavailableAsync(jti, binding, cancellationToken).ConfigureAwait(false))
         {
             throw new UnauthorizedException();
         }
 
-        var claims = _currentUser.GetUserClaims()?.ToList()
-            ?? throw new UnauthorizedException();
-
-        var actorUserId = claims.FirstOrDefault(c => c.Type == ClaimConstants.ActorSubject)?.Value;
-        var actorTenantId = claims.FirstOrDefault(c => c.Type == ClaimConstants.ActorTenant)?.Value;
-        var jti = claims.FirstOrDefault(c => c.Type == JwtRegisteredClaimNames.Jti)?.Value;
-
-        if (string.IsNullOrWhiteSpace(actorUserId) || string.IsNullOrWhiteSpace(actorTenantId))
+        // Ending a verified grant is final even when the actor is gone.
+        // Only the caller that committed the close may attempt restoration.
+        if (!await authority.TryEndActiveAsync(jti, binding, cancellationToken).ConfigureAwait(false))
         {
-            // Signed in but no act_sub claim (End called on a non-impersonation token): client error,
-            // must be 4xx not CustomException's default 500.
-            throw new CustomException(
-                "current session is not an impersonation session",
-                errors: null,
-                System.Net.HttpStatusCode.BadRequest)
+            throw new UnauthorizedException();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var actor = await identityService.BuildClaimsForUserAsync(
+            binding.ActorUserId, binding.ActorTenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw new NotFoundException("Identity.OriginalActorNotFound")
+                .Localized<IdentityResources>("Identity.OriginalActorNotFound");
+        var claims = ActorClaims(binding, actor.Subject, actor.Claims);
+
+        var replacement = await BoundSession.InTenantAsync(
+            services, binding.ActorTenantId, RestoreAsync, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await securityAudit.ImpersonationEndedAsync(
+            binding.ActorUserId, binding.ActorTenantId, binding.TargetUserId, binding.TargetTenantId,
+            requestContext.ClientId ?? "unknown", cancellationToken).ConfigureAwait(false);
+        Ended(logger, null);
+        return replacement;
+
+        async Task<TokenResponse> RestoreAsync(IServiceProvider home)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var tenant = home.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>()
+                .MultiTenantContext.TenantInfo;
+            if (tenant is not { IsActive: true } || tenant.Id != binding.ActorTenantId)
+            {
+                throw new UnauthorizedException();
+            }
+
+            var identity = home.GetRequiredService<IIdentityService>();
+            var tokens = home.GetRequiredService<ITokenService>();
+            var sessions = home.GetRequiredService<ISessionService>();
+            cancellationToken.ThrowIfCancellationRequested();
+            return await BoundSession.IssueAsync(
+                identity, tokens, sessions, binding.ActorUserId, claims, binding.ActorTenantId,
+                requestContext.IpAddress ?? "unknown", requestContext.UserAgent ?? "unknown",
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private (string Jti, ImpersonationBinding Binding) RequireBinding()
+    {
+        if (!currentUser.IsAuthenticated())
+        {
+            throw new UnauthorizedException();
+        }
+
+        var signed = TokenBindings.Read(currentUser.GetUserClaims() ?? []);
+        if (signed is { Actor: null, Home: null })
+        {
+            throw new CustomException("Identity.NotAnImpersonationSession", errors: null,
+                statusCode: HttpStatusCode.BadRequest)
                 .Localized<IdentityResources>("Identity.NotAnImpersonationSession");
         }
 
-        var impersonatedUserId = _currentUser.GetUserId().ToString();
-        var impersonatedTenantId = _currentUser.GetTenant() ?? string.Empty;
-
-        // Mark grant ended BEFORE issuing actor tokens so a racing JWT-hook request sees "ended" (safer than the reverse).
-        // If MarkEnded fails we proceed anyway: the grant expires naturally and the hook treats Unknown states as revoked.
-        if (!string.IsNullOrWhiteSpace(jti))
+        if (signed is not { Actor: not null, Home: not null, Subject: not null, Tenant: not null, Jti: not null, Session: null }
+            || signed.Tenant != currentUser.GetTenant()
+            || !Guid.TryParseExact(signed.Actor, "D", out var actor) || actor == Guid.Empty
+            || signed.Actor != actor.ToString("D")
+            || (signed.Home != signed.Tenant && signed.Home != MultitenancyConstants.Root.Id)
+            || (Guid.TryParse(signed.Subject, out var target)
+                && (target == Guid.Empty || (signed.Home == signed.Tenant && target == actor) || !IsCurrentTarget(target))))
         {
-            try
-            {
-                await _grantService.MarkEndedByJtiAsync(jti, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex,
-                    "Failed to mark impersonation grant ended for jti={Jti}. Actor swap will still proceed.",
-                    jti);
-            }
+            throw new UnauthorizedException();
         }
 
-        var actorClaimsResult = await _identityService
-            .BuildClaimsForUserAsync(actorUserId, actorTenantId, cancellationToken);
+        return (signed.Jti, new ImpersonationBinding(signed.Actor, signed.Home, signed.Subject, signed.Tenant));
+    }
 
-        if (actorClaimsResult is null)
+    private bool IsCurrentTarget(Guid target)
+    {
+        try
         {
-            throw new NotFoundException("original actor not found")
-                .Localized<IdentityResources>("Identity.OriginalActorNotFound");
+            return currentUser.GetUserId() == target;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static Claim[] ActorClaims(
+        ImpersonationBinding binding, string subject, IEnumerable<Claim> claims)
+    {
+        if (subject != binding.ActorUserId || claims is null)
+        {
+            throw new UnauthorizedException();
         }
 
-        var (subject, actorClaims) = actorClaimsResult.Value;
-
-        var token = await BoundSession.InTenantAsync(_services, actorTenantId, provider =>
-            BoundSession.IssueAsync(provider.GetRequiredService<IIdentityService>(),
-                provider.GetRequiredService<ITokenService>(), provider.GetRequiredService<ISessionService>(),
-                subject, actorClaims, actorTenantId, _requestContext.IpAddress ?? "unknown",
-                _requestContext.UserAgent ?? "unknown", cancellationToken), cancellationToken);
-
-        await _securityAudit.ImpersonationEndedAsync(
-            actorUserId: actorUserId,
-            actorTenantId: actorTenantId,
-            targetUserId: impersonatedUserId,
-            targetTenantId: impersonatedTenantId,
-            clientId: _requestContext.ClientId ?? "unknown",
-            ct: cancellationToken);
-
-        if (_logger.IsEnabled(LogLevel.Information))
+        var projected = claims.ToArray();
+        var actor = TokenBindings.Read(projected);
+        if (actor is not { Actor: null, Home: null, Session: null }
+            || actor.Subject != binding.ActorUserId || actor.Tenant != binding.ActorTenantId)
         {
-            _logger.LogInformation(
-                "Impersonation ended: actor {ActorUserId}@{ActorTenant} returned from {TargetUserId}@{TargetTenant} jti={Jti}",
-                actorUserId, actorTenantId, impersonatedUserId, impersonatedTenantId, jti ?? "<missing>");
+            throw new UnauthorizedException();
         }
 
-        return token;
+        return projected;
     }
 }

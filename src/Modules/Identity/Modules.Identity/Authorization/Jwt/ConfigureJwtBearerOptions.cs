@@ -324,13 +324,9 @@ internal static class SessionAccess
         var scope = services.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
         var grants = scope.ServiceProvider.GetRequiredService<IImpersonationGrantService>();
-        if (grants is ImpersonationGrantService store)
-        {
-            var expected = new ImpersonationBinding(token.Actor, token.Home, token.Subject, token.Tenant);
-            return !await store.IsUnavailableAsync(token.Jti, expected, ct).ConfigureAwait(false);
-        }
-
-        return !await grants.IsRevokedOrEndedAsync(token.Jti, ct).ConfigureAwait(false);
+        var expected = new ImpersonationBinding(token.Actor, token.Home, token.Subject, token.Tenant);
+        return grants is IImpersonationGrantAuthority authority
+            && !await authority.IsUnavailableAsync(token.Jti, expected, ct).ConfigureAwait(false);
     }
 }
 

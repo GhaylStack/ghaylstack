@@ -34,8 +34,9 @@ namespace Integration.Tests.Tests.Files;
 /// the URLs other modules persisted for them) so nothing breaks on upgrade. Runs against real RustFS.
 /// </summary>
 [Collection(GhaylCollectionDefinition.Name)]
-public sealed class StorageVisibilityRootTests
+public sealed class StorageVisibilityRootTests : IAsyncDisposable
 {
+    private bool _legacyPolicy;
     private const string FilesBasePath = "/api/v1/files";
     private const string Bucket = GhaylWebApplicationFactory.S3Bucket;
 
@@ -129,7 +130,7 @@ public sealed class StorageVisibilityRootTests
     [Fact]
     public async Task AnonymousGet_Should_ServePublicObjects_And_RefusePrivateOnes_UnderThePublicPrefixPolicy()
     {
-        // Arrange — the policy every stack now applies: anonymous s3:GetObject on public/* only.
+        // Explicit compatibility fixture for the retired development policy on this disposable RustFS bucket.
         await ApplyPublicPrefixPolicyAsync();
         using var client = await _auth.CreateRootAdminClientAsync();
         var publicId = await UploadAndFinalizeAsync(client, "anon-public.pdf", RandomBytes(128), visibility: 0);
@@ -596,9 +597,19 @@ public sealed class StorageVisibilityRootTests
         return await db.FileAssets.IgnoreQueryFilters().AsNoTracking().Where(f => f.Id == id).Select(f => f.Visibility).SingleAsync();
     }
 
+    public async ValueTask DisposeAsync()
+    {
+        if (_legacyPolicy)
+        {
+            await _factory.Services.GetRequiredService<IAmazonS3>().DeleteBucketPolicyAsync(
+                new DeleteBucketPolicyRequest { BucketName = Bucket });
+        }
+    }
+
     private async Task ApplyPublicPrefixPolicyAsync()
     {
         var s3 = _factory.Services.GetRequiredService<IAmazonS3>();
+        _legacyPolicy = true;
         await s3.PutBucketPolicyAsync(new PutBucketPolicyRequest
         {
             BucketName = Bucket,
@@ -736,13 +747,14 @@ public sealed class StorageVisibilityRootTests
             new MultiTenantContext<AppTenantInfo>(tenant);
     }
 
-    private static async Task<byte[]> DownloadViaPresignedUrlAsync(HttpClient client, Guid id)
+    private async Task<byte[]> DownloadViaPresignedUrlAsync(HttpClient client, Guid id)
     {
         using var urlResp = await client.GetAsync($"{FilesBasePath}/{id}/url");
         urlResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         var download = await urlResp.DeserializeAsync<PresignedDownloadResponse>();
 
-        using var raw = new HttpClient();
+        StorageFlowTests.AssertGatewayUrl(download);
+        using var raw = _factory.CreateClient();
         using var getResp = await raw.GetAsync(download.Url);
         getResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         return await getResp.Content.ReadAsByteArrayAsync();

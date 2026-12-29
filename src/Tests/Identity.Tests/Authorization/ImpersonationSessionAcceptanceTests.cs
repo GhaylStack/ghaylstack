@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Finbuckle.MultiTenant.Extensions;
 using GhaylStack.Framework.Shared.Constants;
+using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Authorization.Jwt;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation;
@@ -60,6 +62,27 @@ public sealed class ImpersonationSessionAcceptanceTests : IAsyncLifetime
         principal.Identities.Single().AddClaim(new Claim(type, Guid.NewGuid().ToString()));
 
         Assert.False(await SessionAccess.IsAllowedAsync(principal, node, _ct));
+    }
+
+    [Fact]
+    public async Task ABindingMismatchDeniesOnlyThatPrincipalEvenOnAWarmGrant()
+    {
+        await using var node = CreateNode();
+        var grant = await IssueAsync(node);
+        var valid = Principal(grant);
+        Assert.True(await SessionAccess.IsAllowedAsync(valid, node, _ct));
+        foreach (var conflict in new[]
+        {
+            grant with { ActorUserId = _member },
+            grant with { ActorTenantId = "Root" },
+            grant with { ImpersonatedUserId = _actor },
+            grant with { ImpersonatedTenantId = "Acme" }
+        })
+        {
+            Assert.False(await SessionAccess.IsAllowedAsync(Principal(conflict), node, _ct));
+            Assert.Equal((byte)0, await CachedStatusAsync(node, grant));
+            Assert.True(await SessionAccess.IsAllowedAsync(valid, node, _ct));
+        }
     }
 
     [Fact]
@@ -175,6 +198,7 @@ public sealed class ImpersonationSessionAcceptanceTests : IAsyncLifetime
             .AddSingleton(TimeProvider.System)
             .AddScoped(_ => _store.Open())
             .AddScoped<IImpersonationGrantService, ImpersonationGrantService>();
+        services.AddMultiTenant<AppTenantInfo>().WithInMemoryStore();
         services.AddHybridCache();
         if (cache is not null) services.AddSingleton(cache);
         return services.BuildServiceProvider(validateScopes: true);

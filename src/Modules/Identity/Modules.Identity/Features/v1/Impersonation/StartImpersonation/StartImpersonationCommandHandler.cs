@@ -12,6 +12,7 @@ using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation.StartImpersonation;
 using GhaylStack.Modules.Identity.Localization;
+using GhaylStack.Modules.Identity.Services;
 using Mediator;
 using Microsoft.Extensions.Logging;
 
@@ -34,7 +35,7 @@ public sealed class StartImpersonationCommandHandler(
 
     private static readonly Action<ILogger, Exception?> CleanupFailed =
         LoggerMessage.Define(LogLevel.Error, new EventId(2, "ImpersonationCleanupFailed"),
-            "The security audit failed and closing the new impersonation grant could not be confirmed.");
+            "Closing the new impersonation grant after a failed start could not be confirmed.");
 
     public async ValueTask<ImpersonationResponse> Handle(
         StartImpersonationCommand request,
@@ -77,8 +78,8 @@ public sealed class StartImpersonationCommandHandler(
             jti, actorId, currentUser.Name, home,
             target.Subject, TargetName(claims), request.TargetTenantId, request.Reason ?? string.Empty,
             start, issued.ExpiresAtUtc, requestContext.ClientId, requestContext.IpAddress, requestContext.UserAgent);
-        await grantService.CreateAsync(grant, cancellationToken).ConfigureAwait(false);
-        await AuditAsync(grant, cancellationToken).ConfigureAwait(false);
+        var created = await grantService.CreateAsync(grant, cancellationToken).ConfigureAwait(false);
+        await AuditAsync(grant, created, cancellationToken).ConfigureAwait(false);
         Started(logger, null);
 
         return new ImpersonationResponse(
@@ -189,39 +190,78 @@ public sealed class StartImpersonationCommandHandler(
         claims.Find(claim => claim.Type == ClaimTypes.Name && !string.IsNullOrWhiteSpace(claim.Value))?.Value
         ?? claims.Find(claim => claim.Type == JwtRegisteredClaimNames.Name)?.Value;
 
-    private async Task AuditAsync(CreateGrantInput grant, CancellationToken ct)
+    // PostgreSQL stores timestamps at microsecond precision. The access token
+    // has a separate whole-second exp and retains the issuer's own lifetime.
+    private static bool SameStoredTime(DateTime left, DateTime right) =>
+        left.Ticks / TimeSpan.TicksPerMicrosecond == right.Ticks / TimeSpan.TicksPerMicrosecond;
+
+    private async Task AuditAsync(CreateGrantInput grant, ImpersonationGrantDto? created, CancellationToken ct)
     {
+        var binding = ImpersonationBinding.From(grant);
         try
         {
+            ct.ThrowIfCancellationRequested();
+            if (created is not { Status: ImpersonationGrantStatus.Active, EndedAtUtc: null, RevokedAtUtc: null }
+                || created.Id == Guid.Empty || created.Jti != grant.Jti || !binding.Matches(created)
+                || !SameStoredTime(created.StartedAtUtc, grant.StartedAtUtc)
+                || !SameStoredTime(created.ExpiresAtUtc, grant.ExpiresAtUtc)
+                || created.ActorUserName != grant.ActorUserName || created.ImpersonatedUserName != grant.ImpersonatedUserName
+                || created.Reason != grant.Reason || created.ExpiresAtUtc <= timeProvider.GetUtcNow().UtcDateTime)
+            {
+                throw new UnauthorizedException();
+            }
+
             await securityAudit.ImpersonationStartedAsync(
                 grant.ActorUserId, grant.ActorTenantId, grant.ImpersonatedUserId, grant.ImpersonatedTenantId,
                 grant.ClientId ?? "unknown", grant.IpAddress ?? "unknown", grant.UserAgent ?? "unknown",
                 grant.Reason, ct).ConfigureAwait(false);
+
+            // Audit may take longer than the token lifetime, or a concurrent
+            // administrator may have already revoked this exact grant.
+            bool unavailable = grantService is IImpersonationGrantAuthority authority
+                ? await authority.IsUnavailableAsync(grant.Jti, binding, ct).ConfigureAwait(false)
+                : await grantService.IsRevokedOrEndedAsync(grant.Jti, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (unavailable || timeProvider.GetUtcNow().UtcDateTime >= grant.ExpiresAtUtc)
+            {
+                throw new UnauthorizedException();
+            }
         }
         catch
         {
-            // A failed audit must never release a credential. The database
-            // already accepted this JTI, so bound the cleanup independently
-            // of a request that may itself have been canceled.
-            await CloseUnauditedGrantAsync(grant.Jti).ConfigureAwait(false);
+            await CloseFailedStartAsync(created, grant.Jti, binding).ConfigureAwait(false);
             throw;
         }
     }
 
-    private async Task CloseUnauditedGrantAsync(string jti)
+    private async Task CloseFailedStartAsync(ImpersonationGrantDto? created, string jti, ImpersonationBinding binding)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
-            var closed = await grantService.MarkEndedByJtiAsync(jti, deadline.Token).ConfigureAwait(false);
-            if (closed is { EndedAtUtc: not null } or { RevokedAtUtc: not null })
+            if (created is not null && created.Id != Guid.Empty && created.Jti == jti && binding.Matches(created))
             {
-                return;
+                if (grantService is IImpersonationGrantAuthority authority)
+                {
+                    if (await authority.CloseCreatedAsync(created.Id, jti, binding, deadline.Token).ConfigureAwait(false))
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    var closed = await grantService.MarkEndedByJtiAsync(jti, deadline.Token).ConfigureAwait(false);
+                    if (closed is not null && closed.Id == created.Id && closed.Jti == jti && binding.Matches(closed)
+                        && (closed.EndedAtUtc.HasValue || closed.RevokedAtUtc.HasValue))
+                    {
+                        return;
+                    }
+                }
             }
         }
         catch (Exception)
         {
-            // Preserve the original audit failure and never log exception data.
+            // Preserve the original failure and never log exception data.
         }
 
         CleanupFailed(logger, null);

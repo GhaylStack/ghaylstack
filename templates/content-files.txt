@@ -1100,6 +1100,7 @@ src/BuildingBlocks/Shared/Multitenancy/AppTenantInfo.cs
 src/BuildingBlocks/Shared/Multitenancy/IAppTenantInfo.cs
 src/BuildingBlocks/Shared/Multitenancy/ITenantInitialPasswordBuffer.cs
 src/BuildingBlocks/Shared/Multitenancy/MultitenancyConstants.cs
+src/BuildingBlocks/Shared/Multitenancy/TenantAccessWindow.cs
 src/BuildingBlocks/Shared/Multitenancy/TenantEnumeration.cs
 src/BuildingBlocks/Shared/Persistence/DatabaseOptions.cs
 src/BuildingBlocks/Shared/Persistence/DbProviders.cs
@@ -1793,6 +1794,7 @@ src/Modules/Files/Modules.Files.Contracts/Events/FileFinalizedIntegrationEvent.c
 src/Modules/Files/Modules.Files.Contracts/Events/FileStorageKeyChangedIntegrationEvent.cs
 src/Modules/Files/Modules.Files.Contracts/FileAssetReference.cs
 src/Modules/Files/Modules.Files.Contracts/IFileAccessPolicy.cs
+src/Modules/Files/Modules.Files.Contracts/IFileGrantIdentity.cs
 src/Modules/Files/Modules.Files.Contracts/Modules.Files.Contracts.csproj
 src/Modules/Files/Modules.Files.Contracts/v1/Commands/ChangeFileVisibilityCommand.cs
 src/Modules/Files/Modules.Files.Contracts/v1/Commands/DeleteFileCommand.cs
@@ -1849,12 +1851,16 @@ src/Modules/Files/Modules.Files/Localization/FilesResources.cs
 src/Modules/Files/Modules.Files/Localization/FilesResources.pt-BR.resx
 src/Modules/Files/Modules.Files/Localization/FilesResources.resx
 src/Modules/Files/Modules.Files/Modules.Files.csproj
+src/Modules/Files/Modules.Files/Services/Delivery/FileDownloadGrants.cs
+src/Modules/Files/Modules.Files/Services/Delivery/FileGrantClaims.cs
+src/Modules/Files/Modules.Files/Services/Delivery/FileGrantCodec.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryExtensions.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileDeliveryMiddleware.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFilePath.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileReader.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedFileResponse.cs
 src/Modules/Files/Modules.Files/Services/Delivery/ManagedTenantCatalog.cs
+src/Modules/Files/Modules.Files/Services/Delivery/PublicBrandImages.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyExtensions.cs
 src/Modules/Files/Modules.Files/Services/FileAccessPolicyRegistry.cs
 src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs
@@ -2107,6 +2113,7 @@ src/Modules/Identity/Modules.Identity/Modules.Identity.csproj
 src/Modules/Identity/Modules.Identity/Reporting/DirectoryReportProvider.cs
 src/Modules/Identity/Modules.Identity/Services/CurrentUserService.cs
 src/Modules/Identity/Modules.Identity/Services/DeviceTypeClassifier.cs
+src/Modules/Identity/Modules.Identity/Services/FileGrantIdentity.cs
 src/Modules/Identity/Modules.Identity/Services/GroupRoleService.cs
 src/Modules/Identity/Modules.Identity/Services/IdentityService.cs
 src/Modules/Identity/Modules.Identity/Services/ImpersonationGrantService.cs
@@ -2616,6 +2623,7 @@ src/Tests/Chat.Tests/Localization/ChatResourcesTests.cs
 src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
+src/Tests/Files.Tests/DownloadOriginTests.cs
 src/Tests/Files.Tests/Events/FileStorageKeyChangedIntegrationEventTests.cs
 src/Tests/Files.Tests/Files.Tests.csproj
 src/Tests/Files.Tests/GlobalUsings.cs
@@ -2623,6 +2631,7 @@ src/Tests/Files.Tests/Localization/FilesResourcesTests.cs
 src/Tests/Files.Tests/ManagedTenantCatalogTests.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
+src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
 src/Tests/Framework.Tests/Core/CoreBoundaryContractTests.cs
 src/Tests/Framework.Tests/Core/CurrencyArithmeticContractTests.cs
@@ -2730,6 +2739,7 @@ src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
+src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
 src/Tests/Identity.Tests/Authorization/JwtOptionsTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionCatalogPublicationTests.cs
@@ -2738,6 +2748,7 @@ src/Tests/Identity.Tests/Authorization/PermissionSyncLifetimeTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAssigneeContractTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAuthorizationContractTests.cs
 src/Tests/Identity.Tests/Data/IdentityDbContextModelTests.cs
+src/Tests/Identity.Tests/Data/IdentityStoreSelectionTests.cs
 src/Tests/Identity.Tests/Data/PasswordPolicyOptionsTests.cs
 src/Tests/Identity.Tests/Events/UserRegisteredEmailHandlerTests.cs
 src/Tests/Identity.Tests/GlobalUsings.cs
@@ -2747,11 +2758,14 @@ src/Tests/Identity.Tests/Handlers/DeleteUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/EnrollTwoFactorCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ForgotPasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/GenerateTokenCommandHandlerTests.cs
+src/Tests/Identity.Tests/Handlers/GrantConfirmation.cs
 src/Tests/Identity.Tests/Handlers/GroupRoleMutationAcceptanceTests.cs
 src/Tests/Identity.Tests/Handlers/RefreshTokenCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/RegisterUserCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ResetPasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/RevokeSessionCommandHandlerTests.cs
+src/Tests/Identity.Tests/Handlers/StartImpersonationAuditTests.cs
+src/Tests/Identity.Tests/Handlers/StartImpersonationBoundaryTests.cs
 src/Tests/Identity.Tests/Handlers/StartImpersonationCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ToggleUserStatusCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/UpdateUserCommandHandlerTests.cs
@@ -2912,8 +2926,11 @@ src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyCancellationBindingTest
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyFilterTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyWiringTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/ReservationAvailabilityTests.cs
+src/Tests/Integration.Tests/Tests/Impersonation/GrantStoreFixture.cs
 src/Tests/Integration.Tests/Tests/Impersonation/GrantTransitionConcurrencyTests.cs
 src/Tests/Integration.Tests/Tests/Impersonation/ImpersonationTests.cs
+src/Tests/Integration.Tests/Tests/Impersonation/PostgreSqlImpersonationTests.Concurrency.cs
+src/Tests/Integration.Tests/Tests/Impersonation/PostgreSqlImpersonationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/AdjustTenantValidityTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/MissingTenantTests.cs
