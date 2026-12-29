@@ -54,9 +54,9 @@ public static partial class Extensions
         var services = builder.Services;
         var configuration = builder.Configuration;
         services.AddHeroDatabaseOptions(configuration);
-        services.AddHeroRateLimiting(configuration);
-        services.AddHeroVersioning();
-        services.AddHeroLocalization(configuration);
+        services.AddGhaylRateLimiting(configuration);
+        services.AddGhaylVersioning();
+        services.AddGhaylLocalization(configuration);
         RegisterRequestServices(services, configuration);
         ProxyTrust.Register(services, configuration);
         RegisterFeatures(services, configuration, options);
@@ -79,9 +79,9 @@ public static partial class Extensions
         }
 
         app.UseAuthentication();
-        app.UseHeroLocalization();
+        app.UseGhaylLocalization();
         app.UseModuleMiddlewares();
-        app.UseHeroRateLimiting();
+        app.UseGhaylRateLimiting();
         if (options.UseQuotas)
         {
             app.UseHeroQuotas();
@@ -152,7 +152,7 @@ public static partial class Extensions
 
         if (options.EnableMailing)
         {
-            services.AddHeroMailing();
+            services.AddGhaylMailing();
         }
 
         if (options.EnableFeatureFlags)

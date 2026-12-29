@@ -18,7 +18,7 @@ public sealed class UserLocaleRequestCultureProviderTests
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
         var services = new ServiceCollection();
-        services.AddHeroLocalization(configuration);
+        services.AddGhaylLocalization(configuration);
         return services.BuildServiceProvider().GetRequiredService<IOptions<RequestLocalizationOptions>>();
     }
 
