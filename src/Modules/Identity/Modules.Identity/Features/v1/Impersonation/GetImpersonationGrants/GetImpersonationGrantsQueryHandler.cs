@@ -13,25 +13,29 @@ public sealed class GetImpersonationGrantsQueryHandler(
     ICurrentUser currentUser)
     : IQueryHandler<GetImpersonationGrantsQuery, IReadOnlyList<ImpersonationGrantDto>>
 {
-    public async ValueTask<IReadOnlyList<ImpersonationGrantDto>> Handle(
-        GetImpersonationGrantsQuery request,
-        CancellationToken cancellationToken)
+    public ValueTask<IReadOnlyList<ImpersonationGrantDto>> Handle(
+        GetImpersonationGrantsQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var callerTenant = currentUser.GetTenant()
-            ?? throw new UnauthorizedException("missing tenant context").Localized("Error.InvalidTenant");
-        var isRoot = string.Equals(callerTenant, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
+        // A blank tenant is a wildcard in the underlying grant query.
+        var home = currentUser.GetTenant();
+        if (string.IsNullOrWhiteSpace(home))
+        {
+            throw new UnauthorizedException("Missing tenant context.").Localized("Error.InvalidTenant");
+        }
 
-        // Tenant scoping: root operators target any tenant; tenant admins are locked to their
-        // own regardless of input. Mirrors the StartImpersonation cross-tenant rule.
-        var tenantFilter = isRoot ? request.ImpersonatedTenantId : callerTenant;
+        if (!currentUser.IsAuthenticated())
+        {
+            throw new UnauthorizedException();
+        }
 
-        return await grantService.ListAsync(
-            status: request.Status,
-            impersonatedTenantId: tenantFilter,
-            actorUserId: request.ActorUserId,
-            take: request.Take,
-            ct: cancellationToken).ConfigureAwait(false);
+        var target = string.Equals(home, MultitenancyConstants.Root.Id, StringComparison.Ordinal)
+            ? request.ImpersonatedTenantId
+            : home;
+
+        return new(grantService.ListAsync(
+            request.Status, target, request.ActorUserId, request.Take, cancellationToken));
     }
 }
