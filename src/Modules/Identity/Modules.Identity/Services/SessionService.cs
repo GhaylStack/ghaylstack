@@ -116,7 +116,7 @@ public sealed class SessionService : ISessionService
     public async Task<List<UserSessionDto>> GetUserSessionsAsync(string userId, CancellationToken cancellationToken = default)
     {
         var tenant = _scope.RequireTenant(cancellationToken);
-        var owner = Self(tenant, userId, "Identity.CannotViewOthersSessions");
+        var owner = Self(tenant, userId, SessionAction.View);
         var ids = (_current.GetUserClaims() ?? [])
             .Where(c => string.Equals(c.Type, ClaimConstants.SessionId, StringComparison.OrdinalIgnoreCase))
             .Select(c => c.Value).Take(2).ToArray();
@@ -180,7 +180,29 @@ public sealed class SessionService : ISessionService
         return result;
     }
 
-    private string Self(string tenant, string subject, string key, string? revokedBy = null)
+    private enum SessionAction { View, Revoke, RevokeAll }
+
+    private static LocalizedUnauthorizedAccessException AccessDenied(SessionAction action) => action switch
+    {
+        SessionAction.View => new("Cannot view sessions for another user")
+        {
+            MessageKey = "Identity.CannotViewOthersSessions",
+            ResourceSource = typeof(IdentityResources)
+        },
+        SessionAction.Revoke => new("Cannot revoke session for another user")
+        {
+            MessageKey = "Identity.CannotRevokeOthersSession",
+            ResourceSource = typeof(IdentityResources)
+        },
+        SessionAction.RevokeAll => new("Cannot revoke sessions for another user")
+        {
+            MessageKey = "Identity.CannotRevokeOthersSessions",
+            ResourceSource = typeof(IdentityResources)
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(action))
+    };
+
+    private string Self(string tenant, string subject, SessionAction action, string? revokedBy = null)
     {
         var actor = AuthenticatedAccount.RequireId(_current);
         if (_current.GetTenant() != tenant)
@@ -191,7 +213,7 @@ public sealed class SessionService : ISessionService
         if (!string.Equals(actor, subject, StringComparison.OrdinalIgnoreCase) ||
             (revokedBy is not null && !string.Equals(actor, revokedBy, StringComparison.OrdinalIgnoreCase)))
         {
-            throw new LocalizedUnauthorizedAccessException(key) { MessageKey = key, ResourceSource = typeof(IdentityResources) };
+            throw AccessDenied(action);
         }
 
         return actor;
@@ -221,8 +243,7 @@ public sealed class SessionService : ISessionService
 
             if (personal)
             {
-                const string error = "Identity.CannotRevokeOthersSession";
-                Self(write.Tenant, session.UserId, error, actor);
+                Self(write.Tenant, session.UserId, SessionAction.Revoke, actor);
             }
 
             if (expectedOwner is not null &&
@@ -250,8 +271,7 @@ public sealed class SessionService : ISessionService
         bool personal, CancellationToken cancellationToken) =>
         _scope.WriteAsync(async (write, ct) =>
         {
-            const string error = "Identity.CannotRevokeOthersSessions";
-            var owner = personal ? Self(write.Tenant, userId, error, actor) : userId;
+            var owner = personal ? Self(write.Tenant, userId, SessionAction.RevokeAll, actor) : userId;
 
             var ids = await write.Sessions.Where(s => s.UserId == owner && !s.IsRevoked && s.Id != except)
                 .Select(s => s.Id).ToArrayAsync(ct).ConfigureAwait(false);
