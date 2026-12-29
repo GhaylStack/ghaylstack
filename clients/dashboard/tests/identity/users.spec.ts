@@ -34,7 +34,12 @@ const ROLES = [
 test.describe("identity/users — list", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, [
+    "Permissions.Users.View",
+    "Permissions.Users.Create",
+    "Permissions.Users.Update",
+    "Permissions.Roles.View",
+  ]);
     // The role filter combobox loads the role list on mount.
     await mockJsonResponse(page, "**/api/v1/identity/roles", ROLES);
   });
@@ -106,7 +111,12 @@ test.describe("identity/users/:userId — detail", () => {
 
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, [
+    "Permissions.Users.View",
+    "Permissions.Users.Create",
+    "Permissions.Users.Update",
+    "Permissions.Roles.View",
+  ]);
     await mockJsonResponse(page, `**/api/v1/identity/users/${USER_ID}/roles`, [
       {
         roleId: ROLES[0].id,

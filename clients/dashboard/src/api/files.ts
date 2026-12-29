@@ -1,138 +1,86 @@
-import { apiFetch } from "@/lib/api-client";
 import type { PagedResponse } from "@/api/catalog";
-
-// Mirrors GhaylStack.Modules.Files.Contracts.v1.DTOs.Visibility. The API serializes enums as
-// their string name (global JsonStringEnumConverter).
-export const Visibility = {
-  Public: "Public",
-  Private: "Private",
-} as const;
 export type VisibilityValue = (typeof Visibility)[keyof typeof Visibility];
-
-// Mirrors GhaylStack.Modules.Files.Domain.FileAssetStatus.
-export const FileAssetStatus = {
-  PendingUpload: "PendingUpload",
-  Available: "Available",
-  Quarantined: "Quarantined",
-} as const;
 export type FileAssetStatusValue = (typeof FileAssetStatus)[keyof typeof FileAssetStatus];
-
-// Mirrors GhaylStack.Modules.Files.Contracts.v1.DTOs.FileAssetDto.
 export type FileAssetDto = {
-  id: string;
-  ownerType: string;
-  ownerId?: string | null;
-  originalFileName: string;
-  contentType: string;
-  sizeBytes: number;
-  visibility: VisibilityValue;
-  status: FileAssetStatusValue;
-  scanStatus: number;
-  createdAtUtc: string;
-  publicUrl?: string | null;
-  /** The user that uploaded the file. Use with useUserDisplay to resolve a name.
-   *  Older server versions before the field was added send "" — guard against it
-   *  when deciding whether to render an "uploaded by" attribution row. */
-  createdByUserId: string;
-  deletedOnUtc?: string | null;
-  deletedBy?: string | null;
+    id: string;
+    ownerType: string;
+    ownerId?: string | null;
+    originalFileName: string;
+    contentType: string;
+    sizeBytes: number;
+    visibility: VisibilityValue;
+    status: FileAssetStatusValue;
+    scanStatus: number;
+    createdAtUtc: string;
+    publicUrl?: string | null;
+    createdByUserId: string;
+    deletedOnUtc?: string | null;
+    deletedBy?: string | null;
 };
-
 export type PresignedUploadResponse = {
-  fileAssetId: string;
-  uploadUrl: string;
-  requiredHeaders: Record<string, string>;
-  expiresAt: string;
+    fileAssetId: string;
+    uploadUrl: string;
+    requiredHeaders: Record<string, string>;
+    expiresAt: string;
 };
-
 export type PresignedDownloadResponse = {
-  url: string;
-  expiresAt: string;
+    url: string;
+    expiresAt: string;
+};
+export type RequestUploadUrlInput = {
+    ownerType: string;
+    ownerId?: string | null;
+    fileName: string;
+    contentType: string;
+    sizeBytes: number;
+    visibility: VisibilityValue;
+    category: string;
 };
 
-export type RequestUploadUrlInput = {
-  ownerType: string;
-  ownerId?: string | null;
-  fileName: string;
-  contentType: string;
-  sizeBytes: number;
-  visibility: VisibilityValue;
-  category: string;
-};
+import { get, id as encode, params as query, send } from "./http";
+import { arrayOf } from "./http";
+export const Visibility = {Public:"Public",Private:"Private"} as const;
+export const FileAssetStatus = {PendingUpload:"PendingUpload",Available:"Available",Quarantined:"Quarantined"} as const;
+const file = (key:string) => "/files/"+encode(key);
 
 export function requestUploadUrl(input: RequestUploadUrlInput): Promise<PresignedUploadResponse> {
-  return apiFetch<PresignedUploadResponse>("/api/v1/files/upload-url", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+  return send("POST","/files/upload-url",input);
 }
 
 export function finalizeUpload(fileAssetId: string): Promise<FileAssetDto> {
-  return apiFetch<FileAssetDto>(
-    `/api/v1/files/${encodeURIComponent(fileAssetId)}/finalize`,
-    { method: "POST" },
-  );
+  return send("POST",file(fileAssetId)+"/finalize");
 }
 
 export function getFileMetadata(fileAssetId: string): Promise<FileAssetDto> {
-  return apiFetch<FileAssetDto>(`/api/v1/files/${encodeURIComponent(fileAssetId)}`);
+  return get(file(fileAssetId));
 }
 
-export function getFileDownloadUrl(
-  fileAssetId: string,
-  options: { inline?: boolean } = {},
-): Promise<PresignedDownloadResponse> {
-  const qs = options.inline ? "?inline=true" : "";
-  return apiFetch<PresignedDownloadResponse>(
-    `/api/v1/files/${encodeURIComponent(fileAssetId)}/url${qs}`,
-  );
+export function getFileDownloadUrl(fileAssetId: string, options?: {
+    inline?: boolean;
+}): Promise<PresignedDownloadResponse> {
+  return get(file(fileAssetId)+"/url"+query({inline:options?.inline || undefined}));
 }
 
-export function listMyFiles(page = 1, pageSize = 20): Promise<FileAssetDto[]> {
-  return apiFetch<FileAssetDto[]>(
-    `/api/v1/files/mine?page=${page}&pageSize=${pageSize}`,
-  );
+export function listMyFiles(page?: number, pageSize?: number): Promise<FileAssetDto[]> {
+  return get<FileAssetDto[] | {items:FileAssetDto[]}>("/files/mine"+query({page:page??1,pageSize:pageSize??20})).then(arrayOf<FileAssetDto>);
 }
 
-export function listSharedFiles(page = 1, pageSize = 20): Promise<FileAssetDto[]> {
-  return apiFetch<FileAssetDto[]>(
-    `/api/v1/files/shared?page=${page}&pageSize=${pageSize}`,
-  );
+export function listSharedFiles(page?: number, pageSize?: number): Promise<FileAssetDto[]> {
+  return get<FileAssetDto[] | {items:FileAssetDto[]}>("/files/shared"+query({page:page??1,pageSize:pageSize??20})).then(arrayOf<FileAssetDto>);
 }
 
-/** Flip a file's visibility. Server returns the refreshed DTO so the client can patch
- *  its preview/list without a follow-up GET. */
-export function changeFileVisibility(
-  fileAssetId: string,
-  visibility: VisibilityValue,
-): Promise<FileAssetDto> {
-  return apiFetch<FileAssetDto>(
-    `/api/v1/files/${encodeURIComponent(fileAssetId)}/visibility`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({ visibility }),
-    },
-  );
+export function changeFileVisibility(fileAssetId: string, visibility: VisibilityValue): Promise<FileAssetDto> {
+  return send("PATCH",file(fileAssetId)+"/visibility",{visibility});
 }
 
 export function deleteFile(fileAssetId: string): Promise<void> {
-  return apiFetch<void>(`/api/v1/files/${encodeURIComponent(fileAssetId)}`, {
-    method: "DELETE",
-  });
+  return send("DELETE",file(fileAssetId));
 }
 
-export function listTrashedFiles(
-  pageNumber = 1,
-  pageSize = 20,
-): Promise<PagedResponse<FileAssetDto>> {
-  return apiFetch<PagedResponse<FileAssetDto>>(
-    `/api/v1/files/trash?pageNumber=${pageNumber}&pageSize=${pageSize}`,
-  );
+export function listTrashedFiles(pageNumber?: number, pageSize?: number): Promise<PagedResponse<FileAssetDto>> {
+  return get("/files/trash"+query({pageNumber:pageNumber??1,pageSize:pageSize??20}));
 }
 
 export function restoreFile(fileAssetId: string): Promise<void> {
-  return apiFetch<void>(
-    `/api/v1/files/${encodeURIComponent(fileAssetId)}/restore`,
-    { method: "POST" },
-  );
+  return send("POST",file(fileAssetId)+"/restore");
 }

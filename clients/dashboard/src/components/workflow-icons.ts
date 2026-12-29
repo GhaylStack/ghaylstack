@@ -1,9 +1,2 @@
-import { FileStack, ListChecks, UserRoundCheck, Workflow } from "lucide-react";
-
-export const workflowIcons = {
-  definitions: Workflow,
-  requests: FileStack,
-  tasks: ListChecks,
-  delegations: UserRoundCheck,
-  details: FileStack,
-};
+import { GitBranch,Inbox,ListChecks,UserRoundCheck,FileText } from "lucide-react";
+export const workflowIcons = {definitions:GitBranch,requests:Inbox,tasks:ListChecks,delegations:UserRoundCheck,details:FileText};

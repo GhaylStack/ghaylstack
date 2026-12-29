@@ -49,7 +49,7 @@ const SESSIONS = "**/api/v1/identity/sessions**";
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Sessions.ViewAll", "Permissions.Sessions.Revoke"]);
 });
 
 test.describe("system/sessions", () => {

@@ -1,74 +1,60 @@
-import { useState, type FormEvent } from "react";
-import { useTranslation } from "react-i18next";
 import type { Unit, UnitType } from "@/api/organizations";
-import { Combobox, Field } from "@/components/list";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogBody, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { useOrganizationWrite } from "./hooks";
+export type Editor = {
+    mode: "unit" | "type" | "move";
+    unit?: Unit;
+    type?: UnitType;
+    parentId?: string;
+};
 
-export type Editor = { mode: "unit" | "type" | "move"; unit?: Unit; type?: UnitType; parentId?: string };
+import {useState} from "react";
+import {useTranslation} from "react-i18next";
+import {id as encode} from "@/api/http";
+import {Modal,Select} from "@/components/shared";
+import {Button} from "@/components/ui/button";
+import {excludedSubtree,flatUnits,localName,useOrganizationWrite} from "./hooks";
 
-export function UnitEditor({ editor, types, tree, close }: {
-  editor: Editor; types: UnitType[]; tree: Unit[]; close: () => void;
-}) {
-  const { t, i18n } = useTranslation("organizations");
-  const { unit, type, mode } = editor;
-  const [typeId, setType] = useState<string | null>(unit?.typeId ?? types[0]?.id ?? null);
-  const [parentId, setParent] = useState<string | null>(unit?.parentId ?? editor.parentId ?? null);
+export function UnitEditor({editor,types,tree,close}:{editor:Editor;types:UnitType[];tree:Unit[];close:()=>void}) {
+  const {t} = useTranslation("organizations");
+  const {mode,unit,type} = editor;
   const write = useOrganizationWrite();
-  const label = (item: UnitType) => i18n.language.startsWith("ar") && item.arabicName || item.name;
-  // Exclude the moving subtree from the chooser, including when its current parent is hidden.
-  const excluded = new Set<string>();
-  if (mode === "move" && unit) {
-    const children = new Map<string, string[]>();
-    for (const node of tree) if (node.parentId) {
-      const siblings = children.get(node.parentId) ?? [];
-      siblings.push(node.id);
-      children.set(node.parentId, siblings);
-    }
-    const pending = [unit.id];
-    while (pending.length) {
-      const id = pending.pop()!;
-      if (excluded.has(id)) continue;
-      excluded.add(id);
-      pending.push(...(children.get(id) ?? []));
-    }
+  const [draft,set] = useState({
+    name:unit?.name ?? type?.name ?? "",arabicName:unit?.arabicName ?? type?.arabicName ?? "",
+    code:unit?.code ?? "",description:unit?.description ?? "",typeId:unit?.typeId ?? types[0]?.id ?? "",
+    parentId:unit?.parentId ?? editor.parentId ?? "",sortOrder:unit?.sortOrder ?? 0,
+  });
+  const units = flatUnits(tree);
+  const excluded = unit ? excludedSubtree(units,unit.id):new Set<string>();
+  const parentOptions = units.filter(row=>row.isActive && !excluded.has(row.id));
+  const valid = mode==="move" ? unit && (unit.parentId ?? "")!==draft.parentId :
+    draft.name.trim() && (mode==="type" || (draft.typeId && draft.code.trim()));
+  const title = mode==="move" ? "move" : unit || type ? "edit" : mode==="type" ? "newType":editor.parentId?"newChild":"newUnit";
+  function save() {
+    if(!valid || write.isPending)return;
+    const names = {name:draft.name.trim(),arabicName:draft.arabicName.trim() || null};
+    const parentId = draft.parentId || null;
+    if(mode==="type")write.mutate({path:"types",body:{id:type?.id ?? null,...names}},{onSuccess:close});
+    else if(mode==="move" && unit)write.mutate({path:"units/"+encode(unit.id)+"/parent",method:"PUT",body:{id:unit.id,parentId}},{onSuccess:close});
+    else write.mutate({
+      path:unit?"units/"+encode(unit.id):"units",method:unit?"PUT":"POST",
+      body:{...names,id:unit?.id,code:draft.code.trim(),typeId:draft.typeId,parentId,description:draft.description.trim() || null,sortOrder:draft.sortOrder},
+    },{onSuccess:close});
   }
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const fields = { name: String(data.get("name") ?? "").trim(), arabicName: data.get("arabicName") || null };
-    if (mode === "type") {
-      write.mutate({ path: "types", body: { ...fields, id: type?.id ?? null } }, { onSuccess: close });
-    } else if (mode === "move" && unit) {
-      write.mutate({ path: `units/${unit.id}/parent`, method: "PUT", body: { id: unit.id, parentId } }, { onSuccess: close });
-    } else {
-      write.mutate({ path: unit ? `units/${unit.id}` : "units", method: unit ? "PUT" : "POST",
-        body: { ...fields, id: unit?.id, parentId, typeId, code: data.get("code"), description: data.get("description") || null,
-          sortOrder: Number(data.get("sortOrder") ?? 0) } }, { onSuccess: close });
-    }
-  }
-  const title = mode === "move" ? t("move") : unit || type ? t("edit") : mode === "type" ? t("newType") : t("newUnit");
-  return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
-    <DialogContent aria-describedby={undefined}><form onSubmit={submit}>
-      <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
-      <DialogBody className="grid gap-4">
-        {mode !== "move" && <>
-          <Field id="org-name" label={t("name")} required><Input id="org-name" name="name" required maxLength={160} defaultValue={unit?.name ?? type?.name} /></Field>
-          <Field id="org-ar" label={t("arabicName")}><Input id="org-ar" name="arabicName" dir="rtl" maxLength={160} defaultValue={unit?.arabicName ?? type?.arabicName ?? ""} /></Field>
-        </>}
-        {mode === "unit" && <>
-          <Field id="org-code" label={t("code")} required><Input id="org-code" name="code" required maxLength={64} defaultValue={unit?.code} /></Field>
-          <Combobox label={t("type")} value={typeId} onChange={setType} options={types.map(x => ({ value: x.id, label: label(x) }))} />
-          <Field id="org-desc" label={t("description")}><Input id="org-desc" name="description" maxLength={2000} defaultValue={unit?.description ?? ""} /></Field>
-          <Field id="org-sort" label={t("sort")}><Input id="org-sort" name="sortOrder" type="number" defaultValue={unit?.sortOrder ?? 0} /></Field>
-        </>}
-        {mode === "move" && <Combobox label={t("parent")} value={parentId} onChange={setParent}
-          emptyOptionLabel={t("root")} searchable options={tree.filter(x => x.isActive && !excluded.has(x.id)).map(x => ({ value: x.id, label: label(x) }))} />}
-      </DialogBody>
-      <DialogFooter><Button type="button" variant="outline" onClick={close}>{t("cancel")}</Button>
-        <Button type="submit" disabled={write.isPending || (mode === "unit" && !typeId)}>{t("save")}</Button></DialogFooter>
-    </form></DialogContent>
-  </Dialog>;
+  return <Modal open locked={write.isPending} title={t(title)} close={close}>
+    <form className="stack" onSubmit={event=>{event.preventDefault();save();}}>
+      {mode!=="move" && <>
+        <label className="field">{t("name")}<input value={draft.name} required dir="auto" onChange={e=>set({...draft,name:e.target.value})}/></label>
+        <label className="field">{t("arabicName")}<input value={draft.arabicName} dir="rtl" lang="ar" onChange={e=>set({...draft,arabicName:e.target.value})}/></label>
+      </>}
+      {mode==="unit" && <>
+        <label className="field">{t("code")}<input dir="ltr" value={draft.code} required onChange={e=>set({...draft,code:e.target.value})}/></label>
+        <Select required label={t("type")} value={draft.typeId} options={types.map(row=>[row.id,localName(row)])} onChange={typeId=>set({...draft,typeId})}/>
+        <label className="field">{t("description")}<textarea dir="auto" value={draft.description} onChange={e=>set({...draft,description:e.target.value})}/></label>
+        <label className="field">{t("sort")}<input type="number" value={draft.sortOrder} onChange={e=>set({...draft,sortOrder:Number(e.target.value)})}/></label>
+      </>}
+      {mode==="move" && <Select label={t("parent")} value={draft.parentId} options={parentOptions.map(row=>[row.id,localName(row)])}
+        all={t("root")} onChange={parentId=>set({...draft,parentId})}/>}
+      <div className="actions end"><Button variant="outline" onClick={close}>{t("cancel")}</Button>
+        <Button type="submit" disabled={!valid || write.isPending}>{t("save")}</Button></div>
+    </form>
+  </Modal>;
 }

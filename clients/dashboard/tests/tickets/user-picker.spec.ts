@@ -53,7 +53,11 @@ const SEARCH_HITS = {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, [
+    "Permissions.Tickets.View",
+    "Permissions.Tickets.Assign",
+    "Permissions.Users.View",
+  ]);
   await mockJsonResponse(page, "**/api/v1/identity/profile", {
     id: TEST_USER.sub,
     userName: "alice",

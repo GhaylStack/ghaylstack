@@ -1,141 +1,196 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
-import { workflowIcons } from "@/components/workflow-icons";
-import { useAuth } from "@/auth/use-auth";
-import { getFileDownloadUrl, getFileMetadata, Visibility } from "@/api/files";
-import type { Action, Definition, Details, Grant, RequestRow } from "@/api/workflows";
-import { EntityListCard, EntityPageHeader, ErrorBand, Field } from "@/components/list";
-import { FileDropzone } from "@/components/file/file-dropzone";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { describe, formatDateTimeMono } from "@/lib/list-helpers";
-import { Choice, PathEditor, GrantForm } from "./forms";
-import { useWorkflow, useWorkflowWrite } from "./hooks";
+import {useState,useEffect} from "react";
+import {Link,useNavigate,useParams} from "react-router-dom";
+import {useTranslation} from "react-i18next";
+import {type Definition,type RequestRow,type Grant,type Details,type Action} from "@/api/workflows";
+import {getFileMetadata} from "@/api/files";
+import {id as encode} from "@/api/http";
+import {useAccess,useAuth} from "@/auth/use-auth";
+import {useAction,useData} from "@/hooks/data";
+import {downloadFile} from "@/lib/file-links";
+import {formatTimestamp} from "@/lib/list-helpers";
+import {workflowIcons} from "@/components/workflow-icons";
+import {FileDropzone} from "@/components/file/file-dropzone";
+import {EntityPageHeader,EntityDetailBack} from "@/components/list";
+import {Empty,Modal,Panel,Result,Confirm,Table} from "@/components/shared";
+import {Button} from "@/components/ui/button";
+import {Badge} from "@/components/ui/badge";
+import {Choice,GrantForm,PathEditor} from "./forms";
+import {useWorkflow,useWorkflowWrite} from "./hooks";
 
-function Paths() {
-  const { t } = useTranslation("workflows");
-  const defs = useWorkflow<Definition[]>("definitions");
-  const [editor, setEditor] = useState<Definition | null | undefined>(undefined);
-  const write = useWorkflowWrite();
-  return <><Button onClick={() => setEditor(null)}>{t("newPath")}</Button>
-    {editor !== undefined && <PathEditor key={editor?.id ?? "new"} initial={editor ?? undefined} close={() => setEditor(undefined)} />}
-    {defs.error && <ErrorBand message={describe(defs.error)} />}{write.error && <ErrorBand message={describe(write.error)} />}
-    <EntityListCard className="divide-y px-4">{defs.data?.map(d => <div key={d.id} className="space-y-2 py-4">
-      <h2 className="font-medium">{d.name} · {t("version")} {d.version} {d.active && <span className="text-muted-foreground">· {t("active")}</span>}</h2>
-      <ol className="list-decimal ps-5">{d.steps.map((s,i) => <li key={i}>{s.name} · {t(s.assigneeKind)}</li>)}</ol>
-      <div className="flex gap-2"><Button variant="outline" onClick={() => setEditor(d)}>{t("newVersion")}</Button>
-        {!d.active && <Button disabled={write.isPending} onClick={() => write.mutate({ path: "definitions/activate", body: { id: d.id } })}>{t("activate")}</Button>}</div>
-    </div>)}{!defs.data?.length && <p className="py-4">{t(defs.isPending ? "loading" : "empty")}</p>}</EntityListCard></>;
+function Definitions(){
+  const {t}=useTranslation("workflows");
+  const definitions=useWorkflow<Definition[]>("definitions");
+  const [editing,edit]=useState<Definition|null>();
+  const write=useWorkflowWrite();
+  return <>
+    <EntityPageHeader title={t("definitions")} icon={workflowIcons.definitions}>
+      <Button onClick={()=>edit(null)}>{t("newPath")}</Button>
+    </EntityPageHeader>
+    <Result query={definitions}>{rows=>rows.length ? rows.map(row=>
+      <Panel key={row.id} title={row.name} body={t("version")+" "+row.version}
+        action={row.active && <Badge variant="success">{t("active")}</Badge>}>
+        <ol className="stack">{row.steps.map((step,index)=><li key={index}>{index+1}{" · "}<strong>{step.name}</strong>
+          {" · "}{t(step.assigneeKind)} <bdi>{step.targetId}</bdi></li>)}</ol>
+        <div className="actions">
+          <Button variant="outline" onClick={()=>edit(row)}>{t("newVersion")}</Button>
+          {!row.active && <Button disabled={write.isPending} onClick={()=>write.mutate({path:"definitions/activate",body:{id:row.id}})}>{t("activate")}</Button>}
+        </div>
+      </Panel>):<Empty title={t("empty")}/>}</Result>
+    {editing!==undefined && <PathEditor initial={editing || undefined} close={()=>edit(undefined)}/>}
+  </>;
 }
 
-function NewRequest({ close }: { close: () => void }) {
-  const { t } = useTranslation("workflows");
-  const defs = useWorkflow<Definition[]>("definitions");
-  const [version, setVersion] = useState("");
-  const write = useWorkflowWrite();
-  const navigate = useNavigate();
-  return <EntityListCard className="p-4"><form className="space-y-3" onSubmit={e => {
-    e.preventDefault();
-    write.mutate({ path: "requests", body: { versionId: version, subject: new FormData(e.currentTarget).get("subject") } },
-      { onSuccess: id => navigate("/workflows/requests/"+id) });
-  }}><Choice label={t("definitions")} value={version} change={setVersion} options={(defs.data ?? []).filter(d => d.active)} />
-    <Field id="workflow-subject" label={t("subject")}><Input id="workflow-subject" name="subject" maxLength={240} required /></Field>
-    {(write.error || defs.error) && <ErrorBand message={describe(write.error || defs.error)} />}
-    <Button disabled={!version || write.isPending}>{t("create")}</Button> <Button type="button" variant="ghost" onClick={close}>{t("close")}</Button>
-  </form></EntityListCard>;
+function NewRequest({close}:{close:()=>void}){
+  const {t}=useTranslation("workflows");
+  const navigate=useNavigate();
+  const [subject,type]=useState("");
+  const [versionId,pick]=useState("");
+  const definitions=useWorkflow<Definition[]>("definitions");
+  const write=useWorkflowWrite();
+  const options=definitions.data?.filter(row=>row.active) ?? [];
+  const valid=options.some(item=>item.id===versionId) && subject.trim();
+  return <Modal open title={t("newRequest")} close={close} locked={write.isPending}>
+    <form className="stack" onSubmit={event=>{
+      event.preventDefault();if(!valid || write.isPending)return;
+      write.mutate({path:"requests",body:{versionId,subject:subject.trim()}},{onSuccess:key=>{
+        close();void navigate("/workflows/requests/"+encode(key));
+      }});
+    }}>
+      <Result query={definitions}>{()=>options.length ? <Choice label={t("definitions")} value={versionId} change={pick}
+        options={options.map(row=>({id:row.id,name:row.name+" · "+t("version")+" "+row.version}))}/> :
+        <Empty title={t("empty")}/>}</Result>
+      <label className="field">{t("subject")}<input required value={subject} onChange={e=>type(e.target.value)}/></label>
+      <Button type="submit" disabled={!valid || write.isPending}>{t("create")}</Button>
+    </form>
+  </Modal>;
+}
+function Requests({tasks}:{tasks:boolean}){
+  const {t}=useTranslation("workflows");
+  const [creating,open]=useState(false);
+  const section=tasks?"tasks":"requests";
+  const list=useWorkflow<RequestRow[]>(section);
+  return <>
+    <EntityPageHeader title={t(section)} icon={workflowIcons[section]}>
+      {!tasks && <Button onClick={()=>open(true)}>{t("newRequest")}</Button>}
+    </EntityPageHeader>
+    <Result query={list}>{rows=>rows.length ? <Table headers={[t("subject"),t("step"),t("version"),t("details")]}>
+      {rows.map(row=><tr key={row.id}>
+        <td><Link to={"/workflows/"+section+"/"+encode(row.id)}><bdi>{row.subject}</bdi></Link></td>
+        <td>{row.step}</td><td>{row.revision}</td><td><Badge>{t(row.status)}</Badge></td>
+      </tr>)}</Table> : <Empty title={t("empty")}/>}</Result>
+    {creating && <NewRequest close={()=>open(false)}/>}
+  </>;
 }
 
-function Requests({ tasks }: { tasks: boolean }) {
-  const { t } = useTranslation("workflows");
-  const rows = useWorkflow<RequestRow[]>(tasks ? "tasks" : "requests");
-  const [creating, setCreating] = useState(false);
-  return <>{!tasks && <Button onClick={() => setCreating(true)}>{t("newRequest")}</Button>}
-    {!tasks && creating && <NewRequest close={() => setCreating(false)} />}
-    {rows.error && <ErrorBand message={describe(rows.error)} />}
-    <EntityListCard className="divide-y px-4">{rows.data?.map(r => <Link className="flex justify-between gap-2 py-4" key={r.id}
-      to={"/workflows/requests/"+r.id}><strong>{r.subject}</strong><span>{t(r.status)}</span></Link>)}
-      {!rows.data?.length && <p className="py-4">{t(rows.isPending ? "loading" : "empty")}</p>}</EntityListCard></>;
+function FileAttachment({fileId}:{fileId:string}){
+  const {t}=useTranslation("files");
+  const data=useData(["files","metadata",fileId],()=>getFileMetadata(fileId));
+  const link=useAction();
+  return <Result query={data}>{file=><div className="apart"><bdi>{file.originalFileName}</bdi>
+    <Button variant="outline" disabled={link.pending} onClick={()=>void link.run(()=>downloadFile(fileId,file.originalFileName))}>{t("preview.download")}</Button>
+  </div>}</Result>;
+}
+function DetailsView({value}:{value:Details}){
+  const {t}=useTranslation("workflows");
+  const {user}=useAuth();
+  const can=useAccess();
+  const write=useWorkflowWrite();
+  const [comment,type]=useState("");
+  const row=value.request;
+  const editable=value.canEdit && (row.status==="Draft" || row.status==="Returned");
+  const actions:Action[]=[];
+  if(editable)actions.push("Submit");
+  if(value.canDecide)actions.push("Approve","Return","Reject");
+  if(value.canEdit && user?.id===row.requesterId && (editable || row.status==="Pending")) actions.push("Cancel");
+  function decide(action:Action) {
+    if(write.isPending || !actions.includes(action))return;
+    write.mutate({path:"requests/act",body:{id:row.id,expectedRevision:row.revision,action,comment:comment.trim()}},
+      {onSuccess:()=>type("")});
+  }
+  return <>
+    <Panel title={row.subject} body={value.definition.name} action={<Badge>{t(row.status)}</Badge>}>
+      <dl className="facts">
+        <dt>{t("version")}</dt><dd>{row.revision}</dd>
+        <dt>{t("step")}</dt><dd>{row.step}{" · "}{value.definition.steps[row.step]?.name ?? value.definition.steps[row.step-1]?.name}</dd>
+        <dt>{t("unit")}</dt><dd><bdi>{row.unitId}</bdi></dd>
+        {row.sourceType && <><dt>{t("source")}</dt><dd><bdi>{row.sourceType} {row.sourceId}</bdi></dd></>}
+      </dl>
+      {actions.length>0 && <>
+        <label className="field">{t("comment")}<textarea maxLength={2000} disabled={write.isPending} value={comment} onChange={e=>type(e.target.value)}/></label>
+        <div className="actions">{actions.map(action=><Button key={action} disabled={write.isPending}
+          variant={action==="Reject" || action==="Cancel"?"destructive":action==="Return"?"outline":"default"}
+          onClick={()=>decide(action)}>{t(action)}</Button>)}</div>
+      </>}
+    </Panel>
+    <Panel title={t("attachments")}>
+      {value.attachments.map(fileId=><FileAttachment key={fileId} fileId={fileId}/>)}
+      {editable && can("Workflows.Request") && can("Files.Upload") && <FileDropzone disabled={write.isPending}
+        options={{ownerType:"WorkflowRequest",ownerId:row.id,category:"Document",visibility:"Private",maxBytes:50*1024**2}}
+        onUploaded={file=>write.mutate({path:"requests/attachments",body:{id:row.id,fileId:file.id}})}/>}
+      {!value.attachments.length && !editable && <Empty title={t("empty")}/>}
+    </Panel>
+    <Panel title={t("history")}>
+      {value.history.map((item,index)=><article className="record vertical" key={index}>
+        <div className="apart"><strong>{t(item.action)}{" · "}{t(item.status)}</strong><small><bdi>{formatTimestamp(item.at)}</bdi></small></div>
+        <small>{t("version")} {item.revision}{" · "}{t("step")} {item.step}{" · "}{t("actor")} <bdi>{item.actorId}</bdi></small>
+        {item.grantorId && <small>{t("grantor")} <bdi>{item.grantorId}</bdi></small>}
+        {item.comment && <p className="prose" dir="auto">{item.comment}</p>}
+      </article>)}
+    </Panel>
+  </>;
+}
+function RequestDetail({id,tasks}:{id:string;tasks:boolean}){
+  const {t}=useTranslation("workflows");
+  const detail=useWorkflow<Details>("requests/"+encode(id));
+  const can=useAccess();
+  const back=tasks || !can("Workflows.Request") ? "tasks":"requests";
+  return <>
+    <EntityDetailBack label={t(back)} to={"/workflows/"+back}/>
+    <Result query={detail}>{value=><DetailsView value={value} key={value.request.id+"-"+value.request.revision}/>}</Result>
+  </>;
 }
 
-function Attachment({ id }: { id: string }) {
-  const file = useQuery({ queryKey: ["workflow-file", id], queryFn: () => getFileMetadata(id) });
-  const download = useMutation({ mutationFn: (fileId: string) => getFileDownloadUrl(fileId),
-    onSuccess: result => window.location.assign(result.url) });
-  return <><Button variant="link" disabled={download.isPending} onClick={() => download.mutate(id)}>{file.data?.originalFileName ?? id}</Button>
-    {download.error && <ErrorBand message={describe(download.error)} />}</>;
+function Delegations(){
+  const {t}=useTranslation("workflows");
+  const {user}=useAuth();
+  const can=useAccess();
+  const [creating,open]=useState(false);
+  const [target,select]=useState<Grant>();
+  const [now,update]=useState(Date.now);
+  useEffect(()=>{const timer=setInterval(()=>update(Date.now()),30000);return ()=>clearInterval(timer);},[]);
+  const list=useWorkflow<Grant[]>("delegations");
+  const write=useWorkflowWrite();
+  const state=(row:Grant)=>row.revokedAt?"revoked":Date.parse(row.endsAt)<=now?"expired":Date.parse(row.startsAt)>now?"scheduled":"active";
+  return <>
+    <EntityPageHeader icon={workflowIcons.delegations} title={t("delegations")}>
+      {can("Workflows.Delegate") && <Button onClick={()=>open(true)}>{t("grant")}</Button>}
+    </EntityPageHeader>
+    <Result query={list}>{rows=>rows.length ? rows.map(row=><Panel key={row.id} title={<>{t("scopeApprove")}{" "}
+      <Badge variant={state(row)==="active"?"success":"default"}>{t(state(row))}</Badge></>}>
+      <dl className="facts">
+        <dt>{t("grantor")}</dt><dd><bdi>{row.grantorId}</bdi></dd>
+        <dt>{t("delegate")}</dt><dd><bdi>{row.delegateId}</bdi></dd>
+        <dt>{t("unit")}</dt><dd><bdi>{row.unitId}</bdi></dd>
+        <dt>{t("start")}</dt><dd><bdi>{formatTimestamp(row.startsAt)}</bdi></dd>
+        <dt>{t("end")}</dt><dd><bdi>{formatTimestamp(row.endsAt)}</bdi></dd>
+        {row.revokedAt && <><dt>{t("revoked")}</dt><dd><bdi>{formatTimestamp(row.revokedAt)}</bdi></dd></>}
+      </dl>
+      {can("Workflows.Delegate") && !row.revokedAt && row.grantorId===user?.id && <div><Button variant="outline" onClick={()=>select(row)}>{t("revoke")}</Button></div>}
+    </Panel>):<Empty title={t("empty")}/>}</Result>
+    {creating && <GrantForm close={()=>open(false)}/>}
+    {target && can("Workflows.Delegate") && <Confirm title={t("revoke")} pending={write.isPending} close={()=>select(undefined)}
+      act={()=>write.mutate({path:"delegations/revoke",body:{id:target.id}},{onSuccess:()=>select(undefined)})}>
+      <bdi>{target.delegateId}</bdi><span>{formatTimestamp(target.endsAt)}</span></Confirm>}
+  </>;
 }
-
-function RequestDetails({ id }: { id: string }) {
-  const { t } = useTranslation("workflows");
-  const details = useWorkflow<Details>("requests/"+id);
-  const { user } = useAuth();
-  const write = useWorkflowWrite();
-  const [comment, setComment] = useState("");
-  if (details.error) return <ErrorBand message={describe(details.error)} />;
-  if (!details.data) return <p>{t("loading")}</p>;
-  const { request: r, definition: d, history, attachments, canEdit, canDecide } = details.data;
-  const editable = canEdit && (r.status === "Draft" || r.status === "Returned");
-  const actions: Action[] = [...(editable ? ["Submit" as const] : []), ...(canDecide ? ["Approve","Return","Reject"] as const : []),
-    ...(editable || (canEdit && r.status === "Pending") ? ["Cancel" as const] : [])];
-  return <><EntityListCard className="space-y-2 p-4"><h2 className="text-lg font-semibold">{r.subject}</h2>
-    <p>{t(r.status)} · {d.name} · {t("version")} {d.version}</p>
-    <ol className="list-decimal ps-5">{d.steps.map((s,i) => <li key={i} aria-current={i === r.step && r.status === "Pending" ? "step" : undefined}>{s.name}</li>)}</ol>
-    {r.sourceType && <p>{t("source")} · <bdi>{r.sourceType} / {r.sourceId}</bdi></p>}
-    {actions.length > 0 && <><Field id="workflow-comment" label={t("comment")}><Input id="workflow-comment" value={comment} maxLength={2000} onChange={e => setComment(e.target.value)} /></Field>
-      <div className="flex flex-wrap gap-2">{actions.map(action => <Button variant={action === "Approve" || action === "Submit" ? "default" : "outline"}
-        key={action} disabled={write.isPending} onClick={() => write.mutate({ path: "requests/act",
-          body: { id, expectedRevision: r.revision, action, comment } }, { onSuccess: () => setComment("") })}>{t(action)}</Button>)}</div></>}
-    {write.error && <ErrorBand message={describe(write.error)} />}</EntityListCard>
-    <EntityListCard className="divide-y px-4"><h2 className="py-3 font-medium">{t("history")}</h2>{history.map(h => <div key={h.revision} className="space-y-1 py-3">
-      <p>{t(h.action)} · {t(h.status)} · {t("step")} {h.step+1}</p><p className="text-sm text-muted-foreground">{t("actor")} · <bdi>{h.actorId}</bdi>
-      {h.grantorId && <> · {t("grantor")} · <bdi>{h.grantorId}</bdi></>} · <time dateTime={h.at}>{formatDateTimeMono(h.at)}</time></p>{h.comment && <p>{h.comment}</p>}
-    </div>)}</EntityListCard>
-    <EntityListCard className="space-y-2 p-4"><h2 className="font-medium">{t("attachments")}</h2>
-      {attachments.map(file => <Attachment key={file} id={file} />)}
-      {editable && user?.permissions.includes("Permissions.Files.Upload") && <FileDropzone
-        options={{ ownerType: "WorkflowRequest", ownerId: id, visibility: Visibility.Private, category: "Document" }}
-        onUploaded={file => write.mutate({ path: "requests/attachments", body: { id, fileId: file.id } })} />}
-    </EntityListCard></>;
-}
-
-function Delegations() {
-  const { t } = useTranslation("workflows");
-  const { user } = useAuth();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const grants = useWorkflow<Grant[]>("delegations");
-  const [creating, setCreating] = useState(false);
-  const write = useWorkflowWrite();
-  return <>{user?.permissions.includes("Permissions.Workflows.Delegate") && <Button onClick={() => setCreating(true)}>{t("grant")}</Button>}
-    {creating && <GrantForm close={() => setCreating(false)} />}
-    {(write.error || grants.error) && <ErrorBand message={describe(write.error || grants.error)} />}
-    <EntityListCard className="divide-y px-4">{grants.data?.map(g => <div className="space-y-2 py-4" key={g.id}>
-      <h2 className="font-medium">{t("scopeApprove")} · {t(g.revokedAt ? "revoked" : Date.parse(g.endsAt) <= now ? "expired" : Date.parse(g.startsAt) > now ? "scheduled" : "active")}</h2>
-      <p>{t("grantor")} · <bdi>{g.grantorId}</bdi></p><p>{t("delegate")} · <bdi>{g.delegateId}</bdi></p>
-      <p>{t("unit")} · <bdi>{g.unitId}</bdi></p><p>{formatDateTimeMono(g.startsAt)} – {formatDateTimeMono(g.endsAt)}</p>
-      {g.revokedAt && <p>{t("revoked")} · {formatDateTimeMono(g.revokedAt)}</p>}
-      {!g.revokedAt && g.grantorId === user?.id && <Button variant="outline" disabled={write.isPending}
-        onClick={() => write.mutate({ path: "delegations/revoke", body: { id: g.id } })}>{t("revoke")}</Button>}
-    </div>)}{!grants.data?.length && <p className="py-4">{t(grants.isPending ? "loading" : "empty")}</p>}</EntityListCard></>;
-}
-
-export function WorkflowsPage() {
-  const { section, id } = useParams();
-  const { t } = useTranslation("workflows");
-  const { user, permissionsHydrated } = useAuth();
-  const has = (permission: string) => !!user?.permissions.includes("Permissions.Workflows."+permission);
-  const title = id ? "details" : section === "definitions" || section === "tasks" || section === "delegations" ? section : "requests";
-  if (!permissionsHydrated) return <p>{t("loading")}</p>;
-  // An active delegation may authorize a task even when Identity grants no direct approval permission.
-  const allowed = id || title === "tasks" || title === "delegations" ||
-    (title === "definitions" ? has("ManageDefinitions") : has("Request"));
-  if (!allowed) return <ErrorBand message={t("forbidden")} />;
-  return <div className="space-y-4"><EntityPageHeader icon={workflowIcons[title]} title={t(title)} />
-    {id ? <RequestDetails key={id} id={id} /> : title === "definitions" ? <Paths /> : title === "delegations" ? <Delegations /> : <Requests key={title} tasks={title === "tasks"} />}
-  </div>;
+export function WorkflowsPage(){
+  const {section,id}=useParams();
+  const {t}=useTranslation("workflows");
+  const can=useAccess();
+  if(id && (section==="requests" || section==="tasks")) return <RequestDetail id={id} tasks={section==="tasks"}/>;
+  if(section==="definitions" && can("Workflows.ManageDefinitions"))return <Definitions/>;
+  if(section==="requests" && can("Workflows.Request"))return <Requests tasks={false}/>;
+  if(section==="tasks")return <Requests tasks/>;
+  if(section==="delegations")return <Delegations/>;
+  return <div role="alert" className="notice error">{t("forbidden")}</div>;
 }

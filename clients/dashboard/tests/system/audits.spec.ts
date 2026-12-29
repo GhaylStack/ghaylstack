@@ -50,7 +50,7 @@ async function mockSummary(page: import("@playwright/test").Page) {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.AuditTrails.View"]);
 });
 
 test.describe("system/audits", () => {

@@ -1,84 +1,77 @@
-import { regionalDateFormatter, regionalDayKey } from "@/lib/regional";
+import { type ChannelDto, type MessageDto } from "@/api/chat";
+
 import i18n from "@/i18n";
-import { ChannelType, type ChannelDto, type MessageDto } from "@/api/chat";
+import {regionalDate,regionalDateFormatter,regionalDayKey} from "@/lib/regional";
 
-/** Stable display name for a channel — falls back through type-appropriate paths. */
+export function orderMessages(pages:MessageDto[][],channelId:string) {
+  // Prefer the newest window when adjacent pages overlap during a refetch.
+  const messages = new Map<string,MessageDto>();
+  for (const page of pages) {
+    for (const item of page) {
+      if (item.channelId===channelId && !messages.has(item.id)) messages.set(item.id,item);
+    }
+  }
+  return Array.from(messages.values()).sort((a,b)=>Date.parse(a.createdAtUtc)-Date.parse(b.createdAtUtc));
+}
+export function nextWindow(rows:MessageDto[],size:number) {
+  if(rows.length<size) return;
+  return rows.reduce((first,item)=>Date.parse(first.createdAtUtc)<Date.parse(item.createdAtUtc) ? first : item).id;
+}
+export function mentionAt(text:string,offset:number) {
+  const term = /(?:^|\s)@([\p{L}\p{N}_.-]{2,})$/u.exec(text.slice(0,offset))?.[1];
+  return term ? {term,start:offset-term.length-1,end:offset} : null;
+}
 export function channelTitle(channel: ChannelDto, selfUserId?: string): string {
-  if (channel.type === ChannelType.Channel) return channel.name?.trim() || i18n.t("chat:util.unnamedChannel");
-  if (channel.type === ChannelType.DirectMessage) {
-    // DM — show the other member's user id (richer name resolution would
-    // require an Identity lookup; users can be wired in later via a
-    // useUserDisplay hook).
-    const other = channel.members.find((m) => m.userId !== selfUserId);
-    return other ? `@${shortenUserId(other.userId)}` : i18n.t("chat:util.directMessage");
-  }
-  // Group DM — list the other members up to 3, "+N more" beyond that.
-  const others = channel.members.filter((m) => m.userId !== selfUserId);
-  if (others.length === 0) return i18n.t("chat:util.emptyGroup");
-  const first = others.slice(0, 3).map((m) => `@${shortenUserId(m.userId)}`);
-  const extra = others.length - first.length;
-  return extra > 0 ? `${first.join(", ")} +${extra}` : first.join(", ");
+  if (channel.name?.trim()) return channel.name.trim();
+  if (channel.type==="Channel") return channel.slug || i18n.t("chat:util.unnamedChannel");
+  const others = channel.members.filter(member=>member.userId!==selfUserId);
+  return others.map(member=>shortenUserId(member.userId)).join(", ") ||
+    i18n.t(channel.type==="DirectMessage" ? "chat:util.directMessage" : "chat:util.emptyGroup");
 }
 
-/** Heuristic: short, recognisable user id token for fallback display. */
 export function shortenUserId(userId: string): string {
-  // GUID-shaped → first 8 chars; otherwise the original.
-  if (/^[0-9a-f-]{32,}$/i.test(userId)) return userId.slice(0, 8);
-  return userId;
+  return userId.length<=12 ? userId : userId.slice(0,8)+"…";
 }
 
-/** Date key (YYYY-MM-DD) used to bucket messages into day rules. */
 export function dayKey(iso: string): string {
-  const d = new Date(iso);
-  return regionalDayKey(d);
+  return Number.isFinite(Date.parse(iso)) ? regionalDayKey(new Date(iso)) : "";
 }
 
-/** Human-readable day rule label — "TODAY" / "YESTERDAY" / "TUESDAY · MAR 5". */
 export function dayRuleLabel(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  const startOfDay = (x: Date) => new Date(`${regionalDayKey(x)}T00:00:00Z`);
-  const diffMs = startOfDay(today).getTime() - startOfDay(d).getTime();
-  const days = Math.round(diffMs / (24 * 60 * 60 * 1000));
-  if (days === 0) return i18n.t("chat:day.today");
-  if (days === 1) return i18n.t("chat:day.yesterday");
-  if (days < 7) {
-    return regionalDateFormatter(i18n.resolvedLanguage, { weekday: "long" }).format(d);
-  }
-  return regionalDateFormatter(i18n.resolvedLanguage, { weekday: "short", month: "short", day: "numeric" }).format(d);
+  const key = dayKey(iso);
+  if (!key) return "";
+  const today = regionalDayKey(new Date());
+  if (key===today) return i18n.t("chat:day.today");
+  if (Date.parse(today)-Date.parse(key)===86400000) return i18n.t("chat:day.yesterday");
+  return regionalDate(new Date(iso));
 }
 
-/** "HH:MM" / "h:MM AM" — sender-time chip next to the author's name. */
 export function shortTime(iso: string): string {
-  const d = new Date(iso);
-  return regionalDateFormatter(i18n.resolvedLanguage, { hour: "2-digit", minute: "2-digit" }).format(d);
+  if (!dayKey(iso)) return "";
+  return regionalDateFormatter(undefined,{hour:"2-digit",minute:"2-digit"}).format(new Date(iso));
 }
 
-/** "Today 10:42" / "Yesterday 4:18 PM" / "Mar 3 9:01 AM" — for search results
- *  and other contexts where the date matters alongside the time. */
 export function shortDateTime(iso: string): string {
-  return `${dayRuleLabel(iso)} ${shortTime(iso)}`;
+  return dayKey(iso) ? regionalDate(new Date(iso))+" · "+shortTime(iso) : "";
 }
 
-/** Returns true when two messages can be visually merged (same author, < 5min apart, same thread). */
 export function canMerge(a: MessageDto, b: MessageDto): boolean {
-  if (a.authorUserId !== b.authorUserId) return false;
-  if ((a.parentMessageId ?? null) !== (b.parentMessageId ?? null)) return false;
-  const diffMs = new Date(b.createdAtUtc).getTime() - new Date(a.createdAtUtc).getTime();
-  return diffMs < 5 * 60 * 1000;
+  const delay = Date.parse(b.createdAtUtc)-Date.parse(a.createdAtUtc);
+  return !a.deletedAtUtc && !b.deletedAtUtc && !b.parentMessageId && a.channelId===b.channelId &&
+    a.authorUserId===b.authorUserId && dayKey(a.createdAtUtc)===dayKey(b.createdAtUtc) && delay>=0 && delay<300000;
 }
 
-/** Group reactions by emoji and count + whether the caller has reacted. */
-export function groupReactions(
-  message: MessageDto,
-  selfUserId: string | undefined,
-): Array<{ emoji: string; count: number; mine: boolean }> {
-  const buckets = new Map<string, { count: number; mine: boolean }>();
-  for (const r of message.reactions) {
-    const bucket = buckets.get(r.emoji) ?? { count: 0, mine: false };
-    bucket.count += 1;
-    if (selfUserId && r.userId === selfUserId) bucket.mine = true;
-    buckets.set(r.emoji, bucket);
+export function groupReactions(message: MessageDto, selfUserId: string | undefined): Array<{
+    emoji: string;
+    count: number;
+    mine: boolean;
+}> {
+  const groups = new Map<string,{emoji:string;count:number;mine:boolean}>();
+  for (const {emoji,userId} of message.reactions ?? []) {
+    const group = groups.get(emoji) ?? {emoji,count:0,mine:false};
+    group.count += 1;
+    group.mine ||= userId===selfUserId;
+    groups.set(emoji,group);
   }
-  return Array.from(buckets.entries()).map(([emoji, v]) => ({ emoji, ...v }));
+  return Array.from(groups.values());
 }

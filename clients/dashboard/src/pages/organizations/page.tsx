@@ -1,71 +1,70 @@
-import { useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
-import { useTranslation } from "react-i18next";
-import { FolderTree } from "lucide-react";
-import { useAuth } from "@/auth/use-auth";
-import type { Capabilities, Change, Unit, UnitType } from "@/api/organizations";
-import { EntityListCard, EntityPageHeader, ErrorBand } from "@/components/list";
-import { Button } from "@/components/ui/button";
-import { describe, formatDateTimeMono } from "@/lib/list-helpers";
-import { useOrganizationWrite, useOrganizations } from "./hooks";
-import { Assignments } from "./assignments";
-import { Structure } from "./structure";
-import { UnitEditor, type Editor } from "./unit-editor";
+import {useState} from "react";
+import {NavLink,useLocation,useParams} from "react-router-dom";
+import {useTranslation} from "react-i18next";
+import type {Capabilities,Unit,UnitType,Change} from "@/api/organizations";
+import {id,params} from "@/api/http";
+import {useAccess} from "@/auth/use-auth";
+import {formatTimestamp} from "@/lib/list-helpers";
+import {EntityDetailBack} from "@/components/list";
+import {Button} from "@/components/ui/button";
+import {Badge} from "@/components/ui/badge";
+import {Empty,Panel,Result} from "@/components/shared";
+import {Structure} from "./structure";
+import {Assignments} from "./assignments";
+import {UnitEditor,type Editor} from "./unit-editor";
+import {localName,useOrganizations,useOrganizationWrite} from "./hooks";
 
-function Details({ id, section }: { id: string; section: string }) {
-  const { t, i18n } = useTranslation("organizations");
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const unit = useOrganizations<Unit>(`units/${id}`);
-  const caps = useOrganizations<Capabilities>(`capabilities?unitId=${id}`);
-  const types = useOrganizations<UnitType[]>("types");
-  const tree = useOrganizations<Unit[]>("units/tree", editor?.mode === "move");
-  const history = useOrganizations<Change[]>(`units/${id}/history`, section === "history" && !!unit.data);
+function Detail({unitId,section}:{unitId:string;section:string}) {
+  const {t} = useTranslation("organizations");
+  const [editor,edit] = useState<Editor>();
+  const path = "units/"+id(unitId);
+  const unit = useOrganizations<Unit>(path);
+  const caps = useOrganizations<Capabilities>("capabilities"+params({unitId}));
+  const types = useOrganizations<UnitType[]>("types",section==="details");
+  const history = useOrganizations<Change[]>(path+"/history",section==="history" && !!unit.data && !!caps.data);
+  const tree = useOrganizations<Unit[]>("units/tree",editor?.mode==="move" && !!caps.data?.manageRoots);
   const write = useOrganizationWrite();
-  if (unit.error) return <ErrorBand message={describe(unit.error)} />;
-  if (!unit.data) return <p>{t("loading")}</p>;
-  const u = unit.data;
-  const label = (x: UnitType) => i18n.language.startsWith("ar") && x.arabicName || x.name;
-  const tabs = (["details", "memberships", "grants", "history"] as const).filter(key =>
-    key === "memberships" ? caps.data?.manageMembers : key === "grants" ? caps.data?.manageGrants : true);
-  const unitType = types.data?.find(x => x.id === u.typeId);
-  return <div className="space-y-4">
-    <Button asChild variant="link"><Link to="/organizations">{t("structure")}</Link></Button>
-    <EntityPageHeader icon={FolderTree} title={label(u)} description={u.description || undefined} />
-    <nav aria-label={t("details")} className="flex flex-wrap gap-2">{tabs.map(tab =>
-      <Button asChild variant={tab === section ? "soft" : "ghost"} key={tab}><Link aria-current={tab === section ? "page" : undefined}
-        to={`/organizations/units/${id}${tab === "details" ? "" : "/"+tab}`}>{t(tab)}</Link></Button>)}</nav>
-    {caps.error && <ErrorBand message={describe(caps.error)} />}
-    {section === "details" ? <EntityListCard className="space-y-4 p-5">
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">{([
-        ["code", u.code], ["type", unitType && label(unitType)], ["status", t(u.isActive ? "active" : "inactive")],
-        ["sort", u.sortOrder], ["arabicName", u.arabicName], ["name", u.name],
-      ] as const).map(([key, value]) => <div key={key}><dt className="text-sm text-muted-foreground">{t(key)}</dt><dd>{value ?? "—"}</dd></div>)}</dl>
-      {caps.data?.manageHierarchy && <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setEditor({ mode: "unit", unit: u })}>{t("edit")}</Button>
-        {u.isActive && <Button variant="outline" onClick={() => setEditor({ mode: "unit", parentId: id })}>{t("newChild")}</Button>}
-        {caps.data.manageRoots && <Button variant="outline" onClick={() => setEditor({ mode: "move", unit: u })}>{t("move")}</Button>}
-        <Button variant="outline" disabled={write.isPending} onClick={() => write.mutate({ path: `units/${id}/activity`, method: "PUT",
-          body: { id, isActive: !u.isActive } })}>{t(u.isActive ? "deactivate" : "activate")}</Button>
-      </div>}
-    </EntityListCard> : section === "history" ? (history.error ? <ErrorBand message={describe(history.error)} /> :
-      <EntityListCard className="divide-y p-4">{history.data?.map(row => <div key={row.id} className="flex flex-wrap justify-between gap-2 py-3">
-        <div><strong>{t(row.action)}</strong>{row.createdBy && <p className="text-sm text-muted-foreground">{t("by")} · <bdi>{row.createdBy}</bdi></p>}</div>
-        <time dateTime={row.createdOnUtc}>{formatDateTimeMono(row.createdOnUtc)}</time></div>)}
-        {!history.data?.length && t(history.isPending ? "loading" : "empty")}</EntityListCard>) :
-      caps.isPending ? <p>{t("loading")}</p> :
-      !caps.error && (section === "memberships" && caps.data?.manageMembers || section === "grants" && caps.data?.manageGrants) ?
-        <Assignments key={section} id={id} unitName={label(u)} grants={section === "grants"} active={u.isActive} /> : <ErrorBand message={t("forbidden")} />}
-    {editor && <UnitEditor editor={editor} types={types.data ?? []} tree={tree.data ?? []} close={() => setEditor(null)} />}
-  </div>;
+  return <>
+    <EntityDetailBack to="/organizations" label={t("structure")}/>
+    <Result query={unit}>{row=><Result query={caps}>{rights=>{
+      const tabs = ["details",...(rights.manageMembers?["memberships"]:[]),...(rights.manageGrants?["grants"]:[]),"history"];
+      return <>
+        <div className="page-heading"><h1>{localName(row)} <Badge variant={row.isActive?"success":"default"}>{t(row.isActive?"active":"inactive")}</Badge></h1></div>
+        <nav className="tabs">{tabs.map(tab=><NavLink key={tab} to={"/organizations/"+path+"/"+tab}>{t(tab)}</NavLink>)}</nav>
+        {!tabs.includes(section) ? <div className="notice error" role="alert">{t("forbidden")}</div> :
+         section==="details" ? <Panel title={t("details")}>
+           <dl className="facts">
+             {Object.entries({name:row.name,arabicName:row.arabicName,code:row.code,description:row.description,type:localName(types.data?.find(v=>v.id===row.typeId)),
+               parent:row.parentId || t("root"),sort:String(row.sortOrder)}).map(([key,value])=><div className="fact" key={key}><dt>{t(key)}</dt><dd><bdi>{value || "—"}</bdi></dd></div>)}
+           </dl>
+           {rights.manageHierarchy && <div className="actions">
+             <Button disabled={!types.data?.length} onClick={()=>edit({mode:"unit",unit:row})}>{t("edit")}</Button>
+             {row.isActive && <Button variant="outline" disabled={!types.data?.length} onClick={()=>edit({mode:"unit",parentId:unitId})}>{t("newChild")}</Button>}
+             {rights.manageRoots && <Button variant="outline" onClick={()=>edit({mode:"move",unit:row})}>{t("move")}</Button>}
+             <Button variant="outline" disabled={write.isPending}
+               onClick={()=>write.mutate({method:"PUT",path:path+"/activity",body:{id:unitId,isActive:!row.isActive}})}>
+               {t(row.isActive?"deactivate":"activate")}</Button>
+           </div>}
+           {editor && rights.manageHierarchy && (editor.mode!=="move" ?
+             <UnitEditor editor={editor} types={types.data ?? []} tree={[]} close={()=>edit(undefined)}/> :
+             rights.manageRoots && <Result query={tree}>{rows=><UnitEditor editor={editor} types={types.data ?? []} tree={rows} close={()=>edit(undefined)}/>}</Result>)}
+         </Panel> :
+         section==="history" ? <Result query={history}>{rows=>rows.length ? rows.map(item=>
+           <div className="panel apart" key={item.id}><strong>{t(item.action)}</strong>
+             {item.action==="Moved" && <small><bdi>{item.previousParentId || t("root")}</bdi>{" → "}<bdi>{item.newParentId || t("root")}</bdi></small>}
+             <span>{t("by")} <bdi>{item.createdBy}</bdi></span><bdi>{formatTimestamp(item.createdOnUtc)}</bdi></div>) :
+           <Empty title={t("empty")}/>}</Result> :
+         <Assignments key={section} id={row.id} unitName={localName(row)} grants={section==="grants"} active={row.isActive}/>}
+      </>;
+    }}</Result>}</Result>
+  </>;
 }
-
 export function OrganizationsPage() {
-  const { unitId, section } = useParams();
-  const { pathname } = useLocation();
-  const { user, permissionsHydrated } = useAuth();
-  const { t } = useTranslation("organizations");
-  if (!permissionsHydrated) return <p>{t("loading")}</p>;
-  if (!user?.permissions.includes("Permissions.Organizations.View")) return <ErrorBand message={t("forbidden")} />;
-  return unitId ? <Details key={JSON.stringify([user.tenant, user.id, unitId])} id={unitId} section={section ?? "details"} /> :
-    <Structure key={pathname} typesOnly={pathname.endsWith("/types")} />;
+  const {unitId,section} = useParams();
+  const {pathname} = useLocation();
+  const can = useAccess();
+  const {t} = useTranslation("organizations");
+  if(!can("Organizations.View")) return <div role="alert">{t("forbidden")}</div>;
+  return unitId ? <Detail unitId={unitId} section={section || "details"} key={unitId+section}/> :
+    <Structure typesOnly={pathname.replace(/\/$/,"").endsWith("/types")} key={pathname}/>;
 }

@@ -1,155 +1,106 @@
-// The GhaylStack segment is substituted with the generated project name (e.g. FMS).
-// Browser storage is origin-scoped; never reuse an older project's credentials
-// when different projects are run on the same localhost port. Do not migrate or
-// delete legacy keys, as another local project may still own them.
-const ACCESS_KEY = "GhaylStack.dashboard.accessToken";
-const REFRESH_KEY = "GhaylStack.dashboard.refreshToken";
-const TENANT_KEY = "GhaylStack.dashboard.tenant";
-const PERMS_KEY = "GhaylStack.dashboard.permissions";
+import { read, write } from "@/lib/storage";
+import { decodeJwt } from "./jwt";
 
-// Impersonation stash. While an operator is impersonating another user,
-// the live token store holds the impersonation tokens; the operator's
-// original tokens sit under these keys so the End flow can fall back to
-// them locally if the server-side End call fails (e.g. network down).
-const STASH_ACCESS_KEY = "GhaylStack.dashboard.impersonation.actorAccessToken";
-const STASH_REFRESH_KEY = "GhaylStack.dashboard.impersonation.actorRefreshToken";
-const STASH_TENANT_KEY = "GhaylStack.dashboard.impersonation.actorTenant";
+const access = "GhaylStack.dashboard.accessToken";
+const refresh = "GhaylStack.dashboard.refreshToken";
+const tenant = "GhaylStack.dashboard.tenant";
+const grants = "GhaylStack.dashboard.permissions";
+const actor = "GhaylStack.dashboard.impersonation.";
+const listeners = new Set<() => void>();
+const publish = () => listeners.forEach(listener => listener());
 
-type Listener = () => void;
-
-const listeners = new Set<Listener>();
-
-function emit() {
-  for (const listener of listeners) listener();
+export function sessionScope(token = read(access), tenantId = read(tenant)): string {
+  const claims = decodeJwt(token);
+  return claims?.sub?.trim()
+    ? JSON.stringify([tenantId, claims.tenant, claims.sub, claims.act_tenant, claims.act_sub])
+    : "";
 }
-
-function readTokenValue(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    // A browser policy can disable storage. Treat the session as signed out.
-    return null;
+function forgetActor() {
+  for (const field of ["actorAccessToken","actorRefreshToken","actorTenant"]) write(actor + field, null);
+}
+function replace(newAccess: string, newRefresh: string | null, newTenant: string | null) {
+  if (sessionScope() !== sessionScope(newAccess, newTenant)) write(grants, null);
+  if (!write(refresh, newRefresh || null) || !write(tenant, newTenant) || !write(access, newAccess)) {
+    tokenStore.clear();
+    throw new Error("Session storage unavailable");
   }
+  publish();
 }
-
 export const tokenStore = {
-  getAccessToken: () => readTokenValue(ACCESS_KEY),
-  getRefreshToken: () => readTokenValue(REFRESH_KEY),
-  getTenant: () => readTokenValue(TENANT_KEY),
-
-  /**
-   * Permissions are fetched separately from the JWT (the token only carries
-   * role names — see GetCurrentUserPermissionsEndpoint server-side). Cached
-   * here so gated UI can read them synchronously; re-hydrated on each login
-   * and whenever the signed-in subject changes (incl. impersonation swaps).
-   */
+  getAccessToken: () => read(access),
+  getRefreshToken: () => read(refresh),
+  getTenant: () => read(tenant),
   getPermissions(): string[] {
     try {
-      const raw = localStorage.getItem(PERMS_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
-    } catch {
-      return [];
-    }
+      const parsed: unknown = JSON.parse(read(grants) || "[]");
+      return Array.isArray(parsed) && parsed.every(item => typeof item === "string") ? parsed : [];
+    } catch { return []; }
   },
-
   setPermissions(permissions: string[]) {
-    localStorage.setItem(PERMS_KEY, JSON.stringify(permissions));
-    emit();
+    write(grants, JSON.stringify(permissions));
+    publish();
   },
-
-  setTokens(accessToken: string, refreshToken: string) {
-    localStorage.setItem(ACCESS_KEY, accessToken);
-    localStorage.setItem(REFRESH_KEY, refreshToken);
-    emit();
+  setTokens(accessToken: string, refreshToken: string) { replace(accessToken, refreshToken, read(tenant)); },
+  setTenant(tenantId: string) {
+    if (tenantId !== read(tenant)) write(grants, null);
+    write(tenant, tenantId);
+    publish();
   },
-
-  setTenant(tenant: string) {
-    localStorage.setItem(TENANT_KEY, tenant);
-    emit();
-  },
-
   clear() {
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-    localStorage.removeItem(PERMS_KEY);
-    // Also clear any impersonation stash so a fresh login doesn't
-    // inherit half of a previous operator's session.
-    localStorage.removeItem(STASH_ACCESS_KEY);
-    localStorage.removeItem(STASH_REFRESH_KEY);
-    localStorage.removeItem(STASH_TENANT_KEY);
-    emit();
+    for (const key of [access, refresh, grants]) write(key, null);
+    forgetActor();
+    publish();
   },
-
-  /**
-   * Swap the active token to an impersonation access token while preserving
-   * the original operator's tokens locally. The impersonation token has no
-   * refresh counterpart server-side, so we drop the refresh slot — auto-
-   * refresh in the api client checks for refreshToken presence and will
-   * skip silently (impersonation sessions are intentionally short-lived).
-   */
   beginImpersonation(impersonationAccessToken: string, impersonatedTenant: string | null) {
-    const access = localStorage.getItem(ACCESS_KEY);
-    const refresh = localStorage.getItem(REFRESH_KEY);
-    const tenant = localStorage.getItem(TENANT_KEY);
-    if (access) localStorage.setItem(STASH_ACCESS_KEY, access);
-    if (refresh) localStorage.setItem(STASH_REFRESH_KEY, refresh);
-    if (tenant) localStorage.setItem(STASH_TENANT_KEY, tenant);
-
-    localStorage.setItem(ACCESS_KEY, impersonationAccessToken);
-    localStorage.removeItem(REFRESH_KEY);
-    // Drop the operator's permissions — the impersonated subject has its own;
-    // the auth context re-hydrates on the subject change.
-    localStorage.removeItem(PERMS_KEY);
-    if (impersonatedTenant) localStorage.setItem(TENANT_KEY, impersonatedTenant);
-    emit();
+    const previous = read(access);
+    if (previous && !decodeJwt(previous)?.act_sub) {
+      write(actor+"actorAccessToken", previous);
+      write(actor+"actorRefreshToken", read(refresh));
+      write(actor+"actorTenant", read(tenant));
+    }
+    write(grants, null);
+    replace(impersonationAccessToken, null, impersonatedTenant ?? decodeJwt(impersonationAccessToken)?.tenant ?? null);
   },
-
-  /**
-   * Replace the live tokens with a fresh actor pair returned by the End
-   * Impersonation endpoint, and clear the stash. Use this on End success.
-   */
   endImpersonationWithFreshTokens(accessToken: string, refreshToken: string) {
-    const stashTenant = localStorage.getItem(STASH_TENANT_KEY);
-    localStorage.setItem(ACCESS_KEY, accessToken);
-    localStorage.setItem(REFRESH_KEY, refreshToken);
-    localStorage.removeItem(PERMS_KEY);
-    if (stashTenant) localStorage.setItem(TENANT_KEY, stashTenant);
-    localStorage.removeItem(STASH_ACCESS_KEY);
-    localStorage.removeItem(STASH_REFRESH_KEY);
-    localStorage.removeItem(STASH_TENANT_KEY);
-    emit();
+    const previousTenant = read(actor+"actorTenant") ?? decodeJwt(accessToken)?.tenant ?? null;
+    forgetActor();
+    write(grants, null);
+    replace(accessToken, refreshToken, previousTenant);
   },
-
-  /**
-   * Last-resort local restore — used if the End endpoint fails. Reinstall
-   * the stashed actor tokens so the operator at least has *some* session
-   * (the original access token may itself be expired by now, in which
-   * case auto-refresh with the stashed refresh token kicks in).
-   */
-  restoreStashedActor(): boolean {
-    const access = localStorage.getItem(STASH_ACCESS_KEY);
-    const refresh = localStorage.getItem(STASH_REFRESH_KEY);
-    const tenant = localStorage.getItem(STASH_TENANT_KEY);
-    if (!access) return false;
-    localStorage.setItem(ACCESS_KEY, access);
-    if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
-    localStorage.removeItem(PERMS_KEY);
-    if (tenant) localStorage.setItem(TENANT_KEY, tenant);
-    localStorage.removeItem(STASH_ACCESS_KEY);
-    localStorage.removeItem(STASH_REFRESH_KEY);
-    localStorage.removeItem(STASH_TENANT_KEY);
-    emit();
+  restoreStashedActor() {
+    const previous = read(actor+"actorAccessToken");
+    if (!previous) return false;
+    this.endImpersonationWithFreshTokens(previous, read(actor+"actorRefreshToken") ?? "");
     return true;
   },
-
-  hasImpersonationStash: () => readTokenValue(STASH_ACCESS_KEY) !== null,
-
-  subscribe(listener: Listener) {
+  hasImpersonationStash: () => Boolean(read(actor+"actorAccessToken")),
+  subscribe(listener: () => void) {
     listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    return () => { listeners.delete(listener); };
   },
 };
+export function establishSession(accessToken: string, refreshToken: string, tenantId: string) {
+  forgetActor();
+  write(grants, null);
+  replace(accessToken, refreshToken, tenantId);
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (!event.key || event.key.startsWith("GhaylStack.dashboard.")) publish();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") publish();
+  });
+}
+let controller = new AbortController();
+let current = sessionScope();
+export const sessionSignal = () => controller.signal;
+tokenStore.subscribe(() => {
+  const next = sessionScope();
+  if (current !== next) {
+    current = next;
+    const stale = controller;
+    controller = new AbortController();
+    stale.abort();
+  }
+});

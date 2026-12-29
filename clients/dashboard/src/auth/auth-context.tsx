@@ -1,370 +1,148 @@
-import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { tokenStore } from "@/auth/token-store";
-import { decodeJwt, isTokenExpired, type JwtClaims } from "@/auth/jwt";
-import { issueToken } from "@/auth/api";
-import { refreshAccessToken } from "@/lib/api-client";
-import { endImpersonation, getMyPermissions, startImpersonation } from "@/api/identity";
-
+import { type ReactNode } from "react";
 export type AuthUser = {
-  id: string;
-  email?: string;
-  name?: string;
-  tenant?: string;
-  permissions: string[];
+    id: string;
+    email?: string;
+    name?: string;
+    tenant?: string;
+    permissions: string[];
 };
-
 export type ImpersonationInfo = {
-  /** The original operator's user id, taken from the act_sub claim. */
-  actorUserId: string;
-  /** The original operator's tenant, taken from the act_tenant claim. */
-  actorTenant?: string;
-  /** Display name for the original operator if the token carries act_name. */
-  actorName?: string;
+    actorUserId: string;
+    actorTenant?: string;
+    actorName?: string;
 };
-
 export type AuthContextValue = {
-  user: AuthUser | null;
-  isAuthenticated: boolean;
-  /**
-   * True while the provider resolves a stored session at boot — the access
-   * token was missing/expired but a refresh token was present, so a silent
-   * refresh is in flight. Routes render a loader (not the page, not a redirect)
-   * while this is true, so a stale token never flashes a doomed dashboard.
-   */
-  isInitializing: boolean;
-  /**
-   * True once permissions have been fetched at least once for the current
-   * subject (or no user is signed in). Lets gated UI avoid flashing while the
-   * permissions request is still in flight.
-   */
-  permissionsHydrated: boolean;
-  /** Truthy iff the current access token carries act_sub (impersonation mode). */
-  impersonation: ImpersonationInfo | null;
-  login: (input: { email: string; password: string; tenant: string; twoFactorCode?: string }) => Promise<void>;
-  logout: () => void;
-  /** Re-fetch the permission set for the signed-in user (e.g. after a role change). */
-  refreshPermissions: () => Promise<void>;
-  /** Begin impersonating another user. Resolves once the new token is installed. */
-  beginImpersonation: (input: {
-    targetUserId: string;
-    targetTenantId: string;
-    reason?: string;
-  }) => Promise<void>;
-  /**
-   * Stop impersonating. Restores the operator's dashboard session for an
-   * intra-app impersonation, or signs out (→ /login) when there is no dashboard
-   * session to return to — e.g. a root operator who handed off from the admin
-   * app, since a SuperAdmin must never hold a tenant-dashboard session.
-   * Resolves with `{ signedOut }` so the caller can route accordingly.
-   */
-  stopImpersonation: () => Promise<{ signedOut: boolean }>;
+    user: AuthUser | null;
+    isAuthenticated: boolean;
+    isInitializing: boolean;
+    permissionsHydrated: boolean;
+    impersonation: ImpersonationInfo | null;
+    login: (input: {
+        email: string;
+        password: string;
+        tenant: string;
+        twoFactorCode?: string;
+    }) => Promise<void>;
+    logout: () => void;
+    refreshPermissions: () => Promise<void>;
+    beginImpersonation: (input: {
+        targetUserId: string;
+        targetTenantId: string;
+        reason?: string;
+    }) => Promise<void>;
+    stopImpersonation: () => Promise<{
+        signedOut: boolean;
+    }>;
 };
 
-export const AuthContext = createContext<AuthContextValue | null>(null);
+import { createContext,useCallback,useEffect,useState,useSyncExternalStore } from "react";
+import {toast} from "sonner";
+import { getMyPermissions,startImpersonation,endImpersonation } from "@/api/identity";
+import { aborted, ApiRequestError,isAbort,refreshAccessToken } from "@/lib/api-client";
+import i18n from "@/i18n";
+import {establishSession,sessionScope,sessionSignal,tokenStore} from "./token-store";
+import { decodeJwt,isTokenExpired } from "./jwt";
+import { issueToken } from "./api";
+import { activityStore } from "./inactivity";
+import {loadProfileLanguage} from "./locale";
 
-// Permissions are NOT in the JWT (it carries only role names). They're fetched
-// from /api/v1/identity/permissions and cached in the token store; this builds
-// the user from the token's identity claims + that separately-hydrated list.
-function claimsToUser(claims: JwtClaims | null, permissions: string[]): AuthUser | null {
-  if (!claims?.sub) return null;
-  // `name` is the standard short claim; `unique_name` is what
-  // JwtSecurityTokenHandler emits for ClaimTypes.Name. Treat empty
-  // strings as missing so the topbar falls through to email/Unknown
-  // instead of rendering blank.
-  const name = pickFirstNonEmpty(claims.name, claims.unique_name);
-  const email = pickFirstNonEmpty(claims.email);
-  return {
-    id: claims.sub,
-    email,
-    name,
-    tenant: claims.tenant,
-    permissions,
-  };
-}
+export const AuthContext = createContext<AuthContextValue|null>(null);
+type Hydration = {scope:string;signal?:AbortSignal;permissions:string[];ready:boolean};
+const blank:Hydration = {scope:"",permissions:[],ready:false};
+let request = 0;
+const grantsSnapshot = () => JSON.stringify(tokenStore.getPermissions());
 
-function claimsToImpersonation(claims: JwtClaims | null): ImpersonationInfo | null {
-  if (!claims?.act_sub) return null;
-  return {
-    actorUserId: claims.act_sub,
-    actorTenant: claims.act_tenant,
-    actorName: claims.act_name,
-  };
-}
-
-function pickFirstNonEmpty(...candidates: Array<string | undefined>): string | undefined {
-  for (const c of candidates) {
-    if (typeof c === "string" && c.trim().length > 0) return c;
-  }
-  return undefined;
-}
-
-// Read the stored session, treating an EXPIRED access token as "not usable
-// yet": the boot effect attempts a silent refresh before we trust it. A
-// decodable-but-expired token must not flip the app to authenticated, or it
-// renders protected surfaces that 401 in a loop instead of refreshing.
-function readStoredSession(): { claims: JwtClaims | null; usable: boolean } {
-  const claims = decodeJwt(tokenStore.getAccessToken());
-  return { claims, usable: claims !== null && !isTokenExpired(claims) };
-}
-
-// Query keys can be identical across users and tenants. Invalidate before
-// exposing the next identity, including when another tab changed the session.
-// Routine token rotation for the same identity must keep active queries.
-function sessionScope(claims: JwtClaims | null): string | null {
-  return claims?.sub ? JSON.stringify([claims.tenant, claims.sub, claims.act_tenant, claims.act_sub]) : null;
-}
-
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient();
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const { claims, usable } = readStoredSession();
-    return usable ? claimsToUser(claims, tokenStore.getPermissions()) : null;
-  });
-  // Hydrated once permissions have been fetched for the current subject. Seed
-  // from any cached list so a warm reload doesn't flash ungated UI.
-  const [permissionsHydrated, setPermissionsHydrated] = useState<boolean>(() => {
-    if (!tokenStore.getAccessToken()) return true;
-    return tokenStore.getPermissions().length > 0;
-  });
-  const lastHydratedSubject = useRef<string | null>(null);
-  const [impersonation, setImpersonation] = useState<ImpersonationInfo | null>(() => {
-    const { claims, usable } = readStoredSession();
-    return usable ? claimsToImpersonation(claims) : null;
-  });
-  // When the stored access token is missing/expired but a refresh token is
-  // present, attempt one silent refresh at boot before rendering — this keeps
-  // long-lived sessions alive (45-min access / 7-day refresh) AND stops a stale
-  // token from flashing a doomed dashboard that fires 401-ing requests.
-  const [isInitializing, setIsInitializing] = useState<boolean>(
-    () => !readStoredSession().usable && tokenStore.getRefreshToken() !== null,
-  );
-
-  useEffect(() => {
-    if (!isInitializing) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        await refreshAccessToken();
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        // Refresh token dead (expired, revoked, or DB reseeded) — drop the
-        // stale session so routing falls through to /login cleanly.
-        tokenStore.clear();
-      } finally {
-        if (!cancelled) setIsInitializing(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // Boot-only: isInitializing only ever flips false, never back on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Hydrate (or re-hydrate) the permission list from the server whenever the
-  // signed-in subject changes — covers cold-start, login, and impersonation
-  // swaps. Permissions live server-side per role, not in the JWT.
-  // Signed out → nothing to hydrate. Adjusted during render (not in the
-  // effect below) so there's no extra commit with a stale `false`.
-  if (!user && !permissionsHydrated) {
-    setPermissionsHydrated(true);
-  }
-
-  const subject = sessionScope(
-    user
-      ? { sub: user.id, tenant: user.tenant, act_tenant: impersonation?.actorTenant, act_sub: impersonation?.actorUserId }
-      : null,
-  );
-  useEffect(() => {
-    if (!subject) {
-      lastHydratedSubject.current = null;
-      return;
-    }
-    if (lastHydratedSubject.current === subject && permissionsHydrated) {
-      return;
-    }
-    lastHydratedSubject.current = subject;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const perms = await getMyPermissions();
-        if (cancelled || sessionScope(decodeJwt(tokenStore.getAccessToken())) !== subject) return;
-        // setPermissions emits → the subscribe listener rebuilds `user` with the list.
-        tokenStore.setPermissions(perms);
-        setPermissionsHydrated(true);
-      } catch {
-        // A fetch failure must not sign the user out — gated UI just stays
-        // hidden until the next successful hydration.
-        if (!cancelled && sessionScope(decodeJwt(tokenStore.getAccessToken())) === subject) setPermissionsHydrated(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [subject, permissionsHydrated]);
-
-  const [sessionEpoch, setSessionEpoch] = useState(0);
-  useEffect(() => {
-    let scope = sessionScope(decodeJwt(tokenStore.getAccessToken()));
-    const refresh = () => {
-      const claims = decodeJwt(tokenStore.getAccessToken());
-      const nextScope = sessionScope(claims);
-      if (scope !== nextScope) {
-        scope = nextScope;
-        queryClient.clear();
-        // Discard mounted observers and editable forms that retain the prior profile.
-        setSessionEpoch((epoch) => epoch + 1);
-        setPermissionsHydrated(nextScope === null);
-      }
-      setUser(claimsToUser(claims, tokenStore.getPermissions()));
-      setImpersonation(claimsToImpersonation(claims));
-    };
-    const unsubscribe = tokenStore.subscribe(refresh);
-
-    // The token store's subscribe() only fires for in-app mutations. Storage
-    // changes from another tab fire a `storage` event, and same-tab manual
-    // clears (e.g. via DevTools) need to be picked up when the user returns
-    // to the tab — otherwise `isAuthenticated` stays true while the token
-    // is gone, and protected requests silently 401 with no header attached.
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key.startsWith("GhaylStack.dashboard.")) refresh();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    window.addEventListener("storage", onStorage);
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      unsubscribe();
-      window.removeEventListener("storage", onStorage);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [queryClient]);
-
-  const login = useCallback(
-    async (input: { email: string; password: string; tenant: string; twoFactorCode?: string }) => {
-      tokenStore.setTenant(input.tenant);
-      // Stale permissions from a previous user must not leak into the new
-      // session — clear before issuing the token so the hydration effect
-      // re-fetches from scratch.
-      tokenStore.setPermissions([]);
-      setPermissionsHydrated(false);
-      const tokens = await issueToken(input);
-      // Defence-in-depth: even though the API rejects root-tenant logins
-      // submitted with x-ghayl-app=dashboard, double-check the issued token
-      // so a future API regression can't quietly drop a root token into
-      // a tenant-dashboard session.
-      const claims = decodeJwt(tokens.accessToken);
-      if (claims?.tenant === "root") {
-        tokenStore.clear();
-        throw new Error(
-          "SuperAdmin accounts must use the admin app. Sign in there instead.",
-        );
-      }
-      tokenStore.setTokens(tokens.accessToken, tokens.refreshToken);
-      // Drop any cached query state from before login. Without this, a
-      // failed pre-login probe (e.g. OverviewPage's billing fetch
-      // firing during the brief window before ProtectedRoute redirects
-      // to /login, or a stale error from a previous session) sticks in
-      // the react-query cache as a 401 and renders as an ErrorBand on
-      // the next page — react-query's retry config blocks auto-retries
-      // for 401, so the stale error would never refetch on its own.
-      queryClient.clear();
-    },
-    [queryClient],
-  );
-
-  const logout = useCallback(() => {
-    tokenStore.clear();
-    queryClient.clear();
-  }, [queryClient]);
-
-  const beginImpersonation = useCallback(
-    async (input: { targetUserId: string; targetTenantId: string; reason?: string }) => {
-      const response = await startImpersonation(input);
-      // Swap the active token. queryClient.clear() drops cached queries
-      // so the next render fetches with the new identity — otherwise
-      // user/role/permission caches from the actor session would leak.
-      tokenStore.beginImpersonation(response.accessToken, response.impersonatedTenantId);
-      queryClient.clear();
-    },
-    [queryClient],
-  );
-
-  const stopImpersonation = useCallback(async (): Promise<{ signedOut: boolean }> => {
-    // No stash ⇒ the operator arrived via a cross-app handoff (e.g. a root
-    // SuperAdmin started impersonation from the admin app), so there is no
-    // dashboard session to return to. The local impersonation token is
-    // disposable, so end INSTANTLY by logging out — don't block the UI on the
-    // server `end` call (it has a 30s timeout and intermittently leaves the
-    // banner stuck on "Ending…"). Fire it best-effort for grant revocation +
-    // audit; the short-lived impersonation token expires shortly regardless.
-    // Restoring the operator here would also drop a root-tenant account into
-    // the tenant dashboard, which `login` forbids.
-    if (!tokenStore.hasImpersonationStash()) {
-      void endImpersonation().catch(() => {
-        /* best-effort: token expires shortly, nothing to recover here */
-      });
-      logout();
-      return { signedOut: true };
-    }
-
-    // Intra-app impersonation: we genuinely need the server-minted operator
-    // tokens to restore the original dashboard session, so await the call.
-    try {
-      const fresh = await endImpersonation();
-      // Defence-in-depth: the End endpoint mints fresh tokens for the *original
-      // operator*. If that operator is a root SuperAdmin (e.g. a cross-app
-      // handoff that nonetheless left a stash), installing them would drop a
-      // root account into the tenant dashboard — exactly what `login` forbids.
-      // Sign out and route to /login instead of restoring.
-      const claims = decodeJwt(fresh.accessToken);
-      if (claims?.tenant === "root") {
-        logout();
-        return { signedOut: true };
-      }
-      tokenStore.endImpersonationWithFreshTokens(fresh.accessToken, fresh.refreshToken);
-      return { signedOut: false };
-    } catch {
-      // End endpoint failed (server unreachable / token invalid). Fall
-      // back to whatever we stashed locally; the operator may need to
-      // re-authenticate if the stashed access token has expired.
-      tokenStore.restoreStashedActor();
-      throw new Error("End impersonation failed; restored local session.");
-    } finally {
-      queryClient.clear();
-    }
-  }, [queryClient, logout]);
+export function AuthProvider({children}:{children:ReactNode}) {
+  const scope = useSyncExternalStore(tokenStore.subscribe,sessionScope);
+  const lifetime = useSyncExternalStore(tokenStore.subscribe,sessionSignal);
+  const token = useSyncExternalStore(tokenStore.subscribe,tokenStore.getAccessToken);
+  const stored = useSyncExternalStore(tokenStore.subscribe,grantsSnapshot);
+  const [hydration,setHydration] = useState<Hydration>(blank);
+  const claims = decodeJwt(token);
+  const active = !!scope && !!claims?.sub;
+  const matching = hydration.scope === scope && hydration.signal===lifetime;
+  const ready = active && matching && hydration.ready;
+  const initializing = active && isTokenExpired(claims) && !matching;
 
   const refreshPermissions = useCallback(async () => {
-    const scope = sessionScope(decodeJwt(tokenStore.getAccessToken()));
-    if (!scope) return;
-    try {
-      const perms = await getMyPermissions();
-      if (sessionScope(decodeJwt(tokenStore.getAccessToken())) !== scope) return;
-      tokenStore.setPermissions(perms);
-    } catch {
-      /* swallow — see hydration effect */
+    if (!scope || scope !== sessionScope()) return;
+    const signal = sessionSignal();
+    const ticket = ++request;
+    setHydration({scope,signal,ready:false,permissions:[]});
+    const permissions = await getMyPermissions().catch(() => []);
+    if (signal.aborted || ticket !== request) return;
+    tokenStore.setPermissions(permissions);
+    setHydration({scope,signal,permissions,ready:true});
+  },[scope]);
+
+  useEffect(() => {
+    const signal = sessionSignal();
+    let stopped = false;
+    async function restore() {
+      const current = tokenStore.getAccessToken();
+      const identity = decodeJwt(current);
+      if (!scope) { if (current) tokenStore.clear(); return; }
+      if (isTokenExpired(identity) && !identity?.act_sub) {
+        try { await refreshAccessToken(); }
+        catch (error) {
+          if (!stopped && !signal.aborted && !isAbort(error)) tokenStore.clear();
+          if (!isAbort(error)) return;
+        }
+      }
+      if (stopped || signal.aborted) return;
+      void loadProfileLanguage();
+      await refreshPermissions();
     }
-  }, []);
+    void restore();
+    return () => { stopped = true; };
+  },[scope,refreshPermissions,lifetime]);
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      user,
-      isAuthenticated: user !== null,
-      isInitializing,
-      permissionsHydrated,
-      impersonation,
-      login,
-      logout,
-      beginImpersonation,
-      stopImpersonation,
-      refreshPermissions,
-    }),
-    [user, isInitializing, permissionsHydrated, impersonation, login, logout, beginImpersonation, stopImpersonation, refreshPermissions],
-  );
-
-  return <AuthContext.Provider key={sessionEpoch} value={value}>{children}</AuthContext.Provider>;
+  const login:AuthContextValue["login"] = async input => {
+    const signal = sessionSignal();
+    const result = await issueToken(input);
+    if (signal.aborted) throw aborted();
+    const user = decodeJwt(result.accessToken);
+    if (!user?.sub?.trim() || (user.tenant ?? input.tenant).trim().toLowerCase() === "root") {
+      tokenStore.clear();
+      throw new ApiRequestError(403,i18n.t("auth:demo.operatorOnly"),{status:403,detail:i18n.t("auth:demo.operatorOnly")});
+    }
+    activityStore.set(Date.now());
+    establishSession(result.accessToken,result.refreshToken,user.tenant || input.tenant);
+  };
+  const beginImpersonation:AuthContextValue["beginImpersonation"] = async input => {
+    const signal = sessionSignal();
+    const result = await startImpersonation(input);
+    if (!signal.aborted) tokenStore.beginImpersonation(result.accessToken,result.impersonatedTenantId);
+  };
+  async function stopImpersonation() {
+    const signal = sessionSignal();
+    const local = tokenStore.hasImpersonationStash();
+    try {
+      const result = await endImpersonation();
+      if (signal.aborted) throw aborted();
+      const original = decodeJwt(result?.accessToken);
+      const signOut = !local || !original?.sub || !result.refreshToken || (original.tenant ?? claims?.act_tenant)?.toLowerCase() === "root";
+      if (signOut) tokenStore.clear();
+      else tokenStore.endImpersonationWithFreshTokens(result.accessToken,result.refreshToken);
+      toast.success(i18n.t(signOut ? "impersonationBanner.toastEnded" : "impersonationBanner.toastReturned"));
+      return {signedOut:signOut};
+    } catch (error) {
+      if (signal.aborted) throw error;
+      const restored = local && tokenStore.restoreStashedActor();
+      if (!restored) tokenStore.clear();
+      toast.error(i18n.t("impersonationBanner.toastErrorTitle"),{description:i18n.t("impersonationBanner.toastErrorDesc")});
+      return {signedOut:!restored};
+    }
+  }
+  const cached = new Set<string>(JSON.parse(stored));
+  const user = active ? {
+    id:claims.sub!,email:claims.email?.trim() || undefined,name:claims.name?.trim() || claims.unique_name?.trim() || undefined,
+    tenant:claims.tenant || tokenStore.getTenant() || undefined,
+    permissions:ready ? hydration.permissions.filter(perm => cached.has(perm)) : [],
+  } : null;
+  return <AuthContext.Provider value={{
+    user, isAuthenticated:active && !initializing, isInitializing:initializing,
+    permissionsHydrated:ready,login,logout:tokenStore.clear,refreshPermissions,beginImpersonation,stopImpersonation,
+    impersonation:claims?.act_sub ? {actorUserId:claims.act_sub,actorName:claims.act_name,actorTenant:claims.act_tenant} : null,
+  }}>{children}</AuthContext.Provider>;
 }

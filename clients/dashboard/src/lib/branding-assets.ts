@@ -1,56 +1,68 @@
-import { tokenStore } from "@/auth/token-store";
 import type { TenantThemeDto } from "@/api/tenants";
-import { env } from "@/env";
-
-export type BrandUpload = { fileName: string; contentType: string; data: number[] };
-
-export function safeBrandAsset(value?: string | null): string | undefined {
-  if (!value || value.length > 2048 || value !== value.trim() || /[\\\s]/.test(value)) return;
-  if (!value.startsWith("/") && !/^https?:\/\//i.test(value)) return;
-  if (value.startsWith("//")) return;
-  try {
-    const api = new URL(env.apiBase || "/", window.location.origin);
-    const url = new URL(value, api.origin);
-    const trusted = [window.location.origin, api.origin, ...env.brandingAssetOrigins];
-    if (import.meta.env.DEV && ["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-      trusted.push("http://localhost:9000");
-    }
-    if (!trusted.includes(url.origin) || url.username || url.password) return;
-    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && (loopback || url.origin === window.location.origin))) return;
-    return url.href;
-  } catch {
-    return;
-  }
-}
-
-export const isPaletteColor = (value: unknown): value is string =>
-  typeof value === "string" && /^#(?:[a-f\d]{6}|[a-f\d]{8})$/i.test(value);
-
+export type BrandUpload = {
+    fileName: string;
+    contentType: string;
+    data: number[];
+};
 export type AssetSlot = "logo" | "logoDark" | "favicon";
 export type BrandFiles = Partial<Record<AssetSlot, File>>;
 
-// Encode only the selected files, using the native FileUploadRequest contract.
-export async function withBrandUploads(theme: TenantThemeDto, files: BrandFiles): Promise<TenantThemeDto> {
-  const session = tokenStore.getAccessToken();
-  const brandAssets = { ...theme.brandAssets };
-  for (const slot of ["logo", "logoDark", "favicon"] as const) {
-    const file = files[slot];
-    if (!file) continue;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    brandAssets[slot] = { fileName: file.name, contentType: file.type, data: Array.from(bytes) };
-  }
-  if (!session || tokenStore.getAccessToken() !== session) throw new Error("Session changed");
-  return { ...theme, brandAssets };
+import { env } from "@/env";
+const slots = ["logo","logoDark","favicon"] as const;
+const loopback = (host:string) => ["localhost","127.0.0.1","[::1]"].includes(host);
+export const isPaletteColor = (value:unknown):value is string => typeof value === "string" && /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(value);
+
+function unsafe(value:string) {
+  return value.length > 2048 || /[\s\\\u0000-\u001F\u007F]/.test(value) ||
+    value.startsWith("//") || /(?:^|\/)\.{1,2}(?:\/|$)/.test(value);
 }
 
-
-// The local provider returns a storage key. S3 returns its public URL.
-export function normalizeBrandAssets(theme: TenantThemeDto): TenantThemeDto {
-  const brandAssets = { ...theme.brandAssets };
-  for (const field of ["logoUrl", "logoDarkUrl", "faviconUrl"] as const) {
-    const value = brandAssets[field];
-    if (value && /^uploads\/tenanttheme\/[a-f0-9]{32}_[a-z0-9_.-]+$/i.test(value)) brandAssets[field] = "/" + value;
+export function httpAsset(value?: string|null):URL|undefined {
+  if (typeof value !== "string" || !value || unsafe(value)) return;
+  try {
+    if (unsafe(decodeURIComponent(value.split(/[?#]/,1)[0]))) return;
+    if (!value.startsWith("/") && !/^https?:\/\/[^/]/i.test(value)) return;
+    const endpoint = new URL(env.apiBase || "/",location.origin);
+    const parsed = new URL(value,endpoint);
+    if (parsed.username || parsed.password || !/^https?:$/.test(parsed.protocol)) return;
+    if (parsed.protocol !== "https:" && parsed.origin !== location.origin && !loopback(parsed.hostname)) return;
+    return parsed;
+  } catch { return; }
+}
+export function safeBrandAsset(value?:string|null) {
+  if (typeof value !== "string" || !value) return;
+  const candidate = /^\/?uploads\/tenanttheme\//i.test(value)
+    ? /^\/?uploads\/tenanttheme\/[a-f0-9]{32}_[\w-][\w.-]*$/i.test(value) ? "/"+value.replace(/^\//,"") : ""
+    : value;
+  const asset = httpAsset(candidate);
+  if (!asset) return;
+  const trusted = [location.origin,new URL(env.apiBase || "/",location.origin).origin];
+  if (import.meta.env.DEV && loopback(location.hostname)) trusted.push("http://localhost:9000");
+  for (const entry of env.brandingAssetOrigins) {
+    try {
+      const url = new URL(entry);
+      if (!url.username && !url.password && /^https?:$/.test(url.protocol)) trusted.push(url.origin);
+    } catch { /* Ignore an invalid origin in the deployment allowlist. */ }
   }
-  return { ...theme, brandAssets };
+  if (trusted.includes(asset.origin)) return asset.href;
+}
+export function normalizeBrandAssets(theme:TenantThemeDto):TenantThemeDto {
+  const brandAssets = {...theme.brandAssets};
+  for (const slot of slots) {
+    const key = `${slot}Url` as const;
+    if (brandAssets[key]) brandAssets[key] = safeBrandAsset(brandAssets[key]) ?? null;
+  }
+  return {...theme,brandAssets};
+}
+export async function withBrandUploads(theme:TenantThemeDto,files:BrandFiles) {
+  const result = normalizeBrandAssets(theme);
+  await Promise.all(slots.map(async slot => {
+    const file = files[slot];
+    if (!file) return;
+    result.brandAssets[slot] = {
+      fileName:file.name, contentType:file.type || "application/octet-stream",
+      data:Array.from(new Uint8Array(await file.arrayBuffer())),
+    };
+  }));
+  return result;
 }

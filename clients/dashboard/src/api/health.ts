@@ -1,55 +1,41 @@
-import { activeLanguage } from "@/i18n";
-import { env } from "@/env";
-
 export type HealthStatus = "Healthy" | "Degraded" | "Unhealthy";
-
 export type HealthEntry = {
-  name: string;
-  status: HealthStatus;
-  description?: string | null;
-  durationMs: number;
-  details?: Record<string, unknown> | null;
+    name: string;
+    status: HealthStatus;
+    description?: string | null;
+    durationMs: number;
+    details?: Record<string, unknown> | null;
 };
-
 export type HealthResult = {
-  status: HealthStatus;
-  results: HealthEntry[];
+    status: HealthStatus;
+    results: HealthEntry[];
 };
-
 export type HealthSnapshot = HealthResult & {
-  /** Wall-clock time the response landed in the browser. */
-  fetchedAt: string;
-  /** Round-trip from request start to response parse, in ms. */
-  roundTripMs: number;
-  /** HTTP status. 200 = healthy, 503 = degraded/unhealthy (still has payload). */
-  httpStatus: number;
+    fetchedAt: string;
+    roundTripMs: number;
+    httpStatus: number;
 };
 
-/**
- * Fetch the readiness report. Anonymous endpoint — bypasses apiFetch's
- * auth/refresh dance. We accept both 200 and 503 because the API now
- * returns the same JSON shape for both (so we can show *which* check
- * failed). Network errors propagate as exceptions.
- */
-export async function getReadiness(signal?: AbortSignal): Promise<HealthSnapshot> {
-  const t0 = performance.now();
-  const url = `${env.apiBase}/health/ready`;
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { "Accept-Language": activeLanguage(), Accept: "application/json" },
-    signal,
-  });
-  const roundTripMs = performance.now() - t0;
-
-  if (response.status !== 200 && response.status !== 503) {
-    throw new Error(`Health endpoint returned ${response.status}`);
-  }
-
-  const body = (await response.json()) as HealthResult;
-  return {
-    ...body,
-    fetchedAt: new Date().toISOString(),
-    roundTripMs,
-    httpStatus: response.status,
-  };
+import {env} from "@/env";
+import {activeLanguage} from "@/i18n";
+import {ApiRequestError, boundedRequest} from "@/lib/api-client";
+export async function getReadiness(signal?:AbortSignal):Promise<HealthSnapshot> {
+  const request = boundedRequest([signal],8000);
+  const start = performance.now();
+  try {
+    const response = await fetch(env.apiBase+"/health/ready",{
+      credentials:"omit",signal:request.signal,cache:"no-store",
+      headers:{Accept:"application/json","Accept-Language":activeLanguage()},
+    });
+    const httpStatus = response.status;
+    if (httpStatus !== 200 && httpStatus !== 503) throw new ApiRequestError(httpStatus,String(httpStatus));
+    const raw = await response.text();
+    let body:Partial<HealthResult> = {};
+    if (raw.trim().startsWith("{")) body = JSON.parse(raw);
+    return {
+      httpStatus, fetchedAt:new Date().toISOString(), roundTripMs:Math.round(performance.now()-start),
+      status:body.status ?? (httpStatus === 200 ? "Healthy" : "Unhealthy"),
+      results:Array.isArray(body.results) ? body.results : [],
+    };
+  } finally { request.stop(); }
 }

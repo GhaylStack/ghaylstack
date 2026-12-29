@@ -1,9 +1,10 @@
 ﻿import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { catalogNames, entries, staticModules } from "./route-inspection";
 
 // Route-only translation catalogs are not in the main bundle: src/i18n.ts loads them when a route
-// that lists them (lazyNamed's third argument in src/routes.tsx) is opened. A page, or a
+// that lists them in the route descriptor is opened. A page, or a
 // component it imports, that uses a namespace its route doesn't list renders guessed labels.
 // This walks each lazy target's static import graph and fails on any namespace it uses that
 // isn't loaded by the time it renders.
@@ -32,8 +33,6 @@ function resolve(spec: string, from: string): string | undefined {
   return undefined;
 }
 
-const STATIC_IMPORT =
-  /^\s*(?:import|export)\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']/gm;
 const NAMESPACE_USE = [
   /useTranslation\(\s*["']([A-Za-z]+)["']/g,
   /useTranslation\(\s*\[([^\]]*)\]/g,
@@ -42,12 +41,8 @@ const NAMESPACE_USE = [
 ];
 
 function staticImports(file: string): string[] {
-  const out: string[] = [];
-  for (const m of files.get(file)!.matchAll(STATIC_IMPORT)) {
-    const target = resolve(m[1] ?? m[2], file);
-    if (target) out.push(target);
-  }
-  return out;
+  const targets = staticModules(file, files.get(file)!).map((entry) => resolve(entry, file));
+  return targets.filter((value): value is string => Boolean(value));
 }
 
 function closure(start: string): Set<string> {
@@ -76,11 +71,53 @@ function namespacesUsed(modules: Iterable<string>): Map<string, string> {
   return used;
 }
 
-// The eager namespaces: the keys of the eager map in src/i18n.ts.
 const i18nSource = read(path.join(src, "i18n.ts"));
-const eagerBlock = /const eagerCatalogs = \{([^}]*)\}/.exec(i18nSource)?.[1] ?? "";
-const EAGER = new Set([...eagerBlock.matchAll(/^\s*([A-Za-z]+):/gm)].map((m) => m[1]));
-
+const EAGER = new Set(catalogNames(i18nSource, "initial"));
+const known = catalogNames(i18nSource, "NAMESPACES");
+const routes = entries(read(path.join(src, "routes.tsx")));
+const baselinePages = [
+  "@/pages/activity",
+  "@/pages/audits",
+  "@/pages/auth/confirm-email",
+  "@/pages/auth/forgot-password",
+  "@/pages/auth/reset-password",
+  "@/pages/catalog/brands",
+  "@/pages/catalog/categories",
+  "@/pages/catalog/product-detail",
+  "@/pages/catalog/products",
+  "@/pages/chat/chat-page",
+  "@/pages/files/my-files",
+  "@/pages/health",
+  "@/pages/identity/group-detail",
+  "@/pages/identity/groups",
+  "@/pages/identity/role-detail",
+  "@/pages/identity/roles",
+  "@/pages/identity/user-detail",
+  "@/pages/identity/users",
+  "@/pages/impersonation-ended",
+  "@/pages/invoice-detail",
+  "@/pages/invoices",
+  "@/pages/login",
+  "@/pages/not-found",
+  "@/pages/organizations/page",
+  "@/pages/overview",
+  "@/pages/reports/reports",
+  "@/pages/settings/api-keys",
+  "@/pages/settings/appearance",
+  "@/pages/settings/branding",
+  "@/pages/settings/notifications",
+  "@/pages/settings/profile",
+  "@/pages/settings/security",
+  "@/pages/settings/settings-layout",
+  "@/pages/subscription",
+  "@/pages/system/sessions",
+  "@/pages/system/trash",
+  "@/pages/tenant-deactivated",
+  "@/pages/tickets/ticket-detail",
+  "@/pages/tickets/tickets",
+  "@/pages/wallet",
+  "@/pages/workflows/page",
+];
 const initial = closure(path.join(src, "main.tsx"));
 
 test.describe("route translation namespaces", () => {
@@ -93,22 +130,22 @@ test.describe("route translation namespaces", () => {
     expect(lazyInShell).toEqual([]);
   });
 
-  // `lazyNamed(() => import("@/pages/x"), "XPage", ["ns", …])`
-  const routes = [
-    ...read(path.join(src, "routes.tsx")).matchAll(
-      /lazyNamed\(\s*\(\) => import\("([^"]+)"\),\s*"[A-Za-z]+"(?:,\s*\[([^\]]*)\])?/g,
-    ),
-  ];
-
-  test("routes.tsx declares its lazy routes through lazyNamed", () => {
-    expect(routes.length).toBeGreaterThan(20);
+  test("all baseline pages remain discoverable in the router", () => {
+    const discovered = new Set(routes.map(({ spec }) => spec));
+    expect(baselinePages.filter((name) => !discovered.has(name))).toEqual([]);
+    expect(discovered.size).toBeGreaterThanOrEqual(baselinePages.length);
+    expect(new Set(routes.map(({ route, spec }) => route + "|" + spec)).size).toBe(routes.length);
   });
 
-  for (const [, spec, listed] of routes) {
-    test(`${spec} lists every namespace it uses`, () => {
+  const seen = new Set<string>();
+  for (const { spec, route, labels } of routes) {
+    const suffix = seen.has(spec) ? " for " + route : "";
+    seen.add(spec);
+    test(spec + " lists every namespace it uses" + suffix, () => {
       const page = resolve(spec, path.join(src, "routes.tsx"));
       expect(page, `cannot resolve ${spec}`).toBeTruthy();
-      const declared = new Set(listed?.match(/[A-Za-z]+/g) ?? []);
+      const declared = new Set(labels);
+      expect(labels.filter((ns) => !known.includes(ns))).toEqual([]);
       const missing = [...namespacesUsed(closure(page!))]
         .filter(([ns]) => !EAGER.has(ns) && !declared.has(ns))
         .map(([ns, file]) => `${ns} (used in ${file})`);
@@ -126,8 +163,9 @@ test.describe("route translation namespaces", () => {
   });
 
   test("every lazy catalog file exists", () => {
-    for (const m of i18nSource.matchAll(/import\("@\/locales\/en-US\/([A-Za-z]+)\.json"\)/g)) {
-      expect(existsSync(path.join(src, "locales", "en-US", `${m[1]}.json`))).toBe(true);
+    expect(known.length).toBeGreaterThan(0);
+    for (const ns of new Set([...EAGER, ...known])) {
+      expect(existsSync(path.join(src, "locales", "en-US", ns + ".json")), ns).toBe(true);
     }
   });
 });

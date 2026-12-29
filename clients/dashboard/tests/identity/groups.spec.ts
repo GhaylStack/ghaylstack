@@ -37,7 +37,14 @@ const ROLES = [
 test.describe("identity/groups — list", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, [
+    "Permissions.Groups.View",
+    "Permissions.Groups.Create",
+    "Permissions.Groups.Update",
+    "Permissions.Groups.ManageMembers",
+    "Permissions.Users.View",
+    "Permissions.Roles.View",
+  ]);
     await mockJsonResponse(page, "**/api/v1/identity/groups**", GROUPS);
   });
 
@@ -100,7 +107,14 @@ test.describe("identity/groups/:groupId — detail", () => {
 
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, [
+    "Permissions.Groups.View",
+    "Permissions.Groups.Create",
+    "Permissions.Groups.Update",
+    "Permissions.Groups.ManageMembers",
+    "Permissions.Users.View",
+    "Permissions.Roles.View",
+  ]);
     await mockJsonResponse(page, "**/api/v1/identity/roles", ROLES);
     // user search only fires once the Add members dialog is open.
     await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged([]));

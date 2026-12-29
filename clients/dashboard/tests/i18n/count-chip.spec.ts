@@ -32,7 +32,7 @@ const TICKET = {
 test.describe("count chip — ar-OM", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, ["Permissions.Tickets.View"]);
     // Keep the topbar's profile-locale sync from switching back to the default.
     await mockJsonResponse(page, "**/api/v1/identity/profile", {
       ...DEFAULT_PROFILE,

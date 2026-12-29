@@ -1,123 +1,118 @@
-import { useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
-import { getSlaHistory, getSlaMetrics, getSlaPolicies, getSlaUnits, saveSlaPolicy, TICKET_PRIORITIES,
-  type PolicyInput, type SlaPolicy, type TicketDto } from "@/api/tickets";
-import { useAuth } from "@/auth/use-auth";
-import { UserPicker } from "@/components/identity/user-picker";
-import { Combobox, EntityListCard, ErrorBand, Field } from "@/components/list";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { describe, formatDateTimeMono, formatNumber } from "@/lib/list-helpers";
-import { PRIORITY_LABEL_KEY } from "@/lib/ticket-enums";
+import {useState} from "react";
+import {useTranslation} from "react-i18next";
+import {getSlaMetrics,getSlaPolicies,getSlaUnits,getSlaHistory,saveSlaPolicy,TICKET_PRIORITIES,
+  type SlaPolicy,type TicketDto,type PolicyInput,type TicketPriority} from "@/api/tickets";
+import {useAccess} from "@/auth/use-auth";
+import {useAction,useData} from "@/hooks/data";
+import {isArabic} from "@/lib/regional";
+import {formatTimestamp,formatNumber} from "@/lib/list-helpers";
+import {Modal,Panel,Result,Select,Empty} from "@/components/shared";
+import {Button} from "@/components/ui/button";
+import {UserPicker} from "@/components/identity/user-picker";
 
-const metrics = ["covered", "uncovered", "responsesMet", "responsesBreached", "resolutionsMet", "resolutionsBreached", "escalated", "awaitingRecipient"] as const;
-
-export function SlaMetricsPanel() {
-  const { t } = useTranslation("tickets");
-  const [open, setOpen] = useState(false);
-  const query = useQuery({ queryKey: ["tickets", "sla", "metrics"], queryFn: getSlaMetrics, enabled: open });
-  return <section className="space-y-3">
-    <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{t("sla.metrics")}</Button>
-    {open && <EntityListCard className="space-y-3 p-4">
-      {query.error ? <ErrorBand message={describe(query.error)} /> : query.data ? <>
-        <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">{metrics.map(key => <div key={key}>
-          <dt className="text-sm text-muted-foreground">{t(`sla.${key}` as const)}</dt><dd className="font-semibold">{formatNumber(query.data[key])}</dd>
-        </div>)}</dl>
-        <p className="text-sm text-muted-foreground">{t("sla.calculation")}</p>
-        <p className="text-sm">{t("sla.asOf")} {formatDateTimeMono(query.data.asOfUtc)}</p>
-      </> : t("sla.loading")}
-    </EntityListCard>}
+export function SlaMetricsPanel(){
+  const {t} = useTranslation("tickets");
+  const [open,setOpen] = useState(false);
+  const metrics = useData(["tickets","metrics"],()=>getSlaMetrics(),open);
+  return <section className="panel stack">
+    <button type="button" className="apart" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <strong>{t("sla.metrics")}</strong><span aria-hidden="true">{open ? "−":"+"}</span></button>
+    {open && <Result query={metrics}>{data=><>
+      <dl className="metrics">{(["covered","uncovered","responsesMet","responsesBreached","resolutionsMet","resolutionsBreached",
+        "escalated","awaitingRecipient"] as const).map(key=><div className="metric" key={key}>
+          <dt>{t("sla."+key)}</dt><dd><strong>{formatNumber(data[key])}</strong></dd></div>)}</dl>
+      <small>{t("sla.asOf")} <bdi>{formatTimestamp(data.asOfUtc)}</bdi></small>
+      <p>{t("sla.calculation")}</p>
+    </>}</Result>}
   </section>;
 }
 
-export function TicketSlaDetail({ ticket }: { ticket: TicketDto }) {
-  const { t } = useTranslation("tickets");
-  const history = useQuery({ queryKey: ["tickets", "sla", "history", ticket.id], queryFn: () => getSlaHistory(ticket.id), enabled: !!ticket.sla });
-  return <EntityListCard className="space-y-3 p-4">
-    <h2 className="font-semibold">{t("sla.service")}</h2>
-    {ticket.sla ? <>
-      <p className="text-sm">{ticket.category} · {t("sla.version")} {formatNumber(ticket.sla.version)}</p>
-      <div className="grid gap-3 sm:grid-cols-2">{ticket.sla.targets.map(target => <div className="space-y-1 rounded-lg border p-3 text-sm" key={target.kind}>
-        <h3 className="font-semibold">{t(`sla.${target.kind}` as const)} · {t(`sla.${target.status}` as const)}</h3>
-        <p>{t("sla.due")} {formatDateTimeMono(target.dueAtUtc)}</p>
-        <p>{t("sla.actual")} {formatDateTimeMono(target.actualAtUtc)}</p>
-        {target.escalation !== "None" && <p>{t(`sla.${target.escalation}` as const)}</p>}
-      </div>)}</div>
-      <h3 className="font-semibold">{t("sla.history")}</h3>
-      {history.error ? <ErrorBand message={describe(history.error)} /> : <ol className="space-y-2">{history.data?.map((entry, i) =>
-        <li className="text-sm" key={i}><time dateTime={entry.atUtc}>{formatDateTimeMono(entry.atUtc)}</time> · {t(`sla.${entry.action}` as const)}
-          {entry.target && <> · {t(`sla.${entry.target}` as const)}</>}
-          {entry.actorId && <> · {t("sla.actor")} <bdi>{entry.actorId}</bdi></>}
-          {entry.recipientId && <> · {t("sla.recipient")} <bdi>{entry.recipientId}</bdi></>}
-        </li>)}</ol>}
-    </> : <p className="text-sm text-muted-foreground">{t("sla.noPolicy")}</p>}
-  </EntityListCard>;
+export function TicketSlaDetail({ticket}:{ticket:TicketDto}) {
+  const {t} = useTranslation("tickets");
+  const history = useData(["tickets","history",ticket.id],()=>getSlaHistory(ticket.id),!!ticket.sla);
+  const sla = ticket.sla;
+  return <Panel title={t("sla.service")}>
+    {!sla ? <p>{t("sla.noPolicy")}</p> : <>
+      <small>{t("sla.version")} {sla.version}{" · "}{t("sla.unit")} <bdi>{sla.unitId}</bdi></small>
+      {sla.targets.map(target=><section key={target.kind} className="stack">
+        <h3 className="apart">{t("sla."+target.kind)}{" "}
+          <span className={"badge tone-"+(target.status==="Breached"?"danger":target.status==="Met"?"success":"info")}>{t("sla."+target.status)}</span></h3>
+        <dl className="facts">
+          <dt>{t("sla.due")}</dt><dd><bdi>{formatTimestamp(target.dueAtUtc)}</bdi></dd>
+          <dt>{t("sla.actual")}</dt><dd><bdi>{formatTimestamp(target.actualAtUtc)}</bdi></dd>
+          {target.breachedAtUtc && <><dt>{t("sla.Breached")}</dt><dd><bdi>{formatTimestamp(target.breachedAtUtc)}</bdi></dd></>}
+          {target.recipientId && <><dt>{t("sla.recipient")}</dt><dd><bdi>{target.recipientId}</bdi></dd></>}
+        </dl>
+        {target.escalation!=="None" && <small>{t("sla."+target.escalation)}</small>}
+      </section>)}
+      <h3>{t("sla.history")}</h3>
+      <Result query={history}>{rows=><ol className="stack">{rows.map((item,index)=><li className="vertical" key={index}>
+        <strong>{t("sla."+item.action)} {item.target && t("sla."+item.target)}</strong>
+        <small><bdi>{formatTimestamp(item.atUtc)}</bdi></small>
+        {item.actorId && <small>{t("sla.actor")} <bdi>{item.actorId}</bdi></small>}
+        {item.recipientId && <small>{t("sla.recipient")} <bdi>{item.recipientId}</bdi></small>}
+      </li>)}</ol>}</Result>
+    </>}
+  </Panel>;
 }
-
+function PolicyEditor({policy,close}:{policy:SlaPolicy|null;close:()=>void}) {
+  const {t} = useTranslation("tickets");
+  const units = useData(["tickets","sla-units"],()=>getSlaUnits());
+  const action = useAction("tickets");
+  const [draft,set] = useState<PolicyInput>({
+    name:policy?.name ?? "",category:policy?.category ?? "",priority:policy?.priority ?? "Medium",
+    unitId:policy?.unitId ?? "",expectedVersion:policy?.version ?? 0,active:policy?.active ?? true,
+    firstResponseMinutes:policy?.firstResponseMinutes ?? 0,resolutionMinutes:policy?.resolutionMinutes ?? 0,
+    escalate:policy?.escalate ?? false,fallbackUserId:policy?.fallbackUserId ?? null,
+  });
+  function patch(values:Partial<PolicyInput>){set(previous=>({...previous,...values}));}
+  const valid = draft.name.trim() && draft.category.trim() && draft.unitId && draft.firstResponseMinutes>0 && draft.resolutionMinutes>0;
+  return <Modal open close={close} locked={action.pending} title={t(policy?"sla.revise":"sla.newPolicy")}>
+    <form className="stack" onSubmit={event=>{
+      event.preventDefault();
+      if (valid) void action.run(()=>saveSlaPolicy({...draft,name:draft.name.trim(),category:draft.category.trim()}),close);
+    }}>
+      <label className="field">{t("sla.name")}<input required value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+      <label className="field">{t("sla.category")}<input required readOnly={!!policy} value={draft.category} onChange={e=>patch({category:e.target.value})}/></label>
+      <Select required disabled={!!policy} label={t("col.priority")} options={TICKET_PRIORITIES.map(priority=>[priority,t("priority."+priority)])}
+        value={draft.priority} onChange={priority=>patch({priority:priority as TicketPriority})}/>
+      <Result query={units}>{rows=><Select required label={t("sla.unit")} value={draft.unitId}
+        options={rows.map(row=>[row.id,isArabic() && row.arabicName || row.name])} onChange={unitId=>patch({unitId})}/>}</Result>
+      <div className="form-grid">
+        {(["firstResponseMinutes","resolutionMinutes"] as const).map(key=><label className="field" key={key}>
+          {t(key==="firstResponseMinutes"?"sla.responseMinutes":"sla.resolutionMinutes")}
+          <input type="number" required min={1} step={1} value={draft[key] || ""} onChange={e=>patch({[key]:Number(e.target.value)})}/></label>)}
+      </div>
+      <label className="row"><input type="checkbox" checked={draft.active} onChange={e=>patch({active:e.target.checked})}/>{t("sla.active")}</label>
+      <label className="row"><input type="checkbox" checked={draft.escalate} onChange={e=>patch({escalate:e.target.checked})}/>{t("sla.enableEscalation")}</label>
+      <div className="field">{t("sla.fallback")}<UserPicker value={draft.fallbackUserId} onChange={fallbackUserId=>patch({fallbackUserId})}/></div>
+      <Button type="submit" disabled={!valid || action.pending}>{t("sla.saveVersion")}</Button>
+    </form>
+  </Modal>;
+}
 export function PolicyManager() {
-  const { user } = useAuth();
-  const { t } = useTranslation("tickets");
-  const [open, setOpen] = useState(false);
-  const permitted = !!user?.permissions.includes("Permissions.Tickets.ManageSla");
-  const policies = useQuery({ queryKey: ["tickets", "sla", "policies"], queryFn: getSlaPolicies, enabled: open && permitted });
-  const [editing, setEditing] = useState<SlaPolicy | "new" | null>(null);
-  if (!permitted) return null;
-  return <section className="space-y-3">
-    <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{t("sla.policies")}</Button>
-    {open && <EntityListCard className="space-y-3 p-4">
-      <Button onClick={() => setEditing("new")}>{t("sla.newPolicy")}</Button>
-      {editing && <PolicyForm key={editing === "new" ? "new" : editing.id} policy={editing === "new" ? undefined : editing} close={() => setEditing(null)} />}
-      {policies.error && <ErrorBand message={describe(policies.error)} />}
-      {policies.data?.length === 0 && <p>{t("sla.empty")}</p>}
-      {policies.data?.map(policy => <div className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm" key={policy.id}>
-        <div><p className="font-semibold">{policy.name} · {t("sla.version")} {formatNumber(policy.version)}</p>
-          <p>{policy.category} · {t(PRIORITY_LABEL_KEY[policy.priority])} · {t(policy.active ? "sla.active" : "sla.inactive")}</p>
-          <p>{t("sla.responseMinutes")} {formatNumber(policy.firstResponseMinutes)} · {t("sla.resolutionMinutes")} {formatNumber(policy.resolutionMinutes)}</p>
-          <p>{formatDateTimeMono(policy.changedAtUtc)} · <bdi>{policy.changedBy}</bdi></p>
-        </div>
-        {policy.current && <Button variant="outline" onClick={() => setEditing(policy)}>{t("sla.revise")}</Button>}
-      </div>)}
-    </EntityListCard>}
+  const {t} = useTranslation("tickets");
+  const can = useAccess();
+  const permitted = can("Tickets.ManageSla");
+  const [open,setOpen] = useState(false);
+  const [target,edit] = useState<SlaPolicy|null>();
+  const policies = useData(["tickets","sla-policies"],()=>getSlaPolicies(),permitted && open);
+  if(!permitted) return null;
+  return <section className="panel stack">
+    <button type="button" className="apart" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <strong>{t("sla.policies")}</strong><span aria-hidden="true">{open?"−":"+"}</span></button>
+    {open && <>
+      <div><Button onClick={()=>edit(null)}>{t("sla.newPolicy")}</Button></div>
+      <Result query={policies}>{rows=>rows.length ? rows.map(row=><details open={row.current} key={row.id+"-"+row.version}>
+        <summary>{row.name}{" · "}{t("sla.version")} {row.version}{" · "}{t(row.active?"sla.active":"sla.inactive")}</summary>
+        <dl className="facts">
+          <dt>{t("sla.category")}</dt><dd>{row.category}</dd><dt>{t("col.priority")}</dt><dd>{t("priority."+row.priority)}</dd>
+          <dt>{t("sla.responseMinutes")}</dt><dd>{row.firstResponseMinutes}</dd><dt>{t("sla.resolutionMinutes")}</dt><dd>{row.resolutionMinutes}</dd>
+          <dt>{t("sla.actor")}</dt><dd><bdi>{row.changedBy}</bdi> <bdi>{formatTimestamp(row.changedAtUtc)}</bdi></dd>
+        </dl>
+        {row.current && <Button variant="outline" onClick={()=>edit(row)}>{t("sla.revise")}</Button>}
+      </details>):<Empty title={t("sla.empty")}/>}</Result>
+    </>}
+    {target!==undefined && <PolicyEditor policy={target} close={()=>edit(undefined)}/>}
   </section>;
-}
-
-function PolicyForm({ policy, close }: { policy?: SlaPolicy; close: () => void }) {
-  const { t, i18n } = useTranslation("tickets");
-  const cache = useQueryClient();
-  const [unitId, setUnitId] = useState(policy?.unitId ?? "");
-  const [fallback, setFallback] = useState<string | null>(policy?.fallbackUserId ?? null);
-  const [priority, setPriority] = useState<PolicyInput["priority"]>(policy?.priority ?? "Medium");
-  const units = useQuery({ queryKey: ["tickets", "sla", "units"], queryFn: getSlaUnits });
-  const save = useMutation({ mutationFn: saveSlaPolicy, onSuccess: () => {
-    void cache.invalidateQueries({ queryKey: ["tickets"] }); close();
-  } });
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    save.mutate({ name: String(values.get("name")).trim(), category: String(values.get("category")).trim(), priority, unitId,
-      expectedVersion: policy?.version ?? 0, active: values.has("active"), escalate: values.has("escalate"), fallbackUserId: fallback,
-      firstResponseMinutes: Number(values.get("firstResponseMinutes")), resolutionMinutes: Number(values.get("resolutionMinutes")) });
-  }
-  return <form className="grid gap-3 border-t py-3" onSubmit={submit}>
-    <Field id="sla-name" label={t("sla.name")}><Input id="sla-name" name="name" maxLength={160} defaultValue={policy?.name} required /></Field>
-    <Field id="sla-category" label={t("sla.category")}><Input id="sla-category" name="category" maxLength={80} readOnly={!!policy} defaultValue={policy?.category} required /></Field>
-    {policy ? <p>{t(PRIORITY_LABEL_KEY[priority])}</p> :
-      <Combobox label={t("create.fieldPriority")} value={priority} onChange={v => { const choice = TICKET_PRIORITIES.find(p => p === v); if (choice) setPriority(choice); }}
-        options={TICKET_PRIORITIES.map(value => ({ value, label: t(PRIORITY_LABEL_KEY[value]) }))} />}
-    {units.error && <ErrorBand message={describe(units.error)} />}
-    <Combobox label={t("sla.unit")} value={unitId} onChange={v => setUnitId(v ?? "")}
-      options={(units.data ?? []).map(u => ({ value: u.id, label: (i18n.language.startsWith("ar") && u.arabicName) || u.name }))} />
-    <div className="grid gap-3 sm:grid-cols-2">
-      {(["firstResponseMinutes", "resolutionMinutes"] as const).map(key => <Field key={key} id={"sla-" + key} label={t(key === "firstResponseMinutes" ? "sla.responseMinutes" : "sla.resolutionMinutes")}>
-        <Input id={"sla-" + key} name={key} type="number" min={1} max={525600} defaultValue={policy?.[key]} required />
-      </Field>)}
-    </div>
-    <label className="flex items-center gap-2"><input name="active" type="checkbox" defaultChecked={policy?.active ?? true} />{t("sla.active")}</label>
-    <label className="flex items-center gap-2"><input name="escalate" type="checkbox" defaultChecked={policy?.escalate ?? true} />{t("sla.enableEscalation")}</label>
-    <div><p className="text-sm">{t("sla.fallback")}</p><UserPicker value={fallback} onChange={setFallback} /></div>
-    {save.error && <ErrorBand message={describe(save.error)} />}
-    <div className="flex gap-2"><Button type="submit" disabled={save.isPending || !unitId}>{t("sla.saveVersion")}</Button>
-      <Button type="button" variant="outline" onClick={close}>{t("create.cancel")}</Button></div>
-  </form>;
 }

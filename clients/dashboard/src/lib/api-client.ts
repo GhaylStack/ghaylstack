@@ -1,298 +1,169 @@
-import { env } from "@/env";
-import { activeLanguage, supportedLanguage } from "@/i18n";
-import { tokenStore } from "@/auth/token-store";
-import { decodeJwt } from "@/auth/jwt";
-
 export type ApiError = {
-  status: number;
-  title?: string;
-  detail?: string;
-  // FluentValidation errors arrive keyed by field (Record); CustomException
-  // (e.g. Identity registration failures) sends a flat string[]. Handle both.
-  errors?: Record<string, string[]> | string[];
-  // Stable, culture-independent error key (the server's MessageKey) — present
-  // whenever the thrown exception carried one. `detail` is localized prose, so
-  // branch on this, never on the text.
-  code?: string;
-  // Dev-only extension surfaced on 401 by ConfigureJwtBearerOptions.
-  reason?: string;
-  // Allow any other ProblemDetails extensions through.
-  [key: string]: unknown;
+    status: number;
+    title?: string;
+    detail?: string;
+    errors?: Record<string, string[]> | string[];
+    code?: string;
+    reason?: string;
+    [key: string]: unknown;
 };
+type RequestInitEx = RequestInit & {
+    skipAuth?: boolean;
+    timeoutMs?: number;
+    responseType?: "blob";
+    onResponse?: (response: Response) => void;
+};
+
+import { sessionScope,sessionSignal,tokenStore } from "@/auth/token-store";
+import { decodeJwt } from "@/auth/jwt";
+import { env } from "@/env";
+import { activeLanguage,supportedLanguage } from "@/i18n";
 
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly problem?: ApiError;
-
-  constructor(status: number, message: string, problem?: ApiError) {
+  constructor(status:number,message:string,problem?:ApiError) {
     super(message);
+    this.name = "ApiRequestError";
     this.status = status;
     this.problem = problem;
   }
 }
-
-/** The deactivated-tenant guard's error key (MultitenancyModule). */
-const TENANT_DEACTIVATED_CODE = "Multitenancy.TenantDeactivated";
-
-/**
- * True when an error is the API's deactivated-tenant 403. The guard
- * (MultitenancyModule) rejects *every* request once a tenant is switched off, so
- * this can surface from any query/mutation while a user is mid-session. We match
- * the ProblemDetails `code` — the server's MessageKey — because `detail` is
- * localized under the request's Accept-Language and matching prose would only
- * work for English readers. A global query/mutation error hook uses this to
- * route the user to the dedicated `/tenant-deactivated` page rather than leaving
- * the dead 403 banner stuck under a half-loaded surface.
- */
-export function isTenantDeactivatedError(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError) || error.status !== 403) return false;
-  return error.problem?.code === TENANT_DEACTIVATED_CODE;
+export function isTenantDeactivatedError(error:unknown) {
+  return error instanceof ApiRequestError && error.status === 403 && error.problem?.code === "Multitenancy.TenantDeactivated";
 }
-
-/**
- * True when an error is a 401 fired against an *impersonation* session — i.e.
- * the operator's grant was revoked (via /impersonation/revoke) or the
- * short-lived impersonation token expired. Both surface as a 401 from the
- * server's OnTokenValidated hook (ConfigureJwtBearerOptions).
- *
- * Detection is intentionally message-agnostic: in Production the 401 body is
- * opaque (the "Impersonation grant revoked or ended" reason is dev-only), so we
- * key off the durable shape instead — a 401 while the *currently installed*
- * access token carries the `act_sub` (impersonation) claim. Impersonation
- * sessions never hold a refresh token (token-store drops the refresh slot on
- * beginImpersonation), so such a 401 always propagates here rather than being
- * silently refreshed-and-retried by apiFetch. A global query/mutation error
- * hook (query-client.ts) uses this to route to the /impersonation-ended
- * terminal page instead of leaving a dead error banner under a half-loaded
- * dashboard — mirrors isTenantDeactivatedError.
- */
-export function isImpersonationRevokedError(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError) || error.status !== 401) return false;
-  const claims = decodeJwt(tokenStore.getAccessToken());
-  return claims?.act_sub != null;
+export function isImpersonationRevokedError(error:unknown) {
+  return error instanceof ApiRequestError && error.status === 401 && !!decodeJwt(tokenStore.getAccessToken())?.act_sub;
 }
-
-type RequestInitEx = RequestInit & {
-  skipAuth?: boolean;
-  /**
-   * Per-request timeout in milliseconds. Browser fetch has no default timeout
-   * so a permanently stalled request would hang React Query's promise forever.
-   * Defaults to 30s; callers wiring long-poll surfaces (search streams, file
-   * uploads) should override this explicitly.
-   */
-  timeoutMs?: number;
-  /**
-   * Called with the final response before its body is read, so a caller can pick up a
-   * response header `apiFetch` does not model — the `ETag` on `GET /identity/profile`,
-   * which a later `PUT` echoes back in `If-Match`. Runs for error responses too, and
-   * must not throw.
-   */
-  responseType?: "blob";
-  onResponse?: (response: Response) => void;
-};
-
-const DEFAULT_TIMEOUT_MS = 30_000;
-
-function withTimeout(
-  init: RequestInit,
-  timeoutMs: number,
-  externalSignal?: AbortSignal | null,
-): { init: RequestInit; cleanup: () => void } {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), timeoutMs);
-  const onExternalAbort = () => controller.abort(externalSignal?.reason);
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort(externalSignal.reason);
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
+export function explainProblem(status:number, problem?:ApiError) {
+  const errors = problem?.errors;
+  const messages = (Array.isArray(errors) ? errors : errors && typeof errors === "object"
+    ? Object.values(errors).flat() : []).filter((value):value is string => typeof value === "string" && !!value.trim());
+  if (messages.length) return messages.join("\n");
+  const reason = [problem?.reason,problem?.detail,problem?.title,problem?.message]
+    .find(value => typeof value === "string" && value.trim());
+  return [status,reason].filter(Boolean).join(" · ");
+}
+export function boundedRequest(signals:(AbortSignal|null|undefined)[], timeoutMs:number) {
+  const clock = new AbortController();
+  const timer = setTimeout(() => clock.abort(new DOMException("Request timed out","TimeoutError")),timeoutMs);
   return {
-    init: { ...init, signal: controller.signal },
-    cleanup: () => {
-      window.clearTimeout(timeoutId);
-      externalSignal?.removeEventListener("abort", onExternalAbort);
-    },
+    signal:AbortSignal.any([clock.signal,...signals.filter((s):s is AbortSignal => Boolean(s))]),
+    stop:() => clearTimeout(timer),
   };
 }
+export const aborted = () => new DOMException("Session changed","AbortError");
+export const isAbort = (error:unknown) => error instanceof Error && error.name === "AbortError";
+export function assertScope(scope:string) {
+  if (scope !== sessionScope()) throw aborted();
+}
 
-let pendingRefresh: { credential: string | null; promise: Promise<void> } | undefined;
-
-/// Single-flight: the token rotates on the server, so two refreshes racing means the
-/// loser presents a refresh token the server has already spent. Every caller — the
-/// 401 retry, the boot probe, the language switch — awaits the same in-flight call.
+const refreshing = new Map<string, Promise<void>>();
 export function refreshAccessToken(): Promise<void> {
-  const credential = tokenStore.getRefreshToken();
-  if (pendingRefresh && pendingRefresh.credential === credential) return pendingRefresh.promise;
-  const promise = runRefresh().finally(() => {
-    if (pendingRefresh?.promise === promise) pendingRefresh = undefined;
-  });
-  pendingRefresh = { credential, promise };
-  return promise;
-}
-
-async function runRefresh() {
   const refreshToken = tokenStore.getRefreshToken();
-  const accessToken = tokenStore.getAccessToken();
-  if (!refreshToken || !accessToken) {
-    throw new ApiRequestError(401, "No refresh token");
+  const token = tokenStore.getAccessToken();
+  const scope = sessionScope();
+  if (!refreshToken || !token) return Promise.reject(new ApiRequestError(401,"401"));
+  const key = JSON.stringify([scope,refreshToken,token]);
+  const existing = refreshing.get(key);
+  if (existing) return existing;
+  function verify() {
+    assertScope(scope);
+    if (refreshToken !== tokenStore.getRefreshToken() || token !== tokenStore.getAccessToken()) throw aborted();
   }
+  const job = apiFetch<{token:string;refreshToken:string}>("/identity/token/refresh", {
+    method:"POST", skipAuth:true, body:JSON.stringify({token,refreshToken}), signal:sessionSignal(),
+  }).then(result => {
+    verify();
+    if (!result?.token || !result.refreshToken) throw new ApiRequestError(401,"401");
+    if (sessionScope(result.token) !== scope) throw aborted();
+    tokenStore.setTokens(result.token,result.refreshToken);
+  }, error => { verify(); throw error; }).finally(() => refreshing.delete(key));
+  refreshing.set(key,job);
+  return job;
+}
 
-  // Server's RefreshTokenCommand requires both `token` (the existing, possibly expired
-  // access token, used to cross-check the subject) and `refreshToken`. Sending only one
-  // of them fails FluentValidation and surfaces as 500.
-  const tenant = tokenStore.getTenant() ?? env.defaultTenant;
-  const response = await fetch(`${env.apiBase}/api/v1/identity/token/refresh`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Accept-Language": activeLanguage(),
-      ...(tenant ? { tenant } : {}),
-    },
-    body: JSON.stringify({ token: accessToken, refreshToken }),
-    // A stalled refresh would otherwise hang forever and block every queued
-    // 401-retry awaiting the shared refreshPromise.
-    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+async function readProblem(response:Response) {
+  let problem:ApiError|undefined;
+  try {
+    const value = await response.json();
+    if (value && typeof value === "object") {
+      problem = Array.isArray(value) ? {status:response.status,errors:value} : {...value,status:response.status};
+    }
+  } catch (error) { if (isAbort(error)) throw error; }
+  return new ApiRequestError(response.status,explainProblem(response.status,problem),problem);
+}
+
+async function waitForRotation(signal:AbortSignal) {
+  let cancel:()=>void = () => {};
+  const canceled = new Promise<never>((_,reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort",cancel,{once:true});
   });
-
-  if (!response.ok) {
-    // Deliberately no tokenStore.clear() here: a refresh can be fired speculatively
-    // (the language switch re-mints the JWT for the new `locale` claim), and a
-    // background failure must not end a session the user is actively using. Ending
-    // the session belongs to the callers that know the request needed auth — the 401
-    // retry below and the boot probe in AuthProvider.
-    throw new ApiRequestError(response.status, "Refresh failed");
-  }
-
-  // Server's RefreshTokenCommandResponse returns `{ token, refreshToken, refreshTokenExpiryTime }` —
-  // note the rotated access token is on `token`, not `accessToken`.
-  const tokens = (await response.json()) as {
-    token: string;
-    refreshToken: string;
-  };
-  // A refresh started before logout or impersonation must never reinstall the old session.
-  if (tokenStore.getRefreshToken() !== refreshToken || tokenStore.getAccessToken() !== accessToken) {
-    throw new DOMException("Session changed", "AbortError");
-  }
-  tokenStore.setTokens(tokens.token, tokens.refreshToken);
+  try { signal.throwIfAborted(); await Promise.race([refreshAccessToken(),canceled]); }
+  finally { signal.removeEventListener("abort",cancel); }
 }
 
-async function parseError(response: Response): Promise<ApiError | undefined> {
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes("json")) {
-    return undefined;
+export async function apiFetch<T = unknown>(path:string, init:RequestInitEx = {}):Promise<T> {
+  const {skipAuth=false,timeoutMs=30_000,onResponse,responseType,...options} = init;
+  const scope = sessionScope();
+  const lifecycle = skipAuth ? null : sessionSignal();
+  const headers = new Headers(options.headers);
+  if (!headers.has("tenant")) {
+    const tenant = tokenStore.getTenant() || decodeJwt(tokenStore.getAccessToken())?.tenant || env.defaultTenant;
+    headers.set("tenant",tenant);
   }
-  try {
-    return (await response.json()) as ApiError;
-  } catch {
-    return undefined;
-  }
-}
-
-export async function apiFetch<T = unknown>(
-  path: string,
-  init: RequestInitEx = {},
-): Promise<T> {
-  const { skipAuth, headers, timeoutMs = DEFAULT_TIMEOUT_MS, signal, onResponse, responseType, ...rest } = init;
-
-  const mergedHeaders = new Headers(headers);
-  if (!mergedHeaders.has("Content-Type") && rest.body && typeof rest.body === "string") {
-    mergedHeaders.set("Content-Type", "application/json");
-  }
-
-  if (!skipAuth) {
-    const accessToken = tokenStore.getAccessToken();
-    if (accessToken) {
-      mergedHeaders.set("Authorization", `Bearer ${accessToken}`);
-    } else {
-      // We're not anonymous (skipAuth=false) but the token is gone — likely a
-      // manual localStorage clear that AuthContext missed. Clear remaining
-      // session state and surface a clean 401 so the UI flips to /login
-      // instead of repeatedly firing tokenless requests.
-      tokenStore.clear();
-      throw new ApiRequestError(401, "Not signed in", {
-        status: 401,
-        title: "Unauthorized",
-        detail: "Your session is no longer available. Please sign in again.",
-      });
-    }
-  }
-
-  const tenant = tokenStore.getTenant() ?? env.defaultTenant;
-  if (tenant && !mergedHeaders.has("tenant")) {
-    mergedHeaders.set("tenant", tenant);
-  }
-
-  // Tell the backend which culture to localize responses in. The active UI
-  // locale drives it; the backend resolution chain still falls through to its
-  // own default for anything unsupported.
-  mergedHeaders.set("Accept-Language", supportedLanguage(mergedHeaders.get("Accept-Language")) ?? activeLanguage());
-
-  const url = path.startsWith("http") ? path : `${env.apiBase}${path}`;
-  const initialTimer = withTimeout({ ...rest, headers: mergedHeaders }, timeoutMs, signal);
-  let response: Response;
-  try {
-    response = await fetch(url, initialTimer.init);
-  } finally {
-    initialTimer.cleanup();
-  }
-
-  if (response.status === 401 && !skipAuth && tokenStore.getRefreshToken()) {
-    const original = decodeJwt(mergedHeaders.get("Authorization")?.slice(7));
-    const checkSubject = () => {
-      const active = decodeJwt(tokenStore.getAccessToken());
-      if (!active || !original || active.sub !== original.sub || active.tenant !== original.tenant ||
-          active.act_sub !== original.act_sub || active.act_tenant !== original.act_tenant) {
-        throw new DOMException("Session changed", "AbortError");
+  headers.set("Accept-Language",supportedLanguage(headers.get("Accept-Language")) || activeLanguage());
+  if (!headers.has("Accept")) headers.set("Accept","application/json");
+  if (!headers.has("Content-Type") && typeof options.body === "string") headers.set("Content-Type","application/json");
+  if (skipAuth) headers.delete("Authorization");
+  const url = env.apiBase+"/api/v1/"+path.replace(/^\/+/, "");
+  for (let attempt=0; ; attempt++) {
+    const {signal,stop} = boundedRequest([options.signal,lifecycle],timeoutMs);
+    try {
+      signal.throwIfAborted();
+      const token = tokenStore.getAccessToken();
+      if (!skipAuth) {
+        assertScope(scope);
+        if (!token) { tokenStore.clear(); throw new ApiRequestError(401,"401"); }
+        headers.set("Authorization","Bearer "+token);
       }
-    };
-    checkSubject();
-    try {
-      await refreshAccessToken();
-    } catch (e) {
-      checkSubject();
-      if (e instanceof DOMException && e.name === "AbortError") throw e;
-      // This request needed auth and the refresh could not provide it: the session is
-      // over, so drop it and let routing fall through to /login.
-      tokenStore.clear();
-      throw e instanceof ApiRequestError
-        ? e
-        : new ApiRequestError(401, "Session expired");
-    }
-
-    checkSubject();
-    const retryHeaders = new Headers(mergedHeaders);
-    retryHeaders.set("Authorization", `Bearer ${tokenStore.getAccessToken() ?? ""}`);
-    const retryTimer = withTimeout({ ...rest, headers: retryHeaders }, timeoutMs, signal);
-    try {
-      response = await fetch(url, retryTimer.init);
-    } finally {
-      retryTimer.cleanup();
-    }
+      const response = await fetch(url,{...options,headers,signal,redirect:"error",credentials:"omit"});
+      signal.throwIfAborted();
+      if (!skipAuth) assertScope(scope);
+      const acting = !skipAuth && !!decodeJwt(token)?.act_sub;
+      if (!skipAuth && !acting && response.status === 401 && attempt === 0 && tokenStore.getRefreshToken()) {
+        if (token === tokenStore.getAccessToken()) {
+          try { await waitForRotation(signal); }
+          catch (error) {
+            if (!signal.aborted && !isAbort(error) && scope === sessionScope() && token === tokenStore.getAccessToken()) tokenStore.clear();
+            throw error;
+          }
+        }
+        signal.throwIfAborted();
+        assertScope(scope);
+        continue;
+      }
+      onResponse?.(response);
+      if (!response.ok) {
+        const failure = await readProblem(response);
+        signal.throwIfAborted();
+        if (!skipAuth) {
+          assertScope(scope);
+          // The explicit end flow owns rollback to any saved actor session.
+          if (acting && response.status===401 && path==="/identity/impersonation/end") throw failure;
+          if (isTenantDeactivatedError(failure) || isImpersonationRevokedError(failure)) {
+            window.dispatchEvent(new CustomEvent("dashboard:access-denied",{detail:failure}));
+          } else if (response.status === 401 && token === tokenStore.getAccessToken()) tokenStore.clear();
+        }
+        throw failure;
+      }
+      const data = responseType === "blob" ? await response.blob()
+        : response.status !== 204 && response.headers.get("content-type")?.toLowerCase().includes("json")
+          ? await response.json() : undefined;
+      signal.throwIfAborted();
+      if (!skipAuth) assertScope(scope);
+      return data as T;
+    } finally { stop(); }
   }
-
-  onResponse?.(response);
-
-  if (!response.ok) {
-    const problem = await parseError(response);
-    throw new ApiRequestError(
-      response.status,
-      problem?.title ?? problem?.detail ?? response.statusText,
-      problem,
-    );
-  }
-
-  if (responseType === "blob") return (await response.blob()) as T;
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes("json")) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
 }

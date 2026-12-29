@@ -1,172 +1,139 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { UserPicker } from "@/components/identity/user-picker";
-import { useTranslation } from "react-i18next";
-import type { Assignment } from "@/api/organizations";
-import { useAuth } from "@/auth/use-auth";
-import { Combobox, EntityListCard, ErrorBand, Field } from "@/components/list";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, DialogClose } from "@/components/ui/dialog";
-import { describe } from "@/lib/list-helpers";
-import { regionalDateFormatter } from "@/lib/regional";
-import { useOrganizationWrite, useOrganizations } from "./hooks";
+import {useState,useEffect,useRef} from "react";
+import {useTranslation} from "react-i18next";
+import {type Assignment} from "@/api/organizations";
+import {type UserDto} from "@/api/identity";
+import {id as encode} from "@/api/http";
+import {useAuth,useAccess} from "@/auth/use-auth";
+import {formatTimestamp} from "@/lib/list-helpers";
+import {useUserDisplay} from "@/lib/use-user-display";
+import {UserPicker} from "@/components/identity/user-picker";
+import {EntitySearch} from "@/components/list";
+import {Button} from "@/components/ui/button";
+import {Badge} from "@/components/ui/badge";
+import {Result,Panel,Empty,Confirm,Select,Modal} from "@/components/shared";
+import {useOrganizations,useOrganizationWrite} from "./hooks";
+import {period,closed,dateInput,grantLabels} from "./period";
 
-const scopeChoices = [
-  ["Permissions.Organizations.View", "view"],
-  ["Permissions.Organizations.ManageHierarchy", "hierarchy"],
-  ["Permissions.Organizations.ManageMembers", "members"],
-  ["Permissions.Workflows.ManageDefinitions", "scopeManageDefinitions"],
-  ["Permissions.Workflows.Request", "scopeRequest"],
-  ["Permissions.Workflows.Approve", "scopeApprove"],
-  ["Permissions.Tickets.View", "scopeTicketView"],
-  ["Permissions.Tickets.Respond", "scopeTicketRespond"],
-  ["Permissions.Workflows.Delegate", "scopeDelegate"],
-] as const;
-
-function AssignmentForm({ id, grants, close }: { id: string; grants: boolean; close: () => void }) {
-  const { t } = useTranslation("organizations");
-  const { user } = useAuth();
-  const [activeSelection, setActiveSelection] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const choices = scopeChoices.filter(([value]) => user?.permissions.includes(value));
-  const [permission, setPermission] = useState<string | null>(choices[0]?.[0] ?? null);
-  const eligible = !!selected && activeSelection &&
-    (!grants || (selected !== user?.id && choices.some(([value]) => value === permission)));
-  const write = useOrganizationWrite();
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!eligible) return;
-    const values = new FormData(event.currentTarget);
-    const from = String(values.get("from") || "");
-    const until = String(values.get("until") || "");
-    write.mutate({ path: `units/${id}/${grants ? "grants" : "memberships"}`,
-      body: { id, userId: selected, validFromUtc: new Date(from).toISOString(),
-        validUntilUtc: until ? new Date(until).toISOString() : null,
-        ...(grants ? { permission, includeDescendants: values.has("include") } : { isPrimary: values.has("include") }) } },
-      { onSuccess: close });
-  }
-  return <EntityListCard className="p-4"><form className="grid gap-4" onSubmit={save}>
-    <UserPicker value={selected} placeholder={t("findUser")} onChange={(next, profile) => {
-      setSelected(next);
-      setActiveSelection(profile?.isActive ?? false);
-    }} />
-    {selected && !eligible && <ErrorBand message={t("ineligible")} />}
-    {grants && <Combobox label={t("permission")} value={permission} onChange={setPermission}
-      options={choices.map(([value, key]) => ({ value, label: t(key) }))} />}
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field id="org-from" label={t("start")} required><Input id="org-from" name="from" type="datetime-local" required /></Field>
-      <Field id="org-until" label={t("until")}><Input id="org-until" name="until" type="datetime-local" /></Field>
-    </div>
-    <label className="flex items-center gap-2"><input name="include" type="checkbox" />{t(grants ? "descendants" : "primary")}</label>
-    <div className="flex gap-2"><Button disabled={write.isPending || !eligible} type="submit">{t("save")}</Button>
-      <Button variant="outline" type="button" onClick={close}>{t("cancel")}</Button></div>
-  </form></EntityListCard>;
+type Props = {id:string;unitName:string;grants:boolean;active:boolean};
+function scopeLabel(row:Assignment,grants:boolean) {
+  return grants ? (row.includeDescendants?"descendants":"direct") : (row.isPrimary?"primary":"additional");
 }
-
-const week = 7 * 24 * 60 * 60 * 1000;
-function period(row: Assignment, now: number) {
-  if (row.revokedOnUtc || row.endedOnUtc) return "closed";
-  if (Date.parse(row.validFromUtc) > now) return "scheduled";
-  if (!row.validUntilUtc) return "current";
-  const remaining = Date.parse(row.validUntilUtc) - now;
-  return remaining <= 0 ? "expired" : remaining <= week ? "expiring" : "current";
+function Identity({userId}:{userId:string}) {
+  const person = useUserDisplay(userId);
+  return <div className="vertical"><bdi>{person.name}</bdi>{person.name!==userId && <small><bdi>{userId}</bdi></small>}</div>;
 }
-
-export function Assignments({ id, unitName, grants, active }: {
-  id: string; unitName: string; grants: boolean; active: boolean;
-}) {
-  const { t, i18n } = useTranslation("organizations");
-  const [adding, setAdding] = useState(false);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [review, setReview] = useState<string | null>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const update = () => setNow(Date.now());
-    const timer = window.setInterval(update, 30_000);
-    window.addEventListener("focus", update);
-    return () => { clearInterval(timer); window.removeEventListener("focus", update); };
-  }, []);
-  const path = `units/${id}/${grants ? "grants" : "memberships"}`;
-  const rows = useOrganizations<Assignment[]>(path);
+function Add({id,unitName,grants,path,close}:Props & {path:string;close:()=>void}) {
+  const {t} = useTranslation("organizations");
+  const {user} = useAuth();
+  const can = useAccess();
   const write = useOrganizationWrite();
-  if (rows.error) return <ErrorBand message={describe(rows.error)} />;
-  if (!rows.data) return <p role="status">{t("loading")}</p>;
-
-  const date = regionalDateFormatter(i18n.language, { dateStyle: "medium", timeStyle: "short" });
-  const stamp = (iso: string) => <time dateTime={iso}><bdi>{date.format(new Date(iso))}</bdi></time>;
-  const status = (key: ReturnType<typeof period>) => key === "closed" ? t(grants ? "revoked" : "ended") : t(key);
-  const term = search.trim().toLowerCase();
-  const entries = rows.data.map(row => {
-    const key = scopeChoices.find(([value]) => value === row.permission)?.[1];
-    const title = grants ? key ? t(key) : row.permission || t("permission") : t(row.isPrimary ? "primary" : "additional");
-    return { row, title, state: period(row, now) } as const;
-  });
-  function details({ row, state, title }: typeof entries[number]) {
-    const ended = row.endedOnUtc || row.revokedOnUtc;
-    return <div className="min-w-0 space-y-1 text-sm [overflow-wrap:anywhere]">
-      <p className="font-semibold"><bdi>{title}</bdi> · {status(state)}</p>
-      <p className="text-muted-foreground"><bdi dir="ltr">{row.userId}</bdi></p>
-      <p>{stamp(row.validFromUtc)} – {row.validUntilUtc ? stamp(row.validUntilUtc) : t("noEnd")}</p>
-      {ended && <p>{status("closed")} · {stamp(ended)}</p>}
-      {grants && <p>{t(row.includeDescendants ? "descendants" : "direct")}</p>}
-    </div>;
-  }
-  const selected = entries.find(({ row, state }) => row.id === review && state !== "closed");
-  const matches = entries.filter(({ row, title }) => [row.userId, row.permission, title].some(text => text?.toLowerCase().includes(term)));
-  const inPeriod = (key: string, state: string) => key === "all" || key === state || (key === "current" && state === "expiring");
-  const visible = matches.filter(({ state }) => inPeriod(filter, state));
-  if (filter === "expiring") visible.sort((a, b) => Date.parse(a.row.validUntilUtc!) - Date.parse(b.row.validUntilUtc!));
-  const action = t(grants ? "revoke" : "end");
-  return <section className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-    {active && !adding && <Button onClick={() => setAdding(true)}>{t(grants ? "grant" : "assign")}</Button>}
-    {adding && <AssignmentForm id={id} grants={grants} close={() => setAdding(false)} />}
-    <EntityListCard className="space-y-3 p-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="min-w-0">{t(grants ? "findGrant" : "findMember")}
-          <Input ref={searchInput} type="search" autoComplete="off" dir="auto" value={search} onChange={e => setSearch(e.target.value)} />
-        </label>
-        <label className="min-w-0">{t("period")}
-          <select className="block h-9 w-full rounded-md border bg-[var(--color-card)] px-2"
-            value={filter} onChange={e => setFilter(e.target.value)}>
-            <option value="all">{t("all")} ({matches.length})</option>
-            {(["current", "expiring", "scheduled", "expired", "closed"] as const).map(key =>
-              <option key={key} value={key}>{status(key)} ({matches.filter(m => inPeriod(key, m.state)).length})</option>)}
-          </select>
-        </label>
+  const [person,select] = useState<UserDto|null>(null);
+  const [permission,choose] = useState("");
+  const [from,start] = useState(()=>dateInput(new Date()));
+  const [until,end] = useState("");
+  const [primary,setPrimary] = useState(false);
+  const eligible = person?.isActive && person.id && (!grants || person.id!==user?.id);
+  const permitted = !grants || (Object.hasOwn(grantLabels,permission) && can(permission));
+  const valid = eligible && permitted && Number.isFinite(Date.parse(from)) && (!until || Date.parse(until)>Date.parse(from));
+  return <Modal open title={t(grants?"grant":"assign")} description={unitName} close={close} locked={write.isPending}>
+    <form className="stack" onSubmit={event=>{
+      event.preventDefault();
+      if (!valid || write.isPending) return;
+      const body = {
+        id,userId:person!.id,validFromUtc:new Date(from).toISOString(),validUntilUtc:until ? new Date(until).toISOString():null,
+        ...(grants ? {permission,includeDescendants:primary}:{isPrimary:primary}),
+      };
+      write.mutate({path,body},{onSuccess:close});
+    }}>
+      <div className="field">{t("user")}
+        <UserPicker value={person?.id ?? null} initialSelected={person} onChange={(_,user)=>select(user)} placeholder={t("findUser")}/>
       </div>
-      <p className="text-sm text-muted-foreground">{t("periodHelp")} <bdi>{date.resolvedOptions().timeZone}</bdi></p>
-      <p role="status">{visible.length ? t("showing", { number: visible.length, total: rows.data.length }) : t("empty")}</p>
-      {visible.map(entry =>
-        <article key={entry.row.id} className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-          {details(entry)}
-          {entry.state !== "closed" && <Button variant="outline" disabled={write.isPending} onClick={event => {
-            trigger.current = event.currentTarget;
-            setReview(entry.row.id);
-          }}>{action}</Button>}
-        </article>)}
-    </EntityListCard>
-    {selected && <Dialog open onOpenChange={open => { if (!open && !write.isPending) setReview(null); }}>
-      <DialogContent className="max-h-[90dvh] overflow-auto" onCloseAutoFocus={event => {
-        event.preventDefault();
-        (trigger.current?.isConnected && !trigger.current.disabled ? trigger.current : searchInput.current)?.focus();
-      }}>
-        <DialogHeader>
-          <DialogTitle className="pe-8">{action}</DialogTitle>
-          <DialogDescription>{t(grants ? "revokeHelp" : "endHelp")}</DialogDescription>
-        </DialogHeader>
-        <DialogBody className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-          <bdi>{unitName}</bdi>{details(selected)}
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose asChild><Button variant="outline" disabled={write.isPending}>{t("cancel")}</Button></DialogClose>
-          <Button variant="destructive" disabled={write.isPending} onClick={() => write.mutate({
-            path: `${path}/${selected.row.id}/${grants ? "revoke" : "end"}`
-          }, { onSuccess: () => setReview(null) })}>{action}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>}
-  </section>;
+      {person && !eligible && <div role="alert" className="notice error">{t("ineligible")}</div>}
+      {grants && <Select label={t("permission")} value={permission} required
+        options={Object.entries(grantLabels).filter(([key])=>can(key)).map(([key,label])=>[key,t(label)])} onChange={choose}/>}
+      <label className="row"><input type="checkbox" checked={primary} onChange={e=>setPrimary(e.target.checked)}/>{t(grants?"descendants":"primary")}</label>
+      <label className="field">{t("start")}<input type="datetime-local" required value={from} onChange={e=>start(e.target.value)}/></label>
+      <label className="field">{t("until")}<input type="datetime-local" value={until} min={from} onChange={e=>end(e.target.value)}/></label>
+      <small>{t("periodHelp")} <bdi>{Intl.DateTimeFormat().resolvedOptions().timeZone}</bdi></small>
+      <div className="actions end"><Button variant="ghost" onClick={close}>{t("cancel")}</Button>
+        <Button type="submit" disabled={!valid || write.isPending}>{t("save")}</Button></div>
+    </form>
+  </Modal>;
+}
+export function Assignments({id,unitName,grants,active}:Props) {
+  const {t} = useTranslation("organizations");
+  const path = "units/"+encode(id)+"/"+(grants?"grants":"memberships");
+  const data = useOrganizations<Assignment[]>(path);
+  const write = useOrganizationWrite();
+  const [now,time] = useState(Date.now);
+  const [adding,open] = useState(false);
+  const [target,select] = useState<Assignment>();
+  const [status,filter] = useState("");
+  const [scope,narrow] = useState("");
+  const [term,type] = useState("");
+  const [from,start] = useState("");
+  const [until,end] = useState("");
+  const lock = useRef(false);
+  const heading = useRef<HTMLButtonElement>(null);
+  useEffect(()=>{const tick=setInterval(()=>time(Date.now()),30000);return ()=>clearInterval(tick);},[]);
+  const nameOf = (row:Assignment) => row.permission ? (grantLabels[row.permission] ? t(grantLabels[row.permission]):row.permission) : "";
+  const matches = (row:Assignment)=>{
+    const state = period(row,now);
+    const stateFilter = state==="revoked" || state==="ended" ? "closed":state;
+    if(status && status!==stateFilter && !(status==="current" && state==="expiring")) return false;
+    if(scope && scope!==scopeLabel(row,grants))return false;
+    if(from && row.validUntilUtc && Date.parse(row.validUntilUtc)<Date.parse(from+"T00:00:00"))return false;
+    if(until && Date.parse(row.validFromUtc)>Date.parse(until+"T23:59:59.999"))return false;
+    const text = [row.userId,row.permission,nameOf(row),t(scopeLabel(row,grants))].join(" ").toLowerCase();
+    return text.includes(term.trim().toLowerCase());
+  };
+  const states = ["scheduled","current","expiring","expired","closed"];
+  const scopes = grants ? ["direct","descendants"]:["primary","additional"];
+  const finish = grants?"revoke":"end";
+  function confirm() {
+    if (!target || lock.current || write.isPending)return;
+    const current = data.data?.find(row=>row.id===target.id);
+    if (!current || closed(period(current,Date.now()))) {select(undefined);return;}
+    lock.current=true;
+    write.mutate({path:path+"/"+encode(current.id)+"/"+finish},{
+      onSuccess:()=>{select(undefined);requestAnimationFrame(()=>heading.current?.focus());},
+      onSettled:()=>{lock.current=false;},
+    });
+  }
+  return <Panel title={t(grants?"grants":"memberships")} action={
+    <Button ref={heading} disabled={!active} onClick={()=>open(true)}>{t(grants?"grant":"assign")}</Button>}>
+    <div className="filters">
+      <EntitySearch value={term} onChange={type} placeholder={t(grants?"findGrant":"findMember")}/>
+      <Select label={t("period")} options={states.map(state=>[state,t(state==="closed" ? grants?"revoked":"ended":state)])} value={status} onChange={filter}/>
+      <Select label={t(grants?"permission":"memberships")} options={scopes.map(name=>[name,t(name)])} value={scope} onChange={narrow}/>
+      <label className="field">{t("start")}<input type="date" value={from} onChange={e=>start(e.target.value)}/></label>
+      <label className="field">{t("until")}<input type="date" min={from} value={until} onChange={e=>end(e.target.value)}/></label>
+    </div>
+    <Result query={data}>{rows=>{
+      const visible = rows.filter(matches).sort((a,b)=>{
+        const earlier = period(a,now)==="expiring",later = period(b,now)==="expiring";
+        return earlier && later ? Date.parse(a.validUntilUtc!)-Date.parse(b.validUntilUtc!) : Number(later)-Number(earlier);
+      });
+      return <>
+        <small role="status">{t("showing",{number:visible.length,total:rows.length})}</small>
+        {visible.length ? visible.map(row=>{
+          const state = period(row,now);
+          return <article className="record assignment" key={row.id}>
+            <Identity userId={row.userId}/>
+            <span>{nameOf(row)} {t(scopeLabel(row,grants))}</span>
+            <small><bdi>{formatTimestamp(row.validFromUtc)}</bdi>{" – "}<bdi>{row.validUntilUtc ? formatTimestamp(row.validUntilUtc):t("noEnd")}</bdi></small>
+            <Badge variant={closed(state)?"default":state==="expiring"?"warning":"success"}>{t(state)}</Badge>
+            {!closed(state) && <Button variant="outline" disabled={write.isPending} onClick={()=>select(row)}>{t(finish)}</Button>}
+          </article>;
+        }) : <Empty title={t("empty")}/>}
+      </>;
+    }}</Result>
+    {adding && active && <Add {...{id,unitName,grants,active,path}} close={()=>open(false)}/>}
+    {target && <Confirm title={t(finish)} pending={write.isPending} close={()=>select(undefined)} act={confirm}>
+      <p>{t(finish+"Help")}</p>
+      <strong>{unitName}</strong><Identity userId={target.userId}/>
+      <span>{nameOf(target)} {t(scopeLabel(target,grants))}</span>
+      <span><bdi>{formatTimestamp(target.validFromUtc)}</bdi>{" – "}{target.validUntilUtc?formatTimestamp(target.validUntilUtc):t("noEnd")}</span>
+    </Confirm>}
+  </Panel>;
 }

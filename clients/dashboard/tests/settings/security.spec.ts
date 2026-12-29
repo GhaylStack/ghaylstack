@@ -19,7 +19,7 @@ function profile2fa(enabled: boolean) {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Sessions.View", "Permissions.Sessions.Revoke"]);
   // Sessions endpoint isn't the focus here — return an empty list so
   // the SessionsCard renders its empty state without 401-ing.
   await mockJsonResponse(page, "**/api/v1/identity/sessions/me", []);
@@ -248,6 +248,9 @@ for (const identified of [true, false]) {
     }
     const sent = page.waitForRequest("**/api/v1/identity/sessions/revoke-all");
     await button.click();
+    const dialog = page.getByRole("dialog", { name: /sign out everywhere else/i });
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog.getByRole("button", { name: /sign out everywhere else/i }).click();
     expect((await sent).postDataJSON()).toEqual({ exceptSessionId: "current" });
   });
 }

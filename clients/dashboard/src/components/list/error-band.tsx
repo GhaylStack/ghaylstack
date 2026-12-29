@@ -1,18 +1,10 @@
-import { useTranslation } from "react-i18next";
-
-/**
- * Inline error band displayed between the toolbar and the list when a
- * query has failed. Picks up the destructive token + the mono-caps
- * "failure ·" eyebrow used elsewhere in the dashboard.
- */
-export function ErrorBand({ message }: { message: string }) {
-  const { t } = useTranslation("common");
-  return (
-    <div className="rounded-xl border border-[oklch(from_var(--color-destructive)_l_c_h_/_0.30)] bg-[oklch(from_var(--color-destructive)_l_c_h_/_0.06)] px-5 py-3 text-sm text-[var(--color-destructive)]">
-      <span className="text-[11px] font-semibold uppercase tracking-wider">
-        {t("errorBand.failure")} ·{" "}
-      </span>
-      {message}
-    </div>
-  );
+import {useTranslation} from "react-i18next";
+import {AlertCircle} from "lucide-react";
+export function ErrorBand({ message }: {
+    message: string;
+}): import("react").JSX.Element {
+  const {t} = useTranslation();
+  return <div className="notice error" role="alert"><AlertCircle aria-hidden="true"/>
+    <div className="vertical"><strong>{t("errorBand.failure")}</strong><span>{message}</span></div>
+  </div>;
 }

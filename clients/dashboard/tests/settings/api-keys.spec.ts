@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { installShellMocks } from "../helpers/shell-mocks";
 import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
@@ -34,14 +36,28 @@ test.describe("settings/api-keys — placeholder", () => {
     await expect(page.getByRole("button", { name: /view roadmap/i })).toBeVisible();
   });
 
-  test("'View roadmap' opens the GitHub repo in a new tab", async ({ page, context }) => {
-    await page.goto("/settings/api-keys");
-
-    // The handler calls window.open(..., "_blank") — capture the popup.
-    const popupPromise = context.waitForEvent("page");
-    await page.getByRole("button", { name: /view roadmap/i }).click();
-    const popup = await popupPromise;
-    expect(popup.url()).toContain("github.com/ghaylstack/dotnet-starter-kit");
-    await popup.close();
-  });
+  for (const [culture, locale, caption] of [
+    ["en-US", "en", "View roadmap"],
+    ["ar-OM", "ar", "عرض خارطة الطريق"],
+  ] as const) {
+    test("View roadmap opens the project document in " + culture, async ({ page, context }) => {
+      const url = "https://github.com/GhaylStack/ghaylstack/blob/main/docs/" + locale + "/roadmap.md";
+      const file = path.resolve(process.cwd(), "../../docs", locale, "roadmap.md");
+      const title = readFileSync(file, "utf8").split(/\r?\n/)[0];
+      expect(title).toMatch(/^# .+/);
+      // Resolve the real document locally. The target and HTTP navigation must still agree.
+      await context.route("https://github.com/**", async (route) => {
+        if (route.request().url() !== url) return route.abort();
+        await route.fulfill({ path: file, contentType: "text/plain; charset=utf-8" });
+      });
+      await page.goto("/settings/api-keys?culture=" + culture);
+      const popupPromise = context.waitForEvent("page");
+      await page.getByRole("button", { name: caption, exact: true }).click();
+      const popup = await popupPromise;
+      await expect(popup).toHaveURL(url);
+      await expect(popup.locator("body")).toContainText(title);
+      expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+      await popup.close();
+    });
+  }
 });
