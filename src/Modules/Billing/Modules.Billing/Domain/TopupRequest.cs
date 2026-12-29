@@ -5,62 +5,65 @@ namespace GhaylStack.Modules.Billing.Domain;
 
 public sealed class TopupRequest : AggregateRoot<Guid>
 {
-    public string TenantId { get; private set; } = default!;
-    public Money Amount { get; private set; } = default!;
+    private TopupRequest() { }
+
+    public string TenantId { get; private set; } = null!;
+    public Money Amount { get; private set; } = null!;
     public string? Note { get; private set; }
-    public TopupRequestStatus Status { get; private set; }
-    public Guid? InvoiceId { get; private set; }
     public string? RequestedBy { get; private set; }
-    public string? DecisionNote { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
+
+    public TopupRequestStatus Status { get; private set; }
+
+    public Guid? InvoiceId { get; private set; }
+    public string? DecisionNote { get; private set; }
     public DateTime? DecidedAtUtc { get; private set; }
     public DateTime? CompletedAtUtc { get; private set; }
 
-    private TopupRequest() { }
-
-    public static TopupRequest Create(string tenantId, decimal amount, string currency, string? note, string? requestedBy)
+    public static TopupRequest Create(
+        string tenantId, decimal amount, string currency, string? note, string? requestedBy)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(amount, 0m);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
+        var denomination = string.IsNullOrWhiteSpace(currency) ? Money.DefaultCurrency : currency;
         return new TopupRequest
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
-            Amount = new Money(amount, string.IsNullOrWhiteSpace(currency) ? Money.DefaultCurrency : currency),
-            Note = note,
-            RequestedBy = requestedBy,
             Status = TopupRequestStatus.Pending,
+            Amount = new Money(amount, denomination),
+            RequestedBy = requestedBy,
+            Note = note,
             CreatedAtUtc = DateTime.UtcNow
         };
     }
 
-    public void MarkInvoiced(Guid invoiceId, string? note)
-    {
-        Require(TopupRequestStatus.Pending);
-        InvoiceId = invoiceId;
-        DecisionNote = note;
-        Status = TopupRequestStatus.Invoiced;
-        DecidedAtUtc = DateTime.UtcNow;
-    }
+    public void Reject(string? reason) => Decide(TopupRequestStatus.Rejected, null, reason);
+
+    public void MarkInvoiced(Guid invoiceId, string? note) =>
+        Decide(TopupRequestStatus.Invoiced, invoiceId, note);
 
     public void MarkCompleted()
     {
-        Require(TopupRequestStatus.Invoiced);
+        if (Status != TopupRequestStatus.Invoiced)
+        {
+            throw new InvalidOperationException("Only an invoiced request can be completed.");
+        }
+
         Status = TopupRequestStatus.Completed;
         CompletedAtUtc = DateTime.UtcNow;
     }
 
-    public void Reject(string? reason)
+    private void Decide(TopupRequestStatus decision, Guid? invoiceId, string? note)
     {
-        Require(TopupRequestStatus.Pending);
-        DecisionNote = reason;
-        Status = TopupRequestStatus.Rejected;
-        DecidedAtUtc = DateTime.UtcNow;
-    }
+        if (Status != TopupRequestStatus.Pending)
+        {
+            throw new InvalidOperationException("A decision requires a pending top-up request.");
+        }
 
-    private void Require(TopupRequestStatus expected)
-    {
-        if (Status != expected)
-            throw new InvalidOperationException($"Top-up request must be {expected} (was {Status}).");
+        InvoiceId = invoiceId;
+        DecisionNote = note;
+        DecidedAtUtc = DateTime.UtcNow;
+        Status = decision;
     }
 }

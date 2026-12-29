@@ -5,21 +5,25 @@ namespace GhaylStack.Modules.Billing.Mappings;
 
 internal static class WalletMappings
 {
-    public static WalletTransactionDto ToDto(this WalletTransaction t)
-        => new(t.Id, t.Amount.Amount, t.Kind.ToString(), t.Description, t.ReferenceId, t.CreatedAtUtc);
+    public static WalletTransactionDto ToDto(this WalletTransaction t) =>
+        new(t.Id, t.Amount.Amount, t.Kind.ToString(), t.Description, t.ReferenceId, t.CreatedAtUtc);
 
     public static WalletDto ToDto(this Wallet w, int recentCount = 10)
-        => new(
-            w.Id, w.TenantId, w.Currency, w.Balance.Amount, w.Status.ToString(), w.CreatedAtUtc,
-            w.Transactions
-                .OrderByDescending(t => t.CreatedAtUtc)
-                .Take(recentCount)
-                .Select(t => t.ToDto())
-                .ToList(),
-            SupportsCurrencyAwareTopups: true);
+    {
+        var history = w.Transactions
+            .Where(t => t.WalletId == w.Id && string.Equals(t.TenantId, w.TenantId, StringComparison.Ordinal))
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .ThenByDescending(t => t.Id)
+            .Take(recentCount)
+            .Select(t => t.ToDto())
+            .ToArray();
 
-    public static TopupRequestDto ToDto(this TopupRequest r)
-        => new(
-            r.Id, r.TenantId, r.Amount.Amount, r.Amount.Currency, r.Note, r.Status.ToString(),
+        return new WalletDto(
+            w.Id, w.TenantId, w.Currency, w.Balance.Amount, w.Status.ToString(), w.CreatedAtUtc,
+            history, SupportsCurrencyAwareTopups: true);
+    }
+
+    public static TopupRequestDto ToDto(this TopupRequest r) =>
+        new(r.Id, r.TenantId, r.Amount.Amount, r.Amount.Currency, r.Note, r.Status.ToString(),
             r.InvoiceId, r.RequestedBy, r.DecisionNote, r.CreatedAtUtc, r.DecidedAtUtc, r.CompletedAtUtc);
 }

@@ -1,5 +1,4 @@
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Billing.Contracts.Dtos;
 using GhaylStack.Modules.Billing.Contracts.v1.Wallets;
@@ -19,12 +18,13 @@ public sealed class GetMyWalletQueryHandler(
     public async ValueTask<WalletDto> Handle(GetMyWalletQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenantId = BillingAccess.RequireTenant(tenantAccessor);
+        var wallet = await billingService
+            .GetOrCreateWalletAsync(tenantId, currencyOptions.Value.DefaultCurrency, cancellationToken)
+            .ConfigureAwait(false);
 
-        // BillingDbContext is not tenant-filtered; resolve caller's own tenant and scope strictly to it.
-        var tenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id
-            ?? throw new UnauthorizedException("Tenant context is required.").Localized("Error.TenantContextRequired");
-
-        var wallet = await billingService.GetOrCreateWalletAsync(tenantId, currencyOptions.Value.DefaultCurrency, cancellationToken).ConfigureAwait(false);
+        BillingAccess.EnsureOwner(tenantId, wallet.TenantId);
         return wallet.ToDto();
     }
 }

@@ -1,8 +1,6 @@
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Billing.Data;
-using GhaylStack.Modules.Billing.Localization;
 using GhaylStack.Modules.Billing.Services;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
@@ -18,24 +16,14 @@ public sealed class GetInvoicePdfQueryHandler(
     public async ValueTask<InvoicePdfResult> Handle(GetInvoicePdfQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // BillingDbContext is not tenant-filtered: root may download ANY tenant's invoice PDF; a tenant
-        // caller is pinned to its own, so a cross-tenant id resolves to 404 and never leaks a PDF.
-        var callerTenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id
-            ?? throw new UnauthorizedException("Tenant context is required.").Localized("Error.TenantContextRequired");
-        var isRoot = callerTenantId == MultitenancyConstants.Root.Id;
+        var tenantId = BillingAccess.RequireTenant(tenantAccessor);
+        var invoice = await BillingAccess.FindInvoiceAsync(
+            dbContext.Invoices.AsNoTracking().Include(i => i.LineItems),
+            tenantId, query.InvoiceId, cancellationToken).ConfigureAwait(false);
 
-        var invoice = await dbContext.Invoices.AsNoTracking()
-            .Include(i => i.LineItems)
-            .FirstOrDefaultAsync(
-                i => i.Id == query.InvoiceId && (isRoot || i.TenantId == callerTenantId),
-                cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Invoice {query.InvoiceId} not found.")
-                .Localized<BillingResources>("Billing.InvoiceNotFound", query.InvoiceId);
-
-        var dto = invoice.ToDto();
-        var content = await renderer.RenderAsync(dto, cancellationToken).ConfigureAwait(false);
-        return new InvoicePdfResult(content, $"{dto.InvoiceNumber}.pdf");
+        var content = await renderer.RenderAsync(invoice.ToDto(), cancellationToken).ConfigureAwait(false);
+        return new InvoicePdfResult(content, invoice.InvoiceNumber + ".pdf");
     }
 }
