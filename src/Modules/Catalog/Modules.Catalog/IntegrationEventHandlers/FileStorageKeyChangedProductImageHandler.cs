@@ -1,44 +1,44 @@
 using GhaylStack.Framework.Eventing.Abstractions;
+using GhaylStack.Framework.Persistence;
 using GhaylStack.Modules.Catalog.Data;
 using GhaylStack.Modules.Catalog.Domain;
 using GhaylStack.Modules.Files.Contracts.Events;
+using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Catalog.IntegrationEventHandlers;
 
-/// <summary>
-/// A <see cref="ProductImage"/> persists the public URL of its FileAsset at attach time. When Files
-/// moves that object to a new key (a visibility change, or the #1410 move of legacy public files under
-/// <c>public/</c>), the stored URL is rewritten to follow it — the old object is deleted right after
-/// the move, so a stale URL would break the product page.
-/// </summary>
 public sealed class FileStorageKeyChangedProductImageHandler(CatalogDbContext db)
     : IIntegrationEventHandler<FileStorageKeyChangedIntegrationEvent>
 {
-    private const string ProductOwnerType = "Product";
-
     public async Task HandleAsync(FileStorageKeyChangedIntegrationEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-
-        // Product images are uploaded with the Product owner type (see ProductFileAccessPolicy).
-        if (!string.Equals(@event.OwnerType, ProductOwnerType, StringComparison.OrdinalIgnoreCase))
+        if (!IsApplicable(@event))
         {
             return;
         }
 
+        // Retain the tenant filters on both sides. Restorable products also
+        // need to follow file moves while they are in the trash.
+        var owners = db.Products.IgnoreQueryFilters([QueryFilters.SoftDelete]);
+        if (@event.OwnerId is Guid ownerId)
+        {
+            owners = owners.Where(product => product.Id == ownerId);
+        }
+
         var images = await db.Set<ProductImage>()
-            .Where(i => i.FileAssetId == @event.FileAssetId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Where(image => image.FileAssetId == @event.FileAssetId
+                && owners.Any(product => product.Id == image.ProductId))
+            .ToListAsync(ct).ConfigureAwait(false);
 
         var changed = false;
         foreach (var image in images)
         {
-            // Idempotent: once rewritten, the URL no longer ends with the old key and ResolveUrl returns null.
-            if (@event.ResolveUrl(image.Url) is { } rewritten)
+            var url = @event.ResolveUrl(image.Url);
+            if (IsUsableUrl(url) && !string.Equals(url, image.Url, StringComparison.Ordinal))
             {
-                image.ReplaceUrl(rewritten);
+                image.ReplaceUrl(url!);
                 changed = true;
             }
         }
@@ -47,5 +47,32 @@ public sealed class FileStorageKeyChangedProductImageHandler(CatalogDbContext db
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
+    }
+
+    private bool IsApplicable(FileStorageKeyChangedIntegrationEvent message) =>
+        string.Equals(message.OwnerType, "Product", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(message.Source, "Files", StringComparison.Ordinal)
+        && !string.IsNullOrWhiteSpace(message.TenantId)
+        && string.Equals(message.TenantId, db.TenantInfo?.Id, StringComparison.Ordinal)
+        && message.FileAssetId != Guid.Empty
+        && !string.IsNullOrWhiteSpace(message.OldStorageKey)
+        && !string.IsNullOrWhiteSpace(message.NewStorageKey)
+        && (message.NewPublicUrl == null || message.Visibility == Visibility.Public);
+
+    private static bool IsUsableUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.Any(char.IsControl)
+            || url.Contains('\\', StringComparison.Ordinal) || url.StartsWith("//", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(url, UriKind.RelativeOrAbsolute, out var location))
+        {
+            return false;
+        }
+
+        return !location.IsAbsoluteUri || (location.UserInfo.Length == 0
+            && (location.Scheme == Uri.UriSchemeHttps || location.Scheme == Uri.UriSchemeHttp));
     }
 }

@@ -1,4 +1,3 @@
-using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Catalog.Contracts.Dtos;
 using GhaylStack.Modules.Catalog.Contracts.v1.Products;
@@ -15,71 +14,44 @@ public sealed class SearchProductsQueryHandler(CatalogDbContext dbContext)
     public async ValueTask<PagedResponse<ProductDto>> Handle(SearchProductsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-
-        int page = query.PageNumber < 1 ? 1 : query.PageNumber;
-        int size = query.PageSize is < 1 or > 200 ? 20 : query.PageSize;
-
-        var q = dbContext.Products.AsNoTracking().AsQueryable();
-
-        if (query.BrandId is { } brandId)
+        var products = dbContext.Products.AsNoTracking();
+        if (query.BrandId is Guid brand)
         {
-            q = q.Where(p => p.BrandId == brandId);
+            products = products.Where(p => p.BrandId == brand);
         }
 
-        if (query.CategoryId is { } categoryId)
+        if (query.CategoryId is Guid category)
         {
-            q = q.Where(p => p.CategoryId == categoryId);
+            products = products.Where(p => p.CategoryId == category);
         }
 
-        if (query.IsActive is { } active)
+        if (query.IsActive is bool active)
         {
-            q = q.Where(p => p.IsActive == active);
+            products = products.Where(p => p.IsActive == active);
         }
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            string term = query.Search.Trim();
-            q = q.Where(p =>
-                EF.Functions.ILike(p.Name, $"%{term}%") ||
-                EF.Functions.ILike(p.Sku, $"%{term}%") ||
-                EF.Functions.ILike(p.Slug, $"%{term}%"));
+            var pattern = $"%{query.Search.Trim()}%";
+            products = products.Where(p => EF.Functions.ILike(p.Name, pattern)
+                || EF.Functions.ILike(p.Sku, pattern) || EF.Functions.ILike(p.Slug, pattern));
         }
 
-        q = ApplySort(q, query.SortBy, query.SortDir);
-
-        long total = await q.LongCountAsync(cancellationToken).ConfigureAwait(false);
-        var products = await q
-            .Skip(PaginationExtensions.GetOffset(page, size))
-            .Take(size)
-            .ToListAsync(cancellationToken)
+        return await Order(products.Include(p => p.Images), query)
+            .ReadPageAsync(query.PageNumber, query.PageSize, 20, ProductMappings.ToDto, cancellationToken)
             .ConfigureAwait(false);
-
-        return new PagedResponse<ProductDto>
-        {
-            Items = products.Select(p => p.ToDto()).ToList(),
-            PageNumber = page,
-            PageSize = size,
-            TotalCount = total,
-            TotalPages = (int)Math.Ceiling(total / (double)size)
-        };
     }
 
-    private static IQueryable<Product> ApplySort(IQueryable<Product> q, string? sortBy, string? sortDir)
+    private static IOrderedQueryable<Product> Order(IQueryable<Product> rows, SearchProductsQuery query)
     {
-        // Default to descending unless caller explicitly opts into ascending —
-        // admins typically want newest-first when they don't pick a direction.
-        bool desc = !string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
-        return (sortBy?.ToUpperInvariant()) switch
+        var descending = !string.Equals(query.SortDir, "asc", StringComparison.OrdinalIgnoreCase);
+        return query.SortBy?.ToUpperInvariant() switch
         {
-            "NAME" => desc ? q.OrderByDescending(p => p.Name) : q.OrderBy(p => p.Name),
-            "SKU" => desc ? q.OrderByDescending(p => p.Sku) : q.OrderBy(p => p.Sku),
-            "STOCK" => desc ? q.OrderByDescending(p => p.Stock) : q.OrderBy(p => p.Stock),
-            "PRICE" => desc
-                ? q.OrderByDescending(p => p.Price.Amount)
-                : q.OrderBy(p => p.Price.Amount),
-            _ => desc
-                ? q.OrderByDescending(p => p.CreatedAtUtc)
-                : q.OrderBy(p => p.CreatedAtUtc),
+            "NAME" => rows.Sort(p => p.Name, descending),
+            "SKU" => rows.Sort(p => p.Sku, descending),
+            "STOCK" => rows.Sort(p => p.Stock, descending),
+            "PRICE" => rows.Sort(p => p.Price.Amount, descending),
+            _ => rows.Sort(p => p.CreatedAtUtc, descending)
         };
     }
 }

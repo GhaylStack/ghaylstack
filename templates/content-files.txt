@@ -1632,6 +1632,8 @@ src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/SearchBrands/SearchBrands
 src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/BrandsOperations.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogErrors.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogPages.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CreateCategory/CreateCategoryCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CreateCategory/CreateCategoryCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/DeleteCategory/DeleteCategoryCommandHandler.cs
@@ -1654,6 +1656,7 @@ src/Modules/Catalog/Modules.Catalog/Features/v1/Products/CreateProduct/CreatePro
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/DeleteProduct/DeleteProductCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/GetProductById/GetProductByIdQueryHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/ListTrashedProducts/ListTrashedProductsQueryHandler.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/Products/ProductAccess.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/ProductMappings.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/RemoveProductImage/RemoveProductImageCommandHandler.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Products/RemoveProductImage/RemoveProductImageCommandValidator.cs
