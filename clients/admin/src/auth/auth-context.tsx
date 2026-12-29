@@ -30,17 +30,35 @@ export type AuthContextValue = {
 
 export const AuthContext = createContext<AuthContextValue | null>(null)
 
-let permissionRequest: { scope: AbortSignal, work: Promise<void> } | undefined
+type GrantScope = { scope: AbortSignal; access: string | null }
+let permissionRequest: (GrantScope & { work: Promise<void> }) | undefined
+let confirmed: (GrantScope & { names: ReadonlySet<string> }) | undefined
+
+function discardGrants(event: Event) {
+  if (confirmed?.scope === event.target) confirmed = undefined
+}
+
+// Persisted grants may remove access across tabs. A server response for this
+// session and credential is required before any permission can be added.
+function grantsFor(access: string | null): string[] | null {
+  const active = confirmed
+  if (!active || !access || active.scope.aborted || active.access !== access) return null
+  return cachedPermissions()?.filter(grant => active.names.has(grant)) ?? null
+}
 
 function hydrate() {
   const scope = currentSession()
-  if (permissionRequest?.scope === scope) return permissionRequest.work
+  const access = tokenStore.getAccessToken()
+  if (permissionRequest?.scope === scope && permissionRequest.access === access) return permissionRequest.work
   const work = getMyPermissions().catch(() => []).then(grants => {
-    if (!scope.aborted) tokenStore.setPermissions(grants)
+    if (scope.aborted || !access || tokenStore.getAccessToken() !== access || currentSession() !== scope) return
+    scope.addEventListener("abort", discardGrants, { once: true })
+    confirmed = { scope, access, names: new Set(grants) }
+    tokenStore.setPermissions(grants)
   }).finally(() => {
-    if (permissionRequest?.scope === scope) permissionRequest = undefined
+    if (permissionRequest?.work === work) permissionRequest = undefined
   })
-  permissionRequest = { scope, work }
+  permissionRequest = { scope, access, work }
   return work
 }
 
@@ -71,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const access = tokenStore.getAccessToken()
   const refresh = tokenStore.getRefreshToken()
   const tenant = tokenStore.getTenant()
-  const grants = cachedPermissions()
+  const grants = grantsFor(access)
   const user = asUser(access, tenant, grants)
   const expired = isTokenExpired(decodeJwt(access))
   const restoring = !!(user && expired && refresh)

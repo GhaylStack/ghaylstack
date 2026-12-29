@@ -23,8 +23,9 @@ const PROFILE = {
 };
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
+  const grants = [...ADMIN_PERMS, "Permissions.Files.Upload"];
+  await seedAuthedSession(page, { ...TEST_USER, permissions: grants });
+  await installAdminShellMocks(page, grants);
 });
 
 test.describe("settings · profile", () => {

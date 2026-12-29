@@ -298,6 +298,7 @@ clients/admin/src/styles/navigation.css
 clients/admin/tests/audits/audits.spec.ts
 clients/admin/tests/auth/auth-typography.spec.ts
 clients/admin/tests/auth/confirm-email.spec.ts
+clients/admin/tests/auth/feature-grants.spec.ts
 clients/admin/tests/auth/forgot-password.spec.ts
 clients/admin/tests/auth/inactivity.spec.ts
 clients/admin/tests/auth/jwt-utf8.spec.ts
