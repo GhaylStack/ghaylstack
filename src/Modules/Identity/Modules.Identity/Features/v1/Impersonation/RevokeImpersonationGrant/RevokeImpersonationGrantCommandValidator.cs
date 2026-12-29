@@ -1,17 +1,21 @@
 using FluentValidation;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation.RevokeImpersonationGrant;
+using Microsoft.Extensions.Localization;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Impersonation.RevokeImpersonationGrant;
 
 public sealed class RevokeImpersonationGrantCommandValidator : AbstractValidator<RevokeImpersonationGrantCommand>
 {
-    public RevokeImpersonationGrantCommandValidator()
-    {
-        RuleFor(p => p.GrantId)
-            .NotEmpty();
+    public RevokeImpersonationGrantCommandValidator() : this(null) { }
 
-        RuleFor(p => p.Reason)
-            .MaximumLength(512)
-            .When(p => !string.IsNullOrEmpty(p.Reason));
+    public RevokeImpersonationGrantCommandValidator(IStringLocalizer<SharedResources>? localizer)
+    {
+        RuleFor(command => command.GrantId).NotEmpty();
+        RuleFor(command => command.Reason)
+            .MaximumLength(500)
+            .WithMessage(_ => localizer is null
+                ? "Validation.ReasonMaxLength"
+                : localizer["Validation.ReasonMaxLength"].Value);
     }
 }
