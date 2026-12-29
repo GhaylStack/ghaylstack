@@ -2,9 +2,6 @@ using GhaylStack.Modules.Auditing.Contracts;
 
 namespace GhaylStack.Modules.Auditing;
 
-/// <summary>
-/// Immutable, minimal scope implementation. Create per request/operation.
-/// </summary>
 public sealed record DefaultAuditScope(
     string? TenantId,
     string? UserId,
@@ -14,10 +11,9 @@ public sealed record DefaultAuditScope(
     string? CorrelationId,
     string? RequestId,
     string? Source,
-    AuditTag Tags
-) : IAuditScope
+    AuditTag Tags) : IAuditScope
 {
-    public IAuditScope WithTags(AuditTag tags) => this with { Tags = this.Tags | tags };
+    public IAuditScope WithTags(AuditTag tags) => this with { Tags = Tags | tags };
 
     public IAuditScope WithProperties(
         string? tenantId = null,
@@ -28,17 +24,15 @@ public sealed record DefaultAuditScope(
         string? correlationId = null,
         string? requestId = null,
         string? source = null,
-        AuditTag? tags = null)
-        => this with
-        {
-            TenantId = tenantId ?? this.TenantId,
-            UserId = userId ?? this.UserId,
-            UserName = userName ?? this.UserName,
-            TraceId = traceId ?? this.TraceId,
-            SpanId = spanId ?? this.SpanId,
-            CorrelationId = correlationId ?? this.CorrelationId,
-            RequestId = requestId ?? this.RequestId,
-            Source = source ?? this.Source,
-            Tags = tags ?? this.Tags
-        };
+        AuditTag? tags = null) =>
+        new DefaultAuditScope(
+            tenantId ?? TenantId,
+            userId ?? UserId,
+            userName ?? UserName,
+            traceId ?? TraceId,
+            spanId ?? SpanId,
+            correlationId ?? CorrelationId,
+            requestId ?? RequestId,
+            source ?? Source,
+            tags ?? Tags);
 }

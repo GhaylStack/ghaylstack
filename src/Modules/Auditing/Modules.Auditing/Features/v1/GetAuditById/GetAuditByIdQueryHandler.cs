@@ -1,77 +1,64 @@
+using System.Text.Json;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Auditing.Contracts;
 using GhaylStack.Modules.Auditing.Contracts.Dtos;
-using GhaylStack.Modules.Auditing.Localization;
 using GhaylStack.Modules.Auditing.Contracts.v1.GetAuditById;
+using GhaylStack.Modules.Auditing.Localization;
 using GhaylStack.Modules.Auditing.Persistence;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using System.Text.Json;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetAuditById;
 
-public sealed class GetAuditByIdQueryHandler : IQueryHandler<GetAuditByIdQuery, AuditDetailDto>
+public sealed partial class GetAuditByIdQueryHandler(
+    AuditDbContext dbContext,
+    ILogger<GetAuditByIdQueryHandler> logger) : IQueryHandler<GetAuditByIdQuery, AuditDetailDto>
 {
-    private readonly AuditDbContext _dbContext;
-    private readonly ILogger<GetAuditByIdQueryHandler> _logger;
-
-    public GetAuditByIdQueryHandler(AuditDbContext dbContext, ILogger<GetAuditByIdQueryHandler> logger)
-    {
-        _dbContext = dbContext;
-        _logger = logger;
-    }
-
     public async ValueTask<AuditDetailDto> Handle(GetAuditByIdQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-
-        var record = await _dbContext.AuditRecords
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == query.Id, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (record is null)
-        {
-            // LocalizedKeyNotFoundException maps to 404 globally and still keys off KeyNotFoundException
-            // (its base) for audit exception-type fixtures and severity classification, while the body
-            // localizes via MessageKey under the request culture.
-            throw new LocalizedKeyNotFoundException($"Audit record {query.Id} not found.")
+        var row = await dbContext.AuditRecords.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == query.Id, cancellationToken)
+            ?? throw new LocalizedKeyNotFoundException($"Audit record {query.Id} not found.")
             {
                 MessageKey = "Auditing.AuditRecordNotFound",
-                MessageArgs = [query.Id],
                 ResourceSource = typeof(AuditingResources),
+                MessageArgs = [query.Id]
             };
-        }
 
         JsonElement payload;
         try
         {
-            payload = JsonElement.Parse(record.PayloadJson);
+            payload = JsonElement.Parse(row.PayloadJson);
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            _logger.LogWarning(ex, "Failed to parse audit payload JSON for record {AuditId}.", query.Id);
+            // The parser exception can include characters from the original document.
+            ReportUnreadablePayload(logger, row.Id);
             payload = JsonElement.Parse("{}");
         }
 
         return new AuditDetailDto
         {
-            Id = record.Id,
-            OccurredAtUtc = record.OccurredAtUtc,
-            ReceivedAtUtc = record.ReceivedAtUtc,
-            EventType = (AuditEventType)record.EventType,
-            Severity = (AuditSeverity)record.Severity,
-            TenantId = record.TenantId,
-            UserId = record.UserId,
-            UserName = record.UserName,
-            TraceId = record.TraceId,
-            SpanId = record.SpanId,
-            CorrelationId = record.CorrelationId,
-            RequestId = record.RequestId,
-            Source = record.Source,
-            Tags = (AuditTag)record.Tags,
+            Id = row.Id,
+            OccurredAtUtc = row.OccurredAtUtc,
+            ReceivedAtUtc = row.ReceivedAtUtc,
+            EventType = (AuditEventType)row.EventType,
+            Severity = (AuditSeverity)row.Severity,
+            TenantId = row.TenantId,
+            UserId = row.UserId,
+            UserName = row.UserName,
+            TraceId = row.TraceId,
+            SpanId = row.SpanId,
+            CorrelationId = row.CorrelationId,
+            RequestId = row.RequestId,
+            Source = row.Source,
+            Tags = (AuditTag)row.Tags,
             Payload = payload
         };
     }
+
+    [LoggerMessage(6201, LogLevel.Warning, "Invalid JSON in audit record {RecordId}")]
+    private static partial void ReportUnreadablePayload(ILogger logger, Guid recordId);
 }

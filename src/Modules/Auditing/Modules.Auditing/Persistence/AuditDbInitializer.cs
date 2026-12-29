@@ -4,24 +4,24 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Auditing.Persistence;
 
-internal sealed class AuditDbInitializer(
-    ILogger<AuditDbInitializer> logger,
-    AuditDbContext context) : IDbInitializer
+internal sealed class AuditDbInitializer(ILogger<AuditDbInitializer> logger, AuditDbContext context) : IDbInitializer
 {
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await context.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+        var pending = await context.Database.GetPendingMigrationsAsync(cancellationToken);
+        if (!pending.Any())
         {
-            await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation("[{Tenant}] applied database migrations for audit module", context.TenantInfo?.Identifier);
-            }
+            return;
+        }
+
+        await context.Database.MigrateAsync(cancellationToken);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            // A context instance identifies this migration run without publishing a tenant identifier.
+            logger.LogInformation("Applied auditing migrations for database context {ContextId}",
+                context.ContextId.InstanceId);
         }
     }
 
-    public Task SeedAsync(CancellationToken cancellationToken)
-    {
-        return Task.CompletedTask;
-    }
+    public Task SeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
