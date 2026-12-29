@@ -15,7 +15,8 @@ namespace GhaylStack.Modules.Chat.Features.v1.Channels.RemoveChannelMember;
 public sealed class RemoveChannelMemberCommandHandler(
     ChatDbContext db,
     ICurrentUser currentUser,
-    IHubContext<AppHub> hub)
+    IHubContext<AppHub> hub,
+    IRealtimeMembershipRevoker memberships)
     : ICommandHandler<RemoveChannelMemberCommand, Unit>
 {
     public async ValueTask<Unit> Handle(RemoveChannelMemberCommand cmd, CancellationToken cancellationToken)
@@ -24,6 +25,8 @@ public sealed class RemoveChannelMemberCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == cmd.ChannelId, cancellationToken)
             .ConfigureAwait(false)
@@ -42,11 +45,14 @@ public sealed class RemoveChannelMemberCommandHandler(
 
         channel.RemoveMember(cmd.UserId, currentUserId);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        // Once committed, disconnection of the caller cannot cancel removal.
+        await memberships.RemoveAsync(audienceTenant, channel.Id, cmd.UserId, CancellationToken.None)
+            .ConfigureAwait(false);
 
-        await hub.Clients.Group($"channel:{channel.Id}")
+        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
             .SendAsync("ChatChannelMemberRemoved", new { channelId = channel.Id, userId = cmd.UserId }, cancellationToken)
             .ConfigureAwait(false);
-        await hub.Clients.Group($"user:{cmd.UserId}")
+        await hub.Clients.Group(RealtimeGroups.User(audienceTenant, cmd.UserId))
             .SendAsync("ChatChannelRemoved", new { channelId = channel.Id }, cancellationToken)
             .ConfigureAwait(false);
         return Unit.Value;

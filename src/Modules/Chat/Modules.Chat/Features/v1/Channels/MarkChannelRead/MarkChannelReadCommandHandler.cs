@@ -23,6 +23,8 @@ public sealed class MarkChannelReadCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == cmd.ChannelId, cancellationToken)
             .ConfigureAwait(false)
@@ -43,7 +45,7 @@ public sealed class MarkChannelReadCommandHandler(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // Push to the user's other tabs so the badge clears everywhere at once.
-        await hub.Clients.Group($"user:{currentUserId}")
+        await hub.Clients.Group(RealtimeGroups.User(audienceTenant, currentUserId))
             .SendAsync("ChatChannelRead",
                 new { channelId = cmd.ChannelId, lastReadMessageId = cmd.MessageId },
                 cancellationToken)
@@ -51,7 +53,7 @@ public sealed class MarkChannelReadCommandHandler(
 
         // Push to the channel group so members update read receipts in real time. The reader's own
         // connections also receive this (alongside the user-scoped push); the client handler is idempotent.
-        await hub.Clients.Group($"channel:{cmd.ChannelId}")
+        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, cmd.ChannelId))
             .SendAsync("ChatChannelMemberRead",
                 new { channelId = cmd.ChannelId, userId = currentUserId, lastReadMessageId = cmd.MessageId },
                 cancellationToken)

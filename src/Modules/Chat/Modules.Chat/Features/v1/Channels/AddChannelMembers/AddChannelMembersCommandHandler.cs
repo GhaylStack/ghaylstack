@@ -24,6 +24,8 @@ public sealed class AddChannelMembersCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == cmd.ChannelId, cancellationToken)
             .ConfigureAwait(false)
@@ -52,10 +54,10 @@ public sealed class AddChannelMembersCommandHandler(
         {
             // Notify existing members. The new member isn't in the channel:{id} group yet; they pick
             // it up on next reconnect (OnConnectedAsync pre-joins all their channels).
-            await hub.Clients.Group($"channel:{channel.Id}")
+            await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
                 .SendAsync("ChatChannelMemberAdded", new { channelId = channel.Id, userId = uid }, cancellationToken)
                 .ConfigureAwait(false);
-            await hub.Clients.Group($"user:{uid}")
+            await hub.Clients.Group(RealtimeGroups.User(audienceTenant, uid))
                 .SendAsync("ChatChannelAdded", new { channelId = channel.Id }, cancellationToken)
                 .ConfigureAwait(false);
         }

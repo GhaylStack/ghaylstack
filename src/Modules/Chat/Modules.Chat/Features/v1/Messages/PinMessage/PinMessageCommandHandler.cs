@@ -23,6 +23,8 @@ public sealed class PinMessageCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var message = await db.Messages.FirstOrDefaultAsync(m => m.Id == cmd.MessageId, cancellationToken)
             .ConfigureAwait(false)
@@ -36,7 +38,7 @@ public sealed class PinMessageCommandHandler(
         message.Pin(currentUserId);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        await hub.Clients.Group($"channel:{channel.Id}")
+        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
             .SendAsync("ChatMessagePinned", message.ToDto(), cancellationToken)
             .ConfigureAwait(false);
         return Unit.Value;

@@ -26,6 +26,8 @@ public sealed class DeleteMessageCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var message = await db.Messages.FirstOrDefaultAsync(m => m.Id == cmd.MessageId, cancellationToken)
             .ConfigureAwait(false)
@@ -52,7 +54,7 @@ public sealed class DeleteMessageCommandHandler(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        await hub.Clients.Group($"channel:{channel.Id}")
+        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
             .SendAsync("ChatMessageDeleted", new { channelId = channel.Id, messageId = message.Id }, cancellationToken)
             .ConfigureAwait(false);
         return Unit.Value;

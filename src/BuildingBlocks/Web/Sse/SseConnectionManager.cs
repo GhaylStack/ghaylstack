@@ -4,119 +4,94 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Framework.Web.Sse;
 
-/// <summary>
-/// Manages active SSE connections keyed by a per-connection <see cref="Guid"/> so a single user with
-/// multiple tabs keeps every stream open. Supports targeted sends (by userId — fans out to all of the
-/// user's active connections) and tenant-wide broadcasts. Thread-safe via ConcurrentDictionary.
-/// </summary>
-public sealed class SseConnectionManager
+/// <summary>Each browser tab has its own bounded queue on the worker serving its stream.</summary>
+public sealed partial class SseConnectionManager(ILogger<SseConnectionManager> logger)
 {
-    private readonly ConcurrentDictionary<Guid, Connection> _connections = new();
-    private readonly ILogger<SseConnectionManager> _logger;
+    private sealed record Stream(string UserId, string? TenantId, Channel<SseEvent> Queue);
 
-    public SseConnectionManager(ILogger<SseConnectionManager> logger)
-    {
-        _logger = logger;
-    }
+    private readonly ConcurrentDictionary<Guid, Stream> _streams = new();
 
-    /// <summary>
-    /// Registers a new connection and returns a stable connectionId plus the channel reader the
-    /// endpoint will consume.
-    /// </summary>
+    public int ActiveConnections => _streams.Count;
+
     public (Guid ConnectionId, ChannelReader<SseEvent> Reader) Connect(string userId, string? tenantId = null)
     {
-        var connectionId = Guid.CreateVersion7();
-        var channel = Channel.CreateBounded<SseEvent>(new BoundedChannelOptions(100)
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (tenantId is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        }
+
+        var queue = Channel.CreateBounded<SseEvent>(new BoundedChannelOptions(100)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
-            SingleReader = true,
-            SingleWriter = false,
         });
-
-        _connections[connectionId] = new Connection(userId, tenantId, channel);
-
-        if (_logger.IsEnabled(LogLevel.Debug))
+        var stream = new Stream(userId, tenantId, queue);
+        Guid id;
+        do
         {
-            _logger.LogDebug("SSE client connected: connection={ConnectionId} user={UserId} tenant={TenantId}",
-                connectionId, userId, tenantId ?? "none");
+            id = Guid.NewGuid();
         }
+        while (!_streams.TryAdd(id, stream));
 
-        return (connectionId, channel.Reader);
+        Opened(logger);
+        return (id, queue.Reader);
     }
 
-    /// <summary>
-    /// Disconnects a specific connection and completes its channel.
-    /// </summary>
     public void Disconnect(Guid connectionId)
     {
-        if (_connections.TryRemove(connectionId, out var connection))
+        if (_streams.TryRemove(connectionId, out Stream? stream))
         {
-            connection.Channel.Writer.TryComplete();
-
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                _logger.LogDebug("SSE client disconnected: connection={ConnectionId} user={UserId}",
-                    connectionId, connection.UserId);
-            }
+            stream.Queue.Writer.TryComplete();
+            Closed(logger);
         }
     }
 
-    /// <summary>
-    /// Sends an event to every connection owned by the given user (all tabs, all devices).
-    /// Returns the number of channels the event was written to.
-    /// </summary>
+    public int TrySend(string tenantId, string userId, SseEvent sseEvent)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        return Deliver(_streams.Values.Where(s => s.TenantId == tenantId && s.UserId == userId), sseEvent);
+    }
+
+    /// <summary>Compatibility call. A subject found in more than one scope is ambiguous and receives nothing.</summary>
     public int TrySend(string userId, SseEvent sseEvent)
     {
-        var sent = 0;
-        foreach (var (_, connection) in _connections)
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        Stream[] recipients = [.. _streams.Values.Where(s => s.UserId == userId)];
+        if (recipients.Length > 1 && recipients.Any(s => s.TenantId != recipients[0].TenantId))
         {
-            if (string.Equals(connection.UserId, userId, StringComparison.Ordinal)
-                && connection.Channel.Writer.TryWrite(sseEvent))
-            {
-                sent++;
-            }
+            return 0;
         }
 
-        return sent;
+        return Deliver(recipients, sseEvent);
     }
 
-    /// <summary>
-    /// Broadcasts an event to all connections in the specified tenant.
-    /// </summary>
     public int Broadcast(string tenantId, SseEvent sseEvent)
     {
-        var sent = 0;
-        foreach (var (_, connection) in _connections)
-        {
-            if (string.Equals(connection.TenantId, tenantId, StringComparison.Ordinal)
-                && connection.Channel.Writer.TryWrite(sseEvent))
-            {
-                sent++;
-            }
-        }
-
-        return sent;
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        return Deliver(_streams.Values.Where(s => s.TenantId == tenantId), sseEvent);
     }
 
-    /// <summary>
-    /// Broadcasts an event to every connected client (cross-tenant).
-    /// </summary>
-    public int BroadcastAll(SseEvent sseEvent)
+    /// <summary>Reserved for explicitly authorized, non-tenant-specific announcements.</summary>
+    public int BroadcastAll(SseEvent sseEvent) => Deliver(_streams.Values, sseEvent);
+
+    private static int Deliver(IEnumerable<Stream> recipients, SseEvent sseEvent)
     {
-        var sent = 0;
-        foreach (var (_, connection) in _connections)
+        ArgumentNullException.ThrowIfNull(sseEvent);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sseEvent.EventType);
+        ArgumentNullException.ThrowIfNull(sseEvent.Data);
+        if (sseEvent.EventType.AsSpan().ContainsAny('\r', '\n', '\0') ||
+            sseEvent.Id.AsSpan().ContainsAny('\r', '\n', '\0'))
         {
-            if (connection.Channel.Writer.TryWrite(sseEvent))
-            {
-                sent++;
-            }
+            throw new ArgumentException("SSE event names and IDs must be single fields.", nameof(sseEvent));
         }
 
-        return sent;
+        return recipients.Count(stream => stream.Queue.Writer.TryWrite(sseEvent));
     }
 
-    /// <summary>Number of active connections across all users.</summary>
-    public int ActiveConnections => _connections.Count;
+    [LoggerMessage(1, LogLevel.Debug, "Opened an SSE stream.")]
+    private static partial void Opened(ILogger logger);
 
-    private sealed record Connection(string UserId, string? TenantId, Channel<SseEvent> Channel);
+    [LoggerMessage(2, LogLevel.Debug, "Closed an SSE stream.")]
+    private static partial void Closed(ILogger logger);
 }

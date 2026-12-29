@@ -35,7 +35,7 @@ public sealed class MentionedInChannelIntegrationEventHandler(
         // Fail loud on a tenant mismatch rather than write to the wrong tenant: the DbContext captures its
         // tenant at construction, so a future publisher omitting the context would leak cross-tenant silently.
         var ambientTenantId = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
-        if (!string.Equals(ambientTenantId, @event.TenantId, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(ambientTenantId) || !string.Equals(ambientTenantId, @event.TenantId, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"Tenant context mismatch handling {nameof(MentionedInChannelIntegrationEvent)}: ambient " +
@@ -63,7 +63,7 @@ public sealed class MentionedInChannelIntegrationEventHandler(
         db.Notifications.Add(notification);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-        await hub.Clients.Group($"user:{@event.MentionedUserId}")
+        await hub.Clients.Group(RealtimeGroups.User(ambientTenantId, @event.MentionedUserId))
             .SendAsync("NotificationCreated", new
             {
                 id = notification.Id,
