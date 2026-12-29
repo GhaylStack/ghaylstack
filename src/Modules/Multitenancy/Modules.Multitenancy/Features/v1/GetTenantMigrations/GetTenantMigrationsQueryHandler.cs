@@ -1,6 +1,6 @@
+using System.Data.Common;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
-using GhaylStack.Modules.Multitenancy.Contracts.Authorization;
 using GhaylStack.Modules.Multitenancy.Contracts.Dtos;
 using GhaylStack.Modules.Multitenancy.Contracts.v1.GetTenantMigrations;
 using GhaylStack.Modules.Multitenancy.Data;
@@ -10,69 +10,80 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GhaylStack.Modules.Multitenancy.Features.v1.GetTenantMigrations;
 
-public sealed class GetTenantMigrationsQueryHandler
+public sealed class GetTenantMigrationsQueryHandler(
+    IMultiTenantStore<AppTenantInfo> tenantStore,
+    IServiceScopeFactory scopeFactory)
     : IQueryHandler<GetTenantMigrationsQuery, IReadOnlyCollection<TenantMigrationStatusDto>>
 {
-    private readonly IMultiTenantStore<AppTenantInfo> _tenantStore;
-    private readonly IServiceScopeFactory _scopeFactory;
-
-    public GetTenantMigrationsQueryHandler(
-        IMultiTenantStore<AppTenantInfo> tenantStore,
-        IServiceScopeFactory scopeFactory)
-    {
-        _tenantStore = tenantStore;
-        _scopeFactory = scopeFactory;
-    }
-
     public async ValueTask<IReadOnlyCollection<TenantMigrationStatusDto>> Handle(
         GetTenantMigrationsQuery query,
         CancellationToken cancellationToken)
     {
-        var tenants = await _tenantStore.GetAllAsync().ConfigureAwait(false);
-
-        var tenantMigrationStatuses = new List<TenantMigrationStatusDto>();
-
+        var results = new List<TenantMigrationStatusDto>();
+        var tenants = await tenantStore.GetAllAsync().ConfigureAwait(false);
         foreach (var tenant in tenants)
         {
-            var tenantStatus = new TenantMigrationStatusDto
-            {
-                TenantId = tenant.Id,
-                Name = tenant.Name!,
-                IsActive = tenant.IsActive,
-                ValidUpto = tenant.ValidUpto
-            };
-
-            try
-            {
-                using IServiceScope tenantScope = _scopeFactory.CreateScope();
-
-                tenantScope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-                    .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-                var dbContext = tenantScope.ServiceProvider.GetRequiredService<TenantDbContext>();
-
-                var appliedMigrations = await dbContext.Database
-                    .GetAppliedMigrationsAsync(cancellationToken)
-                    .ConfigureAwait(false);
-
-                var pendingMigrations = await dbContext.Database
-                    .GetPendingMigrationsAsync(cancellationToken)
-                    .ConfigureAwait(false);
-
-                tenantStatus.Provider = dbContext.Database.ProviderName;
-                tenantStatus.LastAppliedMigration = appliedMigrations.LastOrDefault();
-                tenantStatus.PendingMigrations = pendingMigrations.ToArray();
-                tenantStatus.HasPendingMigrations = tenantStatus.PendingMigrations.Count > 0;
-            }
-            // Per-tenant failure must not stop reporting on other tenants
-            catch (Exception ex)
-            {
-                tenantStatus.Error = ex.Message;
-            }
-
-            tenantMigrationStatuses.Add(tenantStatus);
+            results.Add(await InspectAsync(tenant, cancellationToken).ConfigureAwait(false));
         }
 
-        return tenantMigrationStatuses;
+        return results;
+    }
+
+    private async Task<TenantMigrationStatusDto> InspectAsync(AppTenantInfo tenant, CancellationToken cancellationToken)
+    {
+        string? provider = null;
+        string? lastApplied = null;
+        string? error = null;
+        string[] pending = [];
+        try
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(tenant.Id);
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var setter = services.GetRequiredService<IMultiTenantContextSetter>();
+            var previous = (setter as IMultiTenantContextAccessor)?.MultiTenantContext
+                ?? services.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()?.MultiTenantContext;
+            try
+            {
+                setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var database = services.GetRequiredService<TenantDbContext>().Database;
+                provider = database.ProviderName;
+                var applied = (await database.GetAppliedMigrationsAsync(cancellationToken).ConfigureAwait(false)).ToArray();
+
+                // Derive both fields from one history read, even if migrations are running elsewhere.
+                pending = database.GetMigrations().Except(applied, StringComparer.OrdinalIgnoreCase).ToArray();
+                lastApplied = applied.LastOrDefault();
+            }
+            finally
+            {
+                setter.MultiTenantContext = previous ?? new MultiTenantContext<AppTenantInfo>(null);
+            }
+        }
+        catch (Exception failure)
+        {
+            // Providers may include connection material in their diagnostics.
+            error = failure switch
+            {
+                OperationCanceledException => "Multitenancy.MigrationInspectionCanceled",
+                TimeoutException => "Multitenancy.MigrationInspectionTimeout",
+                DbException => "Multitenancy.MigrationStoreUnavailable",
+                _ => "Multitenancy.MigrationInspectionFailed"
+            };
+        }
+
+        return new TenantMigrationStatusDto
+        {
+            TenantId = tenant.Id,
+            Name = tenant.Name!,
+            IsActive = tenant.IsActive,
+            ValidUpto = tenant.ValidUpto,
+            Provider = provider,
+            LastAppliedMigration = lastApplied,
+            PendingMigrations = pending,
+            HasPendingMigrations = pending.Length != 0,
+            Error = error
+        };
     }
 }

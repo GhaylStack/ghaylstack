@@ -16,35 +16,49 @@ public sealed class RenewTenantCommandHandler(
     TimeProvider timeProvider)
     : ICommandHandler<RenewTenantCommand, RenewTenantCommandResponse>
 {
-    public async ValueTask<RenewTenantCommandResponse> Handle(RenewTenantCommand command, CancellationToken cancellationToken)
+    public async ValueTask<RenewTenantCommandResponse> Handle(
+        RenewTenantCommand command,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // Target plan: explicit key, else the tenant's current plan, else the configured default.
-        var status = await tenantService.GetStatusAsync(command.TenantId, cancellationToken).ConfigureAwait(false);
-        var targetKey = command.PlanKey;
-        if (string.IsNullOrWhiteSpace(targetKey))
+        var tenantId = command.TenantId;
+        var current = await tenantService.GetStatusAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(current.Id, tenantId, StringComparison.Ordinal))
         {
-            targetKey = string.IsNullOrWhiteSpace(status.Plan) ? billingOptions.Value.DefaultPlanKey : status.Plan;
+            throw new InvalidOperationException("Multitenancy.InvalidTenantStatus");
         }
 
-        var term = await mediator.Send(new GetPlanTermQuery(targetKey), cancellationToken).ConfigureAwait(false);
+        var requestedKey = string.IsNullOrWhiteSpace(command.PlanKey) ? current.Plan : command.PlanKey;
+        if (string.IsNullOrWhiteSpace(requestedKey))
+        {
+            requestedKey = billingOptions.Value.DefaultPlanKey;
+        }
 
-        var (periodStart, validUpto, planChanged) = await tenantService
-            .RenewAsync(command.TenantId, term.Key, term.TermMonths, cancellationToken).ConfigureAwait(false);
+        var term = await mediator.Send(new GetPlanTermQuery(requestedKey), cancellationToken).ConfigureAwait(false);
+        if (term is null || term.PlanId == Guid.Empty || term.TermMonths <= 0 || string.IsNullOrWhiteSpace(term.Key))
+        {
+            throw new InvalidOperationException("Multitenancy.InvalidBillingTerm");
+        }
 
-        await outbox.AddAsync(new TenantRenewedIntegrationEvent(
+        cancellationToken.ThrowIfCancellationRequested();
+        var renewal = await tenantService.RenewAsync(
+            tenantId, term.Key, term.TermMonths, cancellationToken).ConfigureAwait(false);
+
+        var notification = new TenantRenewedIntegrationEvent(
             Id: Guid.NewGuid(),
             OccurredOnUtc: timeProvider.GetUtcNow().UtcDateTime,
-            TenantId: command.TenantId,
-            CorrelationId: Guid.NewGuid().ToString(),
+            TenantId: tenantId,
+            CorrelationId: Guid.NewGuid().ToString("D"),
             Source: "Multitenancy",
             PlanId: term.PlanId,
             PlanKey: term.Key,
-            PeriodStartUtc: periodStart,
-            PeriodEndUtc: validUpto,
-            PlanChanged: planChanged), cancellationToken).ConfigureAwait(false);
+            PeriodStartUtc: renewal.PeriodStartUtc,
+            PeriodEndUtc: renewal.ValidUpto,
+            PlanChanged: renewal.PlanChanged);
+        await outbox.AddAsync(notification, cancellationToken).ConfigureAwait(false);
 
-        return new RenewTenantCommandResponse(command.TenantId, validUpto, term.Key, planChanged);
+        return new RenewTenantCommandResponse(tenantId, renewal.ValidUpto, term.Key, renewal.PlanChanged);
     }
 }

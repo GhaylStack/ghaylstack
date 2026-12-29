@@ -8,14 +8,15 @@ public sealed class AdjustTenantValidityCommandHandler(ITenantService tenantServ
     : ICommandHandler<AdjustTenantValidityCommand, AdjustTenantValidityCommandResponse>
 {
     public async ValueTask<AdjustTenantValidityCommandResponse> Handle(
-        AdjustTenantValidityCommand command, CancellationToken cancellationToken)
+        AdjustTenantValidityCommand command,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var validUpto = await tenantService
-            .AdjustValidityAsync(command.TenantId, command.ValidUpto, cancellationToken)
-            .ConfigureAwait(false);
+        var effectiveDate = await tenantService.AdjustValidityAsync(
+            command.TenantId, command.ValidUpto, cancellationToken).ConfigureAwait(false);
 
-        return new AdjustTenantValidityCommandResponse(command.TenantId, validUpto);
+        return new AdjustTenantValidityCommandResponse(command.TenantId, effectiveDate);
     }
 }
