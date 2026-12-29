@@ -24,6 +24,8 @@ public sealed class FindOrCreateDmCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var otherIds = cmd.UserIds.Distinct(StringComparer.Ordinal).ToList();
         if (otherIds.Any(id => string.Equals(id, currentUserId, StringComparison.Ordinal)))
@@ -73,7 +75,7 @@ public sealed class FindOrCreateDmCommandHandler(
     {
         foreach (var uid in otherUserIds)
         {
-            await hub.Clients.Group($"user:{uid}")
+            await hub.Clients.Group(RealtimeGroups.User(audienceTenant, uid))
                 .SendAsync("ChatChannelAdded", new { channelId }, cancellationToken)
                 .ConfigureAwait(false);
         }

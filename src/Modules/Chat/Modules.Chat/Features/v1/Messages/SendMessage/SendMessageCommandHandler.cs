@@ -32,6 +32,8 @@ public sealed class SendMessageCommandHandler(
         var userId = currentUser.GetUserId();
         if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
         var currentUserId = userId.ToString();
+        var audienceTenant = db.TenantInfo?.Id;
+        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
 
         var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == cmd.ChannelId, cancellationToken)
             .ConfigureAwait(false)
@@ -98,7 +100,7 @@ public sealed class SendMessageCommandHandler(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         var dto = message.ToDto();
-        await hub.Clients.Group($"channel:{channel.Id}")
+        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
             .SendAsync("ChatMessageCreated", dto, cancellationToken)
             .ConfigureAwait(false);
 

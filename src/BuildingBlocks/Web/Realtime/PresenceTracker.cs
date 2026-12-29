@@ -1,75 +1,71 @@
-using System.Collections.Concurrent;
-
 namespace GhaylStack.Framework.Web.Realtime;
 
-/// <summary>
-/// Concurrent in-memory implementation of <see cref="IPresenceTracker"/>. Keys are user ids,
-/// values are open-connection counts. Online transitions are reported back to the caller so
-/// presence broadcasts can be triggered exactly once per change of state.
-/// </summary>
+/// <summary>One instance per host. The caller supplies the full identity, including any tenant scope.</summary>
 public sealed class PresenceTracker : IPresenceTracker
 {
-    private readonly ConcurrentDictionary<string, int> _counts = new(StringComparer.Ordinal);
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
+
+    internal RealtimeSessions Sessions { get; } = new();
 
     public bool Connect(string userId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        var transitioned = false;
-        _counts.AddOrUpdate(
-            userId,
-            _ =>
-            {
-                transitioned = true;
-                return 1;
-            },
-            // prev == 0 means a Disconnect set the count to 0 but hasn't removed the key yet —
-            // this Connect resurrects it, which is still an offline→online transition.
-            (_, prev) =>
-            {
-                if (prev == 0)
-                {
-                    transitioned = true;
-                }
-                return prev + 1;
-            });
-        return transitioned;
+        lock (_gate)
+        {
+            int previous = _counts.GetValueOrDefault(userId);
+            _counts[userId] = checked(previous + 1);
+            return previous == 0;
+        }
     }
 
     public bool Disconnect(string userId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
-        if (!_counts.TryGetValue(userId, out var current)) return false;
-
-        if (current <= 1)
+        lock (_gate)
         {
-            // Use TryUpdate-then-remove to avoid removing while another thread is incrementing.
-            if (_counts.TryUpdate(userId, 0, current))
+            if (!_counts.TryGetValue(userId, out int previous))
             {
-                _counts.TryRemove(new KeyValuePair<string, int>(userId, 0));
-                return true;
+                return false;
             }
+
+            if (previous == 1)
+            {
+                return _counts.Remove(userId);
+            }
+
+            _counts[userId] = previous - 1;
             return false;
         }
-
-        _counts.TryUpdate(userId, current - 1, current);
-        return false;
     }
 
     public bool IsOnline(string userId)
     {
-        if (string.IsNullOrWhiteSpace(userId)) return false;
-        return _counts.TryGetValue(userId, out var count) && count > 0;
+        lock (_gate)
+        {
+            return !string.IsNullOrWhiteSpace(userId) && _counts.ContainsKey(userId);
+        }
     }
 
     public IReadOnlyDictionary<string, bool> GetStatus(IEnumerable<string> userIds)
     {
         ArgumentNullException.ThrowIfNull(userIds);
-        var map = new Dictionary<string, bool>(StringComparer.Ordinal);
-        foreach (var id in userIds)
+
+        // Enumerating a caller's iterator may execute arbitrary work. Only hold the lock for the snapshot.
+        Dictionary<string, bool> snapshot = new(StringComparer.Ordinal);
+        foreach (string id in userIds.Where(id => !string.IsNullOrWhiteSpace(id)))
         {
-            if (string.IsNullOrWhiteSpace(id)) continue;
-            map[id] = _counts.TryGetValue(id, out var count) && count > 0;
+            snapshot.TryAdd(id, false);
         }
-        return map;
+
+        lock (_gate)
+        {
+            foreach (string id in snapshot.Keys)
+            {
+                snapshot[id] = _counts.ContainsKey(id);
+            }
+        }
+
+        return snapshot;
     }
 }

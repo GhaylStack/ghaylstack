@@ -21,7 +21,7 @@ internal static class NotificationDelivery
         db.Notifications.Add(item);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        await hub.Clients.Group($"user:{item.UserId}").SendAsync("NotificationCreated", new
+        await hub.Clients.Group(RealtimeGroups.User(tenantId, item.UserId)).SendAsync("NotificationCreated", new
         {
             id = item.Id, type = item.Type, title = item.Title, body = item.Body, link = item.Link,
             source = item.Source, createdAtUtc = item.CreatedAtUtc
