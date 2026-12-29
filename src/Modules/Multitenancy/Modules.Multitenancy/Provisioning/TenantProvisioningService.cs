@@ -117,8 +117,9 @@ public sealed partial class TenantProvisioningService(
         var status = await LatestStatusAsync(tenantId, cancellationToken).ConfigureAwait(false);
         if (status is not null and not TenantProvisioningStatus.Completed)
         {
-            throw new CustomException().Localized<MultitenancyResources>(
-                "Multitenancy.TenantNotProvisioned", tenantId, status.Value.ToString());
+            string state = status.Value.ToString();
+            throw new CustomException($"Activation denied for tenant {tenantId} while provisioning is {state}.")
+                .Localized<MultitenancyResources>("Multitenancy.TenantNotProvisioned", tenantId, state);
         }
     }
 
