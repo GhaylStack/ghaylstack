@@ -14,14 +14,16 @@ public sealed class FileDownloadGrants
 {
     private readonly FileGrantCodec _codec;
     private readonly TimeProvider _clock;
+    private readonly TenantAccessWindow _access;
     private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenants;
     private readonly IFileGrantIdentity? _identity;
 
     internal FileDownloadGrants(FileGrantCodec codec, TimeProvider clock,
-        IMultiTenantContextAccessor<AppTenantInfo> tenants, IFileGrantIdentity? identity)
+        IMultiTenantContextAccessor<AppTenantInfo> tenants, IFileGrantIdentity? identity, TenantAccessWindow access)
     {
         _codec = codec;
         _clock = clock;
+        _access = access;
         _tenants = tenants;
         _identity = identity;
     }
@@ -32,12 +34,12 @@ public sealed class FileDownloadGrants
         var now = _clock.GetUtcNow();
         if (_identity is null || lifetimeMinutes <= 0 || query.FileAssetId == Guid.Empty ||
             _tenants.MultiTenantContext.TenantInfo is not { IsActive: true } tenant ||
-            string.IsNullOrWhiteSpace(tenant.Id) || tenant.Id != db.TenantInfo?.Id || tenant.ValidUpto < now.UtcDateTime)
+            string.IsNullOrWhiteSpace(tenant.Id) || tenant.Id != db.TenantInfo?.Id || !_access.Allows(tenant, now.UtcDateTime))
         {
             return null;
         }
 
-        var tenantEnd = new DateTimeOffset(DateTime.SpecifyKind(tenant.ValidUpto, DateTimeKind.Utc));
+        var tenantEnd = _access.TicketDeadline(tenant);
         var deadline = now.AddMinutes(lifetimeMinutes);
         var subject = FileGrantClaims.Capture(user, tenant.Id, tenantEnd < deadline ? tenantEnd : deadline, now);
         if (subject is null || !FileGrantClaims.Matches(

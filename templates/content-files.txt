@@ -1100,6 +1100,7 @@ src/BuildingBlocks/Shared/Multitenancy/AppTenantInfo.cs
 src/BuildingBlocks/Shared/Multitenancy/IAppTenantInfo.cs
 src/BuildingBlocks/Shared/Multitenancy/ITenantInitialPasswordBuffer.cs
 src/BuildingBlocks/Shared/Multitenancy/MultitenancyConstants.cs
+src/BuildingBlocks/Shared/Multitenancy/TenantAccessWindow.cs
 src/BuildingBlocks/Shared/Multitenancy/TenantEnumeration.cs
 src/BuildingBlocks/Shared/Persistence/DatabaseOptions.cs
 src/BuildingBlocks/Shared/Persistence/DbProviders.cs
@@ -2766,6 +2767,7 @@ src/Tests/Files.Tests/Localization/FilesResourcesTests.cs
 src/Tests/Files.Tests/ManagedTenantCatalogTests.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
+src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
 src/Tests/Framework.Tests/Core/CoreBoundaryContractTests.cs
 src/Tests/Framework.Tests/Core/CurrencyArithmeticContractTests.cs

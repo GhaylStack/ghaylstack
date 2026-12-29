@@ -17,6 +17,7 @@ internal sealed class ManagedFileReader(
     IStorageService storage,
     IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor,
     TimeProvider clock,
+    TenantAccessWindow access,
     FileAccessPolicyRegistry? policies = null)
 {
     internal Task<ManagedFileDownload?> OpenAsync(ManagedFilePath path, FileGrant? grant, CancellationToken cancellationToken) =>
@@ -93,7 +94,7 @@ internal sealed class ManagedFileReader(
         (grant is null || (grant.Subject.TenantId == tenantId && grant.Subject.ExpiresAt > clock.GetUtcNow())) &&
         db.TenantInfo?.Id == tenantId &&
         tenantAccessor.MultiTenantContext.TenantInfo is { IsActive: true } selected &&
-        selected.Id == tenantId && selected.ValidUpto >= clock.GetUtcNow().UtcDateTime;
+        selected.Id == tenantId && access.Allows(selected, clock.GetUtcNow().UtcDateTime);
 
     private Task<bool> AllowedAsync(FileAsset asset, ManagedFilePath path, FileGrant? grant, CancellationToken token)
     {

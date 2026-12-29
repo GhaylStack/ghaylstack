@@ -15,6 +15,7 @@ internal sealed class ManagedFileDeliveryMiddleware(
     IServiceScopeFactory scopes,
     IOptions<ManagedFileDeliveryOptions> options,
     TimeProvider clock,
+    TenantAccessWindow access,
     FileGrantCodec codec,
     PublicBrandImages brands,
     ILogger<ManagedFileDeliveryMiddleware> logger)
@@ -129,7 +130,7 @@ internal sealed class ManagedFileDeliveryMiddleware(
         // is disposed by the lookup itself, independently of the file admission scope.
         var tenant = await FindTenantAsync(path.TenantId).WaitAsync(token).ConfigureAwait(false);
         if (tenant is not { IsActive: true } || tenant.Id != path.TenantId ||
-            tenant.ValidUpto < clock.GetUtcNow().UtcDateTime)
+            !access.Allows(tenant, clock.GetUtcNow().UtcDateTime))
         {
             ManagedFileResponse.Reject(context.Response);
             return;

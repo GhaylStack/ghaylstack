@@ -30,18 +30,21 @@ public static class ManagedFileDeliveryExtensions
                 "Files:PublicDelivery:Origin must be an HTTPS origin or a loopback development address.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton(new TenantAccessWindow(0));
         services.TryAddSingleton(provider => new FileGrantCodec(provider.GetService<IDataProtectionProvider>(),
             provider.GetRequiredService<IOptions<ManagedFileDeliveryOptions>>().Value,
             provider.GetRequiredService<TimeProvider>()));
         services.TryAddScoped(provider => new FileDownloadGrants(provider.GetRequiredService<FileGrantCodec>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
-            provider.GetServices<IFileGrantIdentity>().SingleOrDefault()));
+            provider.GetServices<IFileGrantIdentity>().SingleOrDefault(),
+            provider.GetRequiredService<TenantAccessWindow>()));
         services.TryAddScoped(provider => new ManagedFileReader(
             provider.GetRequiredService<FilesDbContext>(),
             provider.GetRequiredService<IStorageService>(),
             provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
             provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<TenantAccessWindow>(),
             provider.GetService<FileAccessPolicyRegistry>()));
         return services;
     }
@@ -64,6 +67,7 @@ public static class ManagedFileDeliveryExtensions
             root.GetRequiredService<IServiceScopeFactory>(),
             root.GetRequiredService<IOptions<ManagedFileDeliveryOptions>>(),
             root.GetRequiredService<TimeProvider>(),
+            root.GetRequiredService<TenantAccessWindow>(),
             root.GetRequiredService<FileGrantCodec>(),
             new PublicBrandImages(root.GetServices<IPublicBrandFolder>()),
             root.GetRequiredService<ILogger<ManagedFileDeliveryMiddleware>>()).InvokeAsync);
