@@ -8,7 +8,7 @@ from functools import partial
 
 HOSTS = {k: k + ".localhost" for k in ("api", "admin", "dashboard", "s3")}
 CA = "/data/caddy/pki/authorities/local/root.crt"
-TOKEN = "/api/v1/identity/token"
+TOKEN = "/api/v1/identity/token/issue"
 PROFILE = "/api/v1/identity/profile"
 EMAIL = "admin@root.com"
 
