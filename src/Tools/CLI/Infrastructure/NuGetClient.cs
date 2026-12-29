@@ -2,107 +2,55 @@ using System.Text.Json;
 
 namespace GhaylStack.CLI.Infrastructure;
 
-/// <summary>
-/// Lightweight NuGet API client for version checking.
-/// Uses a static HttpClient to avoid socket exhaustion.
-/// </summary>
 internal static class NuGetClient
 {
-    private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(10) };
 
-    /// <summary>
-    /// Gets the latest stable version for a package, or null if unavailable.
-    /// Falls back to latest pre-release if no stable version exists.
-    /// </summary>
-    internal static async Task<string?> GetLatestVersionAsync(
-        string packageId,
-        CancellationToken cancellationToken = default)
+    internal static async Task<string?> LatestAsync(string packageId, CancellationToken cancellationToken)
     {
+        string slug = packageId switch
+        {
+            GhaylConstants.Tool => "ghaylstack.cli",
+            GhaylConstants.Template => "ghaylstack.net.starterkit",
+            _ => throw new ArgumentOutOfRangeException(nameof(packageId)),
+        };
+        var address = new Uri($"https://api.nuget.org/v3-flatcontainer/{slug}/index.json");
         try
         {
-            // NuGet API requires lowercase package IDs
-#pragma warning disable CA1308 // NuGet flat container API requires lowercase
-            string url = $"{GhaylConstants.NuGetFlatContainerUrl}/{packageId.ToLowerInvariant()}/index.json";
-#pragma warning restore CA1308
-            using var response = await Http.GetAsync(new Uri(url), cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-
-            if (!doc.RootElement.TryGetProperty("versions", out JsonElement versions))
-                return null;
-
-            // Walk backwards to find the latest version.
-            // Prefer stable (no '-' in version string) over pre-release.
-            string? latestStable = null;
-            string? latestAny = null;
-
-            foreach (JsonElement v in versions.EnumerateArray())
-            {
-                string? version = v.GetString();
-                if (version is null) continue;
-
-                latestAny = version;
-                if (!version.Contains('-', StringComparison.Ordinal))
-                {
-                    latestStable = version;
-                }
-            }
-
-            return latestStable ?? latestAny;
+            string json = await Client.GetStringAsync(address, cancellationToken).ConfigureAwait(false);
+            return SelectVersion(json);
         }
-        catch
+        catch (Exception e) when (e is HttpRequestException or JsonException ||
+            (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return null;
         }
     }
 
-    /// <summary>
-    /// Gets the installed version of the GhaylStack dotnet new template, or null if it is not
-    /// installed. Returns "local" when installed from a folder (no package version).
-    /// </summary>
-    internal static async Task<string?> GetInstalledTemplateVersionAsync(
-        CancellationToken cancellationToken = default)
+    internal static string? SelectVersion(string json)
     {
-        // `dotnet new list` has no version column; `dotnet new uninstall` (no args) lists installed
-        // template packages with their versions (package id line, then an indented "Version: x.y.z").
-        (bool ok, string output) = await ProcessRunner.CaptureAsync(
-            "dotnet", "new uninstall", cancellationToken).ConfigureAwait(false);
-
-        if (!ok) return null;
-
-        string[] lines = output.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
+        using var index = JsonDocument.Parse(json);
+        if (index.RootElement.ValueKind != JsonValueKind.Object ||
+            !index.RootElement.TryGetProperty("versions", out var versions) ||
+            versions.ValueKind != JsonValueKind.Array)
         {
-            // Match the package-block header: the package id on its own (indented) line.
-            if (!string.Equals(lines[i].Trim(), GhaylConstants.TemplatePackageId, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            // The next indented line is "Version: x.y.z" for NuGet-installed packages.
-            for (int j = i + 1; j < Math.Min(i + 3, lines.Length); j++)
-            {
-                int idx = lines[j].IndexOf("Version:", StringComparison.OrdinalIgnoreCase);
-                if (idx >= 0)
-                    return lines[j][(idx + "Version:".Length)..].Trim();
-            }
-
-            return "local"; // installed, but no package version reported
+            return null;
         }
 
-        // A folder install lists a path rather than the package id — detect via the template entry.
-        if (output.Contains("GhaylStack", StringComparison.OrdinalIgnoreCase)
-            && output.Contains($"({GhaylConstants.TemplateShortName}", StringComparison.OrdinalIgnoreCase))
-            return "local";
+        string? stable = null;
+        string? last = null;
+        foreach (var entry in versions.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(entry.GetString()))
+            {
+                last = entry.GetString();
+                if (last is not null && !last.Split('+', 2)[0].Contains('-', StringComparison.Ordinal))
+                {
+                    stable = last;
+                }
+            }
+        }
 
-        return null;
-    }
-
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient();
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("GhaylStack-CLI/1.0");
-        client.Timeout = TimeSpan.FromSeconds(10);
-        return client;
+        return stable ?? last;
     }
 }

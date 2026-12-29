@@ -1,60 +1,56 @@
-using System.Text.RegularExpressions;
-
 namespace GhaylStack.CLI.Infrastructure;
 
-/// <summary>
-/// Validates project names for use as C# identifiers, folder names, and NuGet package names.
-/// </summary>
-internal static partial class ProjectNameValidator
+internal static class ProjectNameValidator
 {
-    /// <summary>
-    /// Returns null if the name is valid, or an error message describing the problem.
-    /// </summary>
-    internal static string? Validate(string name)
+    private static readonly HashSet<string> Keywords = new(
+        ("abstract as base bool break byte case catch char checked class const continue " +
+         "decimal default delegate do double else enum event explicit extern false finally " +
+         "fixed float for foreach goto if implicit in int interface internal is lock long " +
+         "namespace new null object operator out override params private protected public " +
+         "readonly ref return sbyte sealed short sizeof stackalloc static string struct " +
+         "switch this throw true try typeof uint ulong unchecked unsafe ushort using " +
+         "virtual void volatile while").Split(' '), StringComparer.Ordinal);
+
+    private static readonly HashSet<string> Conflicts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GhaylStack", "Ghayl", "System", "Microsoft", "NuGet",
+    };
+
+    internal static string? Problem(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return "Project name cannot be empty.";
-
-        if (name.Length > 128)
-            return "Project name must be 128 characters or fewer.";
-
-        if (!ValidNamePattern().IsMatch(name))
-            return "Project name must start with a letter and contain only letters, digits, dots, hyphens, or underscores.";
-
-        if (name.StartsWith('.', StringComparison.Ordinal) || name.EndsWith('.', StringComparison.Ordinal))
-            return "Project name cannot start or end with a dot.";
-
-        if (name.Contains("..", StringComparison.Ordinal))
-            return "Project name cannot contain consecutive dots.";
-
-        if (GhaylConstants.ReservedNames.Contains(name))
-            return $"'{name}' is a reserved name and cannot be used.";
-
-        // Check for C# reserved keywords (common ones)
-        if (IsCSharpKeyword(name))
-            return $"'{name}' is a C# keyword and cannot be used as a project name.";
-
-        return null;
-    }
-
-    private static bool IsCSharpKeyword(string name)
-    {
-        return name switch
         {
-            "abstract" or "as" or "base" or "bool" or "break" or "byte" or "case" or "catch" or
-            "char" or "checked" or "class" or "const" or "continue" or "decimal" or "default" or
-            "delegate" or "do" or "double" or "else" or "enum" or "event" or "explicit" or "extern" or
-            "false" or "finally" or "fixed" or "float" or "for" or "foreach" or "goto" or "if" or
-            "implicit" or "in" or "int" or "interface" or "internal" or "is" or "lock" or "long" or
-            "namespace" or "new" or "null" or "object" or "operator" or "out" or "override" or "params" or
-            "private" or "protected" or "public" or "readonly" or "ref" or "return" or "sbyte" or
-            "sealed" or "short" or "sizeof" or "static" or "string" or "struct" or "switch" or "this" or
-            "throw" or "true" or "try" or "typeof" or "uint" or "ulong" or "unchecked" or "unsafe" or
-            "ushort" or "using" or "virtual" or "void" or "volatile" or "while" => true,
-            _ => false
-        };
+            return "A project name is required. Try g new Acme.Shop.";
+        }
+
+        if (name.Length > 128 || !char.IsAsciiLetter(name[0]) ||
+            name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')))
+        {
+            return "Use up to 128 ASCII letters, digits, periods, underscores or hyphens. Start with a letter.";
+        }
+
+        if (name.EndsWith('.', StringComparison.Ordinal) || name.Contains("..", StringComparison.Ordinal))
+        {
+            return "A project name cannot end in a period or contain consecutive periods.";
+        }
+
+        return Keywords.Contains(name) || Conflicts.Contains(name) || IsDevice(name.AsSpan())
+            ? $"The project name '{name}' is reserved. Try Acme.Shop."
+            : null;
     }
 
-    [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9._\-]*$")]
-    private static partial Regex ValidNamePattern();
+    internal static bool IsDevice(ReadOnlySpan<char> name)
+    {
+        if (name.Length == 3)
+        {
+            return name.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("NUL", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return name.Length == 4 && name[3] is >= '1' and <= '9' &&
+               (name[..3].Equals("COM", StringComparison.OrdinalIgnoreCase) ||
+                name[..3].Equals("LPT", StringComparison.OrdinalIgnoreCase));
+    }
 }
