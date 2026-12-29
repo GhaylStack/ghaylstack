@@ -5,10 +5,7 @@ using Microsoft.FeatureManagement;
 
 namespace GhaylStack.Framework.Web.FeatureFlags;
 
-/// <summary>
-/// Endpoint filter that gates access behind a feature flag.
-/// Returns 404 Not Found when the feature is disabled.
-/// </summary>
+/// <summary>Hides an endpoint while its feature is disabled for this request.</summary>
 public sealed class FeatureGateEndpointFilter(string featureName) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -16,21 +13,19 @@ public sealed class FeatureGateEndpointFilter(string featureName) : IEndpointFil
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        var featureManager = context.HttpContext.RequestServices.GetRequiredService<IFeatureManager>();
-        if (!await featureManager.IsEnabledAsync(featureName).ConfigureAwait(false))
+        var features = context.HttpContext.RequestServices.GetRequiredService<IFeatureManager>();
+        if (await features.IsEnabledAsync(featureName).ConfigureAwait(false))
         {
-            return TypedResults.NotFound();
+            return await next(context).ConfigureAwait(false);
         }
 
-        return await next(context).ConfigureAwait(false);
+        return TypedResults.NotFound();
     }
 }
 
 public static class FeatureGateExtensions
 {
-    /// <summary>
-    /// Gates the endpoint behind a feature flag. Returns 404 when the feature is disabled.
-    /// </summary>
+    /// <summary>Adds a request-time feature check to the current route.</summary>
     public static RouteHandlerBuilder RequireFeature(this RouteHandlerBuilder builder, string featureName)
     {
         ArgumentNullException.ThrowIfNull(builder);
