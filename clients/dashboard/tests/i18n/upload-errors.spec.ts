@@ -43,7 +43,7 @@ async function pickAvatar(page: import("@playwright/test").Page) {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Files.Upload"]);
   await mockJsonResponse(page, "**/api/v1/identity/profile", {
     id: TEST_USER.sub,
     userName: "alice",

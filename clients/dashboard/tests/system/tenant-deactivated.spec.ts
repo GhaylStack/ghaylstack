@@ -20,7 +20,7 @@ const TENANT_DEACTIVATED_CODE = "Multitenancy.TenantDeactivated";
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Catalog.Products.View"]);
 });
 
 test.describe("tenant deactivated mid-session", () => {

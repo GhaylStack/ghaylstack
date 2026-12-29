@@ -18,7 +18,7 @@ const PROFILE = {
 // All settings tests need an authed session and a mocked profile fetch.
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Files.Upload"]);
   await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE);
 });
 

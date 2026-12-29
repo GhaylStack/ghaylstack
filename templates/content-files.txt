@@ -726,6 +726,7 @@ clients/dashboard/tests/identity/roles.spec.ts
 clients/dashboard/tests/identity/users.spec.ts
 clients/dashboard/tests/impersonation/handoff-locale.spec.ts
 clients/dashboard/tests/impersonation/impersonation-ended.spec.ts
+clients/dashboard/tests/layout/denied-feature-queries.spec.ts
 clients/dashboard/tests/layout/permission-gated-queries.spec.ts
 clients/dashboard/tests/organizations/organizations.spec.ts
 clients/dashboard/tests/overview/overview.spec.ts
@@ -736,6 +737,7 @@ clients/dashboard/tests/settings/branding.spec.ts
 clients/dashboard/tests/settings/notifications.spec.ts
 clients/dashboard/tests/settings/profile.spec.ts
 clients/dashboard/tests/settings/security.spec.ts
+clients/dashboard/tests/settings/session-confirmation.spec.ts
 clients/dashboard/tests/settings/tenant-branding-runtime.spec.ts
 clients/dashboard/tests/system/audits.spec.ts
 clients/dashboard/tests/system/health.spec.ts

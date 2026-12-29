@@ -49,7 +49,11 @@ const CATALOG = [
 test.describe("identity/roles — list", () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, [
+    "Permissions.Roles.View",
+    "Permissions.Roles.Create",
+    "Permissions.Roles.Update",
+  ]);
     await mockJsonResponse(page, "**/api/v1/identity/roles", ROLES);
   });
 
@@ -98,7 +102,11 @@ test.describe("identity/roles/:roleId — detail", () => {
 
   test.beforeEach(async ({ page }) => {
     await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
+    await installShellMocks(page, [
+    "Permissions.Roles.View",
+    "Permissions.Roles.Create",
+    "Permissions.Roles.Update",
+  ]);
     await mockJsonResponse(page, "**/api/v1/identity/permissions/catalog", CATALOG);
     // getRoleWithPermissions hits /identity/{roleId}/permissions (no /roles/).
     await mockJsonResponse(page, `**/api/v1/identity/${ROLE_ID}/permissions`, ROLE);

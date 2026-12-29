@@ -51,7 +51,7 @@ const FILE_SHARED = {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Files.Upload"]);
   // The shared-file "uploaded by" attribution resolves uploader names via
   // GET /identity/users/{id}. Mock it so those rows don't 404-retry.
   await mockJsonResponse(page, "**/api/v1/identity/users/**", {

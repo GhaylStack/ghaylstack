@@ -62,7 +62,15 @@ const PRODUCT_TENT = {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, [
+    "Permissions.Catalog.Brands.Create",
+    "Permissions.Catalog.Brands.View",
+    "Permissions.Catalog.Categories.Create",
+    "Permissions.Catalog.Categories.View",
+    "Permissions.Catalog.Products.Create",
+    "Permissions.Catalog.Products.View",
+    "Permissions.Catalog.Products.AdjustStock",
+  ]);
 });
 
 // ─── Brands ──────────────────────────────────────────────────────────────

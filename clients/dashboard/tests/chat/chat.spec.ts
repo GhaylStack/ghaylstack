@@ -98,7 +98,7 @@ async function mockChannelWithMessages(
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Chat.Messages.Send"]);
 });
 
 // ─── Channel rail render ──────────────────────────────────────────────

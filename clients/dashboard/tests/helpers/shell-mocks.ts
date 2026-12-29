@@ -36,7 +36,7 @@ export const SHELL_PERMISSIONS = [
  * register their page-specific mocks AFTER calling this, so those win over
  * these defaults (e.g. a chat spec can return real channels).
  */
-export async function installShellMocks(page: Page): Promise<void> {
+export async function installShellMocks(page: Page, extra: readonly string[] = []): Promise<void> {
   // Lowest-priority guard: unmocked API calls must not silently succeed or hit a real backend.
   // They are logged and fail explicitly so missing contracts surface in tests.
   await page.route("**/api/v1/**", async (route: Route) => {
@@ -74,7 +74,7 @@ export async function installShellMocks(page: Page): Promise<void> {
   // without them those queries never fire. Permission-gated specs re-mock
   // this route with the exact grants they need.
   await mockJsonResponse(page, "**/api/v1/identity/profile", DEFAULT_PROFILE);
-  await mockJsonResponse(page, "**/api/v1/identity/permissions", SHELL_PERMISSIONS);
+  await mockJsonResponse(page, "**/api/v1/identity/permissions", [...SHELL_PERMISSIONS, ...extra]);
 
   // Token refresh: tests seed an authenticated session with a static JWT.
   // If any request races into a real 401/refresh flow, return a valid

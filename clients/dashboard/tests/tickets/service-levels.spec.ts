@@ -9,7 +9,7 @@ const ticket = { id, title: "Synthetic service request", number: "TK-42", priori
 
 test.beforeEach(async ({ page }) => {
   await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
+  await installShellMocks(page, ["Permissions.Tickets.View"]);
   await mockJsonResponse(page, "**/api/v1/tickets?**", paged([ticket]));
   await mockJsonResponse(page, "**/api/v1/tickets/*/comments", []);
 });
