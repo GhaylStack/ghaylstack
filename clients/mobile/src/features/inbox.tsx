@@ -1,16 +1,8 @@
 import { useState } from "react";
-import { call } from "../native";
-import {
-  Button,
-  Card,
-  Feedback,
-  Row,
-  Txt,
-  useAction,
-  useData,
-  useUI,
-} from "../ui";
-import { Empty, Pager, Status, open } from "./shared";
+import { api, call } from "../native";
+import { internalDestination } from "../resources";
+import { Button, Card, Feedback, Row, Txt, useAction, useData, useUI } from "../ui";
+import { Empty, guid, open, Pager, requirements, Status } from "./shared";
 
 type Notice = {
   id: string;
@@ -19,91 +11,75 @@ type Notice = {
   readAtUtc?: string;
   link?: string;
 };
+
 export function Inbox({ compact = false }: { compact?: boolean; id?: string }) {
-  const u = useUI(),
-    a = useAction();
-  const [unread, setUnread] = useState(false),
-    [page, setPage] = useState(1);
-  const data = useData<Notice[]>(
-    "notifications/?page=" +
-      page +
-      "&pageSize=" +
-      (compact ? 3 : 20) +
-      "&unreadOnly=" +
-      unread,
-  );
-  const target = (s?: string) =>
-    s?.match(
-      /^\/(tickets|chat)\/([\da-f-]{36})(?:\?messageId=[\da-f-]{36})?$/i,
-    );
+  const { t, can, reload } = useUI();
+  const [page, setPage] = useState(1);
+  const [unread, filter] = useState(false);
+  const { run, busy, message, setMessage } = useAction();
+  const query = "?page=" + page + "&pageSize=" + (compact ? 3 : 20) + "&unreadOnly=" + unread;
+  const { value, error, denied } = useData<Notice[]>("/notifications/" + query);
+
+  async function mark(id: string) {
+    await call("/notifications/" + encodeURIComponent(id) + "/read", "POST");
+    setMessage(t("saved"));
+    reload();
+  }
+
+  function select(onlyUnread: boolean) {
+    filter(onlyUnread);
+    setPage(1);
+    setMessage("");
+  }
+
   return (
     <>
-      {!compact && (
+      {!compact ? (
         <Row>
-          <Button
-            title={u.t("all")}
-            primary={!unread}
-            onPress={() => {
-              setUnread(false);
-              setPage(1);
-            }}
-          />
-          <Button
-            primary={unread}
-            title={u.t("unread")}
-            onPress={() => {
-              setUnread(true);
-              setPage(1);
-            }}
-          />
+          <Button title={t("all")} primary={!unread} onPress={() => select(false)} />
+          <Button title={t("unread")} primary={unread} onPress={() => select(true)} />
         </Row>
-      )}
-      <Feedback error={data.error} loading={!data.value && !data.error} />
-      <Empty rows={data.value} />
-      {data.value?.map((n) => {
-        const dest = target(n.link);
+      ) : null}
+      <Feedback error={error} denied={denied} loading={!value || busy} />
+      <Status text={message} />
+      <Empty rows={value} />
+      {value?.map((item) => {
+        const destination = internalDestination(item.link);
+        const target = destination?.name === "ticket" ? "ticket" : "conversation";
+        const readable =
+          !item.readAtUtc && guid.test(item.id) && can("Notifications.Inbox.MarkRead");
         return (
-          <Card key={n.id}>
-            <Txt muted>{n.readAtUtc ? "" : u.t("unread")}</Txt>
-            <Txt>{n.title}</Txt>
-            {!!n.body && <Txt muted>{n.body}</Txt>}
+          <Card key={item.id}>
+            {!item.readAtUtc ? <Txt variant="label">{t("unread")}</Txt> : null}
+            <Txt variant="heading">{item.title}</Txt>
+            {item.body ? <Txt>{item.body}</Txt> : null}
             <Row>
-              {!n.readAtUtc && u.can("Notifications.Inbox.MarkRead") && (
+              {readable ? (
                 <Button
-                  expand
-                  title={u.t("read")}
-                  disabled={a.busy}
+                  title={t("read")}
+                  disabled={busy}
+                  onPress={() => run(() => mark(item.id))}
+                />
+              ) : null}
+              {destination && can(requirements[target]) ? (
+                <Button
+                  title={t("link")}
+                  disabled={busy}
                   onPress={() =>
-                    void a.run(async () => {
-                      await call("notifications/" + n.id + "/read", "POST");
-                      u.reload();
+                    run(async () => {
+                      const scope = api.signal;
+                      const root = target === "ticket" ? "/tickets/" : "/chat/channels/";
+                      await call(root + destination.id);
+                      if (!scope.aborted) open(target, destination.id);
                     })
                   }
                 />
-              )}
-              {dest && (
-                <Button
-                  expand
-                  title={u.t("link")}
-                  onPress={() =>
-                    void a.run(async () => {
-                      const ticket = dest[1] === "tickets";
-                      await call(
-                        (ticket ? "tickets/" : "chat/channels/") + dest[2],
-                      );
-                      open(ticket ? "ticket" : "conversation", dest[2]);
-                    })
-                  }
-                />
-              )}
+              ) : null}
             </Row>
           </Card>
         );
       })}
-      {!compact && (
-        <Pager page={page} set={setPage} more={data.value?.length === 20} />
-      )}
-      <Status text={a.message} />
+      {!compact ? <Pager page={page} set={setPage} more={value?.length === 20} /> : null}
     </>
   );
 }

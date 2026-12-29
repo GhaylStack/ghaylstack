@@ -1,131 +1,133 @@
-import { useState } from "react";
 import { router } from "expo-router";
+import { useState } from "react";
 import { api, call } from "../native";
-import { Button, Card, Field, Row, Txt, useAction, useUI } from "../ui";
-import { type Language } from "../labels";
+import { enroll, pushEnabled } from "../push-navigation";
+import {
+  Button,
+  Card,
+  Feedback,
+  Field,
+  Row,
+  Txt,
+  supportedLanguages,
+  useAction,
+  useUI,
+} from "../ui";
 import { Status } from "./shared";
 
+const languageOptions = supportedLanguages([
+  ["ar", "العربية"],
+  ["en", "English"],
+]);
+
 export function Languages() {
-  const u = useUI();
-  return (
-    <Row>
-      {(
-        [
-          ["ar", "العربية"],
-          ["en", "English"],
-        ] as const
-      ).map(([v, text]) => (
-        <Button
-          key={v}
-          primary={u.lang === v}
-          title={text}
-          onPress={() => u.prefs(v as Language, u.mode)}
-        />
-      ))}
-    </Row>
-  );
-}
-export function Account() {
-  const u = useUI(),
-    a = useAction();
-  const [pw, setPw] = useState(""),
-    [next, setNext] = useState(""),
-    [confirm, setConfirm] = useState("");
-  const signout = () =>
-    a.run(async () => {
-      try {
-        await api.logout();
-      } finally {
-        router.replace("/");
-      }
-    });
+  const { prefs, lang, mode, t, preferenceError } = useUI();
   return (
     <>
-      <Card>
-        <Txt variant="heading">
-          {[u.profile.firstName, u.profile.lastName]
-            .filter(Boolean)
-            .join(" ") || u.profile.userName}
-        </Txt>
-        <Txt>{u.profile.email}</Txt>
-      </Card>
-      <Txt>{u.t("language")}</Txt>
-      <Languages />
-      <Txt>{u.t("theme")}</Txt>
+      <Txt variant="label">{t("language")}</Txt>
       <Row>
-        {(["system", "light", "dark"] as const).map((v) => (
+        {languageOptions.map(([code, title]) => (
           <Button
-            key={v}
-            primary={u.mode === v}
-            title={u.t(v)}
-            onPress={() => u.prefs(u.lang, v)}
+            key={code}
+            title={title}
+            primary={lang === code}
+            onPress={() => prefs(code, mode)}
           />
         ))}
       </Row>
+      <Status text={preferenceError ? t("error") : ""} />
+    </>
+  );
+}
+
+export function Account() {
+  const { profile, lang, mode, prefs, signOut, t } = useUI();
+  const [password, current] = useState("");
+  const [newPassword, change] = useState("");
+  const [confirmNewPassword, confirm] = useState("");
+  const { run, busy, message, setMessage } = useAction();
+  const name = [profile.firstName, profile.lastName].filter(Boolean).join(" ") || profile.userName;
+  const valid = Boolean(password && newPassword && newPassword === confirmNewPassword);
+
+  async function exit() {
+    const operation = signOut();
+    router.replace("/");
+    await operation;
+  }
+
+  async function update() {
+    const session = api.signal;
+    await call("/identity/change-password", "POST", { password, newPassword, confirmNewPassword });
+    if (!session.aborted) await exit();
+  }
+
+  return (
+    <>
       <Card>
-        <Field
-          title={u.t("password")}
-          value={pw}
-          onChangeText={setPw}
-          secureTextEntry
-        />
-        <Field
-          title={u.t("newPassword")}
-          value={next}
-          onChangeText={setNext}
-          secureTextEntry
-        />
-        <Field
-          title={u.t("confirm")}
-          value={confirm}
-          onChangeText={setConfirm}
-          secureTextEntry
-        />
-        <Button
-          title={u.t("change")}
-          disabled={a.busy || !pw || !next || confirm !== next}
-          onPress={() =>
-            void a.run(async () => {
-              await call("identity/change-password", "POST", {
-                password: pw,
-                newPassword: next,
-                confirmNewPassword: confirm,
-              });
-              try {
-                await api.logout();
-              } finally {
-                router.replace("/");
-              }
-            })
-          }
-        />
+        <Txt variant="heading">{name}</Txt>
+        <Txt>{profile.email}</Txt>
+        <Txt muted>
+          {t("workspace")} · {api.tenant}
+        </Txt>
       </Card>
-      {!!process.env.EXPO_PUBLIC_PUSH_PROJECT_ID && (
-        <Button
-          title={u.t("push")}
-          onPress={() =>
-            void a.run(async () => {
-              const n = await import("expo-notifications");
-              await n.setNotificationChannelAsync("default", {
-                name: u.t("inbox"),
-                importance: n.AndroidImportance.DEFAULT,
-              });
-              const grant = await n.requestPermissionsAsync();
-              if (!grant.granted) throw Error();
-              const token = await n.getExpoPushTokenAsync({
-                projectId: process.env.EXPO_PUBLIC_PUSH_PROJECT_ID,
-              });
-              await api.bindDevice(token.data);
-              a.setMessage(u.t("saved"));
-            })
-          }
+      <Card>
+        <Languages />
+        <Txt variant="label">{t("theme")}</Txt>
+        <Row>
+          {(["system", "light", "dark"] as const).map((option) => (
+            <Button
+              key={option}
+              title={t(option)}
+              primary={option === mode}
+              onPress={() => prefs(lang, option)}
+            />
+          ))}
+        </Row>
+        {pushEnabled ? (
+          <Button
+            title={t("push")}
+            disabled={busy}
+            onPress={() =>
+              run(async () => {
+                await enroll(t("inbox"));
+                setMessage(t("saved"));
+              })
+            }
+          />
+        ) : null}
+      </Card>
+      <Card>
+        <Txt variant="heading">{t("change")}</Txt>
+        <Field
+          title={t("password")}
+          value={password}
+          onChangeText={current}
+          secureTextEntry
+          autoComplete="current-password"
+          editable={!busy}
         />
-      )}
-      <Row>
-        <Button title={u.t("switchTenant")} onPress={() => void signout()} />
-        <Button title={u.t("logout")} onPress={() => void signout()} />
-      </Row>
-      <Status text={a.message} />
+        <Field
+          title={t("newPassword")}
+          value={newPassword}
+          onChangeText={change}
+          secureTextEntry
+          autoComplete="new-password"
+          editable={!busy}
+        />
+        <Field
+          title={t("confirm")}
+          value={confirmNewPassword}
+          onChangeText={confirm}
+          secureTextEntry
+          autoComplete="new-password"
+          editable={!busy}
+        />
+        <Button title={t("change")} primary disabled={!valid || busy} onPress={() => run(update)} />
+      </Card>
+      <Feedback loading={busy} />
+      <Status text={message} />
+      <Button title={t("switchTenant")} disabled={busy} onPress={() => run(exit)} />
+      <Button title={t("logout")} disabled={busy} onPress={() => run(exit)} />
     </>
   );
 }

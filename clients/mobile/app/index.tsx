@@ -1,174 +1,198 @@
-import React, { useState } from "react";
 import { router } from "expo-router";
-import { ActivityIndicator } from "react-native";
+import React, { useState } from "react";
+import { Languages } from "../src/features/account";
+import { Inbox } from "../src/features/inbox";
+import { requirements, Status } from "../src/features/shared";
 import { api, configured } from "../src/native";
 import { ApiError } from "../src/session";
 import {
+  Button,
+  Card,
+  Feedback,
+  Field,
   Page,
   Row,
   Txt,
-  Button,
-  Field,
-  Card,
-  useUI,
   useAction,
   useData,
-  Feedback,
+  useUI,
 } from "../src/ui";
-import { Languages } from "../src/features/account";
-import { Inbox } from "../src/features/inbox";
-export default function Index() {
-  const u = useUI();
-  if (!u.ready)
-    return (
-      <Page title={u.t("loading")}>
-        <ActivityIndicator />
-      </Page>
-    );
-  return u.active ? <Home key={u.epoch} /> : <Login />;
-}
+
 function Login() {
-  const u = useUI(),
-    a = useAction();
-  const [tenant, setTenant] = useState(""),
-    [email, setEmail] = useState(""),
-    [password, setPassword] = useState(""),
-    [otp, setOtp] = useState(""),
-    [second, setSecond] = useState(false);
-  const go = () =>
-    a.run(async () => {
-      try {
-        await api.login(tenant, email, password, otp);
-      } catch (e) {
-        if (
-          e instanceof ApiError &&
-          ["Identity.TwoFactorRequired", "Identity.TwoFactorInvalid"].includes(
-            e.code,
-          )
-        ) {
-          setSecond(true);
-          a.setMessage(u.t("code"));
-        } else
-          a.setMessage(
-            u.t(
-              e instanceof ApiError && e.status === 401
-                ? "invalid"
-                : e instanceof ApiError && e.status === 403
-                  ? "denied"
-                  : "error",
-            ),
-          );
+  const { t, failure, startup } = useUI();
+  const [tenant, organization] = useState("");
+  const [email, address] = useState("");
+  const [password, secret] = useState("");
+  const [challenge, requireCode] = useState(false);
+  const [code, setCode] = useState("");
+  const { run, busy, message, setMessage } = useAction();
+  const valid = Boolean(
+    configured && tenant.trim() && email.trim() && password && (!challenge || code.trim()),
+  );
+
+  async function submit() {
+    if (!valid) return;
+    try {
+      await api.login(tenant, email, password, challenge ? code.trim() : undefined);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (["Identity.TwoFactorRequired", "Identity.TwoFactorInvalid"].includes(error.code)) {
+        requireCode(true);
+        setCode("");
+        setMessage(t(error.code === "Identity.TwoFactorInvalid" ? "invalid" : "code"));
+      } else if (error.status === 401) {
+        setMessage(t("invalid"));
+      } else if (error.status === 403) {
+        setMessage(t("denied"));
+      } else {
+        setMessage(t("error"));
       }
-    });
+    }
+  }
+
+  function resetChallenge() {
+    requireCode(false);
+    setCode("");
+    setMessage("");
+  }
+
   return (
-    <Page title={u.t("signIn")}>
-      {u.failure && (
+    <Page title={t("signIn")}>
+      {!configured ? <Status text={t("setup")} /> : null}
+      {failure ? (
         <Card>
-          <Txt>{u.t(u.failure)}</Txt>
-          {u.failure === "restoreFailed" && (
-            <Button
-              title={u.t(a.busy ? "loading" : "retryRestore")}
-              disabled={a.busy}
-              onPress={() => void a.run(u.startup)}
-            />
-          )}
+          <Status text={t(failure)} />
+          {failure === "restoreFailed" ? (
+            <Button title={t("retryRestore")} disabled={busy} onPress={() => run(startup)} />
+          ) : null}
         </Card>
-      )}
+      ) : null}
       <Card>
-        <Field title={u.t("tenant")} value={tenant} onChangeText={setTenant} />
         <Field
-          title={u.t("email")}
+          title={t("tenant")}
+          value={tenant}
+          autoCorrect={false}
+          editable={!busy}
+          onChangeText={(value) => {
+            resetChallenge();
+            organization(value);
+          }}
+        />
+        <Field
+          title={t("email")}
           value={email}
           keyboardType="email-address"
           autoComplete="email"
-          onChangeText={setEmail}
+          autoCorrect={false}
+          editable={!busy}
+          onChangeText={(value) => {
+            resetChallenge();
+            address(value);
+          }}
         />
         <Field
-          title={u.t("password")}
+          title={t("password")}
           value={password}
-          onChangeText={setPassword}
           secureTextEntry
           autoComplete="current-password"
+          editable={!busy}
+          onChangeText={(value) => {
+            resetChallenge();
+            secret(value);
+          }}
         />
-        {second && (
+        {challenge ? (
           <Field
-            title={u.t("code")}
-            value={otp}
-            onChangeText={setOtp}
+            title={t("code")}
+            value={code}
+            onChangeText={setCode}
             keyboardType="number-pad"
+            autoComplete="one-time-code"
             maxLength={8}
+            editable={!busy}
           />
-        )}
-        <Button
-          primary
-          title={u.t("signIn")}
-          disabled={!configured || a.busy || !email || !tenant || !password}
-          onPress={go}
-        />
-        {!!a.message && <Txt>{a.message}</Txt>}
-        {!configured && <Txt>{u.t("setup")}</Txt>}
+        ) : null}
+        <Status text={message} />
+        <Feedback loading={busy} />
+        <Button title={t("signIn")} primary disabled={busy || !valid} onPress={() => run(submit)} />
       </Card>
       <Languages />
     </Page>
   );
 }
-function Home() {
-  const u = useUI();
-  const count = useData<number>(
-    u.can("Notifications.Inbox.View") ? "notifications/unread-count" : "",
-  );
-  const tickets = useData<{ totalCount: number }>(
-    u.can("Tickets.View") ? "tickets?pageNumber=1&pageSize=1" : "",
-  );
-  const nav = (name: string) =>
-    router.push({ pathname: "/section/[name]", params: { name } });
+
+function Workspace() {
+  const { t, lang, can } = useUI();
+  const tickets = can("Tickets.View");
+  const inbox = can("Notifications.Inbox.View");
+  const totals = useData<{ totalCount: number }>(tickets ? "/tickets?pageNumber=1&pageSize=1" : "");
+  const unread = useData<number>(inbox ? "/notifications/unread-count" : "");
   return (
-    <Page
-      title={
-        u.t("welcome") +
-        (u.profile.firstName ? (u.rtl ? "، " : ", ") + u.profile.firstName : "")
-      }
-    >
-      <Card>
-        <Txt muted>{u.t("workspace")}</Txt>
-        <Txt variant="heading">{api.tenant}</Txt>
-        <Row>
-          {u.can("Notifications.Inbox.View") && (
-            <Txt>
-              {u.t("unread")} · {count.value ?? "—"}
-            </Txt>
-          )}
-          {u.can("Tickets.View") && (
-            <Txt>
-              {u.t("tickets")} · {tickets.value?.totalCount ?? "—"}
-            </Txt>
-          )}
-        </Row>
-      </Card>
+    <>
+      {tickets || inbox ? (
+        <Card>
+          <Row>
+            {tickets ? (
+              <Txt>
+                {t("tickets")} · {totals.value?.totalCount?.toLocaleString(lang)}
+              </Txt>
+            ) : null}
+            {inbox ? (
+              <Txt>
+                {t("unread")} · {unread.value?.toLocaleString(lang)}
+              </Txt>
+            ) : null}
+          </Row>
+          <Feedback
+            error={totals.error || unread.error}
+            denied={totals.denied || unread.denied}
+            loading={(tickets && !totals.value) || (inbox && unread.value === undefined)}
+          />
+        </Card>
+      ) : null}
       <Row>
-        {(["tickets", "inbox", "files", "chat", "account"] as const)
-          .filter((k) =>
-            k === "tickets"
-              ? u.can("Tickets.View")
-              : k === "chat"
-                ? u.can("Chat.Channels.View")
-                : k === "files"
-                  ? u.can("Files.Upload")
-                  : k === "inbox"
-                    ? u.can("Notifications.Inbox.View")
-                    : true,
-          )
-          .map((k) => (
-            <Button key={k} icon={k} title={u.t(k)} onPress={() => nav(k)} />
-          ))}
+        {(["tickets", "inbox", "files", "chat", "account"] as const).map((name) =>
+          name === "account" || can(requirements[name]) ? (
+            <Button
+              key={name}
+              title={t(name)}
+              icon={name}
+              expand
+              onPress={() => router.push({ pathname: "/section/[name]", params: { name } })}
+            />
+          ) : null,
+        )}
       </Row>
-      {u.can("Notifications.Inbox.View") && (
+      {inbox ? (
         <>
-          <Txt variant="heading">{u.t("latest")}</Txt>
+          <Txt variant="heading">{t("latest")}</Txt>
           <Inbox compact />
         </>
-      )}
-      <Feedback error={count.error} />
+      ) : null}
+    </>
+  );
+}
+
+function Home() {
+  const { t, profile, permissionsLoaded } = useUI();
+  return (
+    <Page title={t("home")}>
+      <Txt variant="heading">{[t("welcome"), profile.firstName].filter(Boolean).join(" ")}</Txt>
+      <Txt muted>
+        {t("workspace")} · {api.tenant}
+      </Txt>
+      {permissionsLoaded ? <Workspace /> : <Feedback loading />}
     </Page>
   );
+}
+
+export default function Index() {
+  const { t, ready, active, epoch } = useUI();
+  if (!ready)
+    return (
+      <Page title={t("welcome")}>
+        <Feedback loading />
+      </Page>
+    );
+  return active ? <Home key={epoch} /> : <Login key={epoch} />;
 }
