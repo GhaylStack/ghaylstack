@@ -80,9 +80,15 @@ internal sealed class ClamAvEndpoint
         return new IPEndPoint(answers[0], port);
     }
 
-    private static int ReadNumber(string? value, int defaultValue) =>
-        value is null ? defaultValue :
-        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
+    private static int ReadNumber(string? value, int defaultValue)
+    {
+        if (value is null)
+        {
+            return defaultValue;
+        }
+
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
+    }
 
     private static bool IsPrivate(IPAddress address)
     {

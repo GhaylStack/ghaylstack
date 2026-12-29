@@ -11,10 +11,12 @@ namespace GhaylStack.Modules.Files.Services.Scanning;
 
 public static class FileScanningExtensions
 {
-    /// <summary>Register in FilesModule instead of adding the unconditional NoOpFileScanner.</summary>
+    /// <summary>Configure the upload scanner and its readiness checks.</summary>
     public static IServiceCollection AddFileScanning(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment? environment)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
         var section = configuration.GetSection("Files:Scanner");
         var allowNoOp = !section.Exists() &&
             (environment?.IsDevelopment() == true || environment?.IsEnvironment("Testing") == true);
