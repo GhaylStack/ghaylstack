@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Auditing.Features.v1.GetAuditById;
 
-public sealed class GetAuditByIdQueryHandler(
+public sealed partial class GetAuditByIdQueryHandler(
     AuditDbContext dbContext,
     ILogger<GetAuditByIdQueryHandler> logger) : IQueryHandler<GetAuditByIdQuery, AuditDetailDto>
 {
@@ -35,7 +35,7 @@ public sealed class GetAuditByIdQueryHandler(
         catch (JsonException)
         {
             // The parser exception can include characters from the original document.
-            logger.LogWarning("Invalid JSON in audit record {RecordId}", row.Id);
+            ReportUnreadablePayload(logger, row.Id);
             payload = JsonElement.Parse("{}");
         }
 
@@ -58,4 +58,7 @@ public sealed class GetAuditByIdQueryHandler(
             Payload = payload
         };
     }
+
+    [LoggerMessage(6201, LogLevel.Warning, "Invalid JSON in audit record {RecordId}")]
+    private static partial void ReportUnreadablePayload(ILogger logger, Guid recordId);
 }
