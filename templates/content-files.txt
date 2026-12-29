@@ -93,6 +93,7 @@ clients/admin/public/fonts/tajawal-latin-500.woff2
 clients/admin/public/fonts/tajawal-latin-700.woff2
 clients/admin/public/icon-192.png
 clients/admin/public/icon-512.png
+clients/admin/public/licenses/lucide-react/LICENSE
 clients/admin/public/logo-ghaylstack.png
 clients/admin/public/logo-ghaylstack.svg
 clients/admin/public/site.webmanifest
@@ -444,6 +445,7 @@ clients/dashboard/public/fonts/tajawal-latin-500.woff2
 clients/dashboard/public/fonts/tajawal-latin-700.woff2
 clients/dashboard/public/icon-192.png
 clients/dashboard/public/icon-512.png
+clients/dashboard/public/licenses/lucide-react/LICENSE
 clients/dashboard/public/logo-ghaylstack.png
 clients/dashboard/public/logo-ghaylstack.svg
 clients/dashboard/public/site.webmanifest
