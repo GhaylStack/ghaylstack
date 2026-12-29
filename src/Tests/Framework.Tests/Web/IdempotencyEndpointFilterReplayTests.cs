@@ -701,7 +701,9 @@ public sealed class IdempotencyEndpointFilterReplayTests
     [Fact]
     public async Task Reservation_Should_BeRetaken_When_TheHolderOutlivesTheReservationTtl()
     {
-        var provider = BuildProvider(new IdempotencyOptions { ReservationTtl = TimeSpan.Zero }, multiplexer: null);
+        var clock = new LeaseClock();
+        await using var provider = BuildProvider(
+            new IdempotencyOptions { ReservationTtl = TimeSpan.FromSeconds(60) }, null, clock);
         var filter = new IdempotencyEndpointFilter();
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -717,6 +719,7 @@ public sealed class IdempotencyEndpointFilterReplayTests
             }).AsTask();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        clock.ExpireReservation();
         int executions = 0;
         var result = await filter.InvokeAsync(
             new TestFilterContext(NewContext(provider, new MemoryStream())),
@@ -1279,9 +1282,23 @@ public sealed class IdempotencyEndpointFilterReplayTests
 
     private static ServiceProvider BuildProvider() => BuildProvider(new IdempotencyOptions(), multiplexer: null);
 
-    private static ServiceProvider BuildProvider(IdempotencyOptions options, IConnectionMultiplexer? multiplexer)
+    private sealed class LeaseClock : TimeProvider
+    {
+        private long _offset;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _offset);
+        internal void ExpireReservation() => Interlocked.Add(ref _offset, TimeSpan.FromSeconds(61).Ticks);
+    }
+
+    private static ServiceProvider BuildProvider(
+        IdempotencyOptions options, IConnectionMultiplexer? multiplexer, TimeProvider? clock = null)
     {
         var services = new ServiceCollection();
+        if (clock is not null)
+        {
+            services.AddSingleton(clock);
+        }
+
         services.AddLogging();
         services.AddLocalization(o => o.ResourcesPath = "");
         services.AddDistributedMemoryCache();
