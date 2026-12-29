@@ -1,5 +1,6 @@
 """Exercise the managed public/private transition through the fresh isolated edge only."""
 
+import hashlib
 import json
 import re
 import uuid
@@ -7,6 +8,8 @@ from urllib.parse import urlsplit
 
 # A scratch PDF with an empty page. URL and credential material travels over stdin.
 DOCUMENT = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+REPLAY = DOCUMENT.replace(b"PDF-1.4", b"PDF-1.3")
+MARKED = DOCUMENT.replace(b"PDF-1.4", b"PDF-1.5")
 ROOT = "/api/v1/files"
 BUCKET = "/ghaylstack-uploads/"
 RAW = "https://s3.localhost"
@@ -20,18 +23,34 @@ def check(value):
         raise ValueError("file delivery contract")
 
 
+def proof_signature():
+    # This is a private test signature for a harmless empty document, loaded only in QA.
+    digest = hashlib.sha256(MARKED).hexdigest()
+    return f"{digest}:{len(MARKED)}:Ghayl.Proof.Document\n".encode("ascii")
+
+
+def required_headers(values):
+    check(isinstance(values, dict) and len(values) in (1, 2))
+    normalized = {k.lower(): v for k, v in values.items()}
+    check(len(normalized) == len(values))
+    media = {"content-type": "application/pdf"}
+    check(normalized in (media, {**media, "if-none-match": "*"}))
+    return "If-None-Match: *" if "if-none-match" in normalized else None
+
+
 def upload_path(address, asset):
     check(isinstance(address, str) and len(address) <= 8192 and address.startswith(RAW + BUCKET))
     check(re.fullmatch(r"[a-zA-Z0-9.:?=&%_+~/\-]+", address))
     parts = urlsplit(address)
     check(parts.netloc == "s3.localhost" and parts.scheme == "https" and parts.query and not parts.fragment)
-    check(re.fullmatch(r"/ghaylstack-uploads/(?:public|staging|private)/tenants/root/myfiles/"
+    check(re.fullmatch(r"/ghaylstack-uploads/staging/tenants/root/pending/[1-9][0-9]{0,9}/[0-9a-f]{64}/myfiles/"
                        r"[0-9]{4}/[0-9]{2}/" + asset.hex + r"/delivery[.]pdf", parts.path))
     return parts.path
 
 
-def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, origin=False, extra=None, ticket=None):
+def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, origin=False, extra=None, ticket=None, document=DOCUMENT):
     check(verb in ("PUT", "POST", "GET", "PATCH", "HEAD"))
+    check(document in (DOCUMENT, MARKED, REPLAY))
     if ticket is not None:
         check(path == TICKET and verb in ("GET", "HEAD") and not origin)
         check(token is None and payload is None and upload is None and isinstance(ticket, str))
@@ -64,7 +83,7 @@ def exchange(run, edge, verb, path, *, token=None, payload=None, upload=None, or
         check(origin and data is None and upload.startswith(RAW + path + "?"))
         check(re.fullmatch(r"[a-zA-Z0-9.:?=&%_+~/\-]+", upload))
         data = ('url = "' + upload + '"\n').encode("ascii")
-        argv += ["--header", "Content-Type: application/pdf", "--data-binary", DOCUMENT.decode(), "--config", "-"]
+        argv += ["--header", "Content-Type: application/pdf", "--data-binary", document.decode(), "--config", "-"]
     elif ticket is not None:
         data = ('url = "' + ticket + '"\n').encode("ascii")
         argv += ["--config", "-"]
@@ -96,18 +115,41 @@ class Delivery:
         self.path = ROOT + "/" + str(self.id)
         self.upload = dto["uploadUrl"]
         self.physical = upload_path(self.upload, self.id)
-        self.public = re.sub(r"^/ghaylstack-uploads/(?:staging|private)/", BUCKET + "public/", self.physical)
-        check({k.lower(): v for k,v in dto["requiredHeaders"].items()} == {"content-type": "application/pdf"})
+        tail = self.physical.split("/myfiles/", 1)[1]
+        self.public = BUCKET + "public/tenants/root/myfiles/" + tail
+        self.condition = required_headers(dto["requiredHeaders"])
+
+    def put(self, document):
+        return self.call("PUT", self.physical, origin=True, upload=self.upload,
+                         document=document, extra=self.condition)[0]
 
     def transfer(self):
-        status, _, _ = self.call("PUT", self.physical, origin=True, upload=self.upload)
-        check(status in (200, 204))
+        check(self.put(DOCUMENT) in (200, 204))
+        if self.condition:
+            check(self.put(REPLAY) in (409, 412))
+
+    def replay(self):
+        check(self.put(REPLAY) in (200, 204, 409, 412))
+        self.positive()
+        self.raw_private()
+
+    def quarantine(self):
+        check(self.put(MARKED) in (200, 204))
+        code, _, body = self.call("POST", self.path + "/finalize", token=self.token)
+        check(code == 200)
+        result = json.loads(body)
+        check(result["status"] == "Quarantined" and result["scanStatus"] == 2)
+        check(result.get("publicUrl") is None)
+        self.denied()
+        self.raw_private()
+        code, _, body = self.call("GET", self.path + "/url", token=self.token)
+        check(code == 404 and MARKED not in body)
 
     def raw_private(self):
         for key in {self.physical, self.public}:
             for method in ("GET", "HEAD"):
                 status, _, body = self.call(method, key, origin=True)
-                check(status in (403, 404) and DOCUMENT not in body)
+                check(status in (403, 404) and not any(pdf in body for pdf in (DOCUMENT, MARKED, REPLAY)))
 
     def denied(self):
         for verb, header in (("GET", None), ("HEAD", None), ("GET", "Range: bytes=1-8"), ("GET", "If-None-Match: *")):
@@ -120,6 +162,7 @@ class Delivery:
         check(200 <= code < 300)
         code, _, body = self.call("GET", self.path, token=self.token)
         check(code == 200 and json.loads(body)["publicUrl"] == API + self.public)
+        check(json.loads(body)["scanStatus"] == 1)
 
     def positive(self):
         code, fields, body = self.call("GET", self.public)
@@ -164,9 +207,13 @@ class Delivery:
         yield "file-finalize", self.finalize
         yield "file-origin-denies-public", self.raw_private
         yield "file-gateway-reads", self.positive
+        yield "file-upload-replay-isolated", self.replay
         yield "file-grant-reads", self.authorized_link
         yield "file-privatize", self.privatize
         yield "file-origin-denies-private", self.raw_private
         yield "file-gateway-revoked", self.denied
         yield "file-grant-revoked", self.stale_link
         yield "file-private-grant-reads", self.authorized_link
+        second = Delivery(self.run, self.edge, lambda: self.token)
+        yield "file-marked-mint", second.start
+        yield "file-scanner-quarantine", second.quarantine

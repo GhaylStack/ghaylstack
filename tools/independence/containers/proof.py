@@ -25,19 +25,31 @@ BUILDS = (
     "rustfs-init",
     "mailpit",
     "caddy",
+    "scanner",
 )
 JOBS = {"config-check", "rustfs-init", "migrator"}
 SERVICES = set(BUILDS) | JOBS
-HEALTH = {"postgres", "redis", "rustfs", "mailpit"}
+HEALTH = {"postgres", "redis", "rustfs", "mailpit", "scanner"}
 VOLUMES = {"pg18_alpine_data", "redis_data", "rustfs_data", "caddy_data", "caddy_config"}
 BIN = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+SCAN_RULE = "/var/lib/clamav/ghayl-proof.hsb"
 OVERLAY = """networks:
   default:
     internal: true
   edge:
     internal: true
 services:
-""" + "".join(f'  {name}:\n    restart: "no"\n    ports: !reset []\n' for name in sorted(SERVICES))
+""" + "".join(f'  {name}:\n    restart: "no"\n    ports: !reset []\n' for name in sorted(SERVICES) if name != 'scanner') + """  scanner:
+    restart: "no"
+    ports: !reset []
+    volumes:
+      - type: bind
+        source: ${HOME}/ghayl-proof.hsb
+        target: /var/lib/clamav/ghayl-proof.hsb
+        read_only: true
+        bind:
+          create_host_path: false
+"""
 
 
 def emit(step, ok, **fields):
@@ -165,13 +177,21 @@ def fresh_env(scratch, project):
     return values
 
 
+def isolated_networks(name, attached):
+    if name == "scanner":
+        return attached == {"scan"}
+    if name == "api":
+        return attached == {"default", "scan", "edge"}
+    return bool(attached) and attached <= {"default", "edge"}
+
+
 def validate_model(model, root, env):
     """Check the resolved contract before allowing build, up or down."""
     project = env["COMPOSE_PROJECT_NAME"]
     require(re.fullmatch("proof[0-9a-f]{24}", project) and model["name"] == project)
     require(set(model["services"]) == SERVICES)
     require(not model.get("secrets") and not model.get("configs"))
-    for kind, names in (("networks", {"default", "edge"}), ("volumes", VOLUMES)):
+    for kind, names in (("networks", {"default", "edge", "scan"}), ("volumes", VOLUMES)):
         require(set(model[kind]) == names)
         for key, item in model[kind].items():
             require(item["name"] == f"{project}_{key}")
@@ -210,7 +230,12 @@ def validate_model(model, root, env):
             require(service.get("network_mode") == "none")
         else:
             require(not service.get("network_mode"))
-            require(set(service["networks"]) <= {"default", "edge"} and service["networks"])
+            require(isolated_networks(name, set(service["networks"])))
+        if name == "scanner":
+            require(service["user"] == "clamav" and service["read_only"] is True)
+            require(service.get("cap_drop") == ["ALL"] and service.get("security_opt") == ["no-new-privileges:true"])
+            require(len(service.get("volumes", [])) == 1)
+            require(not service.get("command") and not service.get("entrypoint"))
         require(service["image"].startswith((project + "-", project + "/")))
         build = service["build"]
         context = Path(build["context"]).resolve(strict=True)
@@ -232,7 +257,11 @@ def validate_model(model, root, env):
         ):
             require(not build.get(key))
         for mount in service.get("volumes", []):
-            if mount["type"] == "bind":
+            if name == "scanner":
+                rule = Path(env["HOME"]) / "ghayl-proof.hsb"
+                require(mount["type"] == "bind" and mount["read_only"] and mount["target"] == SCAN_RULE)
+                require(Path(mount["source"]) == rule and not rule.is_symlink())
+            elif mount["type"] == "bind":
                 require(mount.get("read_only") and Path(mount["source"]).resolve(strict=True) in binds)
             else:
                 require(mount["type"] == "volume" and mount["source"] in VOLUMES)
@@ -251,6 +280,8 @@ def validate_model(model, root, env):
         require(runtime["Seed__DefaultAdminPassword"] == env["SEED_ADMIN_PASSWORD"])
     require(services["migrator"]["command"] == ["apply", "--seed"])
     api = services["api"]["environment"]
+    require(api["Files__Scanner__Host"] == "scanner" and api["Files__Scanner__Port"] == "3310")
+    require(services["api"]["depends_on"]["scanner"]["condition"] == "service_healthy")
     require(api["Storage__S3__ServiceUrl"] == "http://rustfs:9000")
     require(api["MailOptions__Smtp__Host"] == "mailpit" and api["AllowedHosts"] == HOSTS["api"])
     require(api["TrustedProxyOptions__KnownProxies__0"] == env["GHAYL_PROXY_IP"])
@@ -264,6 +295,11 @@ class Deployment:
         (scratch / "docker").mkdir(mode=0o700)
         empty, isolated = scratch / "empty", scratch / "isolation.yml"
         empty.touch(mode=0o600)
+        # The only additional scanner mount is a read-only hash of a harmless, local proof PDF.
+        from managed import proof_signature
+        rule = scratch / "ghayl-proof.hsb"
+        rule.write_bytes(proof_signature())
+        rule.chmod(0o444)
         isolated.write_text(OVERLAY, encoding="utf-8")
         folder = root / "deploy/docker"
         self.compose = [
@@ -358,7 +394,7 @@ class Deployment:
             require(labels["com.docker.compose.project"] == self.project)
             require(item["Image"] == self.images[name] and not item["RestartCount"])
             require(not item["HostConfig"]["Privileged"] and not item["HostConfig"]["PortBindings"])
-            if name in ("api", "migrator"):
+            if name in ("api", "migrator", "scanner"):
                 require(item["Config"]["User"].split(":")[0] not in ("", "root", "0"))
             state = item["State"]
             if name in JOBS:
@@ -366,7 +402,11 @@ class Deployment:
             else:
                 require(state["Status"] == "running")
                 attached = set(item["NetworkSettings"]["Networks"])
-                require(attached and attached <= {self.project + "_default", self.project + "_edge"})
+                require(all(key.startswith(self.project + "_") for key in attached))
+                require(isolated_networks(name, {key.removeprefix(self.project + "_") for key in attached}))
+                if name == "scanner":
+                    require(item["HostConfig"]["ReadonlyRootfs"] and item["HostConfig"]["CapDrop"] == ["ALL"])
+                    require(item["Config"]["User"] == "clamav")
                 if name in HEALTH:
                     if startup and state["Health"]["Status"] == "starting":
                         return None
@@ -392,7 +432,7 @@ class Deployment:
         self.phase = "startup"
         self.docker(*self.compose, "up", "-d", "--pull", "never", "--no-build", timeout=480)
         self.phase = "runtime"
-        names = {self.project + "_default", self.project + "_edge"}
+        names = {self.project + "_" + k for k in ("default", "edge", "scan")}
         networks = json.loads(self.docker("network", "inspect", *sorted(names)))
         require({network["Name"] for network in networks} == names)
         require(all(network["Internal"] and network["Driver"] == "bridge" for network in networks))
@@ -400,6 +440,9 @@ class Deployment:
         while (ids := self.containers(startup=True)) is None:
             require(time.monotonic() < deadline)
             time.sleep(2)
+        isolated = next(n for n in networks if n["Name"] == self.project + "_scan")
+        require(set(isolated["Containers"]) == {ids["api"], ids["scanner"]})
+        emit("scan-isolation", True)
         emit(self.phase, True, containers=len(ids), successful_jobs=len(JOBS))
         for step, check in exercise(self.docker, ids, self.env):
             self.phase = step

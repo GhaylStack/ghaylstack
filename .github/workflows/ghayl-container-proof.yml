@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  CANDIDATE_SHA: '0ab085abab7d45ac31b158b7809beefbd190586a'
+  CANDIDATE_SHA: 'ae723f3c2a38c2f7876bb0c35888bede6175492b'
 
 jobs:
   isolated-proof:
