@@ -4,23 +4,20 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-/// <summary>
-/// Handles the UserRoleAssignedEvent domain event.
-/// </summary>
-public sealed class UserRoleAssignedHandler(
-    ILogger<UserRoleAssignedHandler> logger)
+public sealed class UserRoleAssignedHandler(ILogger<UserRoleAssignedHandler> logger)
     : INotificationHandler<UserRoleAssignedEvent>
 {
+    private static readonly Action<ILogger, int, Exception?> Report = LoggerMessage.Define<int>(
+        LogLevel.Information, new EventId(6107, "UserRoleAssigned"),
+        "Role assignment recorded. Role count {RoleCount}.");
+
     public ValueTask Handle(UserRoleAssignedEvent notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
-
+        cancellationToken.ThrowIfCancellationRequested();
         if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation(
-                "Roles assigned to user {UserId}: {Roles}",
-                notification.UserId,
-                string.Join(", ", notification.AssignedRoles));
+            Report(logger, notification.AssignedRoles.Count, null);
         }
 
         return ValueTask.CompletedTask;

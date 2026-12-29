@@ -5,33 +5,25 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Sessions.AdminRevokeSession;
 
-public sealed class AdminRevokeSessionCommandHandler : ICommandHandler<AdminRevokeSessionCommand, bool>
+public sealed class AdminRevokeSessionCommandHandler(ISessionService sessionService, ICurrentUser currentUser)
+    : ICommandHandler<AdminRevokeSessionCommand, bool>
 {
-    private readonly ISessionService _sessionService;
-    private readonly ICurrentUser _currentUser;
-
-    public AdminRevokeSessionCommandHandler(ISessionService sessionService, ICurrentUser currentUser)
-    {
-        _sessionService = sessionService;
-        _currentUser = currentUser;
-    }
-
     public async ValueTask<bool> Handle(AdminRevokeSessionCommand command, CancellationToken cancellationToken)
     {
-        var adminId = _currentUser.GetUserId().ToString();
+        ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
+        var (actor, reason) = AuthenticatedAccount.BindRevocation(
+            currentUser, command.UserId, command.Reason, command.SessionId);
 
-        // Get the session to verify it belongs to the specified user
-        var session = await _sessionService.GetSessionAsync(command.SessionId, cancellationToken);
-        if (session is null || session.UserId != command.UserId.ToString())
+        var session = await sessionService.GetSessionAsync(command.SessionId, cancellationToken).ConfigureAwait(false);
+        if (session is null || session.Id != command.SessionId ||
+            !string.Equals(session.UserId, command.UserId.ToString("D"), StringComparison.Ordinal))
         {
             return false;
         }
 
-        // Use the admin revocation method (doesn't check ownership)
-        return await _sessionService.RevokeSessionForAdminAsync(
-            command.SessionId,
-            adminId,
-            command.Reason ?? "Revoked by administrator",
-            cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await sessionService.RevokeSessionForAdminAsync(
+            command.SessionId, actor, reason, cancellationToken).ConfigureAwait(false);
     }
 }
