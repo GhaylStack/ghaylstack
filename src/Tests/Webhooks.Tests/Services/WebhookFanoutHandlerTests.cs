@@ -195,7 +195,7 @@ public sealed class WebhookFanoutHandlerTests
         return new WebhookDbContext(_tenantAccessor, options, settings, environment);
     }
 
-    private async Task<Guid> SeedSubscriptionAsync(WebhookDbContext db, string[] events, bool isActive)
+    private static async Task<Guid> SeedSubscriptionAsync(WebhookDbContext db, string[] events, bool isActive)
     {
         WebhookSubscription sub = WebhookSubscription.Create("https://example.com/hook", events, "hash");
         if (!isActive)
