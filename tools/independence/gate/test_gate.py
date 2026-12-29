@@ -23,6 +23,28 @@ class IdentityTests(unittest.TestCase):
                      '"FS" + "H_App"', "f&#115;h.events", "X-%46SH-App"):
             self.assertTrue(scan.marker(word),word)
 
+    def test_earlier_positives_and_relocated_imports(self):
+        paths = scan.reviewed_paths()
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertGreaterEqual(len(paths), 33)
+        for sample in ("RedisQuotaService.cs", "TenantProvisioningService.cs", "WebhookDispatcher.cs"):
+            self.assertTrue(any(p.endswith("/" + sample) for p in paths))
+
+    def test_fingerprints_precede_path_exclusions_and_preserve_source(self):
+        data = b"namespace GhaylStack.Tools;\nclass Tool { int Get() => 10; }"
+        reference = {scan.lineage_digest(data)}
+        other = data.replace(b"10", b"11")
+        inputs = [
+            ("docs/independence/moved.md", b"\xef\xbb\xbf" + data.replace(b"\n", b"\r\n")),
+            ("src/other.cs", data.replace(b"GhaylStack", b"FSH.Starter")),
+            ("src/third.bin", data.replace(b"GhaylStack", b"FSH")),
+            ("src/no.cs", other),
+            ("src/annotated.cs", data + b" // more"),
+        ]
+        seen = []
+        self.assertEqual(list(scan.inspect_contents(iter(inputs), reference, seen)), inputs)
+        self.assertEqual(seen, [path for path, _ in inputs[:3]])
+
     def test_common_words(self):
         for word in ("sha256", "grocery refresh", "Offshore", "Hero", "fullstack|hero", "localhost"):
             self.assertFalse(scan.marker(word),word)

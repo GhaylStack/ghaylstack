@@ -45,3 +45,40 @@ Preserved notices, historical release notes, state-compatibility documentation, 
 The only census diagnostic allowance is one exact normalized line in the census detector. An altered line, second copy, path change or occurrence in a runtime package fails the check. Historical migrations are bound to their Git objects. A new migration receives no historical exemption. Audit material is excluded from generated projects and must still be included in inventoried sources.
 
 Existing framework extension names using the old brand remain outstanding operational identifiers. Compatibility forwarding methods keep older hosts building in transition drafts. They must move outside the release or be retired with the owner and downstream consumers before a passing production verdict. A transitional draft can therefore be rejected even when the application builds and acceptance tests pass.
+
+## Expanded positive controls
+
+The original five examples were absent as exact unchanged blobs on the public development snapshot 231b250b03f6b0f499128fc181f5382b2e0604d5. Rechecking that snapshot against the attributed root and external v10.0.2 at 723293c7a1337f7eb968e7f68afb6df7e8dadbf7 found the additional 28 long implementation files below. Their root, baseline and inspected candidate blobs agree. The corresponding reference source matches in full after replacing namespace aliases, removing an initial UTF-8 BOM and normalizing CRLF. These examples include multi-step state transitions, asynchronous work, resource limits and recovery paths. They exclude migration files, test scaffolding, and license text. Each had at least two canonical method matches in the accompanying Roslyn analysis. The table records immutable Git object identifiers.
+
+| Baseline relative path | Baseline blob | Reference blob |
+| --- | --- | --- |
+| src/BuildingBlocks/Jobs/LogJobFilter.cs | 9111f6c33b15139a921d112728759e138ed70926 | c5b44d9eaae1810a5ba10d6bad236af7a19572f4 |
+| src/BuildingBlocks/Mailing/Services/SendGridMailService.cs | 63a46c10937b7cd97c0d712f632166d3aa3751e2 | 3392abe57def71b3e581ffbff3da04c04d39c329 |
+| src/BuildingBlocks/Quota/InMemoryQuotaService.cs | 5159b194d8a2591f4498086b4452693d2c3b9819 | e8e95c4c015b2ef206487830f70717a8f29021a8 |
+| src/BuildingBlocks/Quota/QuotaEnforcementMiddleware.cs | 5d7a51389ae1e5126e8de4cd56d4de0fd335d101 | 0cb851104f49d47698efb12d09630c57ddce59ac |
+| src/BuildingBlocks/Quota/RedisQuotaService.cs | 78bd8d6e926c3ab71e8f06413a67e7c702eb4f30 | f0a1d9d745397dc7b63bbeeb298d31b194490020 |
+| src/BuildingBlocks/Web/Frontend/FrontendOriginResolver.cs | 123bf422cc7e9a7e8757681e576f7cad9092beee | ba3eed7e62eaeb63f95b7a634cb998f23a0cf1f4 |
+| src/BuildingBlocks/Web/Health/HealthEndpoints.cs | f18b0e9b6edf43a8c34c9151fb4e914e5fac225a | 909fbbcf7a6f844551e91a1c6b97c80e53d9068b |
+| src/Modules/Auditing/Modules.Auditing/Core/Audit.cs | 2995b62001412b7b6d6d827ff46ce180f4a74841 | d03ac8301b08498458bf7411984ddb75aa8c133f |
+| src/Modules/Auditing/Modules.Auditing/Core/AuditBackgroundWorker.cs | 290965180b1e28faf9bacfa40746376f75a24e32 | 727dc0bbd73bd16a5613740e83309d38822e054c |
+| src/Modules/Auditing/Modules.Auditing/Core/ChannelAuditPublisher.cs | 5131cb94c0323242a65b11b8b9eb68e0cc83e6aa | 9efd7544c9aa4beba6f4992fe7cfcc6939d2d995 |
+| src/Modules/Auditing/Modules.Auditing/Core/DefaultAuditClient.cs | cb518b9f5fb3139c7e17c4c5e055475b75b758f1 | 7bbfc1f9e24776dcdd7be3489ccc46b4cee54454 |
+| src/Modules/Auditing/Modules.Auditing/Core/SecurityAudit.cs | 2ce216079df04934849955cd0ef9b9d7785b6b76 | 936af3b87ff97f0bf609918c4e7c3fdc16788a50 |
+| src/Modules/Auditing/Modules.Auditing/Features/v1/GetAuditSummary/GetAuditSummaryQueryHandler.cs | dd65fc8fe7f2d83c1d13250e9d0cf20851274d68 | 450b34eed64caf9e10d049092964dff1ac8911d3 |
+| src/Modules/Auditing/Modules.Auditing/Features/v1/GetAudits/GetAuditsQueryHandler.cs | e671a70e3505a3a211f8d73bc964aa1af9b65044 | eed827454119df31a3670bc5fd770d75a02ca6fe |
+| src/Modules/Auditing/Modules.Auditing/Features/v1/GetExceptionAudits/GetExceptionAuditsQueryHandler.cs | 4b894474b56fe579576ea4de7fa9cdabd6f62636 | f381b626c7170dd905fea94bc173c1245507fe87 |
+| src/Modules/Auditing/Modules.Auditing/Infrastructure/Http/AuditHttpMiddleware.cs | 325a4e8571423a617ce2611d61b6b9646a0dfeee | 61933ca27f8e058a6ba6a1dec0aa341cc6177e41 |
+| src/Modules/Auditing/Modules.Auditing/Infrastructure/Http/HttpBodyReader.cs | b46d722565837209fe95837f5a583d8214e0341c | 84df6b5de56747193f23521f5de104d487142b65 |
+| src/Modules/Billing/Modules.Billing/Data/Configurations/BillingPlanConfiguration.cs | 584b0256df72ca78ca3a8dc26c59fd307066d74d | 24a66b0e95ac9dbe01f672ca42448f9fd959d2d1 |
+| src/Modules/Billing/Modules.Billing/Domain/Invoice.cs | ef1fbd0609bc2a4518bd43c630216180c2bb5f43 | 39be962081862ccdb7cdd6f8a07c92b512c2fb5a |
+| src/Modules/Catalog/Modules.Catalog/Domain/Product.cs | 6418827a4f11bbe4ea3ec7e269fcfa8a718787c9 | cd1bbc696b4bc3942aa9d5818c05542fd267c366 |
+| src/Modules/Chat/Modules.Chat/Domain/ChatChannel.cs | 982167396b09b7739b0a5b191b4e7508ea6d0511 | 4f3fbf2a70b43021711a1922e5cba21eb0e46beb |
+| src/Modules/Chat/Modules.Chat/Domain/Message.cs | 04ec8cbf5b6778b22c0be7aee020ab981dd2160a | 517042f1e0e99e91dcc2ad613497f92f353469e4 |
+| src/Modules/Files/Modules.Files/Services/FileStorageRelocator.cs | 0e6f49244484387829477c60fb884f0e55ac5c22 | 0fe66ab29561095ade9ad0bffcbb184d06aceded |
+| src/Modules/Identity/Modules.Identity/Features/v1/Groups/UpdateGroup/UpdateGroupCommandHandler.cs | 9b0f6c72dabc01973bd5cfdce0e28dc2b8cd418f | dda14a807fb4208bde930c2b3a327b3b5ef19c42 |
+| src/Modules/Identity/Modules.Identity/Services/ImpersonationGrantService.cs | 8fe46bb44e585558d38b98682d75df052527868c | 91f3f486e8598db9bdf914ee48bb9e799ac5c44d |
+| src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/UpdateTenantTheme/UpdateTenantThemeCommandValidator.cs | aa4adcdd5fe3a68ce23fe0c67bada35a997b3daa | 07d78488358867edd8f6591a43605f5955e5a598 |
+| src/Modules/Multitenancy/Modules.Multitenancy/Provisioning/TenantProvisioningService.cs | 3aff1afa38369e7fb01cda33d44e304f1291d363 | 31e7f5e2bc1f989b21351dcfc58ee579db162922 |
+| src/Modules/Notifications/Modules.Notifications/IntegrationEventHandlers/BillingEmailBodies.cs | e38a53a7348b885589cbac5212e2ab2c3047875e | 4f6048df06f672fde44ee700d38bab20db7fe082 |
+
+The scanner derives whole-file digests from the fixed baseline for all 33 controls. It checks each candidate blob before path-based exemptions. File moves, line endings and the two known forms of upstream alias cannot clear these controls. A change to executable logic, identifiers beyond these aliases or formatting can evade this narrow check. Clearing these fingerprints never authorizes a release. The full independent comparison, provenance ledger, signed evidence, mandatory quality criteria and separate owner decision remain required.
