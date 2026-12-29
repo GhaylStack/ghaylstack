@@ -16,6 +16,8 @@ docs.update({
     "GHAYL-PROVENANCE-AUDIT.md",
     "GHAYL-FUNCTIONAL-BASELINE.md",
     "GHAYLSTACK-INDEPENDENCE-CERTIFICATION.md",
+    "docs/ar/ghaylstack-2-developer.md",
+    "docs/en/ghaylstack-2-developer.md",
 })
 content = "".join(p + "\n" for p in sorted(names) if p and not p.startswith(skip) and p not in docs and not p.startswith("RELEASE-NOTES-"))
 manifest = root / "templates/content-files.txt"
