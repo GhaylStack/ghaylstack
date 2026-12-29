@@ -40,6 +40,10 @@ public sealed class RoleServiceIdentityResultTests : IDisposable
     public RoleServiceIdentityResultTests()
     {
         const string tenantId = "role-writes";
+        // Use the framework's lookup rules. A substitute returns an empty key
+        // for every name and would make arbitrary roles collide with Admin.
+        var normalizer = new UpperInvariantLookupNormalizer();
+        _roleManager.NormalizeKey(Arg.Any<string>()).Returns(call => normalizer.NormalizeName(call.Arg<string>()));
         _actor.GetTenant().Returns(tenantId);
         _tenants.MultiTenantContext.Returns(new MultiTenantContext<AppTenantInfo>(
             new AppTenantInfo { Id = tenantId, Identifier = tenantId }));
@@ -60,6 +64,18 @@ public sealed class RoleServiceIdentityResultTests : IDisposable
 
     private RoleService CreateSut() =>
         new(_roleManager, _context, _tenants, _actor, Substitute.For<IUserPermissionService>());
+
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("BASIC")]
+    public async Task ReservedNameIsRejectedBeforeCallingIdentity(string name)
+    {
+        var error = await Should.ThrowAsync<CustomException>(
+            () => CreateSut().CreateOrUpdateRoleAsync(string.Empty, name, "reserved"));
+
+        error.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await _roleManager.DidNotReceive().CreateAsync(Arg.Any<GhaylRole>());
+    }
 
     [Fact]
     public async Task MismatchedTenantCannotWriteThroughRoleManager()
