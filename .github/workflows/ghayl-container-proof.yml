@@ -1,0 +1,43 @@
+name: Ghayl isolated container proof
+
+on:
+  push:
+    branches:
+      - codex/qa-container-proof
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_SHA: '3c072ced799661458befae0d91a70084952c6b85'
+
+jobs:
+  isolated-proof:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'GhaylStack/ghaylstack' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.ref == 'refs/heads/codex/qa-container-proof' &&
+      github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Check out the exact proof driver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          path: driver
+      - name: Check out the pinned deployment subject
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+          fetch-depth: 1
+          path: candidate
+      - name: Test the proof safeguards without Docker
+        run: python3 -B -E -s driver/tools/independence/containers/test_proof.py
+      - name: Build and exercise a disposable Compose deployment
+        run: python3 -B -E -s driver/tools/independence/containers/proof.py
