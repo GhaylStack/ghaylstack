@@ -2275,6 +2275,7 @@ src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantService.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantStoreDrainTargetProvider.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantThemeMapping.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantThemeService.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/ThemeCacheInvalidation.cs
 src/Modules/Multitenancy/Modules.Multitenancy/TenantBillingOptions.cs
 src/Modules/Multitenancy/Modules.Multitenancy/TenantMigrationsHealthCheck.cs
 src/Modules/Notifications/Modules.Notifications.Contracts/Authorization/NotificationPermissions.cs
@@ -3003,6 +3004,7 @@ src/Tests/Multitenancy.Tests/Services/TenantServiceStatusBoundaryTests.cs
 src/Tests/Multitenancy.Tests/Support/MultitenancyResourcesLocalizerFactory.cs
 src/Tests/Multitenancy.Tests/TenantIsolationRegressionTests.cs
 src/Tests/Multitenancy.Tests/TenantLifecycleTests.cs
+src/Tests/Multitenancy.Tests/TenantProtectionRegressionTests.cs
 src/Tests/Multitenancy.Tests/TenantStoreDrainTargetProviderTests.cs
 src/Tests/Multitenancy.Tests/Validators/BrandAssetUrlValidatorTests.cs
 src/Tests/Notifications.Tests/GlobalUsings.cs
