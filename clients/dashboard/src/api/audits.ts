@@ -51,6 +51,7 @@ export type ListAuditsQuery = {
     sort?: string;
 };
 
+import {activeLanguage} from "@/i18n";
 import {get,id as encode,params} from "./http";
 export const AuditEventType = {None:"None",EntityChange:"EntityChange",Security:"Security",Activity:"Activity",Exception:"Exception"} as const;
 export const AUDIT_EVENT_TYPE_LABELS = {...AuditEventType,EntityChange:"Entity change"};
@@ -69,6 +70,14 @@ export function decodeTags(mask: number): string[] {
 
 export function auditPredicate(row: Pick<AuditSummaryDto, "eventType" | "source">): string {
   const source = row.source?.trim()?.split(/[.\\/]/).filter(Boolean).at(-1)?.replace(/(Command|Handler|Request)$/,"");
+  if (row.eventType==="EntityChange" && source?.endsWith("DbContext")) {
+    const module = source.slice(0,-"DbContext".length).replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase();
+    if (activeLanguage()==="ar-OM") {
+      const names:Record<string,string> = {catalog:"الكتالوج",identity:"الهوية",billing:"الفوترة",tickets:"التذاكر",files:"الملفات",chat:"المحادثات",workflows:"سير العمل",organizations:"المؤسسات"};
+      return module ? "عدّل سجلات "+(names[module] ?? module) : "عدّل السجلات";
+    }
+    return module ? "changed "+module+" records" : "changed records";
+  }
   return source ? source.replace(/([a-z])([A-Z])/g,"$1 $2") : AUDIT_EVENT_TYPE_LABELS[row.eventType] ?? row.eventType;
 }
 

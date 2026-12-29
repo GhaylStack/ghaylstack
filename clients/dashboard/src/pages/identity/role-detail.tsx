@@ -89,7 +89,7 @@ function Editor({role}:{role:RoleDto}){
   const [description,describe] = useState(role.description ?? "");
   const [deleting,confirm] = useState(false);
   const system = /^(admin|basic|root)$/i.test(role.name);
-  const locked = system || !can("Roles.Create");
+  const locked = system || !can("Roles.Update") || !can("Roles.Create");
   return <>
     <div className="page-heading"><h1>{role.name}</h1>{system && <Badge>{t("roleDetail.system")}</Badge>}
       {!system && can("Roles.Delete") && <Button variant="destructive" onClick={()=>confirm(true)}>{t("roleDetail.deleteRole")}</Button>}</div>
@@ -101,7 +101,7 @@ function Editor({role}:{role:RoleDto}){
       }),()=>toast.success(t("roleDetail.toastSaved")))}>{t("roleDetail.saveChanges")}</Button></div>}
     </Panel>
     <Permissions role={role} locked={system || !can("Roles.Update")}/>
-    {deleting && <Confirm title={t("roleDetail.deleteTitle")} label={t("roleDetail.deleteConfirm")} close={()=>confirm(false)} pending={action.pending}
+    {deleting && !system && can("Roles.Delete") && <Confirm title={t("roleDetail.deleteTitle")} label={t("roleDetail.deleteConfirm")} close={()=>confirm(false)} pending={action.pending}
       act={()=>void action.run(()=>deleteRole(role.id),()=>{toast.success(t("roleDetail.toastDeleted"));void navigate("/identity/roles",{replace:true});})}>
       <p>{t("roleDetail.deleteBodyPre")} <bdi>{role.name}</bdi> {t("roleDetail.deleteBodyPost")}</p></Confirm>}
   </>;

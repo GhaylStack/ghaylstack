@@ -167,8 +167,9 @@ export function searchCategories(params?: SearchCategoriesParams): Promise<Paged
   return get("/catalog/categories" + query({pageNumber:1, pageSize:50, ...params}));
 }
 
-export function getCategoryTree(): Promise<CategoryTreeNodeDto[]> {
-  return get("/catalog/categories/tree");
+export async function getCategoryTree(): Promise<CategoryTreeNodeDto[]> {
+  const data = await get<CategoryTreeNodeDto[] | PagedResponse<CategoryTreeNodeDto>>("/catalog/categories/tree");
+  return Array.isArray(data) ? data : data.items;
 }
 
 export function getCategoryById(id: string): Promise<CategoryDto> {

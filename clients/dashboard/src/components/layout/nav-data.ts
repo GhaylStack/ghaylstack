@@ -54,8 +54,8 @@ export const sections:NavSection[] = [
     link("/tickets","tickets",Ticket,"Tickets.View"),
   ]},
   {id:"identity",captionKey:"nav.section.identity",icon:ShieldCheck,items:[
-    link("/identity/users","users",Users,"Users.Update"),link("/identity/roles","roles",KeyRound,"Roles.Update"),
-    link("/identity/groups","groups",UsersRound,"Groups.Update"),
+    link("/identity/users","users",Users,"Users.View"),link("/identity/roles","roles",KeyRound,"Roles.View"),
+    link("/identity/groups","groups",UsersRound,"Groups.View"),
   ]},
   {id:"system",captionKey:"nav.section.system",icon:Monitor,items:[
     link("/system/audits","audits",ScrollText,"AuditTrails.View"),

@@ -40,7 +40,7 @@ export function LoginPage() {
       setCode("");
     } catch (reason) {
       if (isTwoFactorRequiredError(reason)) { setChallenge(true);setCode(""); }
-      else if (isTwoFactorInvalidError(reason)) setError(t("twoFactor.invalidCode"));
+      else if (isTwoFactorInvalidError(reason)) {setCode("");setError(t("twoFactor.invalidCode"));}
       else setError(authError(reason));
     } finally { setBusy(false); }
   }
@@ -66,7 +66,7 @@ export function LoginPage() {
       {error && <div role="alert" className="notice error" id="login-error">{error}</div>}
       <Button size="lg" type="submit" disabled={!valid || busy}>{t(busy ? "login.submitting" : "login.submit")}<ArrowRight className="mirror"/></Button>
       {Demo && env.demoMode && <>
-        <Button variant="outline" className="ghayl-auth-demo" disabled={busy} onClick={()=>setDemo(true)}><FlaskConical/>{t("login.demoButton")}</Button>
+        <div className="ghayl-auth-demo"><Button variant="outline" disabled={busy} onClick={()=>setDemo(true)}><FlaskConical/>{t("login.demoButton")}</Button></div>
         {demo && <Suspense fallback={<Busy/>}><Demo open onOpenChange={setDemo} onPick={account=>{
           setDemo(false); setTenant(account.tenant); setPassword(account.password); setEmail(account.email);
           void submit({tenant:account.tenant,email:account.email,password:account.password});

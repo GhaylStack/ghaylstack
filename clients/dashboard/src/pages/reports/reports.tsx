@@ -53,11 +53,11 @@ function Report({report}:{report:Definition}) {
         all={t("all")} options={rows.map(row=>[row.id,row.name])}/>}</Result>}
       <Button type="submit" disabled={action.pending}>{t("preview")}</Button>
     </form>
-    {can("Reporting.Export") && <div className="actions">{report.formats.filter(format=>["pdf","csv","xlsx","print"].includes(format)).map(format=>
+    {can("Reporting.Export") && query.isSuccess && <div className="actions no-print">{report.formats.filter(format=>["pdf","csv","xlsx","print"].includes(format)).map(format=>
       <Button key={format} variant="outline" disabled={exporting} onClick={()=>exportAs(format)}>{t(format)}</Button>)}</div>}
     <Result query={query}>{data=><>
       <div className="apart"><strong>{t("rows")}{" · "}{formatNumber(data.totalCount)}</strong>
-        <div className="actions">{data.totals?.map(total=><span className="badge" key={total.label}>{total.label}{" · "}<bdi>{formatNumber(total.value)}</bdi></span>)}</div>
+        <div className="actions">{data.totals?.map(total=><bdi className="badge" key={total.label}>{total.label}{" "}{formatNumber(total.value)}</bdi>)}</div>
       </div>
       {data.rows.length ? <Table headers={report.columns.map(column=>column.label)}>
         {data.rows.map((row,index)=><tr key={index}>

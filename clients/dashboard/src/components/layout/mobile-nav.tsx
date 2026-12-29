@@ -37,7 +37,7 @@ export function MobileNavRoot({tenantLogo}:{tenantLogo?:string}) {
     <SheetContent side="start" className="mobile-drawer" onCloseAutoFocus={event=>{
       event.preventDefault();document.getElementById("nav-trigger")?.focus();
     }}>
-      <DialogTitle className="brand"><img src={tenantLogo || "/logo-ghaylstack.svg"} alt=""/>{t("brand.dashboard")}</DialogTitle>
+      <DialogTitle className="brand"><img src={tenantLogo || "/logo-ghaylstack.svg"} alt=""/>{t("nav.primary")}</DialogTitle>
       <DialogDescription className="sr-only">{t("nav.primaryDescription")}</DialogDescription>
       <SidebarNavBody collapsed={false} {...{openSection,setOpenSection}} onNavigate={()=>setOpen(false)}/>
     </SheetContent>

@@ -79,14 +79,15 @@ export function Assignments({id,unitName,grants,active}:Props) {
   const nameOf = (row:Assignment) => row.permission ? (grantLabels[row.permission] ? t(grantLabels[row.permission]):row.permission) : "";
   const matches = (row:Assignment)=>{
     const state = period(row,now);
-    if(status && status!==state && !(status==="current" && state==="expiring")) return false;
+    const stateFilter = state==="revoked" || state==="ended" ? "closed":state;
+    if(status && status!==stateFilter && !(status==="current" && state==="expiring")) return false;
     if(scope && scope!==scopeLabel(row,grants))return false;
     if(from && row.validUntilUtc && Date.parse(row.validUntilUtc)<Date.parse(from+"T00:00:00"))return false;
     if(until && Date.parse(row.validFromUtc)>Date.parse(until+"T23:59:59.999"))return false;
     const text = [row.userId,row.permission,nameOf(row),t(scopeLabel(row,grants))].join(" ").toLowerCase();
     return text.includes(term.trim().toLowerCase());
   };
-  const states = ["scheduled","current","expiring","expired",grants?"revoked":"ended"];
+  const states = ["scheduled","current","expiring","expired","closed"];
   const scopes = grants ? ["direct","descendants"]:["primary","additional"];
   const finish = grants?"revoke":"end";
   function confirm() {
@@ -103,7 +104,7 @@ export function Assignments({id,unitName,grants,active}:Props) {
     <Button ref={heading} disabled={!active} onClick={()=>open(true)}>{t(grants?"grant":"assign")}</Button>}>
     <div className="filters">
       <EntitySearch value={term} onChange={type} placeholder={t(grants?"findGrant":"findMember")}/>
-      <Select label={t("status")} options={states.map(state=>[state,t(state)])} value={status} onChange={filter}/>
+      <Select label={t("period")} options={states.map(state=>[state,t(state==="closed" ? grants?"revoked":"ended":state)])} value={status} onChange={filter}/>
       <Select label={t(grants?"permission":"memberships")} options={scopes.map(name=>[name,t(name)])} value={scope} onChange={narrow}/>
       <label className="field">{t("start")}<input type="date" value={from} onChange={e=>start(e.target.value)}/></label>
       <label className="field">{t("until")}<input type="date" min={from} value={until} onChange={e=>end(e.target.value)}/></label>
@@ -117,13 +118,13 @@ export function Assignments({id,unitName,grants,active}:Props) {
         <small role="status">{t("showing",{number:visible.length,total:rows.length})}</small>
         {visible.length ? visible.map(row=>{
           const state = period(row,now);
-          return <div className="record assignment" key={row.id}>
+          return <article className="record assignment" key={row.id}>
             <Identity userId={row.userId}/>
             <span>{nameOf(row)} {t(scopeLabel(row,grants))}</span>
             <small><bdi>{formatTimestamp(row.validFromUtc)}</bdi>{" – "}<bdi>{row.validUntilUtc ? formatTimestamp(row.validUntilUtc):t("noEnd")}</bdi></small>
             <Badge variant={closed(state)?"default":state==="expiring"?"warning":"success"}>{t(state)}</Badge>
             {!closed(state) && <Button variant="outline" disabled={write.isPending} onClick={()=>select(row)}>{t(finish)}</Button>}
-          </div>;
+          </article>;
         }) : <Empty title={t("empty")}/>}
       </>;
     }}</Result>

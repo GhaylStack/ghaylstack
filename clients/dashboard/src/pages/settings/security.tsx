@@ -21,24 +21,28 @@ function PasswordChange({close}:{close:()=>void}) {
   const [newPassword,update] = useState("");
   const [confirmNewPassword,confirm] = useState("");
   const action = useAction();
-  const valid = password && newPassword.length>=8 && newPassword!==password && confirmNewPassword===newPassword;
+  const [submitted,validate] = useState(false);
+  const problem = newPassword.length<8 ? "security.validation.min8" : newPassword===password ?
+    "security.validation.mustDiffer" : confirmNewPassword!==newPassword ? "security.validation.mismatch" : undefined;
   return <Modal open close={close} locked={action.pending} title={t("security.password.change")} description={t("security.password.dialogDescription")}>
-    <form className="stack" onChange={action.clear} onSubmit={event=>{
+    <form className="stack" noValidate onChange={()=>{action.clear();validate(false);}} onSubmit={event=>{
       event.preventDefault();
-      if(valid) void action.run(()=>changePassword({password,newPassword,confirmNewPassword}),()=>{
+      validate(true);
+      if(password && !problem) void action.run(()=>changePassword({password,newPassword,confirmNewPassword}),()=>{
         toast.success(t("security.password.toastSuccess"),{description:t("security.password.toastSuccessDesc")});close();
       },()=>{});
     }}>
       <Password id="currentPassword" autoComplete="current-password" label={t("security.password.current")} value={password} onChange={e=>current(e.target.value)} required/>
       <Password id="newPassword" autoComplete="new-password" label={t("security.password.new")} value={newPassword} onChange={e=>update(e.target.value)} required minLength={8}/>
-      {newPassword && <small role="status">{newPassword===password ? t("security.validation.mustDiffer") :
+      {newPassword && !submitted && <small role="status">{newPassword===password ? t("security.validation.mustDiffer") :
         newPassword.length<8 ? t("security.validation.min8"):t("security.strength."+strength(newPassword))}</small>}
       <Password id="confirmNewPassword" autoComplete="new-password" label={t("security.password.confirm")} value={confirmNewPassword}
         onChange={e=>confirm(e.target.value)} required minLength={8}/>
+      {submitted && problem && <ErrorBand message={t(problem)}/>}
       {confirmNewPassword && <small role="status">{t(confirmNewPassword===newPassword?"security.password.match":"security.password.mismatchYet")}</small>}
       {Boolean(action.error) && <ErrorBand message={describe(action.error)}/>}
       <div className="actions end"><Button variant="outline" onClick={close}>{t("security.password.cancel")}</Button>
-        <Button type="submit" disabled={!valid || action.pending}>{t(action.pending?"security.password.updating":"security.password.update")}</Button></div>
+        <Button type="submit" disabled={!password || !newPassword || !confirmNewPassword || action.pending}>{t(action.pending?"security.password.updating":"security.password.update")}</Button></div>
     </form>
   </Modal>;
 }
@@ -46,33 +50,50 @@ function PasswordChange({close}:{close:()=>void}) {
 function TwoFactor({enabled}:{enabled:boolean}) {
   const {t} = useTranslation("settings");
   const [enrollment,begin] = useState<TwoFactorEnrollmentResponse & {qr:string}>();
-  const [confirm,open] = useState(false);
   const [input,change] = useState("");
+  const [password,typePassword] = useState("");
   const action = useAction("profile");
   const start = useAction();
   const code = latinDigits(input).replace(/\s/g,"");
-  function close() { begin(undefined);open(false);change("");action.clear(); }
+  function close() { begin(undefined);change("");action.clear(); }
   return <Panel title={t("security.twoFa.title")} body={t("security.twoFa.description")} action={
     <Badge variant={enabled?"success":"default"}>{t(enabled?"security.twoFa.badgeOn":"security.twoFa.badgeOff")}</Badge>}>
-    <div>{enabled ? <Button variant="outline" onClick={()=>open(true)}>{t("security.twoFa.disable")}</Button> :
+    {enabled ? <form className="stack" onChange={action.clear} onSubmit={event=>{
+      event.preventDefault();
+      if (!password || action.pending) return;
+      void action.run(async()=>{
+        const result = await disableTwoFactor(password);
+        if (result?.success===false) throw new Error(t("security.twoFa.disableWrongPassword"));
+      },()=>{
+        typePassword("");
+        toast.success(t("security.twoFa.disabledToast"));
+      },()=>{});
+    }}>
+      <p>{t("security.twoFa.disableDescription")}</p>
+      <Password id="disablePassword" label={t("security.password.current")} autoComplete="current-password" required
+        value={password} disabled={action.pending} onChange={e=>typePassword(e.target.value)}/>
+      {!!action.error && <ErrorBand message={describe(action.error)}/>}
+      <div><Button variant="destructive" disabled={!password || action.pending} type="submit">
+        {t(action.pending ? "security.twoFa.disabling" : "security.twoFa.disable")}
+      </Button></div>
+    </form> : <div>
       <Button disabled={start.pending} onClick={()=>void start.run(async()=>{
         const data = await enrollTwoFactor();
         const qr = await import("qrcode").then(module=>module.toDataURL(data.authenticatorUri,{width:240,margin:3})).catch(()=>"");
         return {...data,qr};
-      },begin)}>{t(start.pending?"security.twoFa.generating":"security.twoFa.enable")}</Button>}</div>
-    {(confirm || enrollment) && <Modal open locked={action.pending} close={close} title={t(confirm?"security.twoFa.disable":"security.twoFa.enable")}
-      description={t(confirm?"security.twoFa.disableDescription":"security.twoFa.enrollHint")}>
+      },begin)}>{t(start.pending?"security.twoFa.generating":"security.twoFa.enable")}</Button></div>}
+    {!enabled && enrollment && <Modal open locked={action.pending} close={close} title={t("security.twoFa.enable")}
+      description={t("security.twoFa.enrollHint")}>
       <form className="stack" onChange={action.clear} onSubmit={event=>{
         event.preventDefault();
-        if(confirm ? !input:code.length<6) return;
+        if(!/^\d{6}$/.test(code)) return;
         void action.run(async()=>{
-          const result = await (confirm ? disableTwoFactor(input) : verifyEnrollTwoFactor(code));
-          if(result?.success===false) throw new Error(t(confirm?"security.twoFa.disableWrongPassword":"security.twoFa.verifyMismatch"));
+          const result = await verifyEnrollTwoFactor(code);
+          if(result?.success===false) throw new Error(t("security.twoFa.verifyMismatch"));
         },()=>{
-          toast.success(t(confirm?"security.twoFa.disabledToast":"security.twoFa.enabledToast"));close();
+          toast.success(t("security.twoFa.enabledToast"));close();
         },()=>{});
       }}>
-        {enrollment && <>
           {enrollment.qr && <img className="qr" src={enrollment.qr} alt={t("security.twoFa.qrAlt")}/>}
           <small>{t("security.twoFa.manualEntry")}</small>
           <div className="apart"><code>{enrollment.sharedKey}</code>
@@ -80,13 +101,10 @@ function TwoFactor({enabled}:{enabled:boolean}) {
               .then(()=>toast.success(t("security.twoFa.copied"))).catch(()=>toast.error(t("common:errorBand.failure")))}>{t("security.twoFa.copy")}</Button></div>
           <label className="field">{t("security.twoFa.codeLabel")}<input dir="ltr" autoComplete="one-time-code" inputMode="numeric"
             placeholder={t("security.twoFa.codePlaceholder")} required value={input} onChange={e=>change(e.target.value)}/></label>
-        </>}
-        {confirm && <Password id="disablePassword" label={t("security.password.current")} autoComplete="current-password" required
-          value={input} onChange={e=>change(e.target.value)}/>}
         {Boolean(action.error) && <ErrorBand message={describe(action.error)}/>}
         <div className="actions end"><Button variant="outline" onClick={close}>{t("security.twoFa.cancel")}</Button>
-          <Button type="submit" disabled={action.pending || (confirm ? !input:code.length<6)}>
-            {t(confirm?"security.twoFa.disable":"security.twoFa.confirmEnable")}</Button></div>
+          <Button type="submit" disabled={action.pending || !/^\d{6}$/.test(code)}>
+            {t("security.twoFa.confirmEnable")}</Button></div>
       </form>
     </Modal>}
   </Panel>;
@@ -116,7 +134,7 @@ function Sessions({rows}:{rows:UserSessionDto[]}) {
           allowed && <Button variant="outline" disabled={action.pending} onClick={()=>select(row)}>{t("security.sessions.revoke")}</Button>}
       </div>)}
     {allowed && <div><Button disabled={!all || action.pending} variant="outline" onClick={()=>select("all")}>{t("security.sessions.signOutOthers")}</Button></div>}
-    {remove && <Confirm close={()=>select(undefined)} pending={action.pending} title={t(remove==="all"?"security.sessions.signOutOthers":"security.sessions.revoke")}
+    {remove && allowed && <Confirm close={()=>select(undefined)} pending={action.pending} title={t(remove==="all"?"security.sessions.signOutOthers":"security.sessions.revoke")}
       act={()=>{
         if(remove==="all"){
           if(all) void action.run(()=>revokeAllOtherSessions(current[0].id),result=>{
@@ -125,7 +143,8 @@ function Sessions({rows}:{rows:UserSessionDto[]}) {
         } else if(active.some(row=>row.id===remove.id && !row.isCurrentSession)) void action.run(()=>revokeSession(remove.id),()=>{
           select(undefined);toast.success(t("security.sessions.toastRevoked"));
         });
-      }}>{remove!=="all" && <bdi>{remove.browser} {remove.ipAddress}</bdi>}</Confirm>}
+      }}>{remove==="all" ? <p>{t("security.sessions.description")}</p> :
+        <bdi>{remove.browser} {remove.ipAddress}</bdi>}</Confirm>}
   </Panel>;
 }
 export function SecuritySettings(){

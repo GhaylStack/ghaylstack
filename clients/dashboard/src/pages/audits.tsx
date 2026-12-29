@@ -25,6 +25,7 @@ function Drawer({selected,close,select,filter}:{selected:string;close:()=>void;s
   return <Modal sheet open close={close} title={t("drawer.srTitle")} description={t("drawer.srDescription")}>
     <Result query={detail}>{row=><>
       <h2>{auditPredicate(row)}</h2>
+      <h3>{t("drawer.section.identity")}</h3>
       <dl className="facts">
         {Object.entries({auditId:row.id,occurred:formatDateTimeMono(row.occurredAtUtc),received:formatDateTimeMono(row.receivedAtUtc),
           source:row.source,user:row.userName,userId:row.userId,traceId:row.traceId,spanId:row.spanId,
@@ -100,7 +101,7 @@ export function AuditsPage() {
       <Result query={list}>{data=><>
         {data.items.length ? <Table headers={["event","actor","severity","timestamp"].map(v=>t("col."+v))}>
           {data.items.map(row=><tr key={row.id}><td>
-            <Button variant="link" onClick={()=>select(row.id)}>{auditPredicate(row)}</Button>
+            <Button variant="link" onClick={()=>select(row.id)}><bdi>{row.source || auditPredicate(row)}</bdi></Button>
             <small>{t("eventType."+typeKeys[row.eventType])}</small></td>
             <td><bdi>{row.userName || row.userId || t("actor.system")}</bdi></td>
             <td><Badge variant={severityRank(row.severity)>4?"danger":row.severity==="Warning"?"warning":"info"}>

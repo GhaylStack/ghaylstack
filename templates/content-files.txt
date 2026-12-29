@@ -714,6 +714,7 @@ clients/dashboard/tests/i18n/lazy-catalog.spec.ts
 clients/dashboard/tests/i18n/missing-key.spec.ts
 clients/dashboard/tests/i18n/parity.spec.ts
 clients/dashboard/tests/i18n/regional.spec.ts
+clients/dashboard/tests/i18n/route-inspection.ts
 clients/dashboard/tests/i18n/route-namespaces.spec.ts
 clients/dashboard/tests/i18n/rtl-layout.spec.ts
 clients/dashboard/tests/i18n/shell.spec.ts

@@ -1,5 +1,5 @@
-@import url("/fonts/fonts.css");
 @import "tailwindcss" source(none);
+@source inline("hidden md:block md:hidden");
 
 @font-face {
   font-family:"Tajawal";font-style:normal;font-weight:400;font-display:swap;
@@ -243,7 +243,16 @@ td .actions .button {white-space:nowrap}
 .ghayl-auth-build-label {display:flex;justify-content:center;gap:.45rem;align-items:center}
 .ghayl-auth-build-label svg {width:.85rem}
 .ghayl-auth-shell .btn-default:disabled {opacity:1;background:var(--hover);color:var(--muted);border-color:var(--line)}
-.ghayl-auth-demo {min-height:42px}
+.ghayl-auth-demo button {width:100%;min-height:42px}
+.ghayl-auth-build-label {flex-wrap:wrap;text-align:center;row-gap:.15rem}
+.ghayl-auth-build-label>span:first-child {flex-basis:100%;font-weight:600}
+.demo-columns .record {align-items:flex-start;flex-direction:column;gap:.25rem}
+.demo-columns .record:disabled {opacity:1;color:var(--muted);background:var(--hover)}
+.menu.profile-options {width:min(19rem,calc(100vw - 1.25rem));max-height:calc(100dvh - 1.25rem)}
+.menu-heading {padding:.5rem .72rem .18rem;font-size:.8rem;color:var(--muted);font-weight:650}
+.profile-options .menu-item {font-weight:550;min-height:2.32rem;padding-block:.38rem}
+.profile-options .menu-item svg:lang(ar) {margin-left:.08rem}
+.menu-separator {border-top:1px solid var(--line);margin-block:.22rem}
 .ghayl-auth-shell:lang(ar) {font-family:"Tajawal",var(--latin-font)}
 .ghayl-auth-shell:lang(ar) label {font-size:12.5px;font-weight:500}
 .demo-columns {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:1rem}
@@ -300,7 +309,9 @@ td .actions .button {white-space:nowrap}
 dt {color:var(--muted);font-size:.85rem}
 dd {margin:0;font-weight:550;overflow-wrap:anywhere}
 .prose {white-space:pre-wrap;unicode-bidi:plaintext}
-.quick {grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.quick {grid-template-columns:repeat(auto-fit,minmax(min(100%,max(18rem,42%)),1fr))}
+.quick a :is(strong,p) {display:block;width:100%;overflow-wrap:anywhere}
+.metric strong small {display:block;font-size:.8rem;font-weight:500;color:var(--muted)}
 .quick a {white-space:normal;justify-content:flex-start;min-height:3.5rem}
 .selected-user,.choice,.shade-preview {border-radius:12px;padding:.85rem;background:var(--card);border:1px solid var(--line)}
 .selected-user .icon {margin-inline-start:auto}

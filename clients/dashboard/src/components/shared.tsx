@@ -1,4 +1,4 @@
-import {useRef,type ReactNode} from "react";
+import {useId,useRef,type ReactNode} from "react";
 import {useTranslation} from "react-i18next";
 import {Inbox,LoaderCircle,RefreshCw,ShieldAlert} from "lucide-react";
 import {type UseQueryResult} from "@tanstack/react-query";
@@ -13,8 +13,9 @@ export function Busy({text}:{text?:string}) {
   return <div role="status" className="busy"><LoaderCircle className="spin"/>{text ?? t("list.loading")}</div>;
 }
 export function Denied() {
-  const {t} = useTranslation();
-  return <div role="alert"><EntityEmpty icon={ShieldAlert} title={t("errorBand.failure")} body={<bdi>{403}</bdi>}/></div>;
+  const {i18n} = useTranslation();
+  const title = i18n.language==="ar-OM" ? "لا تملك صلاحية الوصول إلى هذه الصفحة." : "You do not have access to this page.";
+  return <div role="alert"><EntityEmpty icon={ShieldAlert} title={title} body={<bdi>{403}</bdi>}/></div>;
 }
 export function Empty({title,body,action}:{title?:string;body?:ReactNode;action?:ReactNode}) {
   const {t} = useTranslation();
@@ -31,6 +32,7 @@ export function Result<T>({query,missing,children}:{query:UseQueryResult<T,Error
     return <div className="stack"><ErrorBand message={describe(query.error)}/>
       <Button variant="outline" onClick={() => void query.refetch()}><RefreshCw/>{t("routeError.reload")}</Button></div>;
   }
+  if (query.data==null && missing) return <>{missing}</>;
   return <>{children(query.data)}</>;
 }
 export function Modal({open,close,title,description,children,locked=false,sheet=false,className}:{
@@ -39,7 +41,7 @@ export function Modal({open,close,title,description,children,locked=false,sheet=
   const previous = useRef<HTMLElement|null>(null);
   const Content = sheet ? SheetContent : DialogContent;
   return <Dialog open={open} onOpenChange={next=>{if (!next && !locked) close();}}>
-    <Content className={className} showClose={!locked}
+    <Content className={className} showClose={!locked} {...(description ? {} : {"aria-describedby":undefined})}
       onOpenAutoFocus={() => {previous.current = document.activeElement as HTMLElement|null;}}
       onCloseAutoFocus={e => {
         if (previous.current?.isConnected && previous.current !== document.body) {e.preventDefault();previous.current.focus();}
@@ -47,7 +49,7 @@ export function Modal({open,close,title,description,children,locked=false,sheet=
       onEscapeKeyDown={e => { if(locked) e.preventDefault(); }}
       onPointerDownOutside={e => { if(locked) e.preventDefault(); }}>
       <DialogTitle>{title}</DialogTitle>
-      <DialogDescription className={description ? "" : "sr-only"}>{description ?? title}</DialogDescription>
+      {description && <DialogDescription>{description}</DialogDescription>}
       {children}
     </Content>
   </Dialog>;
@@ -61,8 +63,8 @@ export function Confirm({title,children,label,close,act,pending}:{
     <Button disabled={pending} variant="destructive" onClick={act}>{label ?? title}</Button></DialogFooter>
   </Modal>;
 }
-export function Pager({page,total,size=20,change}:{page:number;total:number;size?:number;change:(n:number)=>void}) {
-  const pages = Math.ceil(total/size);
+export function Pager({page,total,size=20,totalPages,change}:{page:number;total:number;size?:number;totalPages?:number;change:(n:number)=>void}) {
+  const pages = totalPages ?? Math.ceil(total/size);
   return <EntityPager page={page} totalPages={pages} hasPrev={page > 1} hasNext={page < pages}
     onPrev={()=>change(page-1)} onNext={()=>change(page+1)}/>;
 }
@@ -72,8 +74,9 @@ export function Table({headers,children}:{headers:string[];children:ReactNode}) 
       <tbody>{children}</tbody></table></div>;
 }
 export function Panel({title,action,body,children}:{title:ReactNode;action?:ReactNode;body?:ReactNode;children:ReactNode}) {
-  return <section className="panel stack"><div className="section-heading">
-    <div><h2>{title}</h2>{body && <p>{body}</p>}</div>{action}</div>{children}</section>;
+  const heading = useId();
+  return <section className="panel stack" aria-labelledby={heading}><div className="section-heading">
+    <div><h2 id={heading}>{title}</h2>{body && <p>{body}</p>}</div>{action}</div>{children}</section>;
 }
 export function Select({label,value,onChange,options,required,all,disabled}:{
   label:string;value?:string|null;onChange:(value:string)=>void;options:readonly (readonly [string,string])[];

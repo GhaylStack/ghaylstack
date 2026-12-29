@@ -1,4 +1,4 @@
-import {useParams} from "react-router-dom";
+import {Link,useParams} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {getProductById,getBrandById,getCategoryById,type ProductDto} from "@/api/catalog";
 import {useAccess} from "@/auth/use-auth";
@@ -19,7 +19,9 @@ function Details({product}:{product:ProductDto}) {
   return <>
     <div className="page-heading">
       <div><h1><bdi>{product.name}</bdi> <Badge variant={product.isActive?"success":"default"}>{t(product.isActive?"badge.active":"badge.hidden")}</Badge></h1>
-        <p><bdi>{product.sku}</bdi>{" · "}{brand.data?.name || product.brandId}{" · "}{category.data?.name || product.categoryId}</p></div>
+        <p><bdi>{product.sku}</bdi>{" · "}{brand.data?.name ?
+          <Link to={"/catalog/brands?search="+encodeURIComponent(brand.data.name)}>{brand.data.name}</Link> : product.brandId}{" · "}
+          {category.data?.name ? <Link to={"/catalog/categories?search="+encodeURIComponent(category.data.name)}>{category.data.name}</Link> : product.categoryId}</p></div>
       <ProductActions product={product} detail/>
     </div>
     <div className="columns">

@@ -16,11 +16,11 @@ export function SlaMetricsPanel(){
   const metrics = useData(["tickets","metrics"],()=>getSlaMetrics(),open);
   return <section className="panel stack">
     <button type="button" className="apart" aria-expanded={open} onClick={()=>setOpen(!open)}>
-      <strong>{t("sla.metrics")}</strong><span>{open ? "−":"+"}</span></button>
+      <strong>{t("sla.metrics")}</strong><span aria-hidden="true">{open ? "−":"+"}</span></button>
     {open && <Result query={metrics}>{data=><>
-      <div className="metrics">{(["covered","uncovered","responsesMet","responsesBreached","resolutionsMet","resolutionsBreached",
+      <dl className="metrics">{(["covered","uncovered","responsesMet","responsesBreached","resolutionsMet","resolutionsBreached",
         "escalated","awaitingRecipient"] as const).map(key=><div className="metric" key={key}>
-          <span>{t("sla."+key)}</span><strong>{formatNumber(data[key])}</strong></div>)}</div>
+          <dt>{t("sla."+key)}</dt><dd><strong>{formatNumber(data[key])}</strong></dd></div>)}</dl>
       <small>{t("sla.asOf")} <bdi>{formatTimestamp(data.asOfUtc)}</bdi></small>
       <p>{t("sla.calculation")}</p>
     </>}</Result>}
@@ -35,8 +35,8 @@ export function TicketSlaDetail({ticket}:{ticket:TicketDto}) {
     {!sla ? <p>{t("sla.noPolicy")}</p> : <>
       <small>{t("sla.version")} {sla.version}{" · "}{t("sla.unit")} <bdi>{sla.unitId}</bdi></small>
       {sla.targets.map(target=><section key={target.kind} className="stack">
-        <div className="apart"><h3>{t("sla."+target.kind)}</h3>
-          <span className={"badge tone-"+(target.status==="Breached"?"danger":target.status==="Met"?"success":"info")}>{t("sla."+target.status)}</span></div>
+        <h3 className="apart">{t("sla."+target.kind)}{" "}
+          <span className={"badge tone-"+(target.status==="Breached"?"danger":target.status==="Met"?"success":"info")}>{t("sla."+target.status)}</span></h3>
         <dl className="facts">
           <dt>{t("sla.due")}</dt><dd><bdi>{formatTimestamp(target.dueAtUtc)}</bdi></dd>
           <dt>{t("sla.actual")}</dt><dd><bdi>{formatTimestamp(target.actualAtUtc)}</bdi></dd>
@@ -46,12 +46,12 @@ export function TicketSlaDetail({ticket}:{ticket:TicketDto}) {
         {target.escalation!=="None" && <small>{t("sla."+target.escalation)}</small>}
       </section>)}
       <h3>{t("sla.history")}</h3>
-      <Result query={history}>{rows=>rows.map((item,index)=><div className="vertical" key={index}>
+      <Result query={history}>{rows=><ol className="stack">{rows.map((item,index)=><li className="vertical" key={index}>
         <strong>{t("sla."+item.action)} {item.target && t("sla."+item.target)}</strong>
         <small><bdi>{formatTimestamp(item.atUtc)}</bdi></small>
         {item.actorId && <small>{t("sla.actor")} <bdi>{item.actorId}</bdi></small>}
         {item.recipientId && <small>{t("sla.recipient")} <bdi>{item.recipientId}</bdi></small>}
-      </div>)}</Result>
+      </li>)}</ol>}</Result>
     </>}
   </Panel>;
 }
@@ -73,7 +73,7 @@ function PolicyEditor({policy,close}:{policy:SlaPolicy|null;close:()=>void}) {
       if (valid) void action.run(()=>saveSlaPolicy({...draft,name:draft.name.trim(),category:draft.category.trim()}),close);
     }}>
       <label className="field">{t("sla.name")}<input required value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
-      <label className="field">{t("sla.category")}<input required disabled={!!policy} value={draft.category} onChange={e=>patch({category:e.target.value})}/></label>
+      <label className="field">{t("sla.category")}<input required readOnly={!!policy} value={draft.category} onChange={e=>patch({category:e.target.value})}/></label>
       <Select required disabled={!!policy} label={t("col.priority")} options={TICKET_PRIORITIES.map(priority=>[priority,t("priority."+priority)])}
         value={draft.priority} onChange={priority=>patch({priority:priority as TicketPriority})}/>
       <Result query={units}>{rows=><Select required label={t("sla.unit")} value={draft.unitId}
@@ -100,10 +100,10 @@ export function PolicyManager() {
   if(!permitted) return null;
   return <section className="panel stack">
     <button type="button" className="apart" aria-expanded={open} onClick={()=>setOpen(!open)}>
-      <strong>{t("sla.policies")}</strong><span>{open?"−":"+"}</span></button>
+      <strong>{t("sla.policies")}</strong><span aria-hidden="true">{open?"−":"+"}</span></button>
     {open && <>
       <div><Button onClick={()=>edit(null)}>{t("sla.newPolicy")}</Button></div>
-      <Result query={policies}>{rows=>rows.length ? rows.map(row=><details key={row.id+"-"+row.version}>
+      <Result query={policies}>{rows=>rows.length ? rows.map(row=><details open={row.current} key={row.id+"-"+row.version}>
         <summary>{row.name}{" · "}{t("sla.version")} {row.version}{" · "}{t(row.active?"sla.active":"sla.inactive")}</summary>
         <dl className="facts">
           <dt>{t("sla.category")}</dt><dd>{row.category}</dd><dt>{t("col.priority")}</dt><dd>{t("priority."+row.priority)}</dd>

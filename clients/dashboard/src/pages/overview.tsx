@@ -1,7 +1,7 @@
 import {useState} from "react";
 import {Link} from "react-router-dom";
 import {useTranslation} from "react-i18next";
-import {Activity,Calendar,ChartPie,Package,Users,Wallet,X} from "lucide-react";
+import {Activity,Calendar,ChartPie,Package,Palette,ShieldCheck,UserRound,Users,Wallet,X} from "lucide-react";
 import {useAuth,useAccess} from "@/auth/use-auth";
 import {getMyStatus,getMySubscription,getUsageSnapshots} from "@/api/billing";
 import {getReadiness} from "@/api/health";
@@ -38,16 +38,22 @@ export function OverviewPage() {
   const days = deadline ? Math.max(0,Math.ceil((Date.parse(deadline)-now.valueOf())/86400000)) : NaN;
   const name = user?.name || user?.email || t("operator");
   const shortcuts = [
-    {to:"/identity/users",icon:Users,show:can("Users.Update"),quick:"inviteUsers",tile:"team"},
+    {to:"/identity/users",icon:Users,show:can("Users.View") && can("Users.Create"),quick:"inviteUsers",tile:"team"},
     {to:"/catalog/products",icon:Package,show:can("Catalog.Products.View"),quick:"browseCatalog",tile:"catalog"},
     {to:"/subscription",icon:Wallet,show:billing,quick:"subscription",tile:"plan"},
     {to:"/activity",icon:Activity,show:true,quick:"liveActivity",tile:"watch"},
   ].filter(item=>item.show);
-  const links = (first:boolean)=><div className="tiles quick">{shortcuts.map(({to,icon:Icon,quick,tile},index)=>{
+  const personal = [
+    {to:"/settings/profile",icon:UserRound,quick:"profile",tile:""},
+    {to:"/settings/security",icon:ShieldCheck,quick:"security",tile:""},
+    {to:"/settings/appearance",icon:Palette,quick:"appearance",tile:""},
+  ];
+  const links = (first:boolean)=><div className="tiles quick">{[...shortcuts,...personal].slice(0,4).map(({to,icon:Icon,quick,tile},index)=>{
     const root = first ? "firstRun.tile."+tile : "quick."+quick;
     return <Link className="panel vertical" key={to} to={to}>
       <Icon/>{first && <small>{t("firstRun.step",{step:index+1})}</small>}
-      <strong>{t(root+".title")}</strong><p>{t(root+".description")}</p>
+      <strong>{t(tile ? root+".title":"settings:tab."+quick+".label")}</strong>
+      <p>{t(tile ? root+".description":"settings:tab."+quick+".hint")}</p>
     </Link>;
   })}</div>;
   return <>
@@ -60,14 +66,16 @@ export function OverviewPage() {
     <div className="metrics">
       <EntityDetailStat icon={Wallet} label={t("stat.plan")} value={billing ? plan.data?.planKey || t(plan.isPending ? "stat.unavailable":"stat.noSubscription") : t("usage.noAccessShort")}/>
       <EntityDetailStat icon={Calendar} label={t("stat.validFor")} value={tenant?.expiryState==="Expired" ? t("validity.expired") :
-        Number.isFinite(days) ? t("common:expiryBanner.days",{count:days}) : t("validity.statusUnavailable")}/>
+        Number.isFinite(days) ? <>{t("common:expiryBanner.days",{count:days})}
+          {tenant?.expiryState==="InGrace" && deadline && <small>{t("validity.graceEnds",{date:formatDate(deadline)})}</small>}</> : t("validity.statusUnavailable")}/>
       <EntityDetailStat icon={ChartPie} label={t("stat.resources")} value={!billing ? t("usage.noAccessShort") : usage.data ? formatNumber(usage.data.length) : "—"}/>
       <EntityDetailStat icon={Activity} label={t("stat.liveEvents")} value={formatNumber(eventCount)}/>
     </div>
     <div className="columns">
-      <Panel title={t("section.recentAudits")} body={t("section.recentAuditsDesc")} action={audit && <Link to="/system/audits">{t("viewAudits")}</Link>}>
+      <Panel title={t("section.recentAudits")} body={t("section.recentAuditsDesc")} action={audit && <Link to="/system/audits">{t("seeAll")}</Link>}>
         {audit ? <Result query={audits}>{data=>data.items.length ? data.items.slice(0,5).map(row=>
           <div key={row.id} className="apart"><div className="vertical"><strong>{auditPredicate(row)}</strong>
+            {row.source && <bdi dir="ltr" className="mono">{row.source}</bdi>}
             <small>{row.userName || t("audits.systemActor")}</small></div><small>{formatRelative(row.occurredAtUtc)}</small></div>) :
           <Empty title={t("audits.emptyTitle")} body={t("audits.emptyBody")}/>}</Result> :
           <Empty title={t("audits.noAccessTitle")} body={t("audits.noAccessBody")}/>}

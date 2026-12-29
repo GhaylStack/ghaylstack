@@ -47,6 +47,7 @@ function FileScope({mine}:{mine:boolean}) {
       const visible = rows.filter(file=>file.originalFileName.toLowerCase().includes(search.toLowerCase()) &&
         (filter==="all" || kind(file.originalFileName)===filter));
       return <>
+        <small aria-live="polite">{t(visible.length===rows.length ? "count.total":"count.showing",{count:rows.length,shown:visible.length})}</small>
         {visible.length ? <div className="panel flush">{visible.map(file=>
           <button type="button" className="record file-row" key={file.id} onClick={()=>select(file)}>
             <FileText/><div className="vertical"><strong dir="auto">{file.originalFileName}</strong>
@@ -73,11 +74,22 @@ export function MyFilesPage(){
   }
   return <>
     <EntityPageHeader icon={Files} title={t("page.title")} description={t("page.description")}/>
-    <div className="tabs" role="group" aria-label={t("tabs.aria")}>
-      <button type="button" aria-pressed={mine} onClick={()=>setMine(true)}>{t("tabs.mine")}</button>
-      <button type="button" aria-pressed={!mine} onClick={()=>setMine(false)}>{t("tabs.shared")}</button>
+    <div className="tabs" role="tablist" aria-label={t("tabs.aria")}>
+      {["mine","shared"].map((key,index)=>{
+        const selected = mine===(index===0);
+        return <button type="button" role="tab" key={key} id={"scope-"+key} aria-selected={selected}
+          aria-controls="file-list" tabIndex={selected?0:-1} onClick={()=>setMine(index===0)} onKeyDown={event=>{
+            if (!["ArrowRight","ArrowLeft","Home","End"].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key==="Home" || (event.key!=="End" && !mine);
+            setMine(next);
+            document.getElementById(next?"scope-mine":"scope-shared")?.focus();
+          }}>{t("tabs."+key)}</button>;
+      })}
     </div>
-    <FileScope key={String(mine)} mine={mine}/>
+    <div className="stack" role="tabpanel" id="file-list" aria-labelledby={mine?"scope-mine":"scope-shared"}>
+      <FileScope key={String(mine)} mine={mine}/>
+    </div>
     {params.has("create") && <Modal open title={t("dropzone.caption.idle")} close={close}>
       <Upload complete={()=>{setMine(true);close();}}/>
     </Modal>}

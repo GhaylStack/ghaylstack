@@ -39,7 +39,7 @@ export function WalletPage(){
         </Panel>
         <Panel title={t("wallet.requestTitle")}>
           {!allowed && <div className="notice warning" role="alert">{t("common:regional.currencyUnavailable")}</div>}
-          <form className="stack" onSubmit={e=>{
+          {allowed && <form className="stack" onSubmit={e=>{
             e.preventDefault();if(!ready) return;
             void action.run(()=>createTopupRequest({amount:Number(amount),currency:data.currency,note:note.trim() || undefined}),()=>{
               setAmount("");setNote("");change({status:""});
@@ -47,13 +47,13 @@ export function WalletPage(){
             });
           }}>
             <label className="field">{t("wallet.amountLabel")}
-              <input disabled={!allowed} type="number" dir="ltr" required min={currencyStep(data.currency)} step={currencyStep(data.currency)}
+              <input id="topup-amount" type="number" dir="ltr" required min={currencyStep(data.currency)} step={currencyStep(data.currency)}
                 placeholder={t("wallet.amountPlaceholder")} value={amount} onChange={e=>setAmount(e.target.value)}/>
               <small>{t("wallet.amountHint",{currency:data.currency})}</small></label>
             <label className="field">{t("wallet.noteLabel")}
-              <textarea disabled={!allowed} value={note} placeholder={t("wallet.notePlaceholder")} onChange={e=>setNote(e.target.value)}/></label>
+              <textarea id="topup-note" value={note} placeholder={t("wallet.notePlaceholder")} onChange={e=>setNote(e.target.value)}/></label>
             <Button type="submit" disabled={!ready}>{t(action.pending ? "wallet.submitting":"wallet.submit")}</Button>
-          </form>
+          </form>}
         </Panel>
       </div>;
     }}</Result>

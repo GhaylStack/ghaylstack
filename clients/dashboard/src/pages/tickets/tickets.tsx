@@ -3,7 +3,7 @@ import {Link,useNavigate,useSearchParams} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {Ticket,Plus} from "lucide-react";
 import {toast} from "sonner";
-import {searchTickets,createTicket,TICKET_STATUSES,TICKET_PRIORITIES,type TicketPriority,type TicketStatus,type SearchTicketsParams} from "@/api/tickets";
+import {searchTickets,createTicket,TICKET_STATUSES,TICKET_PRIORITIES,type TicketPriority,type SearchTicketsParams} from "@/api/tickets";
 import {id} from "@/api/http";
 import {useAccess} from "@/auth/use-auth";
 import {useAction,useData,useFilters,useDebounced} from "@/hooks/data";
@@ -18,13 +18,15 @@ import {SlaMetricsPanel,PolicyManager} from "./sla";
 function NewTicket({close}:{close:()=>void}) {
   const {t} = useTranslation("tickets");
   const navigate = useNavigate();
+  const can = useAccess();
   const action = useAction("tickets");
   const [title,setTitle] = useState("");
   const [description,setDescription] = useState("");
   const [category,setCategory] = useState("");
   const [priority,setPriority] = useState<TicketPriority>("Medium");
   const [assignedToUserId,assign] = useState<string|null>(null);
-  return <Modal open locked={action.pending} title={t("create.title")} close={close}>
+  return <Modal open locked={action.pending} title={t("create.title")} close={close}
+    description={<>{t("create.descPrefix")}{t("status.Open")}{t("create.descSuffix")}</>}>
     <form className="stack" onSubmit={event=>{
       event.preventDefault();
       if(title.trim()) void action.run(()=>createTicket({title:title.trim(),description:description.trim() || null,
@@ -37,7 +39,7 @@ function NewTicket({close}:{close:()=>void}) {
       <label className="field">{t("sla.category")}<input value={category} onChange={e=>setCategory(e.target.value)}/></label>
       <Select required label={t("create.fieldPriority")} value={priority} options={TICKET_PRIORITIES.map(value=>[value,t("priority."+value)])}
         onChange={value=>setPriority(value as TicketPriority)}/>
-      <div className="field">{t("col.assignee")}<UserPicker value={assignedToUserId} onChange={assign}/></div>
+      {can("Tickets.Assign") && can("Users.View") && <div className="field">{t("col.assignee")}<UserPicker value={assignedToUserId} onChange={assign}/></div>}
       <div className="actions end"><Button variant="outline" onClick={close}>{t("create.cancel")}</Button>
         <Button type="submit" disabled={action.pending || !title.trim()}>{t(action.pending?"create.opening":"create.submit")}</Button></div>
     </form>
@@ -61,14 +63,17 @@ export function TicketsPage() {
     <div className="panel stack">
       <div className="filters">
         <EntitySearch value={filters.search ?? ""} onChange={search=>change({search})} placeholder={t("list.searchPlaceholder")}/>
-        <Select label={t("filter.status")} options={TICKET_STATUSES.map(key=>[key,t("status."+key)])} value={filters.status}
-          onChange={status=>change({status:(status || null) as TicketStatus|null})}/>
+        <div className="tabs" role="group" aria-label={t("filter.status")}>
+          <button type="button" aria-pressed={!filters.status} onClick={()=>change({status:null})}>{t("filter.all")}</button>
+          {TICKET_STATUSES.map(status=><button type="button" key={status} aria-pressed={filters.status===status}
+            onClick={()=>change({status})}>{t("status."+status)}</button>)}
+        </div>
         <Select label={t("filter.priority")} options={TICKET_PRIORITIES.map(key=>[key,t("priority."+key)])} value={filters.priority}
           onChange={priority=>change({priority:(priority || null) as TicketPriority|null})}/>
       </div>
       <div className="filters">
-        <div className="field">{t("col.assignee")}<UserPicker value={filters.assignedToUserId ?? null} onChange={assignedToUserId=>change({assignedToUserId})}/></div>
-        <div className="field">{t("detail.properties.reporter")}<UserPicker value={filters.reporterUserId ?? null} onChange={reporterUserId=>change({reporterUserId})}/></div>
+        {can("Users.View") && <><div className="field">{t("col.assignee")}<UserPicker value={filters.assignedToUserId ?? null} onChange={assignedToUserId=>change({assignedToUserId})}/></div>
+        <div className="field">{t("detail.properties.reporter")}<UserPicker value={filters.reporterUserId ?? null} onChange={reporterUserId=>change({reporterUserId})}/></div></>}
         <label className="row"><input type="checkbox" checked={!!filters.overdueOnly} onChange={e=>change({overdueOnly:e.target.checked})}/>{t("sla.overdue")}</label>
         <Button variant="ghost" onClick={reset}>{t("empty.clearFilters")}</Button>
       </div>
@@ -80,15 +85,27 @@ export function TicketsPage() {
       })}</div>
     </div>
     <Result query={rows}>{data=><>
-      {data.items.length ? <Table headers={["subject","priority","status","assignee","updated"].map(key=>t("col."+key))}>
+      {data.items.length ? <>
+        <div className="md:hidden">
+          {data.items.map(row=><Link className="panel vertical" key={row.id} to={"/tickets/"+id(row.id)}>
+            <div className="apart"><bdi>{row.number}</bdi><bdi>{formatDateTimeMono(row.updatedAtUtc || row.createdAtUtc)}</bdi></div>
+            <strong dir="auto">{row.title}</strong>
+            <div className="actions">
+              <EntityStatusBadge tone={PRIORITY_TONE[row.priority]}>{t("priority."+row.priority)}</EntityStatusBadge>
+              <EntityStatusBadge tone={STATUS_TONE[row.status]}>{t("status."+row.status)}</EntityStatusBadge>
+            </div>
+            <small>{t("col.assignee")} · <bdi>{row.assignedToUserId || t("row.unassigned")}</bdi></small>
+          </Link>)}
+        </div>
+        <div className="hidden md:block"><Table headers={["subject","priority","status","assignee","updated"].map(key=>t("col."+key))}>
         {data.items.map(row=><tr key={row.id}>
           <td><Link to={"/tickets/"+id(row.id)} aria-label={t("aria.openTicket",{title:row.title})}><bdi>{row.number}</bdi>{" · "}<bdi>{row.title}</bdi></Link></td>
           <td><EntityStatusBadge tone={PRIORITY_TONE[row.priority]}>{t("priority."+row.priority)}</EntityStatusBadge></td>
           <td><EntityStatusBadge tone={STATUS_TONE[row.status]}>{t("status."+row.status)}</EntityStatusBadge></td>
           <td><bdi>{row.assignedToUserId || t("row.unassigned")}</bdi></td>
           <td><bdi>{formatDateTimeMono(row.updatedAtUtc || row.createdAtUtc)}</bdi></td></tr>)}
-      </Table> : <Empty title={t(search?"empty.searchTitle":"empty.title")} body={t(search?"empty.searchBodyTerm":"empty.body",{term:search})}/>}
-      <Pager page={page} total={data.totalCount} change={setPage}/>
+        </Table></div></> : <Empty title={t(search?"empty.searchTitle":"empty.title")} body={t(search?"empty.searchBodyTerm":"empty.body",{term:search})}/>}
+      <Pager page={page} total={data.totalCount} totalPages={data.totalPages} change={setPage}/>
     </>}</Result>
     {newTicket && (open || params.has("create")) && <NewTicket close={()=>{setOpen(false);if(params.has("create")) setParams({},{replace:true});}}/>}
   </>;

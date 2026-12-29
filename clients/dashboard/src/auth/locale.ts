@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { getMyProfileWithETag,updateMyProfile } from "@/api/identity";
 import i18n,{activeLanguage,changeLanguage,supportedLanguage} from "@/i18n";
 import {ApiRequestError,isAbort,refreshAccessToken} from "@/lib/api-client";
+import {queryClient} from "@/lib/query-client";
 import {decodeJwt} from "./jwt";
 import {tokenStore,sessionScope,sessionSignal} from "./token-store";
 
@@ -24,7 +25,7 @@ export async function loadProfileLanguage() {
   if (personalChoice || decodeJwt(tokenStore.getAccessToken())?.act_sub ||
     supportedLanguage(new URLSearchParams(location.search).get("culture"))) return;
   try {
-    const {profile} = await getMyProfileWithETag();
+    const {profile} = await queryClient.fetchQuery({queryKey:[scope,"profile"],queryFn:getMyProfileWithETag,retry:false});
     const lang = supportedLanguage(profile.locale);
     if (!signal.aborted && !personalChoice && lang && lang !== activeLanguage()) await changeLanguage(lang,signal);
   } catch { /* Preference hydration is optional. */ }
@@ -42,6 +43,7 @@ async function saveLanguage(locale:string,ticket:number,signal:AbortSignal) {
           phoneNumber:profile.phoneNumber ?? null,locale,
         });
       }
+      if (valid()) await queryClient.invalidateQueries({queryKey:[scope,"profile"]});
       if (valid() && tokenStore.getRefreshToken()) await refreshAccessToken().catch(() => {});
       return;
     } catch (error) {

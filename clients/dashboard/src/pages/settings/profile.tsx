@@ -26,6 +26,14 @@ function ProfileEditor({initial}:{initial:Version}) {
   const {profile,etag} = source;
   const original = fields(source);
   const changed = JSON.stringify(draft)!==JSON.stringify(original);
+  const [observed,remember] = useState(initial);
+  if(initial!==observed) {
+    remember(initial);
+    if(!changed && !action.pending && !blocked) {
+      setSource(initial);
+      setDraft(fields(initial));
+    }
+  }
   const valid = draft.phone===original.phone || validPhone(draft.phone);
   const ready = !blocked && changed && valid && !action.pending;
   function acceptVersion(next:Version) {
@@ -51,7 +59,7 @@ function ProfileEditor({initial}:{initial:Version}) {
       setSource(result);setDraft(fields(result));warn(false);toast.success(t("profile.toastSaved"));
     },error=>{
       if (error instanceof ApiRequestError && error.status===412) {
-        warn(true);toast.warning(t("profile.conflict"),{description:t("profile.conflictDetail")});
+        warn(true);
         reloadVersion();
       } else toast.error(t("profile.toastSaveFail"),{description:describe(error)});
     });
@@ -74,12 +82,12 @@ function ProfileEditor({initial}:{initial:Version}) {
       <form className="stack" onSubmit={event=>{event.preventDefault();save();}}>
         <div className="form-grid">
           {(["firstName","lastName"] as const).map(key=><label key={key} className="field">{t("profile.field."+key)}
-            <input id={key} autoComplete={key==="firstName" ? "given-name":"family-name"} value={draft[key]} disabled={action.pending}
+            <input id={key==="firstName"?"first-name":"last-name"} autoComplete={key==="firstName" ? "given-name":"family-name"} value={draft[key]} disabled={action.pending}
               onChange={e=>setDraft({...draft,[key]:e.target.value})}/></label>)}
-          <label className="field">{t("profile.field.email")}<input readOnly dir="ltr" type="email" value={profile.email ?? ""}/>
+          <label className="field">{t("profile.field.email")}<input disabled dir="ltr" type="email" value={profile.email ?? ""}/>
             <small>{t("profile.emailHint")}</small></label>
           <label className="field">{t("profile.field.phone")}
-            <input id="phoneNumber" type="tel" dir="ltr" autoComplete="tel" value={draft.phone} placeholder={phonePlaceholder()}
+            <input id="phone-number" type="tel" dir="ltr" autoComplete="tel" value={draft.phone} placeholder={phonePlaceholder()}
               aria-invalid={!valid} disabled={action.pending} onChange={e=>setDraft({...draft,phone:e.target.value})}/>
             <small className={!valid?"danger":""}>{t(valid ? "common:regional.phoneHint":"common:regional.phoneInvalid")}</small></label>
         </div>
@@ -92,7 +100,9 @@ function ProfileEditor({initial}:{initial:Version}) {
     <Panel title={t("profile.photo.title")} body={t("profile.photo.description")}>
       {can("Files.Upload") && profile.id ?
         <fieldset disabled={blocked || action.pending}><ImageInput value={profile.imageUrl ?? ""} onChange={image} ownerType="User" ownerId={profile.id} shape="circle"/></fieldset> :
-        <Avatar size="lg" name={profile.firstName} src={profile.imageUrl}/>}
+        <div className="row"><Avatar size="lg" name={profile.firstName} src={profile.imageUrl}/>
+          {profile.imageUrl && <Button variant="outline" disabled={blocked || action.pending} onClick={()=>image("")}>{t("files:imageInput.remove")}</Button>}
+        </div>}
     </Panel>
     <Panel title={t("profile.subject.title")} body={t("profile.subject.description")}><code>{profile.id}</code></Panel>
   </>;

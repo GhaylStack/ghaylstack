@@ -24,7 +24,14 @@ export const canRequestTopup = (currency:string, supportsCurrencyAwareTopups?: b
   currency === "USD" || (region.walletCurrencyAware && supportsCurrencyAwareTopups === true);
 export const defaultCallingCode = () => region.callingCode;
 export const phonePlaceholder = () => region.callingCode + " 9123 4567";
-const culture = (locale?: string) => supportedLanguage(locale) ?? activeLanguage();
+function culture(locale?:string) {
+  if(!locale) return activeLanguage();
+  try {
+    return supportedLanguage(locale) ?? Intl.NumberFormat.supportedLocalesOf([locale])[0] ?? activeLanguage();
+  } catch {
+    return activeLanguage();
+  }
+}
 export const isArabic = (locale?: string) => culture(locale) === "ar-OM";
 export const latinDigits = (value:string) => value.replace(/[٠-٩۰-۹]/g, n => String(n.charCodeAt(0) & 15));
 export function normalizePhone(value?:string|null) {

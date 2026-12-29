@@ -25,13 +25,15 @@ export function ImageInput({value,onChange,ownerType,ownerId,allowedExtensions=i
   return <div className={cn("stack",className)}>
     {src && <img className={shape==="circle" ? "round":""} width={96} height={96} src={src} alt="" referrerPolicy="no-referrer"/>}
     <div className="actions">
-      <Button variant="soft" onClick={()=>setManual(false)}>{t("imageInput.upload")}</Button>
-      {ownerType!=="User" && <Button variant="outline" onClick={()=>setManual(true)}>{t("imageInput.pasteUrl")}</Button>}
+      {manual && <Button variant="soft" onClick={()=>setManual(false)}>{t("imageInput.upload")}</Button>}
+      {!manual && ownerType!=="User" && <Button variant="outline" onClick={()=>setManual(true)}>{t("imageInput.pasteUrl")}</Button>}
       {value && <Button variant="outline" onClick={()=>onChange("")}>{t("imageInput.remove")}</Button>}
     </div>
     {manual ? <label className="field">{t("imageInput.hintUrl")}<input value={value} dir="ltr" type="url"
       placeholder={t("imageInput.urlPlaceholder")} onChange={e=>onChange(e.target.value)}/></label> :
-      <FileDropzone accept="image/*" options={{ownerType,ownerId,category:"Image",visibility:"Public",allowedExtensions,maxBytes}}
+      <FileDropzone accept={allowedExtensions.map(ext=>"."+ext.replace(/^\./,"")).join(",")}
+        caption={String(t(value ? "imageInput.replace":"imageInput.choose"))} failureLabel={t("imageInput.uploadFailed")}
+        options={{ownerType,ownerId,category:"Image",visibility:"Public",allowedExtensions,maxBytes}}
         onUploaded={asset=>void getFileMetadata(asset.id).then(meta=>{
           if (meta.publicUrl && httpAsset(meta.publicUrl)) onChange(meta.publicUrl);
           else toast.error(t("imageInput.noPublicUrl"));

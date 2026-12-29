@@ -38,7 +38,7 @@ export function ResetPasswordPage() {
     }}>
       <Password id="password" label={t("reset.newPassword")} autoComplete="new-password" value={password} required minLength={8}
         placeholder={t("reset.newPasswordPlaceholder")} onChange={e=>setPassword(e.target.value)}/>
-      {password && <small role="status">{t("reset.strength_"+strength(password))} {password.length < 8 && t("reset.errTooShort")}</small>}
+      {password && <small role="status"><strong>{t("reset.strength_"+strength(password))}</strong> {password.length < 8 && t("reset.errTooShort")}</small>}
       <Password id="confirmPassword" label={t("reset.confirmPassword")} autoComplete="new-password" value={repeat} required minLength={8}
         placeholder={t("reset.confirmPasswordPlaceholder")} onChange={e=>setRepeat(e.target.value)}/>
       {repeat && <small role="status">{t(password===repeat ? "reset.matches":"reset.notMatchYet")}</small>}

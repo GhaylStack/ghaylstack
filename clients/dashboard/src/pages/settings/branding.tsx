@@ -39,7 +39,7 @@ function Colors({value,dark,change}:{value:PaletteDto;dark:boolean;change:(color
       const label = t("branding.field."+key);
       return <div className="color-field" key={key}>
         <span>{label}</span>
-        <input type="color" aria-label={t("branding.pickColor",{label})} value={color(key).slice(0,7)}
+        <input type="color" aria-label={t("branding.pickColor",{label})} value={color(key).slice(0,7).toLowerCase()}
           onChange={e=>change({...value,[key]:e.target.value})}/>
         <input dir="ltr" value={value[key]} required maxLength={9} aria-invalid={!isPaletteColor(value[key])}
           aria-label={t("branding.colorAriaLabel",{label})} onChange={e=>change({...value,[key]:e.target.value})}/>

@@ -26,11 +26,15 @@ export function SessionsPage(){
     </EntityPageHeader>
     <div className="filters">
       <EntitySearch value={filters.search} onChange={search=>change({search})} placeholder={t("sessions.searchPlaceholder")}/>
-      <label className="row"><input type="checkbox" checked={filters.includeInactive}
-        onChange={e=>change({includeInactive:e.target.checked})}/>{t("sessions.filter.includeInactive")}</label>
+      <div className="tabs" role="group" aria-label={t("sessions.filter.visibility")}>
+        {[false,true].map(includeInactive=><button type="button" key={String(includeInactive)}
+          aria-pressed={filters.includeInactive===includeInactive} onClick={()=>change({includeInactive})}>
+          {t(includeInactive ? "sessions.filter.includeInactive":"sessions.filter.liveOnly")}</button>)}
+      </div>
     </div>
     <Result query={data}>{result=><>
       <div className="actions">
+        <strong aria-live="polite">{t("sessions.found",{count:result.totalCount})}</strong>
         <Badge variant="success">{t("sessions.stats.active",{n:filters.includeInactive ? result.items.filter(row=>row.isActive).length : result.totalCount})}</Badge>
         <Badge>{t("sessions.stats.users",{n:new Set(result.items.map(row=>row.userId)).size})}</Badge>
         <Badge>{t("sessions.stats.mobile",{n:result.items.filter(row=>/mobile/i.test(row.deviceType ?? "")).length})}</Badge>
@@ -40,16 +44,16 @@ export function SessionsPage(){
           <td><bdi>{row.userName || row.userEmail || t("sessions.unknownUser")}</bdi>
             {row.isCurrentSession && <Badge variant="brand">{t("sessions.badge.you")}</Badge>}
             {!row.isActive && <Badge>{t("sessions.badge.inactive")}</Badge>}</td>
-          <td><bdi>{[row.browser || t("sessions.unknownBrowser"),row.browserVersion,row.operatingSystem,row.osVersion,row.deviceType].filter(Boolean).join(" · ")}</bdi></td>
+          <td><bdi>{[[row.browser || t("sessions.unknownBrowser"),row.browserVersion].filter(Boolean).join(" "),[row.operatingSystem,row.osVersion].filter(Boolean).join(" "),row.deviceType].filter(Boolean).join(" · ")}</bdi></td>
           <td><bdi>{row.ipAddress || "—"}</bdi></td><td><bdi>{formatTimestamp(row.lastActivityAt)}</bdi></td>
           <td>{can("Sessions.RevokeAll") && !row.isCurrentSession && row.isActive && row.userId && <div className="vertical">
             <Button variant="outline" onClick={()=>select({row,all:false})}>{t("sessions.revoke")}</Button>
             {row.userId!==user?.id && <Button variant="ghost" onClick={()=>select({row,all:true})}>{t("sessions.revokeAllTitle")}</Button>}</div>}</td>
         </tr>)}
       </Table> : <Empty title={t(search ? "sessions.empty.foundTitle":"sessions.empty.activeTitle")} body={t("sessions.empty.body")}/>}
-      <Pager page={page} total={result.totalCount} size={50} change={setPage}/>
+      <Pager page={page} total={result.totalCount} totalPages={result.totalPages} size={50} change={setPage}/>
     </>}</Result>
-    {target && <Confirm title={t(target.all ? "sessions.revokeAllTitle":"sessions.revoke")} pending={action.pending}
+    {target && can("Sessions.RevokeAll") && <Confirm title={t(target.all ? "sessions.revokeAllTitle":"sessions.revoke")} pending={action.pending}
       close={()=>select(undefined)} act={()=>void action.run(async()=>{
         const {row,all}=target;
         if(all) return (await adminRevokeAllUserSessions(row.userId!)).revokedCount;

@@ -28,7 +28,7 @@ function Members({group}:{group:GroupDto}) {
         {manage && <Button variant="outline" disabled={action.pending}
           onClick={()=>void action.run(()=>removeUserFromGroup(group.id,row.userId),()=>toast.success(t("groupDetail.toastMemberRemoved")))}>{t("groupDetail.remove")}</Button>}
       </div>) : <Empty title={t("groupDetail.noUsers")}/>}</Result>
-    {visible && manage && <Modal open close={()=>open(false)} title={t("groupDetail.pickTitle")} description={t("groupDetail.pickDescription")} locked={action.pending}>
+    {visible && manage && can("Users.View") && <Modal open close={()=>open(false)} title={t("groupDetail.pickTitle")} description={t("groupDetail.pickDescription")} locked={action.pending}>
       <UserPicker value={null} placeholder={t("groupDetail.searchPlaceholder")} onChange={(id,user)=>{
         if(id && user && !people.some(row=>row.id===id))choose([...people,user]);
       }}/>
@@ -75,7 +75,7 @@ function Details({group}:{group:GroupDto}) {
       </div>}
     </Panel>
     <Members group={group}/>
-    {remove && <Confirm title={t("groupDetail.deleteTitle")} label={t("groupDetail.deleteConfirm")} pending={action.pending} close={()=>confirm(false)}
+    {remove && !group.isSystemGroup && can("Groups.Delete") && <Confirm title={t("groupDetail.deleteTitle")} label={t("groupDetail.deleteConfirm")} pending={action.pending} close={()=>confirm(false)}
       act={()=>void action.run(()=>deleteGroup(group.id),()=>{toast.success(t("groupDetail.toastDeleted"));void navigate("/identity/groups",{replace:true});})}>
       <p>{group.name} {t("groupDetail.deleteBodyPost")}</p></Confirm>}
   </>;

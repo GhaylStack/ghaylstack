@@ -19,6 +19,7 @@ function Ticket({ticket}:{ticket:TicketDto}) {
   const comments = useData(["tickets","comments",ticket.id],()=>listTicketComments(ticket.id));
   const action = useAction("tickets");
   const [modal,show] = useState<"assign"|"resolve">();
+  const [picked,setPicked] = useState(false);
   const [assignee,select] = useState<string|null>(ticket.assignedToUserId ?? null);
   const [note,setNote] = useState("");
   const [reply,setReply] = useState("");
@@ -29,7 +30,7 @@ function Ticket({ticket}:{ticket:TicketDto}) {
       <div><small><bdi>{ticket.number}</bdi></small><h1 dir="auto">{ticket.title}</h1></div>
       {<div className="actions">
         {closed ? can("Tickets.Reopen") && <Button disabled={action.pending} onClick={()=>void action.run(()=>reopenTicket(ticket.id),()=>toast.success(t("detail.hero.toastReopened")))}>{t("detail.hero.reopen")}</Button> :
-          <>{assign && <Button variant="outline" onClick={()=>{select(ticket.assignedToUserId ?? null);show("assign");}}>{t(ticket.assignedToUserId ? "detail.hero.reassign":"detail.hero.assign")}</Button>}
+          <>{assign && <Button variant="outline" onClick={()=>{select(ticket.assignedToUserId ?? null);setPicked(false);show("assign");}}>{t(ticket.assignedToUserId ? "detail.hero.reassign":"detail.hero.assign")}</Button>}
           {can("Tickets.Resolve") && <Button onClick={()=>show("resolve")}>{t("detail.hero.resolve")}</Button>}</>}
       </div>}
     </header>
@@ -69,13 +70,13 @@ function Ticket({ticket}:{ticket:TicketDto}) {
           <Button type="submit" disabled={action.pending || closed || !reply.trim()}>{t("detail.comments.post")}</Button></div>
       </form>}
     </Panel>
-    {modal==="assign" && <Modal open title={t("detail.hero.assign")} close={()=>show(undefined)} locked={action.pending}>
-      <UserPicker value={assignee} onChange={select}/><small>{t("detail.assign.hintAssignee")}</small>
-      <Button disabled={action.pending || assignee===(ticket.assignedToUserId ?? null)} onClick={()=>void action.run(()=>assignTicket(ticket.id,assignee),()=>{
+    {modal==="assign" && assign && !closed && <Modal open title={t("detail.hero.assign")} close={()=>show(undefined)} locked={action.pending}>
+      <UserPicker value={assignee} disabled={action.pending} onChange={value=>{setPicked(true);select(value);}}/><small>{t("detail.assign.hintAssignee")}</small>
+      <Button disabled={action.pending || !picked} onClick={()=>void action.run(()=>assignTicket(ticket.id,assignee),()=>{
         show(undefined);toast.success(t(assignee?"detail.assign.toastAssigned":"detail.assign.toastUnassigned"));
       })}>{t("detail.assign.submit")}</Button>
     </Modal>}
-    {modal==="resolve" && <Modal open title={t("detail.hero.resolve")} close={()=>show(undefined)} locked={action.pending} description={t("detail.resolve.desc")}>
+    {modal==="resolve" && !closed && can("Tickets.Resolve") && <Modal open title={t("detail.hero.resolve")} close={()=>show(undefined)} locked={action.pending} description={t("detail.resolve.desc")}>
       <label className="field">{t("detail.resolve.fieldNote")}<textarea value={note} placeholder={t("detail.resolve.placeholder")} onChange={e=>setNote(e.target.value)}/></label>
       <Button disabled={action.pending} onClick={()=>void action.run(()=>resolveTicket(ticket.id,note.trim() || null),()=>{
         setNote("");show(undefined);toast.success(t("detail.resolve.toast"));

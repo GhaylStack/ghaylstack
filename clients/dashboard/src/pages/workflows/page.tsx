@@ -124,7 +124,7 @@ function DetailsView({value}:{value:Details}){
     </Panel>
     <Panel title={t("attachments")}>
       {value.attachments.map(fileId=><FileAttachment key={fileId} fileId={fileId}/>)}
-      {editable && can("Files.Upload") && <FileDropzone disabled={write.isPending}
+      {editable && can("Workflows.Request") && can("Files.Upload") && <FileDropzone disabled={write.isPending}
         options={{ownerType:"WorkflowRequest",ownerId:row.id,category:"Document",visibility:"Private",maxBytes:50*1024**2}}
         onUploaded={file=>write.mutate({path:"requests/attachments",body:{id:row.id,fileId:file.id}})}/>}
       {!value.attachments.length && !editable && <Empty title={t("empty")}/>}
@@ -165,8 +165,8 @@ function Delegations(){
     <EntityPageHeader icon={workflowIcons.delegations} title={t("delegations")}>
       {can("Workflows.Delegate") && <Button onClick={()=>open(true)}>{t("grant")}</Button>}
     </EntityPageHeader>
-    <Result query={list}>{rows=>rows.length ? rows.map(row=><Panel key={row.id} title={t("scopeApprove")} action={
-      <Badge variant={state(row)==="active"?"success":"default"}>{t(state(row))}</Badge>}>
+    <Result query={list}>{rows=>rows.length ? rows.map(row=><Panel key={row.id} title={<>{t("scopeApprove")}{" "}
+      <Badge variant={state(row)==="active"?"success":"default"}>{t(state(row))}</Badge></>}>
       <dl className="facts">
         <dt>{t("grantor")}</dt><dd><bdi>{row.grantorId}</bdi></dd>
         <dt>{t("delegate")}</dt><dd><bdi>{row.delegateId}</bdi></dd>
@@ -175,10 +175,10 @@ function Delegations(){
         <dt>{t("end")}</dt><dd><bdi>{formatTimestamp(row.endsAt)}</bdi></dd>
         {row.revokedAt && <><dt>{t("revoked")}</dt><dd><bdi>{formatTimestamp(row.revokedAt)}</bdi></dd></>}
       </dl>
-      {!row.revokedAt && row.grantorId===user?.id && <div><Button variant="outline" onClick={()=>select(row)}>{t("revoke")}</Button></div>}
+      {can("Workflows.Delegate") && !row.revokedAt && row.grantorId===user?.id && <div><Button variant="outline" onClick={()=>select(row)}>{t("revoke")}</Button></div>}
     </Panel>):<Empty title={t("empty")}/>}</Result>
     {creating && <GrantForm close={()=>open(false)}/>}
-    {target && <Confirm title={t("revoke")} pending={write.isPending} close={()=>select(undefined)}
+    {target && can("Workflows.Delegate") && <Confirm title={t("revoke")} pending={write.isPending} close={()=>select(undefined)}
       act={()=>write.mutate({path:"delegations/revoke",body:{id:target.id}},{onSuccess:()=>select(undefined)})}>
       <bdi>{target.delegateId}</bdi><span>{formatTimestamp(target.endsAt)}</span></Confirm>}
   </>;

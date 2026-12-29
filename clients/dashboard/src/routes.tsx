@@ -25,7 +25,7 @@ function page(path:string,file:string,name:string,labels:LazyNamespace[]=[],link
 }
 const redirect = (path:string,to:string):RouteObject=>({path,element:<Navigate replace to={to}/>});
 const protectedPages:RouteObject[] = [
-  page("/","overview","OverviewPage",["overview","subscription","audits","health"]),
+  page("/","overview","OverviewPage",["overview","subscription","audits","health","settings"]),
   page("/activity","activity","ActivityPage",["activity","audits"]),
   page("/chat/:channelId?","chat/chat-page","ChatPage",["chat","tickets","files"],"/chat"),
   page("/files","files/my-files","MyFilesPage",["files"],"/files"),

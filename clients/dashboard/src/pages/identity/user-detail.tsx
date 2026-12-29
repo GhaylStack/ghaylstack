@@ -28,7 +28,7 @@ function Assignment({userId,initial}:{userId:string;initial:UserRoleDto[]}) {
     {initial.map(row=><label className="row" key={row.roleId}>
       <input type="checkbox" disabled={!manage || action.pending || !row.roleId} checked={enabled(row)}
         aria-label={t("roles.toggleAria",{name:row.roleName})} onChange={e=>set({...changes,[row.roleId!]:e.target.checked})}/>
-      <span>{row.roleName || t("roles.untitled")} <small>{row.description}</small></span></label>)}
+      <span className="vertical"><bdi>{row.roleName || t("roles.untitled")}</bdi><small>{row.description}</small></span></label>)}
     {manage && <div className="actions end">
       <Button variant="ghost" disabled={!changed.length || action.pending} onClick={()=>set({})}>{t("roles.discard")}</Button>
       <Button disabled={!changed.length || action.pending} onClick={()=>void action.run(
@@ -57,7 +57,7 @@ function Sessions({userId,name}:{userId:string;name:string}) {
       </div>)}
       {allowed && data.some(row=>row.isActive) && <Button variant="outline" onClick={()=>open(true)}>{t("sessions.revokeAll")}</Button>}
     </>}</Result>
-    {all && <Confirm close={()=>open(false)} title={t("sessions.revokeAllTitle",{name})} pending={action.pending} label={t("sessions.revokeAll")}
+    {all && allowed && <Confirm close={()=>open(false)} title={t("sessions.revokeAllTitle",{name})} pending={action.pending} label={t("sessions.revokeAll")}
       act={()=>void action.run(()=>adminRevokeAllUserSessions(userId),result=>{open(false);toast.success(t("sessions.revokedCount",{count:result.revokedCount}));})}>
       <p>{t("sessions.revokeAllDesc")}</p></Confirm>}
   </Panel>;
@@ -79,7 +79,8 @@ function Details({member}:{member:UserDto}) {
   return <>
     <header className="page-heading">
       <div className="row"><Avatar name={name} src={member.imageUrl} size="lg"/>
-        <div><h1><bdi>{name}</bdi></h1><bdi>{member.email}</bdi></div></div>
+        <div><h1><bdi>{name}</bdi></h1>
+          {member.userName && <><bdi dir="ltr">@{member.userName}</bdi>{" · "}</>}<bdi>{member.email}</bdi></div></div>
       <div className="actions">
         {peer && can("Users.Impersonate") && <Button variant="outline" disabled={!!impersonation || !member.isActive}
           onClick={()=>open("act")}>{t("actions.impersonate")}</Button>}
@@ -103,13 +104,13 @@ function Details({member}:{member:UserDto}) {
       <Result query={roles}>{rows=><Assignment userId={userId} initial={rows}/>}</Result>
     </div>
     {can("Sessions.ViewAll") && <Sessions userId={userId} name={name}/>}
-    {modal==="status" && <Confirm title={t("status."+status+"Title")} label={t("actions."+status)} close={close} pending={action.pending}
+    {modal==="status" && peer && can("Users.Update") && <Confirm title={t("status."+status+"Title")} label={t("actions."+status)} close={close} pending={action.pending}
       act={()=>void action.run(()=>toggleUserStatus(userId,!member.isActive),()=>{close();toast.success(t("status."+status+"d"));})}>
       <p>{t("status."+status+"Desc",{name})}</p></Confirm>}
-    {modal==="delete" && <Confirm title={t("delete.title")} label={t("delete.confirm")} close={close} pending={action.pending}
+    {modal==="delete" && peer && can("Users.Delete") && <Confirm title={t("delete.title")} label={t("delete.confirm")} close={close} pending={action.pending}
       act={()=>void action.run(()=>deleteUser(userId),()=>{toast.success(t("delete.deleted"));void navigate("/identity/users",{replace:true});})}>
       <p>{t("delete.descPre")} <bdi>{name}</bdi> {t("delete.descPost")}</p></Confirm>}
-    {modal==="act" && <Modal open title={t("impersonate.title",{name})} description={t("impersonate.description")} close={close} locked={action.pending}>
+    {modal==="act" && peer && !impersonation && member.isActive && can("Users.Impersonate") && <Modal open title={t("impersonate.title",{name})} description={t("impersonate.description")} close={close} locked={action.pending}>
       <label className="field">{t("impersonate.reasonLabel")}<textarea value={reason} placeholder={t("impersonate.reasonPlaceholder")} onChange={e=>type(e.target.value)}/></label>
       <Button disabled={action.pending || !user?.tenant} onClick={()=>void action.run(async()=>{
         await beginImpersonation({targetUserId:userId,targetTenantId:user!.tenant!,reason:reason.trim() || undefined});

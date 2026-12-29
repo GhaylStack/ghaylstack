@@ -26,7 +26,7 @@ export function InvoicesPage(){
         {term && !rows.length ? <Empty title={t("invoices.empty.foundTitle")} body={t("invoices.empty.foundBody",{term})}/> :
           <InvoicesTable rows={rows}/>}
         <small>{term ? t("invoices.matched",{count:rows.length}) : t("invoices.showing",{count:data.totalCount,shown:rows.length})}</small>
-        <Pager total={data.totalCount} page={page} change={setPage}/>
+        <Pager total={data.totalCount} totalPages={data.totalPages} page={page} change={setPage}/>
       </>;
     }}</Result>
   </>;

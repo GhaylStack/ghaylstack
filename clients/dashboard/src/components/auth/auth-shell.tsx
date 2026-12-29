@@ -27,7 +27,7 @@ export function AuthShell({ children, footer, variant, }: {
         </div></div>
       </header>
       {children}{footer}
-      <footer className="ghayl-auth-build-label"><LockKeyhole/>{t("shell.encrypted")}</footer>
+      <footer className="ghayl-auth-build-label"><span>{t("shell.footer")}</span><LockKeyhole/><span>{t("shell.encrypted")}</span></footer>
     </div>
   </main>;
 }

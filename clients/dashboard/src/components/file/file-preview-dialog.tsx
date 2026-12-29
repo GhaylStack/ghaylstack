@@ -65,7 +65,7 @@ export function FilePreviewDialog({fileAssetId,initial,onClose,onDeleted}:Props)
           <dt>{t("preview.meta.uploadedBy")}</dt><dd><bdi>{asset.createdByUserId}</bdi></dd>
           <dt>{t("preview.meta.status")}</dt><dd>{t("preview.status."+lifecycle)}</dd>
           <dt>{t("preview.meta.visibility")}</dt><dd className="row">{t(shared ? "visibility.public":"visibility.private")}
-            {own ? <Switch checked={shared} disabled={action.pending || asset.status!=="Available"} aria-label={t("preview.meta.toggleAria")}
+            {own && can("Files.Upload") ? <Switch checked={shared} disabled={action.pending || asset.status!=="Available"} aria-label={t("preview.meta.toggleAria")}
               onCheckedChange={next=>void action.run(()=>changeFileVisibility(asset.id,next?"Public":"Private"),()=>{
                 toast.success(t(next ? "preview.toastNowPublic":"preview.toastNowPrivate"));
               })}/> : <small>{t("preview.meta.readOnly")}</small>}</dd>

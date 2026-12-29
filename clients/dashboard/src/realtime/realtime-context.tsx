@@ -7,6 +7,7 @@ type RealtimeContextValue = {
 };
 
 import {createContext,useCallback,useContext,useEffect,useEffectEvent,useRef,useState} from "react";
+import {useTranslation} from "react-i18next";
 import {HubConnectionBuilder,HubConnectionState,LogLevel,type HubConnection} from "@microsoft/signalr";
 import {sessionSignal,sessionScope,tokenStore} from "@/auth/token-store";
 import {useAuth,useAccess} from "@/auth/use-auth";
@@ -24,6 +25,8 @@ type Listener = (payload:unknown)=>void;
 export function RealtimeProvider({children}:{children:ReactNode}) {
   const {user} = useAuth();
   const can = useAccess();
+  const {i18n} = useTranslation();
+  const language = i18n.language;
   const bell = can("Notifications.Inbox.View");
   const chat = can("Chat.Channels.View");
   const scope = sessionScope();
@@ -43,12 +46,12 @@ export function RealtimeProvider({children}:{children:ReactNode}) {
     await connection.invoke(method,...args);
   },[scope]);
   useEffect(()=>{
-    if (!scope || !tenant) return;
+    if (!scope || !tenant || (!chat && !bell)) return;
     const signal = sessionSignal();
     let stopped = false;
     const active = () => !stopped && !signal.aborted && scope===sessionScope();
     const connection = new HubConnectionBuilder().withUrl(env.apiBase+"/api/v1/realtime/hub",{
-      headers:{tenant},withCredentials:false,
+      headers:{tenant,"Accept-Language":language},withCredentials:false,
       accessTokenFactory:()=>{if(!active()) throw aborted();return tokenStore.getAccessToken() || "";},
     }).configureLogging(LogLevel.None).withAutomaticReconnect([2000,5000,10000,30000]).build();
     hub.current=connection;
@@ -101,7 +104,7 @@ export function RealtimeProvider({children}:{children:ReactNode}) {
     signal.addEventListener("abort",stop,{once:true});
     void start();
     return ()=>{ signal.removeEventListener("abort",stop);if (!stopped) stop(); };
-  },[scope,tenant,bell,chat]);
+  },[scope,tenant,bell,chat,language]);
   return <Context.Provider value={{status,on,invoke}}>{children}</Context.Provider>;
 }
 export function useRealtime() {

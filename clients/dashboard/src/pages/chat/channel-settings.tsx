@@ -42,7 +42,8 @@ export function ChannelSettingsDialog({ open, onOpenChange, channel, selfUserId,
   const dismiss = ()=>{setConfirm(undefined);onOpenChange(false);};
   function remove() {
     if(!confirm || action.pending) return;
-    if(typeof confirm==="object" && admin) {
+    if(typeof confirm==="object") {
+      if (!admin || channel.type!=="Channel" || confirm.id===channel.createdByUserId || confirm.id===selfUserId) return;
       void action.run(()=>removeChannelMember(channel.id,confirm.id),()=>{
         toast.success(t("settings.toastMemberRemoved"));setConfirm(undefined);
       });

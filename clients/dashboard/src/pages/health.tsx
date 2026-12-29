@@ -1,12 +1,39 @@
-import {useState} from "react";
+import {useState,useId} from "react";
 import {useTranslation} from "react-i18next";
 import {Activity,RefreshCw} from "lucide-react";
-import {getReadiness,type HealthSnapshot} from "@/api/health";
+import {getReadiness,type HealthEntry,type HealthSnapshot} from "@/api/health";
 import {useData} from "@/hooks/data";
 import {formatDateTimeMono,formatNumber} from "@/lib/list-helpers";
 import {Button} from "@/components/ui/button";
 import {EntityPageHeader,EntityDetailStat} from "@/components/list";
 import {Empty,Panel,Result} from "@/components/shared";
+function Dependency({row}:{row:HealthEntry}) {
+  const {t} = useTranslation("health");
+  const [expanded,setExpanded] = useState(false);
+  const description = useId();
+  const duration = formatNumber(row.durationMs)+" ms";
+  return <article className="stack">
+    <h3><button type="button" className="record apart" aria-expanded={expanded} aria-controls={description}
+      onClick={()=>setExpanded(!expanded)}>
+      <bdi>{row.name}</bdi>
+      <span className="badge">{t("status."+row.status)}</span>
+      <bdi>{duration}</bdi>
+    </button></h3>
+    <div id={description} hidden={!expanded}>
+      <p>{row.description || t("noDescription")}</p>
+      <div className="apart"><strong>{t("latencyBudget")}</strong><bdi>{t("latencyBudgetValue",{value:duration})}</bdi></div>
+      <meter min={0} max={500} high={333} optimum={0} value={Math.max(0,Math.min(500,row.durationMs))}
+        aria-label={t("latencyBudget")} aria-valuetext={duration}/>
+      <p>{t("latencyBudgetHint")}</p>
+      {row.details && Object.keys(row.details).length ?
+        <dl className="facts">{Object.entries(row.details).map(([key,value])=>
+          <div className="fact" key={key}><dt><bdi>{key}</bdi></dt>
+            <dd>{typeof value==="string" ? <bdi>{value}</bdi> : <pre>{JSON.stringify(value,null,2)}</pre>}</dd></div>)}</dl>
+        : <small>{t("noDetails")}</small>}
+    </div>
+  </article>;
+}
+
 export function HealthPage(){
   const {t} = useTranslation("health");
   const [live,setLive] = useState(true);
@@ -37,11 +64,9 @@ export function HealthPage(){
           <EntityDetailStat label={t("vital.lastPoll")} value={<bdi>{formatDateTimeMono(data.fetchedAt)}</bdi>}/>
         </div>
         <Panel title={t("dependencies")}>
-          {data.results.length ? data.results.map(row=><details key={row.name}>
-            <summary><strong>{row.name}</strong>{" · "}{t("status."+row.status)}{" · "}<bdi>{ms(row.durationMs)}</bdi></summary>
-            <p>{row.description || t("noDescription")}</p>
-            {row.details ? <pre>{JSON.stringify(row.details,null,2)}</pre>:<small>{t("noDetails")}</small>}
-          </details>) : <Empty title={t("empty.title")}/>}
+          {data.results.length ? data.results.map(row=><Dependency key={row.name} row={row}/>) :
+            <Empty title={t("empty.title")} body={<>{t("empty.bodyPre")}<code>AddHealthChecks()</code>{t("empty.bodyPost")}</>}/>}
+
         </Panel>
         <Panel title={t("recentPolls")}>
           <div className="actions" role="group" aria-label={t("historyAria")}>{history.map(row=>

@@ -5,6 +5,7 @@ import {Hash,Lock,Plus,SquarePen} from "lucide-react";
 import {type ChannelDto,createChannel,findOrCreateDm,listMyChannels} from "@/api/chat";
 import {useAction,useData} from "@/hooks/data";
 import {useAccess} from "@/auth/use-auth";
+import {RealtimeStatusPill} from "@/components/realtime/realtime-status-pill";
 import {Avatar} from "@/components/ui/avatar";
 import {Button} from "@/components/ui/button";
 import {Modal,Pager,Result} from "@/components/shared";
@@ -48,7 +49,7 @@ export function ChannelRail({ selectedChannelId, onSelect, selfUserId, hasActive
   const dm = create && can("Users.View");
   function select(id:string) {change(undefined);onSelect(id);}
   return <aside className={"channel-rail"+(hasActiveChannel?" selected":"")} aria-label={t("rail.brand")}>
-    <div className="section-heading"><h1>{t("rail.brand")}</h1><div className="row">
+    <div className="section-heading"><h1>{t("rail.brand")} <RealtimeStatusPill announce/></h1><div className="row">
       {create && <button className="icon" aria-label={t("rail.newChannel")} title={t("rail.newChannel")} onClick={()=>change("channel")}><Plus/></button>}
       {dm && <button className="icon" aria-label={t("rail.newDm")} title={t("rail.newDm")} onClick={()=>change("dm")}><SquarePen/></button>}
     </div></div>

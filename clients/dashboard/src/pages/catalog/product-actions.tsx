@@ -102,12 +102,12 @@ export function ProductActions({product,detail=false}:{product:ProductDto;detail
       {can("Catalog.Products.Delete") && <Button variant="ghost" size="sm" className="danger" onClick={()=>show("remove")}
         aria-label={t("aria.deleteProduct",{name:product.name})}>{t("action.delete")}</Button>}
     </div>
-    {modal==="edit" && <ProductEditor product={product} close={close}/>}
-    {modal==="remove" && <Confirm title={t("delete.productTitle")} label={t("action.delete")} pending={action.pending} close={close}
+    {modal==="edit" && can("Catalog.Products.Update") && <ProductEditor product={product} close={close}/>}
+    {modal==="remove" && can("Catalog.Products.Delete") && <Confirm title={t("delete.productTitle")} label={t("action.delete")} pending={action.pending} close={close}
       act={()=>void action.run(()=>deleteProduct(product.id),()=>{
         toast.success(t("toast.productDeleted"));close();if(detail)void navigate("/catalog/products",{replace:true});
       })}><strong>{product.name}</strong><p>{t("delete.productBody")}</p></Confirm>}
-    {(price || modal==="stock") && <Modal open title={t(price?"price.title":"stock.title")} description={product.name} close={close} locked={action.pending}>
+    {(price && can("Catalog.Products.Update") || modal==="stock" && can("Catalog.Products.AdjustStock")) && <Modal open title={t(price?"price.title":"stock.title")} description={product.name} close={close} locked={action.pending}>
       <form className="stack" onSubmit={event=>{
         event.preventDefault();if(!valid)return;
         void action.run(async()=>{

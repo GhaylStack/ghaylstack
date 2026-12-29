@@ -67,7 +67,7 @@ export function Collection({kind}:{kind:Kind}) {
   const plural = brand?"brands":"categories";
   const resource = "Catalog."+(brand?"Brands":"Categories")+".";
   const size = brand?20:50;
-  const {filters,change,page,setPage,reset} = useFilters<api.SearchCategoriesParams>({sortBy:"name",sortDir:"asc"});
+  const {filters,change,page,setPage,reset} = useFilters<api.SearchCategoriesParams>({sortBy:"name",sortDir:"asc",search:params.get("search") || undefined});
   const term = useDebounced(filters.search);
   const query = {...filters,search:term,pageNumber:page,pageSize:size};
   const data = useData<api.PagedResponse<RecordRow>>([plural,"list",query],()=>brand ? api.searchBrands(query):api.searchCategories(query));
@@ -78,10 +78,10 @@ export function Collection({kind}:{kind:Kind}) {
   const parents = flatten(tree.data ?? []);
   function close(){edit(undefined);if(params.has("create")) setParams({},{replace:true});}
   return <>
-    <EntityPageHeader title={t(plural+".title")} description={t(plural+".description")} icon={brand ? Tags:FolderTree}
-      unit={kind} total={data.data?.totalCount}>
+    <EntityPageHeader title={t(plural+".title")} description={t(plural+".description")} icon={brand ? Tags:FolderTree}>
       {create && <Button onClick={()=>edit("")}><Plus/>{t(brand?"action.newBrand":"action.newCategory")}</Button>}
     </EntityPageHeader>
+    {data.data && <strong aria-live="polite">{t(plural+".count",{count:data.data.totalCount})}</strong>}
     <div className="filters">
       <EntitySearch placeholder={t(plural+".searchPlaceholder")} value={filters.search ?? ""} onChange={search=>change({search})}/>
       {!brand && <Select label={t("field.parent")} options={parents} value={filters.parentCategoryId} onChange={parentCategoryId=>change({parentCategoryId})}/>}
@@ -105,11 +105,11 @@ export function Collection({kind}:{kind:Kind}) {
           </div></td>
         </tr>)}
       </Table> : <Empty title={t("empty."+plural+(term?".searchTitle":".title"))} body={t("empty."+plural+(term?".searchBodyTerm":".body"),{term})}/>}
-      <Pager page={page} total={result.totalCount} size={size} change={setPage}/>
+      <Pager page={page} total={result.totalCount} totalPages={result.totalPages} size={size} change={setPage}/>
     </>}</Result>
     {create && (editing==="" || params.has("create")) && <Editor kind={kind} close={close} tree={tree.data ?? []}/>}
     {editing && update && <EditExisting selected={editing} kind={kind} close={close} tree={tree.data ?? []}/>}
-    {deleting && <Confirm title={t("delete."+kind+"Title")} label={t("action.delete")} pending={action.pending} close={()=>remove(undefined)}
+    {deleting && can(resource+"Delete") && <Confirm title={t("delete."+kind+"Title")} label={t("action.delete")} pending={action.pending} close={()=>remove(undefined)}
       act={()=>void action.run(()=>brand?api.deleteBrand(deleting.id):api.deleteCategory(deleting.id),()=>{
         toast.success(t("toast."+kind+"Deleted"));remove(undefined);
       })}><strong>{deleting.name}</strong><p>{t("delete."+kind+"Body")}</p></Confirm>}
