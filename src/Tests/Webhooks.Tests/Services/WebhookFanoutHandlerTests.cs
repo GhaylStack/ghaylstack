@@ -161,6 +161,20 @@ public sealed class WebhookFanoutHandlerTests
 
     #endregion
 
+    [Theory]
+    [InlineData("tenant-acme", "tenant-delta")]
+    [InlineData("tenant-delta", "tenant-delta")]
+    [InlineData("tenant-delta", "tenant-acme")]
+    public async Task DatabaseContextAndAmbientTenantMustAgreeWithTheEvent(string ambient, string recipient)
+    {
+        await using var db = CreateContext();
+        await SeedSubscriptionAsync(db, [EventType], isActive: true);
+        SetTenant(ambient);
+        await CreateHandler(db).HandleAsync(new FakeIntegrationEvent(recipient));
+        await _dispatcher.DidNotReceiveWithAnyArgs().EnqueueAsync(default!, default, default!, default!, default);
+        _serializer.DidNotReceiveWithAnyArgs().Serialize(default(IIntegrationEvent)!);
+    }
+
     #region Helpers
 
     private WebhookFanoutHandler<FakeIntegrationEvent> CreateHandler(WebhookDbContext db) =>
@@ -168,6 +182,8 @@ public sealed class WebhookFanoutHandlerTests
 
     private WebhookDbContext CreateContext()
     {
+        // The worker establishes context before resolving the scoped database.
+        SetTenant(TenantId);
         var options = new DbContextOptionsBuilder<WebhookDbContext>()
             .UseInMemoryDatabase($"webhooks-{Guid.NewGuid():N}")
             .Options;
@@ -181,10 +197,6 @@ public sealed class WebhookFanoutHandlerTests
 
     private async Task<Guid> SeedSubscriptionAsync(WebhookDbContext db, string[] events, bool isActive)
     {
-        // Install tenant context so Finbuckle stamps the seeded row (Overwrite mode)
-        // and the handler's tenant-filtered read can see it.
-        SetTenant(TenantId);
-
         WebhookSubscription sub = WebhookSubscription.Create("https://example.com/hook", events, "hash");
         if (!isActive)
         {
