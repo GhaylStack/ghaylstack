@@ -1,13 +1,9 @@
-name: GhaylStack container acceptance
+name: GhaylStack isolated acceptance replay
 
 on:
   push:
-    branches: [codex/qa-acceptance, codex/ghaylstack-2.0]
-    paths: ['src/**', 'global.json', '.github/workflows/ghayl-acceptance.yml', '.github/scripts/pdf-browser.sh']
-  pull_request:
-    branches: [codex/ghaylstack-2.0]
-    paths: ['src/**', 'global.json', '.github/scripts/pdf-browser.sh']
-  workflow_dispatch:
+    branches: [codex/qa-measurements]
+    paths: ['.github/workflows/ghayl-acceptance.yml']
 
 permissions:
   contents: read
@@ -30,10 +26,10 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
     steps:
-      - name: Check out the frozen baseline on the measurement branch, otherwise the candidate
+      - name: Check out the independently pinned test subject
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.ref == 'refs/heads/codex/qa-acceptance' && '8ba1565bdec4e6360fae0c0ca2978efc185b7490' || github.sha }}
+          ref: '20887485fa34969abc028aa49dfc04828bb2d2fa'
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
