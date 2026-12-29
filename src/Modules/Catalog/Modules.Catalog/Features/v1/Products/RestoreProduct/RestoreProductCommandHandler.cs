@@ -1,8 +1,6 @@
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Modules.Catalog.Contracts.v1.Products;
 using GhaylStack.Modules.Catalog.Data;
-using GhaylStack.Modules.Catalog.Localization;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,14 +12,8 @@ public sealed class RestoreProductCommandHandler(CatalogDbContext dbContext)
     public async ValueTask<Guid> Handle(RestoreProductCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        var product = await dbContext.Products
-            .IgnoreQueryFilters([QueryFilters.SoftDelete])
-            .FirstOrDefaultAsync(p => p.Id == command.ProductId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException($"Product {command.ProductId} not found.")
-                .Localized<CatalogResources>("Catalog.ProductNotFound", command.ProductId);
-
+        var product = await dbContext.Products.IgnoreQueryFilters([QueryFilters.SoftDelete])
+            .RequiredAsync(command.ProductId, cancellationToken).ConfigureAwait(false);
         product.Restore();
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return product.Id;
