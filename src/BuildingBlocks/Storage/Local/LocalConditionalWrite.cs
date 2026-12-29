@@ -7,7 +7,7 @@ internal static class LocalConditionalWrite
     private const int BlockSize = 64 * 1024;
 
     internal static async Task<bool> PublishAsync(LocalObjectPaths paths, LocalObject target, Stream content,
-        long maximum, long? expected, Func<bool> authorized, CancellationToken token)
+        long maximum, long? expected, Func<ValueTask<bool>> authorized, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!content.CanRead || maximum <= 0 || expected is <= 0 || expected > maximum)
@@ -36,11 +36,12 @@ internal static class LocalConditionalWrite
             }
 
             token.ThrowIfCancellationRequested();
-            if (!authorized())
+            if (!await authorized().ConfigureAwait(false))
             {
                 throw new UnauthorizedAccessException("Upload authorization is no longer valid.");
             }
 
+            token.ThrowIfCancellationRequested();
             paths.CheckSpelling(target);
             if (!paths.IsSafe(temp))
             {

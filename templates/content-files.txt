@@ -1120,6 +1120,8 @@ src/BuildingBlocks/Storage/Local/LocalConditionalWrite.cs
 src/BuildingBlocks/Storage/Local/LocalDownloadExtensions.cs
 src/BuildingBlocks/Storage/Local/LocalPresignTokenStore.cs
 src/BuildingBlocks/Storage/Local/LocalStorageService.cs
+src/BuildingBlocks/Storage/Local/LocalUploadEndpoint.cs
+src/BuildingBlocks/Storage/Local/LocalUploadExtensions.cs
 src/BuildingBlocks/Storage/Local/LocalUploadSnapshotStore.cs
 src/BuildingBlocks/Storage/ManagedUploadKeys.cs
 src/BuildingBlocks/Storage/QuotaMeteredStorageService.cs

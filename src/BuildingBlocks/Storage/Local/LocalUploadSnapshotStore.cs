@@ -26,7 +26,7 @@ internal sealed class LocalUploadSnapshotStore(LocalStorageService storage) : IU
         var target = storage.Paths.Resolve(destinationKey, tenant) ??
             throw new UnauthorizedAccessException("Invalid upload destination.");
         return LocalConditionalWrite.PublishAsync(storage.Paths, target, content, sizeBytes, sizeBytes,
-            () => storage.ActiveTenant() == tenant, cancellationToken);
+            () => ValueTask.FromResult(storage.ActiveTenant() == tenant), cancellationToken);
     }
 
     public Task RemoveStagingAsync(string stagingKey, CancellationToken cancellationToken)

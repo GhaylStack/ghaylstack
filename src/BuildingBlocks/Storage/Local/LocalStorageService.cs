@@ -19,6 +19,9 @@ public sealed class LocalStorageService : IStorageService
 
     internal IMultiTenantContextAccessor<AppTenantInfo>? TenantContext { get; init; }
 
+    internal TenantAccessWindow Window { get; init; } = new(7);
+    internal LocalUploadEndpoint? Uploads { get; init; }
+
     internal string? CurrentTenant => StoragePath.TenantId(TenantContext);
 
     internal string Root => _paths.Root;
@@ -27,7 +30,7 @@ public sealed class LocalStorageService : IStorageService
     internal string ActiveTenant()
     {
         if (TenantContext?.MultiTenantContext.TenantInfo is not { IsActive: true } selected ||
-            selected.ValidUpto < DateTime.UtcNow || string.IsNullOrWhiteSpace(selected.Id))
+            !Window.Allows(selected, DateTime.UtcNow) || string.IsNullOrWhiteSpace(selected.Id))
         {
             throw new UnauthorizedAccessException("An active storage tenant is required.");
         }
@@ -199,11 +202,19 @@ public sealed class LocalStorageService : IStorageService
         cancellationToken.ThrowIfCancellationRequested();
         var key = Require(storageKey).Key;
         StoragePath.ValidateContentType(contentType);
-        if (LocalObjectPaths.IsManagedFile(key) &&
-            (storageKey != key || !ManagedUploadKeys.IsPending(key, ActiveTenant(), maxBytes) ||
-             !ValidatedUpload.MimeType(key).Equals(contentType, StringComparison.OrdinalIgnoreCase)))
+        if (LocalObjectPaths.IsManagedFile(key))
         {
-            throw new UnauthorizedAccessException("Only pending assets can receive a managed upload grant.");
+            var tenant = ActiveTenant();
+            if (storageKey != key || !ManagedUploadKeys.IsPending(key, tenant, maxBytes) ||
+                !ValidatedUpload.MimeType(key).Equals(contentType, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UnauthorizedAccessException("Only pending assets can receive a managed upload grant.");
+            }
+
+            if (Uploads is { Enabled: true })
+            {
+                return Task.FromResult(Uploads.Issue(Root, tenant, key, contentType, maxBytes, ttl));
+            }
         }
 
         var token = SharedTokenStore.Issue(key, contentType, maxBytes, ttl, out var expiresAt);

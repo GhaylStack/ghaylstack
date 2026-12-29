@@ -19,6 +19,28 @@ public sealed class PrivateLocalDownloadTests
     [Theory]
     [InlineData("private/tenants/alpha/a.jpg")]
     [InlineData("tenants/alpha/a.jpg")]
+    public async Task ManagedAssetCannotUseAStorageOnlyGrant(string key)
+    {
+        using var area = new StorageArea();
+        using var services = Services(area.Environment, out _);
+        using var scope = services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<LocalStorageService>();
+        var image = await service.UploadAsync<PrivateLocalDownloadTests>(StorageArea.Image(), FileType.Image, Stop);
+        await service.CopyAsync(image, key, Stop);
+        Assert.Throws<InvalidOperationException>(() => service.BuildPublicUrl(key));
+        var app = new ApplicationBuilder(services).UseLocalDownloadProtection().UseStaticFiles().Build();
+        var direct = await CallAsync(app, scope.ServiceProvider, "/" + key);
+        Assert.Equal(StatusCodes.Status404NotFound, direct.Status);
+        var ttl = TimeSpan.FromMinutes(2);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.GenerateDownloadUrlAsync(key, ttl, "attachment; filename=original.jpg", Stop));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.GenerateUploadUrlAsync(key, "image/jpeg", 4, ttl, Stop));
+    }
+
+    [Theory]
+    [InlineData("private/exports/tenants/alpha/a.jpg")]
+    [InlineData("private/reports/tenants/alpha/a.jpg")]
     public async Task AuthorizedRangesRequireTheTemporaryCapability(string key)
     {
         using var area = new StorageArea();

@@ -148,6 +148,7 @@ app.UseGhaylPlatform(p =>
     p.BeforeStaticFiles = static pipeline =>
     {
         // Admission precedes all object aliases, static responses and caching.
+        pipeline.UseLocalUploadProtection();
         pipeline.UseManagedFileDelivery();
         pipeline.UseLocalDownloadProtection();
     };
