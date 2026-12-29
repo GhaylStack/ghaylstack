@@ -12,16 +12,15 @@ public sealed class GetPlansQueryHandler(BillingDbContext dbContext)
     public async ValueTask<IReadOnlyList<BillingPlanDto>> Handle(GetPlansQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-
-        var plansQuery = dbContext.Plans.AsNoTracking();
+        var visible = dbContext.Plans.AsNoTracking();
         if (!query.IncludeInactive)
         {
-            plansQuery = plansQuery.Where(p => p.IsActive);
+            visible = visible.Where(plan => plan.IsActive);
         }
 
-        var plans = await plansQuery.OrderBy(p => p.Key).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return plans
-            .Select(p => new BillingPlanDto(p.Id, p.Key, p.Name, p.Currency, p.MonthlyBasePrice.Amount, p.OverageRates, p.IsActive, p.Interval, p.AnnualPrice?.Amount))
-            .ToList();
+        var plans = await visible.OrderBy(plan => plan.Key).ToListAsync(cancellationToken);
+        return plans.ConvertAll(plan => new BillingPlanDto(
+            plan.Id, plan.Key, plan.Name, plan.Currency, plan.MonthlyBasePrice.Amount, plan.OverageRates,
+            plan.IsActive, plan.Interval, plan.AnnualPrice?.Amount));
     }
 }
