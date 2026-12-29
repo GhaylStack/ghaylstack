@@ -2708,6 +2708,7 @@ src/Tests/Framework.Tests/Web/GlobalExceptionHandlerLogLevelTests.cs
 src/Tests/Framework.Tests/Web/GlobalExceptionHandlerTests.cs
 src/Tests/Framework.Tests/Web/IdempotencyEndpointFilterReplayTests.cs
 src/Tests/Framework.Tests/Web/IdempotencyHttpScopeTests.cs
+src/Tests/Framework.Tests/Web/Operations/HttpOperationTests.cs
 src/Tests/Framework.Tests/Web/OptionsDefaultsTests.cs
 src/Tests/Framework.Tests/Web/PlatformCompositionTests.cs
 src/Tests/Framework.Tests/Web/PlatformProxyTrustTests.cs
