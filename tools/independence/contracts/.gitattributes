@@ -1,0 +1,6 @@
+# The two replay captures compare the exact byte digest of these sources.
+*.cs text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.py text eol=lf
+*.cjs text eol=lf
