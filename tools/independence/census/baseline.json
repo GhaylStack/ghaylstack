@@ -1,0 +1,77 @@
+[
+  {
+    "repository_full_name": "GhaylStack/ghaylstack",
+    "visibility": "public",
+    "commit": "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
+  },
+  {
+    "repository_full_name": "GhaylStack/.github",
+    "visibility": "public",
+    "commit": "cf379abb757882599172c0e2649bac310d6df589"
+  },
+  {
+    "repository_full_name": "GhaylStack/GhaylStack.github.io",
+    "visibility": "public",
+    "commit": "ae3cfccb822ebe574d781afba29c66ef1ae03050"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-ai",
+    "visibility": "public",
+    "commit": "370fc9981d22fd559547b275d73216ffe09b630f"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-assets",
+    "visibility": "public",
+    "commit": "423a2c7d48157b414ff4064bb7e6de4b5808f7b9"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-docs",
+    "visibility": "public",
+    "commit": "b37e51cfb312c521f7c23e8cb30b3d3572de36de"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-fleet",
+    "visibility": "public",
+    "commit": "5c83835acc4655567c8c2976574bb5eb97c73e18"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-flow",
+    "visibility": "public",
+    "commit": "66cf80a70beb71bfa8f4abf5688321af48e99b49"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-frames",
+    "visibility": "public",
+    "commit": "ee104f066bbb8d18e5037a88beec9fe2ec412f2e"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-geo",
+    "visibility": "public",
+    "commit": "886f62afbe2c4068a45a4338e1eb43392ab5ea0f"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-insight",
+    "visibility": "public",
+    "commit": "1cb96d29f85b06f7f680979ab0f1b44d49d219eb"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-pilot",
+    "visibility": "public",
+    "commit": "c807b73269f840f96b85b0996c8f36901c6c1e52"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-projects",
+    "visibility": "public",
+    "commit": "205347256220a1fe52affe99643d4c6c53e88401"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-shield",
+    "visibility": "public",
+    "commit": "12bc19a1b45f163a1776de66a094aeeef7cbbda2"
+  },
+  {
+    "repository_full_name": "GhaylStack/ghayl-studio",
+    "visibility": "public",
+    "commit": "a728af52ef56e807f7b89c65a2992ba02607d190"
+  }
+]
