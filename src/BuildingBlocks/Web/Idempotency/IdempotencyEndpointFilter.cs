@@ -146,7 +146,8 @@ public sealed partial class IdempotencyEndpointFilter : IEndpointFilter
             var value = await next(context).ConfigureAwait(false);
             if (response.HasStarted || response.Body != body || (start >= 0 && body.Position != start))
             {
-                return value;
+                // The handler owns the bytes already sent. A null return must not produce another body.
+                return value ?? Results.Empty;
             }
 
             response.Body = output;

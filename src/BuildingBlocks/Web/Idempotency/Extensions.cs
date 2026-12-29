@@ -24,13 +24,15 @@ public static class Extensions
         services.AddOptions<IdempotencyOptions>()
             .Bind(configuration.GetSection(nameof(IdempotencyOptions)))
             .Validate(settings => !string.IsNullOrWhiteSpace(settings.HeaderName),
-                "The idempotency header name is required.")
+                "HeaderName is required")
             .Validate(settings => settings.MaxKeyLength > 0,
-                "The idempotency key length must be positive.")
+                "MaxKeyLength must be greater than zero")
             .Validate(settings => settings.DefaultTtl > TimeSpan.Zero,
-                "The idempotency response lifetime must be positive.")
-            .Validate(settings => settings.ReservationTtl > TimeSpan.Zero && settings.ReservationTtl <= settings.DefaultTtl,
-                "The reservation lifetime must be positive and cannot exceed the response lifetime.")
+                "DefaultTtl must be greater than zero")
+            .Validate(settings => settings.ReservationTtl > TimeSpan.Zero,
+                "ReservationTtl must be greater than zero")
+            .Validate(settings => settings.ReservationTtl <= settings.DefaultTtl,
+                "ReservationTtl must not exceed DefaultTtl")
             .ValidateOnStart();
         return services;
     }

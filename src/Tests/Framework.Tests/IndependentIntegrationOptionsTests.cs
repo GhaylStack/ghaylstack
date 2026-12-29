@@ -10,18 +10,21 @@ namespace GhaylStack.Framework.Tests.Web;
 public sealed class IndependentIntegrationOptionsTests
 {
     [Theory]
-    [InlineData("HeaderName", " ")]
-    [InlineData("MaxKeyLength", "0")]
-    [InlineData("DefaultTtl", "00:00:00")]
-    [InlineData("ReservationTtl", "00:00:00")]
-    [InlineData("ReservationTtl", "2.00:00:00")]
-    public void InvalidReservationSettingsAreRejected(string name, string value)
+    [InlineData("HeaderName", " ", "HeaderName is required")]
+    [InlineData("MaxKeyLength", "0", "MaxKeyLength must be greater than zero")]
+    [InlineData("DefaultTtl", "00:00:00", "DefaultTtl must be greater than zero")]
+    [InlineData("ReservationTtl", "00:00:00", "ReservationTtl must be greater than zero")]
+    [InlineData("ReservationTtl", "2.00:00:00", "ReservationTtl must not exceed DefaultTtl")]
+    public async Task InvalidReservationSettingsAreRejectedAtStartup(string name, string value, string diagnostic)
     {
         using var config = new ConfigurationManager { [$"IdempotencyOptions:{name}"] = value };
         var services = new ServiceCollection();
         Assert.Same(services, services.AddGhaylIdempotency(config));
         using var provider = services.BuildServiceProvider();
-        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<IdempotencyOptions>>().Value);
+        var startup = provider.GetRequiredService<IAsyncStartupValidator>();
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
+            await startup.ValidateAsync(TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.Contains(diagnostic, error.Failures);
     }
 
     [Fact]

@@ -2979,6 +2979,7 @@ src/Tests/Integration.Tests/Tests/Health/TenantMigrationsHealthCheckTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyCancellationBindingTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyFilterTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyWiringTests.cs
+src/Tests/Integration.Tests/Tests/Idempotency/ReservationAvailabilityTests.cs
 src/Tests/Integration.Tests/Tests/Impersonation/ImpersonationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/AdjustTenantValidityTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationTests.cs
