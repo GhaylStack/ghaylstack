@@ -1879,6 +1879,7 @@ src/Modules/Chat/Modules.Chat/Features/v1/Channels/UpdateChannel/UpdateChannelCo
 src/Modules/Chat/Modules.Chat/Features/v1/Channels/UpdateChannel/UpdateChannelCommandValidator.cs
 src/Modules/Chat/Modules.Chat/Features/v1/ChannelsOperations.cs
 src/Modules/Chat/Modules.Chat/Features/v1/ChatOperations.cs
+src/Modules/Chat/Modules.Chat/Features/v1/ChatRuleExtensions.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChannelAuthorization.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChatAttachmentUrls.cs
 src/Modules/Chat/Modules.Chat/Features/v1/Internal/ChatMappers.cs

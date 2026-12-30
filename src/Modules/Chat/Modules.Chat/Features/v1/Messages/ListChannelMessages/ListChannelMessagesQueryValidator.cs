@@ -7,7 +7,7 @@ public sealed class ListChannelMessagesQueryValidator : AbstractValidator<ListCh
 {
     public ListChannelMessagesQueryValidator()
     {
-        RuleFor(static query => query.ChannelId).NotEmpty();
-        RuleFor(static query => query.PageSize).InclusiveBetween(1, 200);
+        RuleFor(query => query.ChannelId).NotEmpty();
+        RuleFor(query => query.PageSize).WithinChatPageSizeLimits();
     }
 }
