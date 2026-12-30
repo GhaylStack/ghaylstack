@@ -1,150 +1,95 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { mockProblemDetails } from '../helpers/api-mocks'
 
-// LoginPage is the PUBLIC root-operator sign-in. We deliberately do NOT seed
-// an authed session here — a seeded session makes <LoginPage> redirect away
-// (Navigate to "/") and the form never renders.
-//
-// The login form posts to /api/v1/identity/token/issue with the `tenant`
-// header + `x-ghayl-app: admin`, and a body of { email, password } (the tenant
-// rides the header, not the body). See src/auth/api.ts.
+const issue = '**/api/v1/identity/token/issue'
 
-const TOKEN_RESPONSE = {
-  accessToken: "fake.access.token",
-  refreshToken: "fake-refresh-token",
-  accessTokenExpiresAt: "2099-01-01T00:00:00Z",
-  refreshTokenExpiresAt: "2099-01-08T00:00:00Z",
-};
+async function signIn(page: Page, arabic = false) {
+  const email = `operator-${randomUUID()}@example.test`
+  const password = `M7!${randomUUID()}`
+  await page.getByLabel(arabic ? 'البريد الإلكتروني' : 'Email', { exact: true }).fill(email)
+  await page.getByLabel(arabic ? 'كلمة المرور' : 'Password', { exact: true }).fill(password)
+  const [request] = await Promise.all([
+    page.waitForRequest(issue),
+    page.getByRole('button', { name: arabic ? 'تسجيل الدخول' : 'Sign in', exact: true }).click(),
+  ])
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON()).toEqual({ email, password })
+  expect(request.headers()['x-ghayl-app']).toBe('admin')
+  expect(request.headers().tenant).toBe('root')
+}
 
-test.describe("admin login", () => {
-  test("renders the GhaylStack brand lockup + the welcome form", async ({ page }) => {
-    await page.goto("/login");
-
-    // Brand lockup: logo image, the ghaylstack wordmark, and the
-    // "Platform Admin" divider label that marks this as the operator app.
-    await expect(page.getByRole("img", { name: /ghaylstack/i }).first()).toBeVisible();
-    await expect(page.getByText("ghaylstack").first()).toBeVisible();
-    await expect(page.getByText("Platform Admin").first()).toBeVisible();
-
-    // Card heading.
-    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-
-    // Form fields (plain labels). Password is exact — a "Show password"
-    // toggle button shares the substring otherwise.
-    await expect(page.getByLabel("Tenant")).toBeVisible();
-    await expect(page.getByLabel("Email")).toBeVisible();
-    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
-
-    // Submit (exact — the dev demo button also contains "Sign in") + forgot link.
-    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Forgot?" })).toBeVisible();
-  });
-
-  test("manual sign-in posts to token/issue with the admin app + tenant headers", async ({
-    page,
-  }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/token/issue", TOKEN_RESPONSE);
-
-    await page.goto("/login");
-
-    // Tenant pre-fills from env.defaultTenant ("root"); set email + password.
-    await page.getByLabel("Tenant").fill("root");
-    await page.getByLabel("Email").fill("operator@root.example");
-    await page.getByLabel("Password", { exact: true }).fill("Sup3rSecret!");
-
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().includes("/api/v1/identity/token/issue") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    const req = await reqPromise;
-
-    // x-ghayl-app marks this as the platform-admin client; tenant rides the header.
-    expect(req.headers()["x-ghayl-app"]).toBe("admin");
-    expect(req.headers().tenant).toBe("root");
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.email).toBe("operator@root.example");
-    expect(body.password).toBe("Sup3rSecret!");
-  });
-
-  test("surfaces a 401 from token/issue and stays on /login", async ({ page }) => {
-    await mockProblemDetails(page, "**/api/v1/identity/token/issue", 401, {
-      title: "Unauthorized",
-      detail: "Invalid credentials.",
-    });
-
-    await page.goto("/login");
-    await page.getByLabel("Tenant").fill("root");
-    await page.getByLabel("Email").fill("operator@root.example");
-    await page.getByLabel("Password", { exact: true }).fill("wrong-password");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-
-    await expect(page.getByText("Invalid credentials.")).toBeVisible();
-    await expect(page).toHaveURL(/\/login$/);
-  });
-
-  test("DEV demo dialog lists the superadmin account and signs in on pick", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/token/issue", TOKEN_RESPONSE);
-    await page.goto("/login");
-
-    // The dev server runs in DEV, so the demo affordance is rendered. It now
-    // opens a dialog account picker (the old inline "callout" was replaced).
-    await page.getByRole("button", { name: "Sign in with a demo account" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("superadmin@root.com")).toBeVisible();
-
-    // Picking the account fills the creds and signs in instantly — assert the
-    // resulting token/issue POST carries the demo email + tenant header.
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().includes("/api/v1/identity/token/issue") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: /SuperAdmin/ }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.email).toBe("superadmin@root.com");
-    expect(req.headers().tenant).toBe("root");
-  });
-});
-
-test.describe("Arabic sign-in errors", () => {
-  const tokenEndpoint = "**/api/v1/identity/token/issue";
-  const fallback = "فشل تسجيل الدخول";
-  const localizedDetail = "خدمة تسجيل الدخول غير متاحة مؤقتًا.";
-
-  for (const scenario of ["network failure", "plain gateway error", "localized server problem"] as const) {
-    test(`shows a localized alert for ${scenario}`, async ({ page }) => {
-      if (scenario === "localized server problem") {
-        await mockProblemDetails(page, tokenEndpoint, 503, {
-          title: "الخدمة غير متاحة",
-          detail: localizedDetail,
-        });
-      } else {
-        await page.route(tokenEndpoint, (route) =>
-          scenario === "network failure"
-            ? route.abort("failed")
-            : route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" }),
-        );
-      }
-
-      await page.goto("/login?culture=ar-OM");
-      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-      await page.locator("#tenant").fill("example");
-      await page.locator("#email").fill("sample@example.invalid");
-      await page.locator("#password").fill("synthetic-password");
-      await page.locator('form button[type="submit"]').click();
-
-      await expect(page.getByRole("alert")).toHaveText(
-        scenario === "localized server problem" ? localizedDetail : fallback,
-      );
-      await expect(page.locator("form")).toHaveAttribute("aria-describedby", "login-error");
-      await expect(page).toHaveURL(/\/login\?culture=ar-OM$/);
-    });
+test('the operator form identifies the platform and labels every sign-in control', async ({ page }) => {
+  await page.goto('/login')
+  await expect(page.getByRole('img', { name: 'GhaylStack', exact: true })).toBeVisible()
+  await expect(page.getByText('ghaylstack', { exact: true })).toBeVisible()
+  await expect(page.getByText('Platform Admin', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  for (const label of ['Tenant', 'Email', 'Password']) {
+    await expect(page.getByLabel(label, { exact: true })).toBeVisible()
   }
-});
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  const forgot = page.getByRole('link', { name: 'Forgot?', exact: true })
+  await expect(forgot).toBeVisible()
+  await expect(forgot).toHaveAttribute('href', '/forgot-password')
+})
+
+test('a manual request sends the entered pair and root admin headers', async ({ page }) => {
+  await mockProblemDetails(page, issue, 401, { detail: 'Test sign-in declined.' })
+  await page.goto('/login')
+  await signIn(page)
+})
+
+test('a credentials problem stays on sign-in and displays its detail', async ({ page }) => {
+  const detail = 'Invalid credentials for this operator.'
+  await mockProblemDetails(page, issue, 401, { title: 'Unauthorized', detail })
+  await page.goto('/login')
+  await signIn(page)
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(detail)
+  await expect(page).toHaveURL('/login')
+})
+
+test('selecting the displayed development administrator immediately submits for root', async ({ page }) => {
+  await mockProblemDetails(page, issue, 401, { detail: 'Local demo request recorded.' })
+  await page.goto('/login')
+  await page.getByRole('button', { name: /demo/i }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  const account = dialog.getByRole('button', { name: /SuperAdmin/ })
+  await expect(account).toBeVisible()
+  const email = 'superadmin@root.com'
+  await expect(account).toContainText(email)
+  const [request] = await Promise.all([page.waitForRequest(issue), account.click()])
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON().email).toBe(email)
+  expect(request.headers().tenant).toBe('root')
+})
+
+const localizedDetail = 'خدمة تسجيل الدخول غير متاحة مؤقتًا.'
+const fallback = 'فشل تسجيل الدخول'
+
+for (const scenario of ['transport failure', 'plain-text 502', 'localized 503'] as const) {
+  test(`Arabic login associates the alert with its form after a ${scenario}`, async ({ page }) => {
+    if (scenario === 'transport failure') {
+      await page.route(issue, route => route.abort('failed'))
+    } else if (scenario === 'plain-text 502') {
+      await page.route(issue, route => route.fulfill({
+        status: 502, contentType: 'text/plain', body: 'Bad gateway',
+      }))
+    } else {
+      await mockProblemDetails(page, issue, 503, { detail: localizedDetail })
+    }
+    const path = '/login?culture=ar-OM'
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    await signIn(page, true)
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expect(alert).toHaveText(scenario === 'localized 503' ? localizedDetail : fallback)
+    await expect(alert).toHaveAttribute('id', 'login-error')
+    await expect(page.locator('form')).toHaveAttribute('aria-describedby', 'login-error')
+    await expect(page).toHaveURL(path)
+  })
+}
