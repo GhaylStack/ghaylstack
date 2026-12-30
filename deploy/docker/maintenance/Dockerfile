@@ -178,14 +178,14 @@ RUN set -eu; \
     test "$(node -p "require('$nested/glob/package.json').version")" = 10.5.0; \
     test "$(node -p "require('$nested/minimatch/package.json').version")" = 9.0.9; \
     install_typeorm_module glob 14.0.6 3b05e354fdacbd8e44c8b63be557a4f7a0bca8ae3782aaede31b19faa4882dd9da12224f5e477ada671f512371fd3404ad045dbb9b8ce6417aeec7ce36b6a02b LICENSE.md; \
-    install_typeorm_module minimatch 11.0.12 746ca8836f2f8669c0157668bd86758361d16685815e255290d4adb411a43d4ff5bb7dc937b657fe263ec6c5dbac371392415f786f642eb27cf48b8766fa3146 LICENSE.md; \
+    install_typeorm_module minimatch 11.0.31 d155501a7b5bb394457e76b0e80360041fe5d95c70c5a8784cafb28579d39294a99d088192c77e9ac1ea8998f7aa19f7893c19a455935d93df9ce402313b5c7c LICENSE.md; \
     install_typeorm_module path-scurry 3.0.0 d694db42a1f5c08c0c8bf7a5790e657854d30a4cc5b0f7205cd8f0380f181865bf5b8fe41d3dddb2c13b67a347fb3baa34b3b3381d2e683eb5ca5edc01c56182 LICENSE.md; \
     install_typeorm_module lru-cache 11.6.0 624cc197b99fea52674321bbde1420fdc3f849c3d59dede0948e4c5a50517476b0a6e82894d1d2404ea1410f7c26148b95d88ca42d090b7f0352066c2aa5eb0d LICENSE.md; \
-    install_typeorm_module brace-expansion 5.0.12 628bd0debce168b308ac38cd0cc90d4b4d6d79af77aa11211b9c72f1febe47497e770dca8bee6c0a822823de368ae2d94c75a881692d830543854d3d88d12299 LICENSE; \
+    install_typeorm_module brace-expansion 5.1.6 e6510543e974c9cc329d191cedff429f2df63dedad981bc4d86eeab655d1f9b168dbbd23f4dd2fe69503b89403cdbcc53f05631048a3b3bd0531e027bf86ec4b LICENSE; \
     install_typeorm_module balanced-match 4.0.4 04bae011c453c17da8ea01b118e08dc8cbc64a9df96287ee633c3d87520c4d198aaadb40659554ebb6dd6fd3ebdaf50703cfa3de2dad25f8cee82ebee26c864c LICENSE.md; \
-    install_typeorm_module @isaacs/nonrecursive-glob-match 1.1.0 18f9bf0dbbe4e512e68519f15c86bb9d3a4ad31b65e04d308f432c96cb8d889d45211394fb6fbd960502fdd805ec4cb84025a17c4b20c6294c44c09d1cf7c37f LICENSE.md; \
+    install_typeorm_module @isaacs/nonrecursive-glob-match 1.1.14 7aa8f33663f0d40c8ba943a04be08f2cf098934e6f999d725d979483e32fd058366130ad3d6553f3bfcc7fd61b9a176fa78312a544287ec99ee39c3aa63fa9f5 LICENSE.md; \
     rm -rf "$scratch"; \
-    node -e "const root='$modules/typeorm'; const a=require('node:assert/strict'); const load=require('node:module').createRequire; const own=load(root+'/package.json'); const resolved=load(own.resolve('glob')); a.equal(own('glob/package.json').version,'14.0.6'); a.equal(resolved('minimatch/package.json').version,'11.0.12'); a.deepEqual(own('glob').globSync('index.{js,ts}',{cwd:root,posix:true}),['index.js']); require(root+'/util/DirectoryExportedClassesLoader.js')"
+    node -e "const root='$modules/typeorm'; const a=require('node:assert/strict'); const load=require('node:module').createRequire; const own=load(root+'/package.json'); const resolved=load(own.resolve('glob')); a.equal(own('glob/package.json').version,'14.0.6'); a.equal(resolved('minimatch/package.json').version,'11.0.31'); const matcher=load(resolved.resolve('minimatch')); a.equal(matcher('brace-expansion/package.json').version,'5.1.6'); a.equal(matcher('@isaacs/nonrecursive-glob-match/package.json').version,'1.1.14'); a.deepEqual(own('glob').globSync('index.{js,ts}',{cwd:root,posix:true}),['index.js']); require(root+'/util/DirectoryExportedClassesLoader.js')"
 
 # The official entry point runs the bundled Node application directly.
 RUN rm -rf /usr/local/lib/node_modules/npm \
