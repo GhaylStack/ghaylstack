@@ -38,11 +38,26 @@ A protected review authority stores `GHAYL_REVIEW_POLICY_SHA256` separately from
 
 Review bundled evidence in the following order.
 
-1. Check every record against the same source commit, tree, repository and frozen baseline. Each of the 41 checks requires a distinct `ghayl.check.v2` JSON document, case IDs with pass results and individual observation fingerprints, plus the execution tool and run digest. The acceptance report must reconcile each required case count. An omitted or replaced case changes the external commitment.
+1. Check every record against the same source commit, tree, repository and frozen baseline. Each of the 41 checks requires a distinct `ghayl.check.v2` JSON document with its execution tool, required case IDs, run and observations. The acceptance report must reconcile each required case count. An omitted or replaced case changes the external commitment.
 2. Review twelve distinct `ghayl.report.v2` records. The provenance report must match the exact Git blob and classification for every path and its contributor record. Reconcile the other repository ledgers separately, using opaque identifiers if necessary. Match reviewer IDs to externally approved identities. The verifier blocks a declared contributor acting as a committee member.
 3. Validate the CycloneDX bill of materials with the applicable official schema outside this job. Record that verification. Check unique component references, dependency reachability and a rights decision for every component. Reconcile all package bytes with a reviewed origin and composition record. Confirm that every image selected for delivery is present with its complete registry digest.
 4. Reconcile raw test reports to observations. Confirm line counts and measurement coverage with the auditors, including paths classified as sensitive automatically. Review both direct and transitive audits, source and output scans, approvals and the actual data comparisons at backup, restore, upgrade and rollback. Require a separate regression comparison for every compatibility group. Compare paired performance with preapproved lower or upper bounds on latency, throughput and memory.
 5. Validate all referenced raw evidence in the approved evidence store before signing. The verifier checks the typed records and commitments. It cannot recreate an external scan, authenticate the truthfulness of a reviewer, or prove authorship from a digest. Missing, expired, unsupported or incomplete records keep the gate closed. Never use the ephemeral unit-test evidence for a release.
+
+### Moving to plan v3
+
+Keep the existing signed envelope and `ghayl.independence.v2` payload. Rebuild the protected plan using `signed_plan` with schema `ghayl.plan.v3`. The v2 policy digest cannot authorize the new contract. Review the independent inputs before committing a replacement digest. Repeat all four committee checks and the separate owner check for publication. The policy binds the tool, suite and platform for each case through `case_plan`, as well as the approved number of sample pairs for each budget.
+
+Use the existing `attachments` map for each referenced record. Hash the exact UTF-8 JSON bytes before base64 encoding. Every attachment has one owning reference. The verifier rejects missing, blank, altered, reused or unreferenced records. Cross-references such as a receipt for an already verified check must match its digest. Each record includes `schema`, `name`, `repository`, `commit`, `tree` and `baseline`. All six must match the expected record and subject. The fields below are additional to those six. Use opaque stable identifiers and single-line sanitized details. Keep originals and failed attempts available to the independent reviewers.
+
+| Record | Required observations |
+|---|---|
+| `ghayl.check.v2` named by check | `tool`, `run` digest and `cases` keyed by unique planned ID. Each case contains `suite`, `platform`, `result` and `observation` digest. Distinguish each platform in the case ID when repeating a scenario. |
+| `ghayl.run.v2` named by check | `id`, `tool` and `suites` keyed by suite. Each suite contains `platform`, all `discovered` IDs and final integer counters `total`, `executed`, `passed`, `failed`, `skipped` and `filtered`. Use distinct suite IDs for different platforms. |
+| `ghayl.observation.v2` named by check | `run` digest, `case` ID, `suite`, `platform`, unique `execution` ID within the tool run, `result` and `detail` from the individual test event. Only `pass` succeeds. A skipped or unexecuted event blocks approval even when the runner exited successfully. |
+| `ghayl.samples.v2` named by measurement | `metric`, `unit` and an ordered `pairs` array. Every pair contains consecutive `index` starting at 1 and finite nonnegative `baseline` and `observed` values. Both reported values must equal the respective medians. The measured median must meet the approved maximum latency and memory or minimum throughput for its workload. |
+
+The release job consumes normalized records from the independent reviewers. Compare them with the actual discovery list, runner events, suite counters and benchmark trials before signing. A digest cannot establish whether a producer omitted a trial or concealed a failed attempt from the source data.
 
 ## Development image distribution
 

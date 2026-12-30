@@ -152,7 +152,7 @@ def encode(value):
     return base64.b64encode(value).decode("ascii")
 
 
-class EvidenceTests(unittest.TestCase):
+class PilotFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
@@ -198,11 +198,18 @@ class EvidenceTests(unittest.TestCase):
         plans = {}
         outcomes = {}
         for name, check in self.doc["checks"].items():
-            row = self.record("check", name, tool="unit", run=h(["run",name]),
-                              cases={"case":dict(observation=h(["observation",name]),result="pass")})
+            suite = dict(platform="synthetic", discovered=["case"], total=1, executed=1,
+                         passed=1, failed=0, skipped=0, filtered=0)
+            run = self.attach(self.record("run", name, id="fixture-" + name, tool="unit", suites={"unit":suite}))
+            observation = self.attach(self.record("observation", name, run=run, case="case", suite="unit",
+                                      platform="synthetic", execution="one", result="pass",
+                                      detail="Isolated verifier test event"))
+            row = self.record("check", name, tool="unit", run=run,
+                              cases={"case":dict(observation=observation, result="pass",
+                                                 suite="unit", platform="synthetic")})
             check["evidence"] = self.attach(row)
             outcomes[name] = dict(required=1, passed=1, failed=0, skipped=0, receipt=check["evidence"])
-            plans[name] = h(["case"])
+            plans[name] = evidence.case_plan(row)
         entries = {"src/component.cs": dict(decision="original", oid="c"*40, record=h("test-origin"),
                                            rationale="Isolated verifier test")}
         sbom = {"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"bom-ref":"root"}},
@@ -210,9 +217,12 @@ class EvidenceTests(unittest.TestCase):
                 "dependencies":[{"ref":"root","dependsOn":["library"]},{"ref":"library","dependsOn":[]}]}
         release = {name+".2.0.0.nupkg":dict(sha256=h(name),size=2,composition=h("list"),origin=h("o"),approved=True)
                    for name in ("GhaylStack.CLI","GhaylStack.NET.StarterKit")}
-        samples = {name:dict(direction="min" if name=="throughput" else "max", baseline=4, limit=4, observed=4,
-                             pairs=2,record=h(name),metric=name,unit="test")
-                   for name in ("latency","throughput","memory")}
+        samples = {}
+        for name in ("latency","throughput","memory"):
+            record = self.record("samples", name, metric=name, unit="test", pairs=[
+                dict(index=1, baseline=3, observed=5), dict(index=2, baseline=5, observed=3)])
+            samples[name] = dict(direction="min" if name=="throughput" else "max", baseline=4, limit=4,
+                                 observed=4, pairs=2, record=self.attach(record), metric=name, unit="test")
         self.reports = dict(
             provenance=dict(entries=entries),
             sbom=dict(bom=sbom, schemaValidated=True, validation=h("validation")),
@@ -264,6 +274,8 @@ class EvidenceTests(unittest.TestCase):
     def check(self,bundle,approval=None):
         return d.decide(self.local,self.files,bundle,self.trust,approval)[0]
 
+
+class EvidenceTests(PilotFixture):
     def test_signed_placeholder_bytes_do_not_certify(self):
         raw = b"no measurements"
         h = hashlib.sha256(raw).hexdigest()
