@@ -1,411 +1,372 @@
-################################################################################
-# Required Variables
-################################################################################
-
 variable "name" {
-  type        = string
-  description = "Name of the ECS service."
+    description = "Service, task family and container name. Used as a prefix for related resources."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-zA-Z0-9-_]+$", var.name))
-    error_message = "Service name must contain only alphanumeric characters, hyphens, and underscores."
-  }
+    validation {
+        condition     = can(regex("^[A-Za-z0-9_-]+$", var.name))
+        error_message = "Use one or more ASCII letters, digits, hyphens or underscores."
+    }
 }
 
 variable "region" {
-  type        = string
-  description = "AWS region."
+    description = "Region that receives the container log stream."
+    type        = string
 }
 
 variable "cluster_arn" {
-  type        = string
-  description = "ARN of the ECS cluster."
+    description = "Cluster that runs the service and identifies its scaling target."
+    type        = string
 }
 
 variable "container_image" {
-  type        = string
-  description = "Container image to deploy."
+    description = "Container image reference, including the desired tag or digest."
+    type        = string
 
-  validation {
-    condition     = length(var.container_image) > 0
-    error_message = "Container image must not be empty."
-  }
+    validation {
+        condition     = length(var.container_image) > 0
+        error_message = "Provide a nonempty container image reference."
+    }
 }
 
 variable "container_port" {
-  type        = number
-  description = "Container port exposed by the service."
+    description = "TCP port exposed to the VPC and registered with the target group."
+    type        = number
 
-  validation {
-    condition     = var.container_port > 0 && var.container_port <= 65535
-    error_message = "Container port must be between 1 and 65535."
-  }
+    validation {
+        condition     = var.container_port > 0 && var.container_port <= 65535
+        error_message = "Set container_port above zero and at most 65535."
+    }
 }
 
 variable "cpu" {
-  type        = string
-  description = "Fargate CPU units (256, 512, 1024, 2048, 4096, 8192, 16384)."
+    description = "Fargate CPU units for one task, supplied as a string."
+    type        = string
 
-  validation {
-    condition     = contains(["256", "512", "1024", "2048", "4096", "8192", "16384"], var.cpu)
-    error_message = "CPU must be one of: 256, 512, 1024, 2048, 4096, 8192, 16384."
-  }
+    validation {
+        condition     = contains(["256", "512", "1024", "2048", "4096", "8192", "16384"], var.cpu)
+        error_message = "Choose a supported Fargate CPU allocation between 256 and 16384 units."
+    }
 }
 
 variable "memory" {
-  type        = string
-  description = "Fargate memory in MiB."
+    description = "Fargate memory allocation for one task, supplied as a string."
+    type        = string
 }
 
 variable "vpc_id" {
-  type        = string
-  description = "VPC ID for the service."
+    description = "VPC that owns the workload security group."
+    type        = string
 }
 
 variable "vpc_cidr_block" {
-  type        = string
-  description = "CIDR block of the VPC."
+    description = "IPv4 address range permitted to connect to the container port."
+    type        = string
 }
 
 variable "subnet_ids" {
-  type        = list(string)
-  description = "Subnets for ECS tasks."
+    description = "Subnets available to the task network interfaces."
+    type        = list(string)
 
-  validation {
-    condition     = length(var.subnet_ids) >= 1
-    error_message = "At least one subnet must be specified."
-  }
+    validation {
+        condition     = length(var.subnet_ids) >= 1
+        error_message = "Provide at least one subnet for service tasks."
+    }
 }
 
 variable "listener_arn" {
-  type        = string
-  description = "ALB listener ARN."
+    description = "Existing application load balancer listener that receives the forwarding rule."
+    type        = string
 }
 
 variable "listener_rule_priority" {
-  type        = number
-  description = "Priority for the ALB listener rule."
+    description = "Rule priority on the listener. Smaller numbers are evaluated first."
+    type        = number
 
-  validation {
-    condition     = var.listener_rule_priority >= 1 && var.listener_rule_priority <= 50000
-    error_message = "Listener rule priority must be between 1 and 50000."
-  }
+    validation {
+        condition     = var.listener_rule_priority >= 1 && var.listener_rule_priority <= 50000
+        error_message = "Set listener_rule_priority between 1 and 50000 inclusive."
+    }
 }
 
-################################################################################
-# Optional Variables - Deployment
-################################################################################
-
 variable "desired_count" {
-  type        = number
-  description = "Desired number of tasks."
-  default     = 1
+    description = "Initial task count. Later changes are managed outside this resource."
+    type        = number
+    default     = 1
 
-  validation {
-    condition     = var.desired_count >= 0
-    error_message = "Desired count must be non-negative."
-  }
+    validation {
+        condition     = var.desired_count >= 0
+        error_message = "Set desired_count to at least 0."
+    }
 }
 
 variable "assign_public_ip" {
-  type        = bool
-  description = "Assign public IP to tasks."
-  default     = false
+    description = "Assign a public IP address to each task network interface."
+    type        = bool
+    default     = false
 }
 
 variable "cpu_architecture" {
-  type        = string
-  description = "CPU architecture (X86_64 or ARM64)."
-  default     = "X86_64"
+    description = "Processor architecture of the Linux image."
+    type        = string
+    default     = "X86_64"
 
-  validation {
-    condition     = contains(["X86_64", "ARM64"], var.cpu_architecture)
-    error_message = "CPU architecture must be X86_64 or ARM64."
-  }
+    validation {
+        condition     = contains(["X86_64", "ARM64"], var.cpu_architecture)
+        error_message = "Choose X86_64 or ARM64 for this image."
+    }
 }
 
 variable "enable_execute_command" {
-  type        = bool
-  description = "Enable ECS Exec for debugging."
-  default     = false
+    description = "Allow ECS Exec sessions on service tasks."
+    type        = bool
+    default     = false
 }
 
 variable "use_capacity_provider_strategy" {
-  type        = bool
-  description = "Use capacity provider strategy instead of launch type. Automatically set to true if use_fargate_spot is true."
-  default     = false
+    description = "Use the supplied allocation strategy in place of the Fargate launch type."
+    type        = bool
+    default     = false
 }
 
 variable "use_fargate_spot" {
-  type        = bool
-  description = "Use Fargate Spot capacity (convenience variable that automatically configures capacity provider strategy)."
-  default     = false
+    description = "Run exclusively on Fargate Spot. This takes precedence over the supplied strategy."
+    type        = bool
+    default     = false
 }
 
 variable "capacity_provider_strategy" {
-  type = list(object({
-    capacity_provider = string
-    weight            = number
-    base              = optional(number, 0)
-  }))
-  description = "Capacity provider strategy (requires use_capacity_provider_strategy = true). Ignored if use_fargate_spot is true."
-  default = [
-    {
-      capacity_provider = "FARGATE"
-      weight            = 1
-      base              = 1
-    }
-  ]
+    description = "Provider allocations applied when strategy mode is selected and Spot is off."
+    type = list(object({
+        capacity_provider = string
+        weight            = number
+        base              = optional(number, 0)
+    }))
+    default = [{
+        capacity_provider = "FARGATE"
+        weight            = 1
+        base              = 1
+    }]
 }
 
-################################################################################
-# Optional Variables - Deployment Strategy
-################################################################################
-
 variable "deployment_minimum_healthy_percent" {
-  type        = number
-  description = "Minimum healthy percent during deployment."
-  default     = 100
+    description = "Minimum healthy tasks during deployment as a percentage of desired count."
+    type        = number
+    default     = 100
 }
 
 variable "deployment_maximum_percent" {
-  type        = number
-  description = "Maximum percent during deployment."
-  default     = 200
+    description = "Upper task limit during deployment as a percentage of desired count."
+    type        = number
+    default     = 200
 }
 
 variable "enable_circuit_breaker" {
-  type        = bool
-  description = "Enable deployment circuit breaker."
-  default     = true
+    description = "Stop a deployment that cannot reach steady state."
+    type        = bool
+    default     = true
 }
 
 variable "enable_circuit_breaker_rollback" {
-  type        = bool
-  description = "Enable automatic rollback on deployment failure."
-  default     = true
+    description = "Roll back a failed deployment when the circuit breaker trips."
+    type        = bool
+    default     = true
 }
 
 variable "wait_for_steady_state" {
-  type        = bool
-  description = "Wait for the ECS service to reach a steady state after deployment. Recommended for production."
-  default     = false
+    description = "Wait for the ECS service to stabilize before reporting success."
+    type        = bool
+    default     = false
 }
 
-################################################################################
-# Optional Variables - Health Check
-################################################################################
-
 variable "path_patterns" {
-  type        = list(string)
-  description = "Path patterns for ALB listener rule."
-  default     = ["/*"]
+    description = "Request paths that the listener forwards to this service."
+    type        = list(string)
+    default     = ["/*"]
 }
 
 variable "health_check_path" {
-  type        = string
-  description = "Health check path for the target group."
-  default     = "/"
+    description = "HTTP path probed by the load balancer."
+    type        = string
+    default     = "/"
 }
 
 variable "health_check_matcher" {
-  type        = string
-  description = "HTTP status codes for healthy response."
-  default     = "200-399"
+    description = "HTTP response codes that pass the load balancer probe."
+    type        = string
+    default     = "200-399"
 }
 
 variable "health_check_interval" {
-  type        = number
-  description = "Health check interval in seconds."
-  default     = 30
+    description = "Seconds between load balancer health checks."
+    type        = number
+    default     = 30
 }
 
 variable "health_check_timeout" {
-  type        = number
-  description = "Health check timeout in seconds."
-  default     = 5
+    description = "Seconds the load balancer waits for a probe response."
+    type        = number
+    default     = 5
 }
 
 variable "health_check_healthy_threshold" {
-  type        = number
-  description = "Number of consecutive successful health checks."
-  default     = 2
+    description = "Consecutive successful probes required for a healthy target."
+    type        = number
+    default     = 2
 }
 
 variable "health_check_unhealthy_threshold" {
-  type        = number
-  description = "Number of consecutive failed health checks."
-  default     = 5
+    description = "Consecutive failed probes required for an unhealthy target."
+    type        = number
+    default     = 5
 }
 
 variable "health_check_grace_period_seconds" {
-  type        = number
-  description = "Seconds to wait before health checks start."
-  default     = 60
+    description = "Seconds ECS allows a new task to start before acting on unhealthy reports."
+    type        = number
+    default     = 60
 }
 
 variable "deregistration_delay" {
-  type        = number
-  description = "Time to wait for in-flight requests before deregistering."
-  default     = 30
+    description = "Seconds allowed for connections to drain after a target is removed."
+    type        = number
+    default     = 30
 }
 
 variable "container_health_check" {
-  type = object({
-    command      = list(string)
-    interval     = optional(number, 30)
-    timeout      = optional(number, 5)
-    retries      = optional(number, 3)
-    start_period = optional(number, 60)
-  })
-  description = "Container health check configuration."
-  default     = null
+    description = "Optional probe run inside the container. Timing fields are in seconds."
+    type = object({
+        command      = list(string)
+        interval     = optional(number, 30)
+        timeout      = optional(number, 5)
+        retries      = optional(number, 3)
+        start_period = optional(number, 60)
+    })
+    default = null
 }
 
-################################################################################
-# Optional Variables - Security
-################################################################################
-
 variable "readonly_root_filesystem" {
-  type        = bool
-  description = "When true, the container root filesystem is read-only. Requires writable tmpfs mounts for /tmp etc."
-  default     = false
+    description = "Mount the container root filesystem read-only."
+    type        = bool
+    default     = false
 }
 
 variable "kms_key_id" {
-  type        = string
-  description = "KMS key ID for encrypting the CloudWatch log group."
-  default     = null
+    description = "Optional KMS key for the CloudWatch log group."
+    type        = string
+    default     = null
 }
-
-################################################################################
-# Optional Variables - Logging
-################################################################################
 
 variable "log_retention_in_days" {
-  type        = number
-  description = "CloudWatch log retention in days."
-  default     = 30
+    description = "Days to retain CloudWatch logs. Zero retains them indefinitely."
+    type        = number
+    default     = 30
 
-  validation {
-    condition     = contains([0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_in_days)
-    error_message = "Log retention must be a valid CloudWatch Logs retention value."
-  }
+    validation {
+        condition = contains([
+            0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365,
+            400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653,
+        ], var.log_retention_in_days)
+        error_message = "Choose a supported CloudWatch retention period or zero for indefinite retention."
+    }
 }
 
-################################################################################
-# Optional Variables - Environment & Secrets
-################################################################################
-
 variable "environment_variables" {
-  type        = map(string)
-  description = "Plain environment variables for the container. Sensitive values should use the secrets variable instead."
-  default     = {}
+    description = "Plaintext container settings. Supply sensitive settings through secrets."
+    type        = map(string)
+    default     = {}
 }
 
 variable "secrets" {
-  type = list(object({
-    name      = string
-    valueFrom = string
-  }))
-  description = "Secrets from Secrets Manager or Parameter Store."
-  default     = []
+    description = "Ordered environment names and Secrets Manager references for injection by ECS."
+    type = list(object({
+        name      = string
+        valueFrom = string
+    }))
+    default = []
 }
-
-################################################################################
-# Optional Variables - IAM
-################################################################################
 
 variable "task_role_arn" {
-  type        = string
-  description = "Optional task role ARN to attach to the task definition."
-  default     = null
+    description = "Optional role assumed by application code inside the task."
+    type        = string
+    default     = null
 }
 
-################################################################################
-# Auto Scaling
-################################################################################
-
 variable "enable_autoscaling" {
-  type        = bool
-  description = "Enable Application Auto Scaling for the ECS service."
-  default     = false
+    description = "Register a scaling target and track CPU and memory utilization."
+    type        = bool
+    default     = false
 }
 
 variable "autoscaling_min_capacity" {
-  type        = number
-  description = "Minimum number of tasks when auto-scaling."
-  default     = 1
+    description = "Minimum service task count for target tracking."
+    type        = number
+    default     = 1
 
-  validation {
-    condition     = var.autoscaling_min_capacity >= 1
-    error_message = "Minimum capacity must be at least 1."
-  }
+    validation {
+        condition     = var.autoscaling_min_capacity >= 1
+        error_message = "Set autoscaling_min_capacity to at least 1."
+    }
 }
 
 variable "autoscaling_max_capacity" {
-  type        = number
-  description = "Maximum number of tasks when auto-scaling."
-  default     = 10
+    description = "Maximum service task count for target tracking."
+    type        = number
+    default     = 10
 
-  validation {
-    condition     = var.autoscaling_max_capacity >= 1
-    error_message = "Maximum capacity must be at least 1."
-  }
+    validation {
+        condition     = var.autoscaling_max_capacity >= 1
+        error_message = "Set autoscaling_max_capacity to at least 1."
+    }
 }
 
 variable "autoscaling_cpu_target" {
-  type        = number
-  description = "Target CPU utilization percentage for auto-scaling."
-  default     = 70
+    description = "Target average CPU utilization as a percentage."
+    type        = number
+    default     = 70
 
-  validation {
-    condition     = var.autoscaling_cpu_target > 0 && var.autoscaling_cpu_target <= 100
-    error_message = "CPU target must be between 1 and 100."
-  }
+    validation {
+        condition     = var.autoscaling_cpu_target > 0 && var.autoscaling_cpu_target <= 100
+        error_message = "Set autoscaling_cpu_target above zero and at most 100."
+    }
 }
 
 variable "autoscaling_memory_target" {
-  type        = number
-  description = "Target memory utilization percentage for auto-scaling."
-  default     = 80
+    description = "Target average memory utilization as a percentage."
+    type        = number
+    default     = 80
 
-  validation {
-    condition     = var.autoscaling_memory_target > 0 && var.autoscaling_memory_target <= 100
-    error_message = "Memory target must be between 1 and 100."
-  }
+    validation {
+        condition     = var.autoscaling_memory_target > 0 && var.autoscaling_memory_target <= 100
+        error_message = "Set autoscaling_memory_target above zero and at most 100."
+    }
 }
 
 variable "autoscaling_requests_per_target" {
-  type        = number
-  description = "Target ALB request count per task for auto-scaling. Set to 0 to disable request-based scaling."
-  default     = 0
+    description = "Requests per target for ALB tracking. A nonpositive value disables this metric."
+    type        = number
+    default     = 0
 }
 
 variable "autoscaling_scale_in_cooldown" {
-  type        = number
-  description = "Cooldown period in seconds after a scale-in event."
-  default     = 300
+    description = "Seconds to wait after a scale-in action."
+    type        = number
+    default     = 300
 }
 
 variable "autoscaling_scale_out_cooldown" {
-  type        = number
-  description = "Cooldown period in seconds after a scale-out event."
-  default     = 60
+    description = "Seconds to wait after a scale-out action."
+    type        = number
+    default     = 60
 }
 
 variable "alb_arn_suffix" {
-  type        = string
-  description = "ALB ARN suffix (required for request-based auto-scaling)."
-  default     = ""
+    description = "Load balancer ARN suffix used to identify the request-count metric."
+    type        = string
+    default     = ""
 }
 
-################################################################################
-# Tags
-################################################################################
-
 variable "tags" {
-  type        = map(string)
-  description = "Tags to apply to resources."
-  default     = {}
+    description = "Tags applied to the resources that support them."
+    type        = map(string)
+    default     = {}
 }
