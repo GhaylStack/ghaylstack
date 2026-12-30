@@ -1,95 +1,66 @@
-﻿import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { DEFAULT_PROFILE, installShellMocks, paged } from "../helpers/shell-mocks";
+import { globSync, readFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import * as ts from 'typescript'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { DEFAULT_PROFILE, installShellMocks, paged } from '../helpers/shell-mocks'
 
-// The count chip in EntityPageHeader translates the `unit` prop itself
-// (`t("unit." + unit, { count })`). A caller that passes an already translated
-// word builds a key no catalog has, and the chip renders the raw key. en-US
-// hides it because the English translation equals the token; ar-OM does not.
+async function showTickets(page: Page, total: number) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page, ['Permissions.Tickets.View'])
+  await mockJsonResponse(page, '**/api/v1/identity/profile', { ...DEFAULT_PROFILE, locale: 'ar-OM' })
+  const tickets = Array.from({ length: total }, (_, i) => ({
+    id: 'ticket-' + i,
+    number: i + 1,
+    title: 'مراجعة الطلب ' + (i + 1),
+    subject: 'مراجعة الطلب ' + (i + 1),
+    status: 'Open',
+    priority: 'Normal',
+    createdAt: '2026-04-01T00:00:00Z',
+    createdBy: TEST_USER.sub,
+  }))
+  await page.route(url => url.pathname === '/api/v1/tickets', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: paged(tickets) }) : route.fallback(),
+  )
+  await mockJsonResponse(page, '**/api/v1/**/users/search**', paged([]))
+  await page.goto('/tickets?culture=ar-OM')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar-OM')
+}
 
-const TICKET = {
-  id: "00000000-0000-0000-0000-0000000000a1",
-  number: "TK-1",
-  title: "Login button broken on mobile",
-  description: null,
-  status: "Open",
-  priority: "High",
-  reporterUserId: "00000000-0000-0000-0000-000000000111",
-  assignedToUserId: null,
-  resolutionNote: null,
-  createdAtUtc: "2026-05-10T10:00:00Z",
-  updatedAtUtc: null,
-  resolvedAtUtc: null,
-  closedAtUtc: null,
-  commentCount: 0,
-  deletedOnUtc: null,
-  deletedBy: null,
-};
+test('Arabic plural count renders without untranslated unit keys', async ({ page }) => {
+  await showTickets(page, 3)
+  await expect(page.getByText('3 تذاكر', { exact: true })).toBeVisible()
+  await expect(page.getByText(/unit\./).filter({ visible: true })).toHaveCount(0)
+})
 
-test.describe("count chip — ar-OM", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, ["Permissions.Tickets.View"]);
-    // Keep the topbar's profile-locale sync from switching back to the default.
-    await mockJsonResponse(page, "**/api/v1/identity/profile", {
-      ...DEFAULT_PROFILE,
-      locale: "ar-OM",
-    });
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged([]));
-  });
+test('one ticket uses the singular noun', async ({ page }) => {
+  await showTickets(page, 1)
+  await expect(page.getByText('1 تذكرة', { exact: true })).toBeVisible()
+})
 
-  test("renders the plural form, not the raw key", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tickets**", paged([TICKET], { totalCount: 3 }));
-
-    await page.goto("/tickets?culture=ar-OM");
-
-    await expect(page.getByText("3 تذاكر", { exact: true })).toBeVisible();
-    // The failure mode is a literal `unit.<translated word>` on screen.
-    await expect(page.getByText(/^unit\./)).toHaveCount(0);
-  });
-
-  test("renders the singular form for a count of one", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tickets**", paged([TICKET], { totalCount: 1 }));
-
-    await page.goto("/tickets?culture=ar-OM");
-
-    await expect(page.getByText("1 تذكرة", { exact: true })).toBeVisible();
-  });
-});
-
-// The union type on `unit` stops a translated word from reaching the chip, but
-// nothing stops a new member being added to it without the matching plural
-// keys. This closes that half.
-test("every unit token in use has both plural forms in both catalogs", () => {
-  const srcDir = path.resolve(process.cwd(), "src");
-
-  const walk = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`],
-    );
-
-  const tokens = new Set<string>(["item"]); // the prop's own default
-  for (const file of walk(srcDir).filter((f) => f.endsWith(".tsx"))) {
-    for (const m of readFileSync(file, "utf8").matchAll(/\bunit="([a-zA-Z]+)"/g)) {
-      tokens.add(m[1]);
+test('each JSX unit and the implicit item have singular and plural forms', () => {
+  const units = new Set(['item'])
+  function collect(node: ts.Node) {
+    if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === 'unit') {
+      const value = node.initializer
+      const literal = value && ts.isJsxExpression(value) ? value.expression : value
+      if (literal && ts.isStringLiteralLike(literal) && /^[a-z]+$/i.test(literal.text)) {
+        units.add(literal.text)
+      }
+    }
+    ts.forEachChild(node, collect)
+  }
+  for (const file of globSync('src/**/*.tsx')) {
+    collect(ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest))
+  }
+  expect(units.size).toBeGreaterThan(1)
+  for (const locale of ['en-US', 'ar-OM']) {
+    const common = JSON.parse(readFileSync('src/locales/' + locale + '/common.json', 'utf8'))
+    for (const token of units) {
+      for (const suffix of ['one', 'other']) {
+        const key = 'unit.' + token + '_' + suffix
+        expect(common[key], locale + ' ' + key).toMatch(/\S/)
+      }
     }
   }
-  expect(tokens.size).toBeGreaterThan(1);
-
-  for (const locale of ["en-US", "ar-OM"]) {
-    const common: Record<string, string> = JSON.parse(
-      readFileSync(
-        path.resolve(process.cwd(), "src/locales", locale, "common.json"),
-        "utf8",
-      ),
-    );
-    const missing = [...tokens]
-      .flatMap((t) => [`unit.${t}_one`, `unit.${t}_other`])
-      .filter((k) => !(k in common));
-
-    expect(missing, `${locale}/common.json`).toEqual([]);
-  }
-});
+})

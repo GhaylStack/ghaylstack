@@ -1,86 +1,98 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+import { setTimeout as delay } from 'node:timers/promises'
+import { expect, test, type Page } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { DEFAULT_PROFILE, installShellMocks } from '../helpers/shell-mocks'
 
-// Only en-US ships in the main bundle; ar-OM is one lazy chunk (src/locales/ar-OM.ts). That makes
-// two failure modes possible that a static import could not have: an ar-OM user seeing English
-// until the chunk lands, and a catalog that never arrives. In dev the "chunk" is the module request
-// for src/locales/ar-OM.ts and its JSON files; in a build it is assets/ar-OM-<hash>.js.
-const AR_CATALOG = /\/(src\/locales\/ar-OM|assets\/ar-OM-)/;
+const preference = 'GhaylStack.dashboard.lng'
 
-test.describe("lazy ar-OM catalog", () => {
-  test("an ar-OM catalog that fails at boot leaves every language signal on English", async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-    await page.route(AR_CATALOG, (route) => route.abort());
+async function mount(page: Page) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await page.addInitScript(key => localStorage.setItem(key, 'en-US'), preference)
+  const languages: string[] = []
+  const saves: unknown[] = []
+  await page.route('**/api/v1/identity/profile', route => {
+    const request = route.request()
+    if (request.method() === 'GET') languages.push(request.headers()['accept-language'])
+    else if (request.method() === 'PUT') saves.push(request.postDataJSON())
+    else return route.fallback()
+    return route.fulfill({
+      json: { ...DEFAULT_PROFILE, locale: 'en-US' },
+      headers: { ETag: '"catalog"', 'Access-Control-Expose-Headers': 'ETag' },
+    })
+  })
+  return { languages, saves }
+}
 
-    const profileReq = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "GET",
-    );
-    await page.goto("/?culture=ar-OM");
+// In a built client the common catalog has a content hash instead of a language
+// code. English loads first as the fallback. A second distinct chunk is Arabic.
+async function interceptArabic(page: Page, mode: 'fail' | 'delay') {
+  let fallback: string | undefined
+  const matches: string[] = []
+  await page.route(url => {
+    return /\/locales\/ar-OM\//i.test(url.pathname)
+      || /\/assets\/(?:ar-OM|common)[.-].*\.js$/i.test(url.pathname)
+  }, async route => {
+    const asset = new URL(route.request().url()).pathname
+    if (/\/assets\/common[.-]/.test(asset)) {
+      fallback ??= asset
+      if (fallback === asset) return route.continue()
+    }
+    matches.push(asset)
+    if (mode === 'fail') return route.abort()
+    await delay(750)
+    return route.continue()
+  })
+  return matches
+}
 
-    // The text falls back to English, so the document, the API and the switcher must say so too:
-    // an ar-OM lang over English text misleads screen readers and asks the API for Arabic.
-    await expect(page.getByRole("button", { name: /open profile menu/i })).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-    expect((await profileReq).headers()["accept-language"]).toBe("en-US");
-  });
+test('boot without the Arabic resource uses English even on the first request', async ({ page }) => {
+  const { languages } = await mount(page)
+  const matches = await interceptArabic(page, 'fail')
+  await page.goto('/?culture=ar-OM')
+  await expect(page.getByRole('button', { name: 'Open profile menu', exact: true })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+  await expect.poll(() => languages[0]).toBe('en-US')
+  expect(matches.length).toBeGreaterThan(0)
+})
 
-  test("an ar-OM visitor gets Arabic on the first render, never English first", async ({ page }) => {
-    // Record every state the app root goes through, from before the app's own scripts run.
-    await page.addInitScript(() => {
-      const w = window as unknown as { __sawEnglish: boolean };
-      w.__sawEnglish = false;
-      new MutationObserver(() => {
-        if (document.getElementById("root")?.textContent?.includes("ghaylstack Administration")) {
-          w.__sawEnglish = true;
+test('slow Arabic startup never paints an English login heading', async ({ page }) => {
+  await installShellMocks(page)
+  const matches = await interceptArabic(page, 'delay')
+  await page.addInitScript(() => {
+    const flashed = /ghaylstack\s+Administration/i
+    const observer = new MutationObserver(changes => {
+      const root = document.getElementById('root')
+      if (!root) return
+      const current = root.textContent ?? ''
+      if (current.includes('إدارة GhaylStack')) document.documentElement.dataset.sawArabic = 'yes'
+      if (flashed.test(current)) document.documentElement.dataset.englishFlash = 'yes'
+      for (const change of changes) {
+        if (!root.contains(change.target)) continue
+        const additions = Array.from(change.addedNodes, node => node.textContent).join('')
+        if (flashed.test(additions) || flashed.test(change.oldValue ?? '')) {
+          document.documentElement.dataset.englishFlash = 'yes'
         }
-      }).observe(document, { childList: true, subtree: true, characterData: true });
-    });
-    // A slow catalog is what turns a missing await into a visible English first paint; on a fast
-    // local dev server the lazy route chunk alone can hide it.
-    await page.route(AR_CATALOG, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 750));
-      await route.continue();
-    });
+      }
+    })
+    observer.observe(document, { subtree: true, childList: true, characterData: true, characterDataOldValue: true })
+  })
+  await page.goto('/login?culture=ar-OM')
+  await expect(page.locator('#root').getByText('إدارة GhaylStack', { exact: true })).toBeVisible()
+  expect(matches.length).toBeGreaterThan(0)
+  await expect(page.locator('html')).toHaveAttribute('data-saw-arabic', 'yes')
+  await expect(page.locator('html')).not.toHaveAttribute('data-english-flash', 'yes')
+})
 
-    await page.goto("/login?culture=ar-OM");
-
-    await expect(page.getByText("إدارة GhaylStack").first()).toBeVisible();
-    expect(await page.evaluate(() => (window as unknown as { __sawEnglish: boolean }).__sawEnglish)).toBe(false);
-  });
-
-  test("a switch whose catalog fails to load stays in English and saves nothing", async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-
-    let profilePuts = 0;
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      if (route.request().method() === "PUT") profilePuts++;
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "u-test-1",
-          firstName: "Alice",
-          lastName: "Nguyen",
-          phoneNumber: "",
-          email: TEST_USER.email,
-          isActive: true,
-          emailConfirmed: true,
-          locale: "en-US",
-        }),
-      });
-    });
-    await page.route(AR_CATALOG, (route) => route.abort());
-
-    await page.goto("/?culture=en-US");
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-
-    await expect(page.getByText("Language not changed")).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-    expect(await page.evaluate(() => localStorage.getItem("GhaylStack.dashboard.lng"))).toBe("en-US");
-    expect(profilePuts).toBe(0);
-  });
-});
+test('a failed switch preserves the stored choice and does not save a profile', async ({ page }) => {
+  const { saves } = await mount(page)
+  const matches = await interceptArabic(page, 'fail')
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Open profile menu', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^العربية/ }).click()
+  await expect(page.getByText('Language not changed', { exact: true })).toBeVisible()
+  expect(matches.length).toBeGreaterThan(0)
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+  expect(await page.evaluate(key => localStorage.getItem(key), preference)).toBe('en-US')
+  expect(saves).toHaveLength(0)
+})
