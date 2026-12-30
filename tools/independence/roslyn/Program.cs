@@ -12,9 +12,22 @@ if (args is ["self-test"])
     return 0;
 }
 
+BindingCatalog? catalog = null;
+if (args is ["bind-refs", var inventory, var packages, var packs, ..] && args.Length == 9)
+{
+    catalog = BindingCatalog.Open(inventory, packages, packs);
+    args = ["scan", .. args[4..]];
+}
+if (args is ["bind", var manifest, var cache, ..] && args.Length == 8)
+{
+    catalog = BindingCatalog.Open(manifest, cache);
+    args = ["scan", .. args[3..]];
+}
 if (args.Length < 6 || args.Length % 2 != 0 || args[0] != "scan")
 {
     Console.Error.WriteLine("Usage: SourceAudit self-test | scan OUTPUT UPSTREAM REF[,REF...] REPO COMMIT [REPO COMMIT...]");
+    Console.Error.WriteLine("       SourceAudit bind CATALOG NUGET_PACKAGES OUTPUT UPSTREAM REF[,REF...] REPO COMMIT");
+    Console.Error.WriteLine("       SourceAudit bind-refs CATALOG NUGET_PACKAGES PACKS OUTPUT UPSTREAM REF[,REF...] REPO COMMIT");
     return 2;
 }
 
@@ -27,6 +40,21 @@ var comparison = new Comparison();
 var summaries = new List<object>();
 var seen = new HashSet<string>();
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+if (catalog is not null)
+{
+    File.WriteAllText(Path.Combine(output, "binding.json"), JsonSerializer.Serialize(new
+    {
+        schema = 1, catalog.CatalogHash, catalog.Inventory.Revision,
+        restoredProjects = catalog.Inventory.Projects.Count,
+        catalog.Inventory.MissingProjects,
+        assemblies = catalog.Inventory.Assemblies.Count,
+        platformReferences = catalog.Platform?.Digests,
+        limitations = "Project folders and declared edges approximate compilation. Conditions, imported build rules, " +
+            "unsupported link expressions and generated implementations are not evaluated. Imports may come from local build " +
+            "namespace lists. References reuse explicitly attributed candidate metadata proxies. " +
+            "Results are investigative signals only."
+    }, json));
+}
 foreach (string reference in args[3].Split(','))
     Analyze("reference", GitSnapshot.Read(args[2], reference));
 
@@ -57,7 +85,11 @@ void Analyze(string kind, GitSnapshot snapshot)
     var signals = new SortedDictionary<string, int>(StringComparer.Ordinal);
     int files = 0, malformed = 0, disabled = 0, bound = 0, invalid = 0, bodies = 0, clones = 0;
     using var stream = File.CreateText(Path.Combine(output, prefix + ".cs.jsonl"));
-    foreach (var features in Extract.Analyze(snapshot))
+    using var scopes = catalog is null ? null : File.CreateText(Path.Combine(output, prefix + ".scopes.jsonl"));
+    var analysis = catalog is null ? Extract.Analyze(snapshot)
+        : ProjectScope.Analyze(snapshot, graph, catalog, reference,
+            scope => scopes!.WriteLine(JsonSerializer.Serialize(scope, json)));
+    foreach (var features in analysis)
     {
         files++;
         var file = features.File;

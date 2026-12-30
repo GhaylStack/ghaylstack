@@ -19,14 +19,14 @@ internal sealed record Features(Fingerprint File, ulong[] Lexical, ulong[] Struc
 internal static class Extract
 {
     private static readonly CSharpParseOptions Options = new(LanguageVersion.Latest);
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+    internal static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
         .Split(Path.PathSeparator)
         .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal)
             || Path.GetFileName(p).StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal)
             || Path.GetFileName(p).StartsWith("Microsoft.Extensions.", StringComparison.Ordinal)
             || Path.GetFileName(p) is "netstandard.dll" or "Microsoft.CSharp.dll")
         .Select(p => MetadataReference.CreateFromFile(p)).ToArray();
-    private static readonly SyntaxTree Implicit = CSharpSyntaxTree.ParseText("""
+    internal static readonly SyntaxTree Implicit = CSharpSyntaxTree.ParseText("""
         global using System;
         global using System.Collections.Generic;
         global using System.IO;
@@ -53,14 +53,14 @@ internal static class Extract
         }
     }
 
-    private static SyntaxTree Parse(Input input)
+    internal static SyntaxTree Parse(Input input)
     {
         using var bytes = new MemoryStream(input.Bytes);
         return CSharpSyntaxTree.ParseText(SourceText.From(bytes, new UTF8Encoding(false, true),
             throwIfBinaryDetected: true), Options, input.Path);
     }
 
-    private static Features Analyze(string sha, Input input, SemanticModel model)
+    internal static Features Analyze(string sha, Input input, SemanticModel model)
     {
         var root = model.SyntaxTree.GetRoot();
         var tokens = root.DescendantTokens().Where(t => !t.IsKind(SyntaxKind.EndOfFileToken)).ToArray();
