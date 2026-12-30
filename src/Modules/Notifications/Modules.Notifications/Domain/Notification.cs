@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json;
 using GhaylStack.Framework.Core.Domain;
 
@@ -5,7 +6,9 @@ namespace GhaylStack.Modules.Notifications.Domain;
 
 public sealed class Notification : AggregateRoot<Guid>
 {
-    private Notification() { }
+    private Notification()
+    {
+    }
 
     public string UserId { get; private set; } = string.Empty;
     public string Type { get; private set; } = string.Empty;
@@ -32,6 +35,8 @@ public sealed class Notification : AggregateRoot<Guid>
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
 
+        string snapshot = metadata is null ? "{}" : JsonSerializer.Serialize(metadata);
+
         return new Notification
         {
             Id = deliveryId ?? Guid.CreateVersion7(),
@@ -41,10 +46,13 @@ public sealed class Notification : AggregateRoot<Guid>
             Body = body,
             Link = link,
             Source = source,
-            MetadataJson = metadata is null ? "{}" : JsonSerializer.Serialize(metadata),
+            MetadataJson = snapshot,
             CreatedAtUtc = DateTime.UtcNow
         };
     }
 
-    public void MarkRead() => ReadAtUtc ??= DateTime.UtcNow;
+    public void MarkRead()
+    {
+        ReadAtUtc ??= DateTime.UtcNow;
+    }
 }

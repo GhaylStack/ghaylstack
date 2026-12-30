@@ -2412,6 +2412,7 @@ src/Modules/Notifications/Modules.Notifications/Features/v1/MarkAllNotifications
 src/Modules/Notifications/Modules.Notifications/Features/v1/MarkNotificationRead/MarkNotificationReadCommandHandler.cs
 src/Modules/Notifications/Modules.Notifications/Features/v1/MarkNotificationRead/MarkNotificationReadCommandValidator.cs
 src/Modules/Notifications/Modules.Notifications/Features/v1/NotificationsOperations.cs
+src/Modules/Notifications/Modules.Notifications/Features/v1/UnreadInbox.cs
 src/Modules/Notifications/Modules.Notifications/IntegrationEventHandlers/BillingEmailBodies.cs
 src/Modules/Notifications/Modules.Notifications/IntegrationEventHandlers/BillingEmailSender.cs
 src/Modules/Notifications/Modules.Notifications/IntegrationEventHandlers/InvoiceIssuedEmailHandler.cs
