@@ -13,7 +13,7 @@ export type AuditSummaryDto = {
     correlationId?: string | null;
     requestId?: string | null;
     source?: string | null;
-    tags: number;
+    tags: number | string;
 };
 export type AuditDetailDto = AuditSummaryDto & {
     receivedAtUtc: string;
@@ -64,8 +64,14 @@ export function severityRank(severity: AuditSeverity): number {
   return Object.values(AuditSeverity).indexOf(severity);
 }
 
-export function decodeTags(mask: number): string[] {
-  return AUDIT_TAG_LABELS.filter(item => mask & item.flag).map(item => item.name);
+export function decodeTags(value: AuditSummaryDto["tags"]): string[] {
+  if (typeof value === "string" && !/^-?\d+$/.test(value.trim())) {
+    const names = new Set(value.split(",").map(name => name.trim()));
+    return AUDIT_TAG_LABELS.filter(tag => names.has(tag.name)).map(tag => tag.name);
+  }
+  const mask = Number(value);
+  if (!Number.isSafeInteger(mask)) return [];
+  return AUDIT_TAG_LABELS.filter(tag => (mask & tag.flag) !== 0).map(tag => tag.name);
 }
 
 export function auditPredicate(row: Pick<AuditSummaryDto, "eventType" | "source">): string {

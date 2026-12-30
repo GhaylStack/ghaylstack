@@ -2923,6 +2923,7 @@ src/Tests/Integration.Tests/Tests/Auditing/AuditRetentionJobTests.cs
 src/Tests/Integration.Tests/Tests/Auditing/AuditTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Auditing/AuditTestHelper.cs
 src/Tests/Integration.Tests/Tests/Auditing/AuditTrailTests.cs
+src/Tests/Integration.Tests/Tests/Auditing/AuditWireContractTests.cs
 src/Tests/Integration.Tests/Tests/Auditing/SecurityAuditListBoundsTests.cs
 src/Tests/Integration.Tests/Tests/Authentication/AccountLockoutTests.cs
 src/Tests/Integration.Tests/Tests/Authentication/AuthRateLimitWiringTests.cs
