@@ -10,53 +10,48 @@ namespace Identity.Tests.Handlers;
 
 public sealed class ConfirmEmailCommandHandlerTests
 {
-    private readonly IUserService _userService;
-    private readonly ConfirmEmailCommandHandler _sut;
-    private readonly IFixture _fixture;
+    private readonly Fixture _data = new();
+    private readonly IUserService _users = Substitute.For<IUserService>();
+    private readonly ConfirmEmailCommandHandler _handler;
 
     public ConfirmEmailCommandHandlerTests()
     {
-        _userService = Substitute.For<IUserService>();
-        _sut = new ConfirmEmailCommandHandler(_userService);
-        _fixture = new Fixture();
+        _handler = new ConfirmEmailCommandHandler(_users);
     }
 
     [Fact]
     public async Task Handle_Should_CallConfirmEmailAsync_WithCorrectParameters()
     {
-        // Arrange
-        var command = _fixture.Create<ConfirmEmailCommand>();
-        var expectedResponse = "Email confirmed.";
-        _userService.ConfirmEmailAsync(command.UserId, command.Code, command.Tenant, Arg.Any<CancellationToken>())
-            .Returns(expectedResponse);
+        var request = _data.Create<ConfirmEmailCommand>();
+        const string confirmation = "Email confirmed.";
+        _users.ConfirmEmailAsync(request.UserId, request.Code, request.Tenant, Arg.Any<CancellationToken>())
+            .Returns(confirmation);
 
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
+        var response = await _handler.Handle(request, CancellationToken.None);
 
-        // Assert
-        result.ShouldBe(expectedResponse);
-        await _userService.Received(1).ConfirmEmailAsync(command.UserId, command.Code, command.Tenant, Arg.Any<CancellationToken>());
+        response.ShouldBe(confirmation);
+        await _users.Received(1).ConfirmEmailAsync(
+            request.UserId, request.Code, request.Tenant, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_ThrowArgumentNullException_When_CommandIsNull()
     {
-        // Act & Assert
         await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _sut.Handle(null!, CancellationToken.None));
+        {
+            await _handler.Handle(null!, CancellationToken.None).ConfigureAwait(true);
+        });
     }
 
     [Fact]
     public async Task Handle_Should_PassCancellationToken_ToUserService()
     {
-        // Arrange
-        var command = _fixture.Create<ConfirmEmailCommand>();
-        using var cts = new CancellationTokenSource();
+        var request = _data.Create<ConfirmEmailCommand>();
+        using var cancellation = new CancellationTokenSource();
 
-        // Act
-        await _sut.Handle(command, cts.Token);
+        await _handler.Handle(request, cancellation.Token);
 
-        // Assert
-        await _userService.Received(1).ConfirmEmailAsync(command.UserId, command.Code, command.Tenant, cts.Token);
+        await _users.Received(1).ConfirmEmailAsync(
+            request.UserId, request.Code, request.Tenant, cancellation.Token);
     }
 }
