@@ -5,6 +5,7 @@ import posixpath
 import re
 from urllib.parse import urlsplit
 
+from graph import observe_dependencies
 from model import LEGACY, check, safe_relative, sha, sri, strict, table
 
 GROUPS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
@@ -93,15 +94,30 @@ def npm(report):
                 report.gap("missing-npm-lock", path)
             else:
                 report.counts["emptyNpmManifestsWithoutLock"] += 1
+                if manifest.get("workspaces"):
+                    report.gap("npm-workspaces-unverified", path)
+                else:
+                    observe_dependencies(report, top, "empty-npm-manifest")
             continue
         body = strict(report.t.files[lock])
         check(body["lockfileVersion"] in (2, 3), "unsupported npm lockfile")
         packages = body["packages"]
         check("" in packages, "missing lock root")
         report.counts["npmLocks"] += 1
-        for group in GROUPS:
+        matched = True
+        for key in ("name", "version"):
+            if packages[""].get(key) != manifest.get(key) or (key in body and body[key] != manifest.get(key)):
+                report.gap("npm-manifest-lock-drift", lock, key)
+                matched = False
+        for group in (*GROUPS, "peerDependenciesMeta", "workspaces"):
             if packages[""].get(group, {}) != manifest.get(group, {}):
                 report.gap("npm-manifest-lock-drift", lock, group)
+                matched = False
+        if manifest.get("workspaces"):
+            report.gap("npm-workspaces-unverified", path)
+            matched = False
+        if matched:
+            observe_dependencies(report, top, "npm-lock-root")
         plugins(report, packages, directory)
         direct = {resolve(packages, "", name) for _, name, _, _ in links(manifest)}
         refs = {"": top}
@@ -137,6 +153,7 @@ def npm(report):
             if host and host != "registry.npmjs.org":
                 report.gap("npm-nondefault-source", lock, loc)
             refs[loc] = report.node("npm", name, version, lock, loc, rel, flags, lic, "npm-lock", digest)
+            observe_dependencies(report, refs[loc], "npm-lock-package")
             key = (app, name, version, loc)
             evidence = (lic, str(int(loc in direct)), str(int(bool(item.get("dev")))))
             observed[key] = evidence

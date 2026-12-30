@@ -10,9 +10,11 @@ import re
 import subprocess
 import sys
 
+from build_inputs import build_inputs
 from dotnet import dotnet
+from graph import Inventory, compile_graph, label, reachable
 from javascript import npm
-from model import BASE, LEGACY, MAIN, SHA, Report, Tree, check, encode, git, read_pins, sha, strict
+from model import BASE, LEGACY, MAIN, SHA, Tree, check, encode, git, read_pins, sha, strict, table
 from provenance import provenance
 from packages import packages
 
@@ -20,6 +22,8 @@ LIMITS = [
     "Source inventory, plus any explicitly listed local package pair. Build reproducibility and public releases are unverified.",
     "Lock and cache metadata are publisher or repository declarations. No package signature or source origin assurance.",
     "Unresolved, optional and conditional references have no invented graph edges. npm ranges are not independently solved.",
+    "Partial dependency sets stay in edges.csv. Only evidenced adjacency appears in the SBOM. See adjacency.csv.",
+    "File versions identify byte payloads. Source revisions do not imply publisher versions or verified release builds.",
     "A local restore with matching inputs is an observation. Its original environment, aliases and build identity are unverified.",
     "Static MSBuild and script inspection does not evaluate dynamic imports, tasks, project conditions or downloaded payloads.",
     "No registry calls, container layer analysis, browser inventory, native mobile build or package execution.",
@@ -28,14 +32,9 @@ LIMITS = [
 
 
 def evidence(report):
+    report.finalize()
     counts = report.coverage()
-    seen = set()
-    stack = [report.root]
-    while stack:
-        ref = stack.pop()
-        if ref not in seen:
-            seen.add(ref)
-            stack.extend(report.depends.get(ref, ()))
+    seen = reachable(report.root, report.depends)
     counts["reachableComponents"] = len(seen) - 1
     for missing in sorted(report.components.keys() - seen):
         report.gap("disconnected-component", missing, report.components[missing]["name"])
@@ -57,6 +56,7 @@ def evidence(report):
 
 def opinion(t, counts):
     obs = counts["observations"]
+    graph = counts["checks"]["dependencyGraph"]
     names = sum(counts["legacyPackageNames"].values())
     markers = counts["legacyMarkers"].get("source-review", 0)
     package_status = ("The two local NuGet packages matched the supplied subject, digest manifest and revision "
@@ -69,9 +69,14 @@ def opinion(t, counts):
         f"Subject {t.name} at {t.commit}  ", f"Git tree {t.tree}  ",
         "Role 29 · unsigned evidence · verification incomplete", "",
         "Hold the license gate pending independent review. This record grants no release approval.", "",
-        f"The census covers {counts['files']} tracked file paths. The CycloneDX inventory contains "
+        f"The census covers {counts['files']} tracked file paths. The ledger contains "
         f"{counts['components']} occurrence-specific components and {counts['uniqueGraphEdges']} distinct edges. "
-        f"Graph traversal from the root reached {counts['reachableComponents']} components.",
+        f"Traversal of observed edges reached {counts['reachableComponents']} components.",
+        "",
+        f"The CycloneDX graph has {graph['adjacencies']} evidenced dependency sets for {graph['ids']} IDs, "
+        f"including the root. Its {graph['serializedEdges']} edges reach {graph['reachableComponents']} components. "
+        f"The ledger retains {graph['unresolvedRequests']} unresolved requests. "
+        "Inspect adjacency.csv for incomplete sets and edges.csv for individual observations.",
         "",
         f"Name checks found {names} legacy markers in inventoried NuGet, npm and Python package names. "
         f"Separate source and configuration screening flagged {markers} paths including any test matches. "
@@ -104,14 +109,15 @@ def compare_annex(report):
             continue
         matches = [p for p, data in report.t.files.items() if p.startswith("licenses/") and
                    p.endswith(".csv") and data.replace(b"\r\n", b"\n") == report.extra[key]]
-        report.checks[kind + "ObservedCopies"] = matches
+        report.checks[kind + "ObservedCopies"] = sorted(matches)
 
 
 def generate(tree, baseline, restores, cache, package_dir=None):
-    report = Report(tree)
+    report = Inventory(tree)
     npm(report)
     dotnet(report, restores, cache)
     provenance(report, baseline)
+    build_inputs(report)
     if package_dir:
         packages(report, package_dir, cache)
     compare_annex(report)
@@ -120,13 +126,14 @@ def generate(tree, baseline, restores, cache, package_dir=None):
     files["opinion.md"] = opinion(tree, counts)
     program = Path(__file__).resolve().parent
     summary = {
-        "schema": "ghayl.compliance.observation.v1", "repository": tree.name, "commit": tree.commit,
+        "schema": "ghayl.compliance.observation.v2", "repository": tree.name, "commit": tree.commit,
         "tree": tree.tree, "baseline": BASE if tree.name == MAIN else None,
         "role": "29", "status": "VERIFICATION INCOMPLETE", "signed": False,
         "buildIdentity": "unverified", "licenseViolations": None, "coverage": counts,
         "files": {k: {"sha256": sha(data), "bytes": len(data)} for k, data in files.items()},
         "tool": {k: sha((program / k).read_bytes().replace(b"\r\n", b"\n")) for k in (
-            "audit.py", "dotnet.py", "javascript.py", "model.py", "packages.py", "provenance.py")},
+            "audit.py", "build_inputs.py", "dotnet.py", "graph.py", "javascript.py", "model.py",
+            "packages.py", "provenance.py")},
         "limits": LIMITS,
     }
     files["summary.json"] = encode(summary, pretty=True)
@@ -134,9 +141,51 @@ def generate(tree, baseline, restores, cache, package_dir=None):
     return files
 
 
+def records(files, key):
+    return csv.DictReader(io.StringIO(files[key + ".csv"].decode()))
+
+
+def verify_revisions(files, summary, components):
+    tracked = {r["file"]: r["sha256"] for r in records(files, "files")}
+    payloads = {r["path"]: r["sha256"] for r in records(files, "assets")}
+    archives = summary["coverage"]["checks"].get("localPackages", {}).get("artifacts", {})
+    bundles = {r["name"]: r["sha256"] for r in archives.values()}
+    packaged = {(r["archive"], r["member"]): r["sha256"] for r in records(files, "archive-members")} if bundles else {}
+    check(summary["coverage"]["files"] == len(tracked), "incorrect tree coverage")
+    inventory = list(records(files, "licenses"))
+    check(len(inventory) == len(components) and {row["ref"] for row in inventory} == set(components),
+          "SBOM and license occurrences differ")
+    for row in inventory:
+        component = components[row["ref"]]
+        check(component.get("version", "") == row["version"], "component version differs from ledger")
+        props = {p["name"]: p["value"] for p in component["properties"]}
+        check(props["ghayl:ecosystem"] == row["ecosystem"] and props["ghayl:relationship"] == row["relation"],
+              "component identity differs from ledger")
+        loc = row["location"]
+        if row["ecosystem"] == "file":
+            if row["relation"] == "packaged":
+                digest = packaged.get((row["context"], loc))
+            elif row["relation"] == "locally-packed":
+                digest = bundles.get(loc)
+            else:
+                digest = payloads.get(loc)
+                if row["relation"] == "tracked":
+                    check(digest == tracked.get(loc), "tracked file revision differs from inventory")
+            check(digest and component["type"] == "file" and component["version"] == row["integrity"] ==
+                  "sha256:" + digest and component["hashes"] == [{"alg": "SHA-256", "content": digest}],
+                  "invalid file revision")
+        if row["ecosystem"] in {"project", "npm-manifest", "local-project"}:
+            commit = props.get("ghayl:source-commit")
+            ambiguous = row["ecosystem"] == "local-project" and "ghayl:dependency-source" not in props
+            check(ambiguous or (loc in tracked and commit == summary["commit"]), "invalid project revision")
+            if row["ecosystem"] == "project":
+                check(row["version"] == summary["commit"], "project version differs from subject")
+
+
 def validate(files):
     """Check the generated CycloneDX 1.5 subset and cross-file consistency. This is not a schema engine."""
     summary = strict(files["summary.json"])
+    check(summary["schema"] == "ghayl.compliance.observation.v2", "unsupported observation")
     check(set(summary["files"]) == set(files) - {"summary.json"}, "output set mismatch")
     for key, meta in summary["files"].items():
         check(meta == {"sha256": sha(files[key]), "bytes": len(files[key])}, "evidence digest mismatch")
@@ -145,35 +194,40 @@ def validate(files):
           "unexpected SBOM profile")
     top = doc["metadata"]["component"]
     check(top["name"] == summary["repository"] and top["version"] == summary["commit"] and
-          top["properties"][0]["value"] == summary["tree"], "wrong subject")
+          top["bom-ref"] == "repo-" + summary["commit"] and SHA.fullmatch(summary["commit"]) and
+          SHA.fullmatch(summary["tree"]) and top["properties"][0]["value"] == summary["tree"], "wrong subject")
     check(doc["compositions"] == [{"aggregate": "incomplete", "assemblies": [top["bom-ref"]]}],
           "misstated composition coverage")
     refs = {top["bom-ref"]}
+    components = {}
     for component in doc["components"]:
         ref = component["bom-ref"]
         check(component["type"] in ("file", "library", "application", "container") and
-              component["name"] and ref and ref not in refs, "invalid or duplicate component")
+              label(component["name"]) and label(ref) and ref not in refs, "invalid or duplicate component")
         refs.add(ref)
+        components[ref] = component
         for item in component.get("hashes", []):
             lengths = {"SHA-1": 40, "SHA-256": 64, "SHA-384": 96, "SHA-512": 128}
             check(len(item["content"]) == lengths.get(item["alg"]) and
                   re.fullmatch("[0-9a-f]+", item["content"]), "malformed hash")
-    seen = set()
-    edges = set()
+    graph = {}
     for group in doc["dependencies"]:
         ref, children = group["ref"], group["dependsOn"]
-        check(ref in refs and ref not in seen and len(set(children)) == len(children) and set(children) <= refs,
+        check(ref in refs and ref not in graph and isinstance(children, list) and
+              len(set(children)) == len(children) and set(children) <= refs,
               "invalid dependency")
-        seen.add(ref)
-        edges.update((ref, child) for child in children)
-    inventory = list(csv.DictReader(io.StringIO(files["licenses.csv"].decode())))
-    check(len(inventory) == len(refs) - 1 and {row["ref"] for row in inventory} == refs - {top["bom-ref"]},
-          "SBOM and license occurrences differ")
-    ledger = csv.DictReader(io.StringIO(files["edges.csv"].decode()))
-    check(edges == {(row["parent"], row["child"]) for row in ledger if row["child"]}, "edge ledger differs")
-    check(summary["coverage"]["uniqueGraphEdges"] == len(edges), "incorrect edge count")
-    check(summary["coverage"]["files"] == len(list(csv.DictReader(io.StringIO(files["files.csv"].decode())))),
-          "incorrect tree coverage")
+        graph[ref] = children
+    verify_revisions(files, summary, components)
+    ledger = records(files, "edges")
+    gaps = records(files, "gaps")
+    expected, rows, stats = compile_graph(top["bom-ref"], components,
+                                          ((r["parent"], r["child"]) for r in ledger),
+                                          (r["code"] for r in gaps))
+    check(graph == expected, "dependency adjacency differs from evidence")
+    check(files["adjacency.csv"] == table(Inventory.COLUMNS["adjacency"].split(), rows),
+          "dependency status differs from evidence")
+    check(summary["coverage"]["checks"]["dependencyGraph"] == stats, "incorrect graph coverage")
+    check(summary["coverage"]["uniqueGraphEdges"] == stats["observedEdges"], "incorrect edge count")
     check(all(not re.search(rb'(?i)([a-z]:[\\/]+(?:users|windows)[\\/]|[",]/(?:home|users)/[^/]+/)', data)
               for data in files.values()), "local path in exported reports")
 
@@ -215,6 +269,7 @@ def main():
         check(SHA.fullmatch(args.commit), "full commit id required")
         scope = {MAIN: args.commit}
     baseline = Tree.load(args.repo, MAIN, BASE)
+    incomplete = False
     for name, commit in scope.items():
         repo = args.repo if name == MAIN else args.peers / name.split("/")[1]
         if name == MAIN:
@@ -226,6 +281,15 @@ def main():
         summary = strict(files["summary.json"])
         print("replayed" if args.check else "recorded", name, commit, summary["coverage"]["components"],
               sha(files["summary.json"]), flush=True)
+        graph = summary["coverage"]["checks"]["dependencyGraph"]
+        if not graph["complete"]:
+            incomplete = True
+            print(f"Dependency graph incomplete for {name} at {commit}. "
+                  f"Evidenced {graph['adjacencies']} of {graph['ids']} dependency sets. "
+                  f"Reached {graph['reachableComponents']} of {graph['ids'] - 1} components. "
+                  "Review adjacency.csv, edges.csv and gaps.csv.", file=sys.stderr)
+    if incomplete:
+        sys.exit(2)
 
 
 if __name__ == "__main__":
