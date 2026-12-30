@@ -1,104 +1,58 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks } from '../helpers/shell-mocks'
 
-// A BillingPlanDto matching src/api/billing.ts. The plans endpoint returns a
-// bare array (not a PagedResponse).
-const PLAN_PRO = {
-  id: "plan-pro",
-  key: "pro",
-  name: "Pro",
-  currency: "USD",
-  monthlyBasePrice: 29,
-  overageRates: { ApiCalls: 0.001 },
+const plan = {
+  id: 'fb7a4683-5774-4e31-ac7d-ee1386eb6b4e',
+  name: 'Orbit Standard',
+  key: 'orbit',
   isActive: true,
-};
+  currency: 'USD',
+  monthlyBasePrice: 39,
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+async function openPlans(
+  page: Page,
+  plans = [plan],
+  role: 'manager' | 'viewer' = 'manager',
+) {
+  const permissions = ['Permissions.Billing.View']
+  if (role === 'manager') permissions.push('Permissions.Billing.Manage')
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  await mockJsonResponse(page, '**/api/v1/billing/plans?**', plans, { method: 'GET' })
+  await page.goto('/billing/plans')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'All plans', exact: true })).toBeVisible()
+  return main
+}
 
-test.describe("billing plans list", () => {
-  test("renders the All plans heading, a plan row, and the New plan button", async ({ page }) => {
-    await page.route("**/api/v1/billing/plans?*", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([PLAN_PRO]),
-      });
-    });
+test('a manager can identify an active plan and start a new plan', async ({ page }) => {
+  const main = await openPlans(page)
+  const card = main.getByRole('article').filter({
+    has: page.getByRole('heading', { name: plan.name, exact: true }),
+  })
+  await expect(card.getByText(plan.name, { exact: true })).toBeVisible()
+  await expect(card.getByText(plan.key, { exact: true })).toBeVisible()
+  await expect(card.getByText('Active', { exact: true })).toBeVisible()
+  const create = main.getByRole('button', { name: 'New plan', exact: true })
+  await expect(create).toBeVisible()
+  await expect(create).toBeEnabled()
+  await expect(card.getByRole('button', { name: `Edit ${plan.name}`, exact: true })).toBeVisible()
+})
 
-    await page.goto("/billing/plans");
+test('a billing viewer sees plan details without creation or editing controls', async ({ page }) => {
+  const main = await openPlans(page, [plan], 'viewer')
+  await expect(main.getByRole('heading', { name: plan.name, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New plan', exact: true, includeHidden: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: `Edit ${plan.name}`, exact: true, includeHidden: true })).toHaveCount(0)
+})
 
-    const main = page.getByRole("main");
-
-    // CardTitle "All plans" identifies the list (scoped to main; the sidebar
-    // nav also contains the word "Plans").
-    await expect(main.getByText("All plans", { exact: true })).toBeVisible({ timeout: 10_000 });
-
-    // The plan row from our mock: key code + display name + Active badge.
-    await expect(main.getByText("pro", { exact: true })).toBeVisible();
-    await expect(main.getByText("Pro", { exact: true })).toBeVisible();
-    await expect(main.getByText("Active", { exact: true }).first()).toBeVisible();
-
-    await expect(main.getByRole("button", { name: /new plan/i })).toBeVisible();
-  });
-
-  test("hides New plan + per-row Edit for a Billing.View-only user", async ({ page }) => {
-    // Re-seed as a billing viewer: keep Billing.View (route guard), drop Billing.Manage.
-    const viewOnly = ADMIN_PERMS.filter((p) => p !== "Permissions.Billing.Manage");
-    await seedAuthedSession(page, { ...TEST_USER, permissions: viewOnly });
-    await installAdminShellMocks(page, viewOnly);
-
-    await page.route("**/api/v1/billing/plans?*", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([PLAN_PRO]),
-      });
-    });
-
-    await page.goto("/billing/plans");
-
-    const main = page.getByRole("main");
-    await expect(main.getByText("All plans", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText("Pro", { exact: true })).toBeVisible();
-
-    // Manage affordances must be absent.
-    await expect(main.getByRole("button", { name: /new plan/i })).toHaveCount(0);
-    await expect(main.getByRole("button", { name: /edit pro/i })).toHaveCount(0);
-  });
-
-  test("shows the empty state when there are no plans", async ({ page }) => {
-    await page.route("**/api/v1/billing/plans?*", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([]),
-      });
-    });
-
-    await page.goto("/billing/plans");
-
-    await expect(
-      page.getByText(/no plans yet/i),
-    ).toBeVisible({ timeout: 10_000 });
-  });
-});
-
-// Plan create/edit moved from page-forms (/billing/plans/new, /:id) to the
-// PlanFormDialog opened from the list. Those flows are covered by the
-// "plan dialog — billing interval" tests in ../tenants/tenant-billing.spec.ts.
+test('an empty catalog prompts the operator to create the first plan', async ({ page }) => {
+  const main = await openPlans(page, [])
+  await expect(main.getByText(
+    'No plans yet. Create your first plan to start charging tenants.',
+    { exact: true },
+  )).toBeVisible()
+})
