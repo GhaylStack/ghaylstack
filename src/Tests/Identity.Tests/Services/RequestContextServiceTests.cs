@@ -4,264 +4,164 @@ using GhaylStack.Modules.Identity.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Services;
 
-/// <summary>
-/// Tests for RequestContextService - exposes HTTP request metadata through an abstraction.
-/// </summary>
 public sealed class RequestContextServiceTests
 {
-    private readonly IHttpContextAccessor _httpContextAccessor;
-
-    public RequestContextServiceTests()
-    {
-        _httpContextAccessor = Substitute.For<IHttpContextAccessor>();
-    }
-
-    private RequestContextService CreateService(Uri? originUrl = null)
-    {
-        var originOptions = Options.Create(new OriginOptions { OriginUrl = originUrl });
-        return new RequestContextService(_httpContextAccessor, originOptions);
-    }
-
-    private void SetHttpContext(HttpContext? context)
-    {
-        _httpContextAccessor.HttpContext.Returns(context);
-    }
-
-    #region IpAddress Tests
+    private const string ClientIdHeader = "X-Client-Id";
+    private readonly IHttpContextAccessor _requests = Substitute.For<IHttpContextAccessor>();
 
     [Fact]
     public void IpAddress_Should_ReturnRemoteIp_When_ConnectionHasAddress()
     {
-        // Arrange
-        var context = new DefaultHttpContext();
-        context.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.5");
-        SetHttpContext(context);
-        var service = CreateService();
+        var incoming = new DefaultHttpContext();
+        incoming.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.5");
+        SetHttpContext(incoming);
 
-        // Act
-        var result = service.IpAddress;
-
-        // Assert
-        result.ShouldBe("203.0.113.5");
+        CreateService().IpAddress.ShouldBe("203.0.113.5");
     }
 
     [Fact]
     public void IpAddress_Should_ReturnNull_When_NoHttpContext()
     {
-        // Arrange
         SetHttpContext(null);
-        var service = CreateService();
 
-        // Act
-        var result = service.IpAddress;
-
-        // Assert
-        result.ShouldBeNull();
+        CreateService().IpAddress.ShouldBeNull();
     }
-
-    #endregion
-
-    #region UserAgent Tests
 
     [Fact]
     public void UserAgent_Should_ReturnHeaderValue_When_Present()
     {
-        // Arrange
-        var context = new DefaultHttpContext();
-        context.Request.Headers.UserAgent = "Mozilla/5.0 TestAgent";
-        SetHttpContext(context);
-        var service = CreateService();
+        var incoming = new DefaultHttpContext();
+        incoming.Request.Headers.UserAgent = "Mozilla/5.0 TestAgent";
+        SetHttpContext(incoming);
 
-        // Act
-        var result = service.UserAgent;
-
-        // Assert
-        result.ShouldBe("Mozilla/5.0 TestAgent");
+        CreateService().UserAgent.ShouldBe("Mozilla/5.0 TestAgent");
     }
 
     [Fact]
     public void UserAgent_Should_ReturnEmptyString_When_HeaderMissing()
     {
-        // Arrange - StringValues.ToString() on a missing header yields an empty string
-        var context = new DefaultHttpContext();
-        SetHttpContext(context);
-        var service = CreateService();
+        SetHttpContext(new DefaultHttpContext());
 
-        // Act
-        var result = service.UserAgent;
-
-        // Assert
-        result.ShouldBe(string.Empty);
+        CreateService().UserAgent.ShouldBe(string.Empty);
     }
 
     [Fact]
     public void UserAgent_Should_ReturnNull_When_NoHttpContext()
     {
-        // Arrange
         SetHttpContext(null);
-        var service = CreateService();
 
-        // Act
-        var result = service.UserAgent;
-
-        // Assert
-        result.ShouldBeNull();
+        CreateService().UserAgent.ShouldBeNull();
     }
-
-    #endregion
-
-    #region ClientId Tests
 
     [Fact]
     public void ClientId_Should_ReturnHeaderValue_When_XClientIdPresent()
     {
-        // Arrange
-        var context = new DefaultHttpContext();
-        context.Request.Headers["X-Client-Id"] = "mobile-app";
-        SetHttpContext(context);
-        var service = CreateService();
+        var incoming = new DefaultHttpContext();
+        incoming.Request.Headers[ClientIdHeader] = "mobile-app";
+        SetHttpContext(incoming);
 
-        // Act
-        var result = service.ClientId;
-
-        // Assert
-        result.ShouldBe("mobile-app");
+        CreateService().ClientId.ShouldBe("mobile-app");
     }
 
     [Fact]
     public void ClientId_Should_ReturnWebDefault_When_HeaderMissing()
     {
-        // Arrange
-        var context = new DefaultHttpContext();
-        SetHttpContext(context);
-        var service = CreateService();
+        SetHttpContext(new DefaultHttpContext());
 
-        // Act
-        var result = service.ClientId;
-
-        // Assert
-        result.ShouldBe("web");
+        CreateService().ClientId.ShouldBe("web");
     }
 
     [Fact]
     public void ClientId_Should_ReturnWebDefault_When_HeaderWhitespace()
     {
-        // Arrange
-        var context = new DefaultHttpContext();
-        context.Request.Headers["X-Client-Id"] = "   ";
-        SetHttpContext(context);
-        var service = CreateService();
+        var incoming = new DefaultHttpContext();
+        incoming.Request.Headers[ClientIdHeader] = "   ";
+        SetHttpContext(incoming);
 
-        // Act
-        var result = service.ClientId;
-
-        // Assert
-        result.ShouldBe("web");
+        CreateService().ClientId.ShouldBe("web");
     }
 
     [Fact]
     public void ClientId_Should_ReturnWebDefault_When_NoHttpContext()
     {
-        // Arrange
         SetHttpContext(null);
-        var service = CreateService();
 
-        // Act
-        var result = service.ClientId;
-
-        // Assert
-        result.ShouldBe("web");
+        CreateService().ClientId.ShouldBe("web");
     }
-
-    #endregion
-
-    #region Origin Tests
 
     [Fact]
     public void Origin_Should_ReturnConfiguredOrigin_When_OriginUrlConfigured()
     {
-        // Arrange - configured origin wins over request-derived origin and is trailing-slash trimmed
         var service = CreateService(new Uri("https://configured.example.com/"));
-        var context = new DefaultHttpContext();
-        context.Request.Scheme = "http";
-        context.Request.Host = new HostString("request.example.com");
-        SetHttpContext(context);
+        SetRequest("http", "request.example.com");
 
-        // Act
-        var result = service.Origin;
-
-        // Assert
-        result.ShouldBe("https://configured.example.com");
+        service.Origin.ShouldBe("https://configured.example.com");
     }
 
     [Fact]
     public void Origin_Should_DeriveFromRequest_When_NoOriginConfigured()
     {
-        // Arrange
-        var service = CreateService(originUrl: null);
-        var context = new DefaultHttpContext();
-        context.Request.Scheme = "https";
-        context.Request.Host = new HostString("app.example.com");
-        SetHttpContext(context);
+        var service = CreateService();
+        SetRequest("https", "app.example.com");
 
-        // Act
-        var result = service.Origin;
-
-        // Assert
-        result.ShouldBe("https://app.example.com");
+        service.Origin.ShouldBe("https://app.example.com");
     }
 
     [Fact]
     public void Origin_Should_IncludePathBase_When_RequestHasPathBase()
     {
-        // Arrange
-        var service = CreateService(originUrl: null);
-        var context = new DefaultHttpContext();
-        context.Request.Scheme = "https";
-        context.Request.Host = new HostString("app.example.com");
-        context.Request.PathBase = new PathString("/api");
-        SetHttpContext(context);
+        var service = CreateService();
+        SetRequest("https", "app.example.com", "/api");
 
-        // Act
-        var result = service.Origin;
-
-        // Assert
-        result.ShouldBe("https://app.example.com/api");
+        service.Origin.ShouldBe("https://app.example.com/api");
     }
 
     [Fact]
     public void Origin_Should_ReturnNull_When_NoOriginConfiguredAndNoHttpContext()
     {
-        // Arrange
-        var service = CreateService(originUrl: null);
+        var service = CreateService();
         SetHttpContext(null);
 
-        // Act
-        var result = service.Origin;
-
-        // Assert
-        result.ShouldBeNull();
+        service.Origin.ShouldBeNull();
     }
 
     [Fact]
     public void Origin_Should_ReturnNull_When_RequestHasNoHost()
     {
-        // Arrange
-        var service = CreateService(originUrl: null);
-        var context = new DefaultHttpContext();
-        context.Request.Scheme = "https";
-        // Host left unset (HostString has no value)
-        SetHttpContext(context);
+        var service = CreateService();
+        SetRequest("https");
 
-        // Act
-        var result = service.Origin;
-
-        // Assert
-        result.ShouldBeNull();
+        service.Origin.ShouldBeNull();
     }
 
-    #endregion
+    private RequestContextService CreateService(Uri? originUrl = null)
+    {
+        var options = Options.Create(new OriginOptions { OriginUrl = originUrl });
+        return new RequestContextService(_requests, options);
+    }
+
+    private void SetHttpContext(HttpContext? context) => _requests.HttpContext.Returns(context);
+
+    private void SetRequest(string scheme, string? host = null, string? pathBase = null)
+    {
+        var incoming = new DefaultHttpContext();
+        var request = incoming.Request;
+        request.Scheme = scheme;
+        if (host is not null)
+        {
+            request.Host = new HostString(host);
+        }
+
+        if (pathBase is not null)
+        {
+            request.PathBase = new PathString(pathBase);
+        }
+
+        SetHttpContext(incoming);
+    }
 }
