@@ -1,34 +1,21 @@
+using System.Text.Json;
 using GhaylStack.Framework.Core.Domain;
 
 namespace GhaylStack.Modules.Notifications.Domain;
 
-/// <summary>
-/// A single inbox row for the bell-icon UI. One notification per (user, event). Source modules
-/// hand a payload to the integration event bus; <c>NotificationsModule</c> writes the row.
-/// Body / link are denormalized for display so the inbox doesn't have to follow back into the
-/// source module to render.
-/// </summary>
 public sealed class Notification : AggregateRoot<Guid>
 {
-    public string UserId { get; private set; } = default!;
+    private Notification() { }
 
-    /// <summary>Logical event type, e.g. <c>chat.mention</c>. Used by the UI to pick an icon.</summary>
-    public string Type { get; private set; } = default!;
-
-    public string Title { get; private set; } = default!;
+    public string UserId { get; private set; } = string.Empty;
+    public string Type { get; private set; } = string.Empty;
+    public string Title { get; private set; } = string.Empty;
     public string? Body { get; private set; }
     public string? Link { get; private set; }
-
-    /// <summary>Originating module name (e.g. <c>Chat</c>) — for grouping + filtering.</summary>
-    public string Source { get; private set; } = default!;
-
-    /// <summary>Opaque JSON blob — the source module owns the shape.</summary>
+    public string Source { get; private set; } = string.Empty;
     public string MetadataJson { get; private set; } = "{}";
-
     public DateTime? ReadAtUtc { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
-
-    private Notification() { }
 
     public static Notification Create(
         string userId,
@@ -54,15 +41,10 @@ public sealed class Notification : AggregateRoot<Guid>
             Body = body,
             Link = link,
             Source = source,
-            MetadataJson = metadata is null
-                ? "{}"
-                : System.Text.Json.JsonSerializer.Serialize(metadata),
-            CreatedAtUtc = DateTime.UtcNow,
+            MetadataJson = metadata is null ? "{}" : JsonSerializer.Serialize(metadata),
+            CreatedAtUtc = DateTime.UtcNow
         };
     }
 
-    public void MarkRead()
-    {
-        ReadAtUtc ??= DateTime.UtcNow;
-    }
+    public void MarkRead() => ReadAtUtc ??= DateTime.UtcNow;
 }

@@ -1,62 +1,58 @@
+using System.Globalization;
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Common;
 using GhaylStack.Framework.Shared.Identity.Claims;
 using GhaylStack.Framework.Shared.Multitenancy;
 using Hangfire.Client;
-using Hangfire.Logging;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GhaylStack.Framework.Jobs;
 
-public class GhaylJobFilter : IClientFilter
+public class GhaylJobFilter(IServiceProvider services) : IClientFilter
 {
-    private static readonly ILog Logger = LogProvider.GetCurrentClassLogger();
-
-    private readonly IServiceProvider _services;
-
-    public GhaylJobFilter(IServiceProvider services) => _services = services;
+    private readonly IServiceProvider _services = services ?? throw new ArgumentNullException(nameof(services));
 
     public void OnCreating(CreatingContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        Logger.InfoFormat("Set TenantId and UserId parameters to job {0}.{1}...",
-            context.Job.Method.ReflectedType?.FullName, context.Job.Method.Name);
-
-        using var scope = _services.CreateScope();
-
-        var httpContextAccessor = scope.ServiceProvider.GetService<IHttpContextAccessor>();
-        var httpContext = httpContextAccessor?.HttpContext;
-
-        if (httpContext is null)
+        var request = _services.GetService<IHttpContextAccessor>()?.HttpContext;
+        if (request is null)
         {
-            // No HTTP context (e.g. recurring/background job creation) – skip setting tenant/user.
-            Logger.WarnFormat("No HttpContext available for job {0}.{1}; skipping tenant/user parameters.",
-                context.Job.Method.ReflectedType?.FullName, context.Job.Method.Name);
+            // Non-HTTP producers supply their own explicit job context.
             return;
         }
 
-        var mtAccessor = scope.ServiceProvider.GetService<IMultiTenantContextAccessor>();
-        var tenantInfo = mtAccessor?.MultiTenantContext?.TenantInfo;
-        if (tenantInfo is not null)
+        var provider = request.RequestServices ?? _services;
+        var tenant = provider.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()?.MultiTenantContext.TenantInfo;
+        var principal = request.User;
+        var authenticated = principal.Identity?.IsAuthenticated == true;
+        var claimedTenant = authenticated ? principal.GetTenant() : null;
+        if (!string.IsNullOrWhiteSpace(claimedTenant) &&
+            !string.Equals(tenant?.Id, claimedTenant, StringComparison.Ordinal))
         {
-            context.SetJobParameter(MultitenancyConstants.Identifier, tenantInfo);
+            throw new InvalidOperationException(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar"
+                ? "تعذّر التحقق من مستأجر الطلب."
+                : "The request tenant could not be verified.");
         }
 
-        var userId = httpContext.User.GetUserId();
-        if (!string.IsNullOrEmpty(userId))
+        // Reserved keys always reflect this request. Never serialize the tenant object.
+        context.Parameters.Remove("tenant");
+        context.Parameters.Remove("userId");
+        if (tenant is not null)
         {
-            context.SetJobParameter(QueryStringKeys.UserId, userId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(tenant.Id);
+            context.SetJobParameter("tenant", tenant.Id);
+        }
+
+        var actor = authenticated ? principal.GetUserId() : null;
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            context.SetJobParameter("userId", actor);
         }
     }
 
     public void OnCreated(CreatedContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        Logger.InfoFormat(
-            "Job created with parameters {0}",
-            context.Parameters.Select(x => x.Key + "=" + x.Value).Aggregate((s1, s2) => s1 + ";" + s2));
     }
 }

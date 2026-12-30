@@ -1,59 +1,61 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Hangfire.Common;
 using Hangfire.Server;
-using System.Diagnostics;
 
 namespace GhaylStack.Framework.Jobs;
 
-/// <summary>
-/// Adds basic tracing around Hangfire job execution.
-/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Interface | AttributeTargets.Method)]
+[SuppressMessage("Naming", "S3376", Justification = "The registered public filter name is part of the jobs contract.")]
 public sealed class HangfireTelemetryFilter : JobFilterAttribute, IServerFilter
 {
-    private const string ActivityKey = "__ghayl_activity";
-    private static readonly ActivitySource ActivitySource = new("Ghayl.Hangfire");
+    private const string ActivityKey = "Ghayl.Hangfire.Activity";
+    private static readonly ActivitySource Source = new("Ghayl.Hangfire");
+    private sealed record Trace(Activity Activity);
 
     public void OnPerforming(PerformingContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (!Source.HasListeners() || context.Items.ContainsKey(ActivityKey))
+        {
+            return;
+        }
 
         var job = context.BackgroundJob?.Job;
-        string name = job is null
-            ? "Hangfire.Job"
-            : $"{job.Type.Name}.{job.Method.Name}";
-
-        var activity = ActivitySource.StartActivity(name, ActivityKind.Internal);
+        var type = job?.Type;
+        var method = job?.Method?.Name;
+        var name = type is null || method is null ? "Hangfire.Job" : $"{type.Name}.{method}";
+        var activity = Source.StartActivity(name, ActivityKind.Internal);
         if (activity is null)
         {
             return;
         }
 
+        context.Items[ActivityKey] = new Trace(activity);
         activity.SetTag("hangfire.job_id", context.BackgroundJob?.Id);
-        activity.SetTag("hangfire.job_type", job?.Type.FullName);
-        activity.SetTag("hangfire.job_method", job?.Method.Name);
-
-        context.Items[ActivityKey] = activity;
+        activity.SetTag("hangfire.job_type", type?.FullName);
+        activity.SetTag("hangfire.job_method", method);
     }
 
     public void OnPerformed(PerformedContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        if (!context.Items.TryGetValue(ActivityKey, out var value) || value is not Activity activity)
+        if (!context.Items.TryGetValue(ActivityKey, out var entry) || entry is not Trace trace)
         {
             return;
         }
 
-        if (context.Exception is not null)
+        context.Items.Remove(ActivityKey);
+        using (var activity = trace.Activity)
         {
-            activity.SetStatus(ActivityStatusCode.Error);
-            activity.SetTag("exception.type", context.Exception.GetType().FullName);
-            activity.SetTag("exception.message", context.Exception.Message);
-        }
-        else
-        {
-            activity.SetStatus(ActivityStatusCode.Ok);
-        }
+            if (context.Exception is { } failure)
+            {
+                activity.SetTag("exception.type", failure.GetType().FullName);
+                activity.SetStatus(ActivityStatusCode.Error);
+                return;
+            }
 
-        activity.Dispose();
+            activity.SetStatus(context.Canceled ? ActivityStatusCode.Error : ActivityStatusCode.Ok);
+        }
     }
 }
