@@ -12,13 +12,35 @@ public sealed class CreateChannelCommandHandler(ChatDbContext db, ICurrentUser c
 {
     public async ValueTask<Guid> Handle(CreateChannelCommand cmd, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(cmd);
-        var caller = ChannelAuthorization.CallerId(currentUser);
-        cancellationToken.ThrowIfCancellationRequested();
-        var channel = ChatChannel.CreateChannel(cmd.Name, cmd.Description, cmd.IsPrivate, caller);
-
-        db.Channels.Add(channel);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var channel = CreateForCaller(cmd, currentUser, cancellationToken);
+        await TrackAndSaveAsync(db, channel, cancellationToken).ConfigureAwait(false);
         return channel.Id;
+    }
+
+    private static ChatChannel CreateForCaller(
+        CreateChannelCommand cmd,
+        ICurrentUser caller,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(cmd);
+        var creator = ChannelAuthorization.CallerId(caller);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return ChatChannel.CreateChannel(
+            name: cmd.Name,
+            description: cmd.Description,
+            isPrivate: cmd.IsPrivate,
+            creatorUserId: creator);
+    }
+
+    private static Task TrackAndSaveAsync(
+        ChatDbContext context,
+        ChatChannel channel,
+        CancellationToken cancellationToken)
+    {
+        context.Channels.Add(channel);
+
+        // The affected row count covers all pending work in this scope.
+        return context.SaveChangesAsync(cancellationToken);
     }
 }
