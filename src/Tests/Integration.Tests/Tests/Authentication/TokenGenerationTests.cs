@@ -86,6 +86,25 @@ public sealed class TokenGenerationTests
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
+    [Theory]
+    [InlineData("root", "root")]
+    [InlineData("root", "")]
+    [InlineData("", "root")]
+    public async Task Login_rejects_multiple_tenant_fields_before_issuing_credentials(string first, string second)
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{TestConstants.IdentityBasePath}/token/issue");
+        request.Headers.Add("tenant", new[] { first, second });
+        request.Content = JsonContent.Create(new
+        {
+            email = TestConstants.RootAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+
+        using var result = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        result.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task GenerateToken_Should_Return401_When_EmailDoesNotExist()
     {

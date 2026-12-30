@@ -14,7 +14,9 @@ using Modules = GhaylStack.Modules;
 
 if (System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly)
 {
-    throw new InvalidOperationException("This experiment runs only through the isolated integration test fixture.");
+    Console.Error.WriteLine("This experiment runs only through the isolated integration test fixture.");
+    Environment.ExitCode = 1;
+    return;
 }
 
 var builder = WebApplication.CreateBuilder(args);
