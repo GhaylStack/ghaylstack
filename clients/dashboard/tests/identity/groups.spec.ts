@@ -1,156 +1,101 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks, paged } from '../helpers/shell-mocks'
 
-// listGroups returns a plain array (or { items }). Use a plain array.
-const GROUPS = [
-  {
-    id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-    name: "Engineering",
-    description: "Engineers across web, mobile, and platform.",
-    isDefault: false,
-    isSystemGroup: false,
-    memberCount: 3,
-    roleIds: ["11111111-1111-1111-1111-111111111111"],
-    roleNames: ["Admin"],
-    createdAt: "2026-05-01T10:00:00Z",
-  },
-  {
-    id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-    name: "Everyone",
-    description: null,
-    isDefault: true,
-    isSystemGroup: true,
-    memberCount: 12,
-    roleIds: [],
-    roleNames: [],
-    createdAt: "2026-04-01T10:00:00Z",
-  },
-];
+const grants = [
+  'Permissions.Groups.View',
+  'Permissions.Groups.Create',
+  'Permissions.Groups.Update',
+  'Permissions.Groups.ManageMembers',
+  'Permissions.Users.View',
+  'Permissions.Roles.View',
+]
+const roles = [
+  { id: 'role-a', name: 'Admin' },
+  { id: 'role-m', name: 'Manager' },
+]
+const engineering = {
+  id: 'group-engineering',
+  name: 'Engineering',
+  description: 'Builds and maintains the transit simulator',
+  memberCount: 1,
+  roleCount: 2,
+  roleIds: roles.map(role => role.id),
+}
+const member = {
+  id: 'member-cove',
+  firstName: 'Indra',
+  lastName: 'Cove',
+  userName: 'icove',
+  email: 'indra.cove@example.test',
+  isActive: true,
+}
+const directory = '/identity/groups'
+const detail = `${directory}/${engineering.id}`
 
-const ROLES = [
-  { id: "11111111-1111-1111-1111-111111111111", name: "Admin", description: "Full access" },
-  { id: "22222222-2222-2222-2222-222222222222", name: "Manager", description: "Manage users" },
-];
+async function mockGroups(page: Page, groups = [engineering]) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: grants })
+  await installShellMocks(page, grants)
+  await mockJsonResponse(page, '**/api/v1/identity/groups', groups, { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1${detail}`, engineering, { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1${detail}/members`, [member], { method: 'GET' })
+  await mockJsonResponse(page, '**/api/v1/identity/roles', roles, { method: 'GET' })
+  await mockJsonResponse(page, '**/api/v1/identity/users/search**', paged([member]), { method: 'GET' })
+}
 
-test.describe("identity/groups — list", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, [
-    "Permissions.Groups.View",
-    "Permissions.Groups.Create",
-    "Permissions.Groups.Update",
-    "Permissions.Groups.ManageMembers",
-    "Permissions.Users.View",
-    "Permissions.Roles.View",
-  ]);
-    await mockJsonResponse(page, "**/api/v1/identity/groups**", GROUPS);
-  });
+test('the directory describes Engineering in one row', async ({ page }) => {
+  await mockGroups(page)
+  await page.goto(directory)
+  await expect(page.getByRole('heading', { level: 1, name: 'Groups', exact: true })).toBeVisible()
+  const row = page.getByRole('row').filter({ hasText: engineering.name })
+  await expect(row).toBeVisible()
+  await expect(row.getByText(engineering.name, { exact: true })).toBeVisible()
+  await expect(row.getByText(engineering.description, { exact: true })).toBeVisible()
+})
 
-  test("renders the heading and a group row from the mock data", async ({ page }) => {
-    await page.goto("/identity/groups");
+test('an empty group directory explains why to bundle members and roles', async ({ page }) => {
+  await mockGroups(page, [])
+  await page.goto(directory)
+  await expect(page.getByRole('heading', { level: 2, name: 'No groups yet', exact: true })).toBeVisible()
+  await expect(page.getByText('Create the first group to bundle members and roles.')).toBeVisible()
+})
 
-    await expect(
-      page.getByRole("heading", { name: "Groups", level: 1 }),
-    ).toBeVisible();
+test('new group opens the named creation form', async ({ page }) => {
+  await mockGroups(page)
+  await page.goto(directory)
+  await page.getByRole('button', { name: 'New group', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Create a group', level: 2, exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
+})
 
-    // The name appears in both a hidden mobile card and the desktop row; the
-    // desktop row is last in the DOM and visible at the default viewport.
-    await expect(page.getByText("Engineering", { exact: true }).last()).toBeVisible();
-    await expect(
-      page.getByText("Engineers across web, mobile, and platform.").last(),
-    ).toBeVisible();
-  });
+test('group detail identifies the member and links back to the directory', async ({ page }) => {
+  await mockGroups(page)
+  await page.goto(detail)
+  await expect(page.getByRole('heading', { level: 1, name: engineering.name, exact: true })).toBeVisible()
+  const back = page.getByRole('link', { name: 'Back to groups', exact: true })
+  await expect(back).toBeVisible()
+  await expect(back).toHaveAttribute('href', directory)
+  await expect(page.getByText('Indra Cove', { exact: true })).toBeVisible()
+})
 
-  test("shows the empty state when no groups exist", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/groups**", []);
-
-    await page.goto("/identity/groups");
-
-    await expect(
-      page.getByRole("heading", { name: "No groups yet", level: 2 }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/create the first group to bundle members and roles/i),
-    ).toBeVisible();
-  });
-
-  test("opens the Create group dialog", async ({ page }) => {
-    await page.goto("/identity/groups");
-    await page.getByRole("button", { name: /new group/i }).first().click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByRole("heading", { name: /create a group/i }),
-    ).toBeVisible();
-    await expect(dialog.getByLabel("Name")).toBeVisible();
-  });
-});
-
-test.describe("identity/groups/:groupId — detail", () => {
-  const GROUP = GROUPS[0]; // Engineering — non-system, so it's editable
-  const GROUP_ID = GROUP.id;
-
-  const MEMBERS = [
-    {
-      userId: "00000000-0000-0000-0000-0000000000b0",
-      userName: "bob",
-      email: "bob@acme.com",
-      firstName: "Bob",
-      lastName: "Patel",
-      addedAt: "2026-05-02T10:00:00Z",
-      addedBy: null,
-    },
-  ];
-
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, [
-    "Permissions.Groups.View",
-    "Permissions.Groups.Create",
-    "Permissions.Groups.Update",
-    "Permissions.Groups.ManageMembers",
-    "Permissions.Users.View",
-    "Permissions.Roles.View",
-  ]);
-    await mockJsonResponse(page, "**/api/v1/identity/roles", ROLES);
-    // user search only fires once the Add members dialog is open.
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged([]));
-    await mockJsonResponse(page, `**/api/v1/identity/groups/${GROUP_ID}/members`, MEMBERS);
-    await mockJsonResponse(page, `**/api/v1/identity/groups/${GROUP_ID}`, GROUP);
-  });
-
-  test("loads the group and shows the back link + member", async ({ page }) => {
-    await page.goto(`/identity/groups/${GROUP_ID}`);
-
-    await expect(
-      page.getByRole("heading", { name: "Engineering", level: 1 }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /back to groups/i }),
-    ).toBeVisible();
-
-    // The single member from the mock renders in the Members section.
-    await expect(page.getByText("Bob Patel")).toBeVisible();
-  });
-
-  test("lists attached roles and opens the Add members dialog", async ({ page }) => {
-    await page.goto(`/identity/groups/${GROUP_ID}`);
-
-    // Roles list is fed by listRoles; both roles render as toggle rows.
-    await expect(page.getByText("Admin", { exact: true })).toBeVisible();
-    await expect(page.getByText("Manager", { exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: /add members/i }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByRole("heading", { name: /pick members to add/i }),
-    ).toBeVisible();
-    await expect(
-      dialog.getByPlaceholder("Search by name, username, or email…"),
-    ).toBeVisible();
-  });
-});
+test('the assigned roles appear alongside a searchable member picker', async ({ page }) => {
+  await mockGroups(page)
+  await page.goto(detail)
+  await expect(page.getByRole('heading', { name: 'Roles attached', exact: true })).toBeVisible()
+  for (const role of roles) {
+    await expect(page.getByText(role.name, { exact: true })).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: `Attach ${role.name}`, exact: true })).toBeChecked()
+  }
+  await page.getByRole('button', { name: 'Add members', exact: true }).click()
+  const picker = page.getByRole('dialog')
+  await expect(picker).toBeVisible()
+  await expect(picker.getByRole('heading', {
+    name: 'Pick members to add', level: 2, exact: true,
+  })).toBeVisible()
+  await expect(picker.getByRole('combobox', {
+    name: 'Search by name, username, or email…', exact: true,
+  })).toBeVisible()
+})
