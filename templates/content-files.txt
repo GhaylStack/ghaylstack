@@ -2705,6 +2705,7 @@ src/Tests/Files.Tests/Scanning/ClamAvProtocolTests.cs
 src/Tests/Files.Tests/Scanning/ScannerBoundaryTests.cs
 src/Tests/Files.Tests/Scanning/ScannerFixture.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
+src/Tests/Files.Tests/Services/LocalUploadHttpTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
@@ -2987,6 +2988,7 @@ src/Tests/Integration.Tests/Tests/Files/FileAssetDomainTests.cs
 src/Tests/Integration.Tests/Tests/Files/FileTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Files/FileVisibilityAndSharingTests.cs
 src/Tests/Integration.Tests/Tests/Files/FinalizeEdgeCasesTests.cs
+src/Tests/Integration.Tests/Tests/Files/LocalUploadSnapshotStoreTests.cs
 src/Tests/Integration.Tests/Tests/Files/PresignServiceUrlTests.cs
 src/Tests/Integration.Tests/Tests/Files/PurgeJobsPerTenantTests.cs
 src/Tests/Integration.Tests/Tests/Files/PurgeJobsTests.cs
