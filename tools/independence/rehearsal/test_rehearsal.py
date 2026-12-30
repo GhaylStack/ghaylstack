@@ -10,7 +10,7 @@ import sys
 import unittest
 
 from evidence import Backup, RehearsalError, canonical, compare, digest, external_counts, migrations, read_snapshot, report
-from run import BASE, POSTGRES, RUNTIME, RUSTFS, VALKEY, call, guard, image_args
+from run import BASE, DB, POSTGRES, RUNTIME, RUSTFS, VALKEY, bootstrap, call, guard, image_args, verify_receipt
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/ghayl-data-rehearsal.yml"
@@ -26,6 +26,113 @@ SIDECAR = {
 }
 
 
+class MigrationReceiptTests(unittest.TestCase):
+    old = Path("baseline")
+    new = Path("candidate")
+    identity = b"info: Verified the configured catalog identity.\n"
+    done = b"Migration completed.\n"
+
+    @staticmethod
+    def record(name):
+        return f"tenant-applied sha256={digest(name.encode())}\n".encode()
+
+    def test_strict_issuer(self):
+        receipt = f"[migrator] connected as role=postgres database={DB}\n[migrator] finished successfully.".encode()
+        verify_receipt(self.old, receipt, ("seed-demo",))
+        verify_receipt(self.new, self.identity + self.done, ("seed-demo",))
+        for product, log in [(self.old, self.identity + self.done), (self.new, receipt), (Path("other"), receipt)]:
+            with self.assertRaises(RehearsalError):
+                verify_receipt(product, log, ("seed-demo",))
+
+    def test_each_tenant_exactly_once(self):
+        rows = [self.record(name) for name in ("globex", "root", "acme")]
+        def check(items):
+            verify_receipt(self.new, self.identity + b"".join(items) + self.done, ("apply",))
+        check(rows)
+        for bad in (rows[:-1], rows + rows[:1], rows[:2] + rows[:1], rows[:2] + [self.record("foreign")],
+                    rows + [b"tenant-applied sha256=\n"]):
+            with self.assertRaises(RehearsalError):
+                check(bad)
+
+    def test_single_tenant_completion_order(self):
+        row = self.record("root")
+        for args in (("apply", "--seed"), ("apply", "--tenant", "root")):
+            verify_receipt(self.new, self.identity + row + self.done, args)
+            for bad in (row + self.done, self.identity + row, self.identity + self.done + row,
+                        self.identity + row + self.done * 2, self.identity + self.record("acme") + self.done):
+                with self.assertRaises(RehearsalError):
+                    verify_receipt(self.new, bad, args)
+
+    def test_catalog_is_separate_from_tenant_work(self):
+        from io import BytesIO
+        from catalog_receipt import check
+        live = b"info: GhaylStack.DbMigrator[1]\n      Verified the configured catalog identity.\n"
+        check(BytesIO(live + self.done))
+        check(BytesIO((live + self.done).replace(b"\n", b"\r\n")))
+        for invalid in (live, self.done, live * 2 + self.done, live + self.done * 2,
+                        live + self.record("root") + self.done, live + b"tenant-applied\n" + self.done,
+                        live + b"[migrator] finished successfully.\n", b"untrusted " + self.identity + self.done,
+                        live + b"\n" * (1024 * 1024) + self.done):
+            with self.assertRaises(RehearsalError):
+                check(BytesIO(invalid))
+
+    def test_catalog_history_rejects_cross_owner_substitution(self):
+        from unittest.mock import Mock, patch
+        from run import Cluster, catalog_only
+        folder = ROOT / "src/Host/GhaylStack.Migrations.PostgreSQL/MultiTenancy"
+        expected = [path.name.removesuffix(".Designer.cs").encode() for path in folder.glob("*.Designer.cs")]
+        self.assertEqual(len(expected), 6)
+        tables = (b"tenant.Tenants\npublic.__EFMigrationsHistory\ntenant.TenantExpiryNotices\n"
+                  b"tenant.TenantProvisioningSteps\ntenant.TenantThemes\ntenant.TenantProvisionings\n")
+        rows = b"\n".join(expected)
+        with patch("run.stack") as launch:
+            clean = launch.return_value.__enter__.return_value = Mock(spec=Cluster)
+            clean.sql.side_effect = [rows, tables, b"1\n"] * 2
+            clean.root_subscription.return_value = "same"
+            with redirect_stdout(StringIO()):
+                catalog_only(self.new)
+            self.assertEqual(clean.migrate.call_count, 2)
+            for invocation in clean.migrate.call_args_list:
+                self.assertEqual(invocation.args[2:], ("apply", "--catalog-only"))
+            for invalid in ([b"\n".join(expected[1:] + [b"another owner"])],
+                            [rows, tables + b"identity.Users\n"], [rows, tables, b"2\n"],
+                            [rows, tables, b"1\n", rows, tables, b"1\n"]):
+                clean.sql.side_effect = invalid
+                clean.root_subscription.side_effect = ["first", "extended"]
+                with self.assertRaises(RehearsalError):
+                    catalog_only(self.new)
+
+    def test_pending_counts(self):
+        for number, empty in [(0, False), (13, True)]:
+            line = f"Pending catalog migrations: {number}\n".encode()
+            verify_receipt(self.new, line, ("list-pending",), empty=empty)
+            for invalid, flag in ((line, not empty), (line * 2, empty), (line + self.record("root"), empty)):
+                with self.assertRaises(RehearsalError):
+                    verify_receipt(self.new, invalid, ("list-pending",), empty=flag)
+
+    def test_second_application_cannot_extend_root_subscription(self):
+        from unittest.mock import Mock, patch
+        from run import Cluster
+        with patch("run.stack") as launch:
+            clean = launch.return_value.__enter__.return_value = Mock(spec=Cluster)
+            clean.root_subscription.side_effect = ["original", "renewed"]
+            with self.assertRaisesRegex(RehearsalError, "altered"):
+                bootstrap(self.new)
+            self.assertEqual(clean.root_subscription.call_count, 2)
+
+    def test_inspection_cannot_provision_catalog(self):
+        from unittest.mock import Mock, patch
+        from run import Cluster
+        with patch("run.stack") as launch:
+            clean = launch.return_value.__enter__.return_value = Mock(spec=Cluster)
+            clean.assert_absent.side_effect = [None, RehearsalError("created too early")]
+            with self.assertRaisesRegex(RehearsalError, "too early"):
+                bootstrap(self.new)
+            launch.assert_called_once_with(empty=True)
+            self.assertEqual([c[0] for c in clean.method_calls], ["assert_absent", "migrate", "assert_absent"])
+            self.assertEqual(clean.migrate.call_args.args[2:], ("list-pending",))
+
+
 class RunnerTests(unittest.TestCase):
     def test_seed_before_first_snapshot(self):
         from unittest.mock import patch
@@ -35,7 +142,7 @@ class RunnerTests(unittest.TestCase):
             source = launch.return_value.__enter__.return_value
             source.observe.side_effect = RehearsalError("stop after the first snapshot request")
             with self.assertRaisesRegex(RehearsalError, "first snapshot request"):
-                rehearse("base", "subject", ["one"])
+                rehearse("base", "subject", ["one"], "isolated-operator")
         self.assertEqual([c[0] for c in source.method_calls],
                          ["migrate", "migrate", "check_catalog", "probe", "observe"])
         self.assertEqual(source.probe.call_args.args[0::2], ("base", "seed"))
@@ -47,7 +154,8 @@ class RunnerTests(unittest.TestCase):
     def test_no_external_inputs(self):
         for name in ["PGHOST", "PGSERVICE", "PGPASSWORD", "POSTGRES_DB", "DatabaseOptions__ConnectionString",
                      "CachingOptions__Redis", "ConnectionStrings__Default", "RUSTFS_ACCESS_KEY",
-                     "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT"]:
+                     "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT", "GS_WEBHOOK_SNAPSHOT_PASSWORD",
+                     "PGPASSFILE", "PGOPTIONS", "PGUSER", "PGSSLCERT", "PGSSLKEY"]:
             with self.subTest(name=name), self.assertRaises(RehearsalError):
                 guard({**ENVIRONMENT, name: "untrusted"}, [])
         with self.assertRaises(RehearsalError):
@@ -76,10 +184,13 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("runs-on: ubuntu-latest", workflow)
         self.assertIn("contents: read", workflow)
         self.assertIn(f"BASE_SHA: '{BASE}'", workflow)
-        self.assertEqual(workflow.count("persist-credentials: false"), 3)
-        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 3)
+        from rotation import KIT
+        self.assertEqual(workflow.count("persist-credentials: false"), 4)
+        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 4)
+        self.assertIn(f"ref: '{KIT}'\n          path: operator\n          persist-credentials: false", workflow)
+        self.assertEqual(workflow.count("path: operator"), 1)
         self.assertEqual(workflow.count("uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73"), 1)
-        self.assertEqual(workflow.count("uses:"), 4)
+        self.assertEqual(workflow.count("uses:"), 5)
         for forbidden in ["pull_request", "workflow_dispatch", "secrets.", "vars.", "environment:",
                           "upload-artifact", ": write", "self-hosted"]:
             self.assertNotIn(forbidden, workflow)
