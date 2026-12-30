@@ -2985,6 +2985,9 @@ src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
 src/Tests/Identity.Tests/Authorization/JwtOptionsTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionCatalogPublicationTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionDecisionContractTests.cs
+src/Tests/Identity.Tests/Authorization/PermissionEvictionBoundaryTests.cs
+src/Tests/Identity.Tests/Authorization/PermissionReadBoundaryTests.cs
+src/Tests/Identity.Tests/Authorization/PermissionReadScope.cs
 src/Tests/Identity.Tests/Authorization/PermissionSyncLifetimeTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAssigneeContractTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAuthorizationContractTests.cs
