@@ -1,208 +1,168 @@
-################################################################################
-# Network Outputs
-################################################################################
+# Network and public entry points
 
 output "vpc_id" {
-  description = "VPC ID."
-  value       = module.network.vpc_id
+    description = "Application VPC identifier."
+    value       = module.network.vpc_id
 }
 
 output "vpc_cidr_block" {
-  description = "VPC CIDR block."
-  value       = module.network.vpc_cidr_block
+    description = "IPv4 range assigned to the application VPC."
+    value       = module.network.vpc_cidr_block
 }
 
 output "public_subnet_ids" {
-  description = "Public subnet IDs."
-  value       = module.network.public_subnet_ids
+    description = "Subnet identifiers for the external load balancer."
+    value       = module.network.public_subnet_ids
 }
 
 output "private_subnet_ids" {
-  description = "Private subnet IDs."
-  value       = module.network.private_subnet_ids
+    description = "Private subnet identifiers for application workloads."
+    value       = module.network.private_subnet_ids
 }
 
-################################################################################
-# ALB Outputs
-################################################################################
-
 output "alb_arn" {
-  description = "ALB ARN."
-  value       = module.alb.arn
+    description = "Application load balancer ARN."
+    value       = module.alb.arn
 }
 
 output "alb_dns_name" {
-  description = "ALB DNS name."
-  value       = module.alb.dns_name
+    description = "Regional DNS name of the load balancer."
+    value       = module.alb.dns_name
 }
 
 output "alb_zone_id" {
-  description = "ALB hosted zone ID."
-  value       = module.alb.zone_id
+    description = "Hosted zone ID for an alias to the load balancer."
+    value       = module.alb.zone_id
 }
 
-################################################################################
-# Application URLs
-################################################################################
-
 output "api_url" {
-  description = "API URL."
-  value = (
-    var.enable_https && var.domain_name != null ? "https://${var.domain_name}/api" :
-    var.enable_api_cloudfront ? "https://${one(aws_cloudfront_distribution.api[*].domain_name)}/api" :
-    "http://${module.alb.dns_name}/api"
-  )
+    description = "Selected API origin including the API route prefix."
+    value       = "${local.api_origin}/api"
 }
 
 output "api_cloudfront_domain" {
-  description = "CloudFront domain fronting the API (null unless enable_api_cloudfront)."
-  value       = one(aws_cloudfront_distribution.api[*].domain_name)
+    description = "API distribution hostname, or null when the distribution is disabled."
+    value       = one(aws_cloudfront_distribution.api[*].domain_name)
 }
 
-################################################################################
-# ECS Outputs
-################################################################################
+output "waf_web_acl_arn" {
+    description = "ARN of the regional web ACL, or null when disabled."
+    value       = one(module.waf[*].web_acl_arn)
+}
+
+# Workloads
 
 output "ecs_cluster_id" {
-  description = "ECS cluster ID."
-  value       = module.ecs_cluster.id
+    description = "ECS cluster identifier."
+    value       = module.ecs_cluster.id
 }
 
 output "ecs_cluster_arn" {
-  description = "ECS cluster ARN."
-  value       = module.ecs_cluster.arn
+    description = "ECS cluster ARN for task launches."
+    value       = module.ecs_cluster.arn
 }
 
 output "api_service_name" {
-  description = "API ECS service name."
-  value       = module.api_service.service_name
+    description = "ECS service running the API."
+    value       = module.api_service.service_name
 }
 
 output "migrator" {
-  description = "DbMigrator one-shot task details for `aws ecs run-task` (deploy scripts), or null when not provisioned."
-  value = var.enable_migrator ? {
-    cluster_arn            = module.ecs_cluster.arn
-    task_definition_family = module.migrator[0].task_definition_family
-    container_name         = module.migrator[0].container_name
-    security_group_id      = module.migrator[0].security_group_id
-    subnet_ids             = module.network.private_subnet_ids
-    log_group_name         = module.migrator[0].log_group_name
-  } : null
+    description = "Task launch and log settings for the optional database migrator."
+    value = one([for task in module.migrator : {
+        cluster_arn            = module.ecs_cluster.arn
+        task_definition_family = task.task_definition_family
+        container_name         = task.container_name
+        security_group_id      = task.security_group_id
+        subnet_ids             = module.network.private_subnet_ids
+        log_group_name         = task.log_group_name
+    }])
 }
 
-################################################################################
-# Database Outputs
-################################################################################
+output "alarm_sns_topic_arn" {
+    description = "SNS topic receiving alarm notifications, or null when alarms are disabled."
+    value       = one(module.alarms[*].sns_topic_arn)
+}
+
+# Database, cache and authentication
 
 output "rds_endpoint" {
-  description = "RDS endpoint."
-  value       = module.rds.endpoint
+    description = "PostgreSQL server address."
+    value       = module.rds.endpoint
 }
 
 output "rds_port" {
-  description = "RDS port."
-  value       = module.rds.port
+    description = "PostgreSQL server port."
+    value       = module.rds.port
 }
 
 output "rds_secret_arn" {
-  description = "RDS Secrets Manager secret ARN (if manage_master_user_password is true)."
-  value       = module.rds.secret_arn
+    description = "Reference to the master secret managed by RDS when enabled."
+    value       = module.rds.secret_arn
 }
-
-################################################################################
-# Application Secrets (generated)
-################################################################################
-
-output "hangfire_password" {
-  description = "Generated Hangfire dashboard password (also in Secrets Manager)."
-  value       = random_password.hangfire.result
-  sensitive   = true
-}
-
-output "jwt_signing_key_secret_arn" {
-  description = "Secrets Manager ARN holding the API's JWT signing key."
-  value       = aws_secretsmanager_secret.jwt_signing_key.arn
-}
-
-################################################################################
-# Redis Outputs
-################################################################################
 
 output "redis_endpoint" {
-  description = "Redis primary endpoint address."
-  value       = module.redis.primary_endpoint_address
+    description = "Primary endpoint of the cache replication group."
+    value       = module.redis.primary_endpoint_address
 }
 
 output "redis_connection_string" {
-  description = "Redis connection string for .NET applications."
-  value       = module.redis.connection_string
-  sensitive   = true
+    description = "Application connection settings for the cache."
+    value       = module.redis.connection_string
+    sensitive   = true
 }
 
-################################################################################
-# S3 Outputs
-################################################################################
+output "jwt_signing_key_secret_arn" {
+    description = "Secrets Manager reference for token signing."
+    value       = aws_secretsmanager_secret.jwt_signing_key.arn
+}
+
+output "hangfire_password" {
+    description = "Generated password for the Hangfire dashboard."
+    value       = random_password.hangfire.result
+    sensitive   = true
+}
+
+# Application assets and frontend publication targets
 
 output "s3_bucket_name" {
-  description = "S3 bucket name."
-  value       = module.app_s3.bucket_name
+    description = "Bucket for application objects."
+    value       = module.app_s3.bucket_name
 }
 
 output "s3_bucket_arn" {
-  description = "S3 bucket ARN."
-  value       = module.app_s3.bucket_arn
+    description = "ARN of the application object bucket."
+    value       = module.app_s3.bucket_arn
 }
 
 output "s3_cloudfront_domain" {
-  description = "CloudFront distribution domain name."
-  value       = module.app_s3.cloudfront_domain_name
+    description = "Distribution hostname for application objects."
+    value       = module.app_s3.cloudfront_domain_name
 }
 
 output "s3_cloudfront_distribution_id" {
-  description = "CloudFront distribution ID."
-  value       = module.app_s3.cloudfront_distribution_id
+    description = "Distribution identifier for application objects."
+    value       = module.app_s3.cloudfront_distribution_id
 }
 
-################################################################################
-# Frontend (React SPA) Outputs
-################################################################################
-
 output "dashboard_site" {
-  description = "Dashboard SPA hosting details (bucket + CloudFront) for CI deploys, or null when not provisioned."
-  value = var.enable_dashboard_site ? {
-    bucket_name                = module.dashboard_site[0].bucket_name
-    cloudfront_distribution_id = module.dashboard_site[0].cloudfront_distribution_id
-    cloudfront_domain_name     = module.dashboard_site[0].cloudfront_domain_name
-    cloudfront_hosted_zone_id  = module.dashboard_site[0].cloudfront_hosted_zone_id
-    url                        = module.dashboard_site[0].url
-  } : null
+    description = "Tenant dashboard publication target, or null for an externally hosted dashboard."
+    value = one([for site in module.dashboard_site : {
+        bucket_name                = site.bucket_name
+        cloudfront_distribution_id = site.cloudfront_distribution_id
+        cloudfront_domain_name     = site.cloudfront_domain_name
+        cloudfront_hosted_zone_id  = site.cloudfront_hosted_zone_id
+        url                        = site.url
+    }])
 }
 
 output "admin_site" {
-  description = "Admin SPA hosting details (bucket + CloudFront) for CI deploys, or null when not provisioned."
-  value = var.enable_admin_site ? {
-    bucket_name                = module.admin_site[0].bucket_name
-    cloudfront_distribution_id = module.admin_site[0].cloudfront_distribution_id
-    cloudfront_domain_name     = module.admin_site[0].cloudfront_domain_name
-    cloudfront_hosted_zone_id  = module.admin_site[0].cloudfront_hosted_zone_id
-    url                        = module.admin_site[0].url
-  } : null
-}
-
-################################################################################
-# WAF Outputs
-################################################################################
-
-output "waf_web_acl_arn" {
-  description = "WAF Web ACL ARN (if WAF enabled)."
-  value       = var.enable_waf ? module.waf[0].web_acl_arn : null
-}
-
-################################################################################
-# Alarm Outputs
-################################################################################
-
-output "alarm_sns_topic_arn" {
-  description = "SNS topic ARN for alarm notifications (if alarms enabled)."
-  value       = var.enable_alarms ? module.alarms[0].sns_topic_arn : null
+    description = "Operator publication target, or null for an externally hosted site."
+    value = one([for site in module.admin_site : {
+        bucket_name                = site.bucket_name
+        cloudfront_distribution_id = site.cloudfront_distribution_id
+        cloudfront_domain_name     = site.cloudfront_domain_name
+        cloudfront_hosted_zone_id  = site.cloudfront_hosted_zone_id
+        url                        = site.url
+    }])
 }

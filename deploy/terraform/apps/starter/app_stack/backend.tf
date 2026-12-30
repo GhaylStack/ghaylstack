@@ -1,6 +1,5 @@
-# Partial backend configuration — completed per environment at init time:
-#   terraform init -backend-config=../envs/<env>/<region>/backend.hcl
-# State locking uses S3 native locking (use_lockfile); no DynamoDB table needed.
+# The selected environment supplies the bucket, key, region and locking options
+# at initialization. The workload may run in a different region.
 terraform {
-  backend "s3" {}
+    backend "s3" {}
 }
