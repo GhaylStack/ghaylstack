@@ -42,7 +42,7 @@ function makeLocalSeed(password: string) {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const apiBase = env.VITE_API_BASE_URL ?? "http://localhost:5030";
   const https = process.env.GHAYL_WEB_HTTPS === "true"
@@ -54,6 +54,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss(), localDemo(apiBase)],
+    define: {
+      __GHAYL_LOCAL_SIGNIN__: JSON.stringify(command === "serve" && mode === "development" &&
+        !isPreview && !!process.env.GHAYL_LOCAL_DEMO_PASSWORD?.trim()),
+    },
     resolve: {
       alias: {
         "@": path.resolve(import.meta.dirname, "./src"),

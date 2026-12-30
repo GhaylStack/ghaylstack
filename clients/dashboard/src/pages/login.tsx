@@ -14,7 +14,11 @@ import {Password} from "@/components/auth/password";
 import {Button} from "@/components/ui/button";
 import {Busy} from "@/components/shared";
 
-const Demo = import.meta.env.DEV ? lazy(async () => ({default:(await import("@/components/auth/demo-accounts-dialog")).DemoAccountsDialog})) : null;
+declare const __GHAYL_LOCAL_SIGNIN__: boolean;
+
+const Demo = import.meta.env.DEV && __GHAYL_LOCAL_SIGNIN__
+  ? lazy(async () => ({default:(await import("@/components/auth/demo-accounts-dialog")).DemoAccountsDialog}))
+  : null;
 
 export function LoginPage() {
   const {t} = useTranslation("auth");
