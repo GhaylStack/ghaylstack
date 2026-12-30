@@ -13,6 +13,8 @@ public static class CommandFields
         Expression<Func<TCommand, Guid>> property)
     {
         ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(property);
+
         validator.RuleFor(property).NotEmpty();
     }
 
@@ -22,6 +24,13 @@ public static class CommandFields
         int? maximumLength = null)
     {
         ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(property);
+
+        if (maximumLength is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumLength));
+        }
+
         var required = validator.RuleFor(property).NotEmpty();
         if (maximumLength is int limit)
         {
