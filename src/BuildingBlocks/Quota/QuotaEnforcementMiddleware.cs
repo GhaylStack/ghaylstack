@@ -33,17 +33,11 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ILogger<QuotaEnforcementMiddleware> logger,
         TimeProvider timeProvider)
     {
-        ArgumentNullException.ThrowIfNull(quotaService);
-        ArgumentNullException.ThrowIfNull(tenantAccessor);
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(logger);
-        ArgumentNullException.ThrowIfNull(timeProvider);
-
-        _quotaService = quotaService;
-        _tenantAccessor = tenantAccessor;
-        _options = options;
-        _logger = logger;
-        _clock = timeProvider;
+        _quotaService = quotaService ?? throw new ArgumentNullException(nameof(quotaService));
+        _tenantAccessor = tenantAccessor ?? throw new ArgumentNullException(nameof(tenantAccessor));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _clock = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
