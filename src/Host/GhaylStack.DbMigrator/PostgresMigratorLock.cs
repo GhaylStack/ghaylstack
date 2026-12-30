@@ -131,8 +131,14 @@ internal static class PostgresMigratorLock
             return owner;
         }
 
-        public ValueTask DisposeAsync() =>
-            Interlocked.Exchange(ref _connection, null)?.DisposeAsync() ?? ValueTask.CompletedTask;
+        public async ValueTask DisposeAsync()
+        {
+            if (_connection is not null)
+            {
+                await _connection.DisposeAsync().ConfigureAwait(false);
+                _connection = null;
+            }
+        }
     }
 
     private sealed class Lease(NpgsqlConnection connection, ILogger logger) : IAsyncDisposable
