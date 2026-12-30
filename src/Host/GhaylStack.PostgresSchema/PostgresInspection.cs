@@ -56,11 +56,7 @@ public static class PostgresInspection
     // An invalid table or a second history cannot represent an empty installation.
     private const string HistoryState = $"""
         SELECT CASE
-            WHEN EXISTS (
-                SELECT FROM pg_catalog.pg_class
-                WHERE relname = '__EFMigrationsHistory'
-                  AND relnamespace <> 'public'::pg_catalog.regnamespace
-            ) THEN NULL
+            WHEN {PostgresTransition.OtherHistory} THEN NULL
             WHEN pg_catalog.to_regclass('public."__EFMigrationsHistory"') IS NULL THEN false
             WHEN {PostgresTransition.ValidHistory} THEN true
             ELSE NULL

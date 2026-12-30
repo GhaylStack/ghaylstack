@@ -3063,6 +3063,7 @@ src/Tests/Integration.Tests/Tests/Chat/RealtimeEventsTests.cs
 src/Tests/Integration.Tests/Tests/Chat/SearchMessagesTests.cs
 src/Tests/Integration.Tests/Tests/Chat/ThreadAndReactionTests.cs
 src/Tests/Integration.Tests/Tests/Chat/TypingIndicatorTests.cs
+src/Tests/Integration.Tests/Tests/Database/PostgresOperatorTests.cs
 src/Tests/Integration.Tests/Tests/Eventing/DedicatedTenantRoutingTests.cs
 src/Tests/Integration.Tests/Tests/Eventing/MultiModuleOutboxTests.cs
 src/Tests/Integration.Tests/Tests/Eventing/OutboxAtomicityTests.cs
