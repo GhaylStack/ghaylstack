@@ -64,43 +64,29 @@ internal static class PostgresMigratorLock
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(WaitLimit);
-        NpgsqlConnection? connection = null;
+        var owner = new Lease(connectionString, logger);
         try
         {
-            connection = Session(connectionString);
-            try
-            {
-                await connection.OpenAsync(deadline.Token).ConfigureAwait(false);
-            }
-            catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidCatalogName)
-            {
-                MigratorText.Report(logger, "Database absent. No target lock held.", "قاعدة البيانات غير موجودة. لم يُحجز قفل عليها.");
-                return new AbsentDatabase();
-            }
-
-            await using (var take = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", connection))
-            {
-                take.CommandTimeout = (int)WaitLimit.TotalSeconds;
-                take.Parameters.AddWithValue("key", LockKey);
-                await take.ExecuteNonQueryAsync(deadline.Token).ConfigureAwait(false);
-            }
-
+            await owner.TakeAsync(deadline.Token).ConfigureAwait(false);
             deadline.Token.ThrowIfCancellationRequested();
-            var owner = new Lease(connection, logger);
-            connection = null; // The lease now owns this non-pooled session.
             return owner;
+        }
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        {
+            await owner.DisposeAsync().ConfigureAwait(false);
+            MigratorText.Report(logger, "Database absent. No target lock held.", "قاعدة البيانات غير موجودة. لم يُحجز قفل عليها.");
+            return new AbsentDatabase();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {
+            await owner.DisposeAsync().ConfigureAwait(false);
             throw new TimeoutException(MigratorText.Select(
                 "Timed out acquiring the catalog lock.", "انتهت مهلة انتظار قفل السجل."));
         }
-        finally
+        catch
         {
-            if (connection is not null)
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-            }
+            await owner.DisposeAsync().ConfigureAwait(false);
+            throw;
         }
     }
 
@@ -129,9 +115,21 @@ internal static class PostgresMigratorLock
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class Lease(NpgsqlConnection connection, ILogger logger) : IAsyncDisposable
+    private sealed class Lease(string connectionString, ILogger logger) : IAsyncDisposable
     {
+        private readonly NpgsqlConnection _connection = Session(connectionString);
         private int _released;
+        private bool _held;
+
+        internal async Task TakeAsync(CancellationToken token)
+        {
+            await _connection.OpenAsync(token).ConfigureAwait(false);
+            await using var take = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", _connection);
+            take.CommandTimeout = (int)WaitLimit.TotalSeconds;
+            take.Parameters.AddWithValue("key", LockKey);
+            await take.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            _held = true;
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -142,7 +140,12 @@ internal static class PostgresMigratorLock
 
             try
             {
-                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", connection);
+                if (!_held)
+                {
+                    return;
+                }
+
+                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", _connection);
                 release.CommandTimeout = 5;
                 release.Parameters.AddWithValue("key", LockKey);
                 if (await release.ExecuteScalarAsync(CancellationToken.None).ConfigureAwait(false) is not true)
@@ -156,7 +159,7 @@ internal static class PostgresMigratorLock
             }
             finally
             {
-                await connection.DisposeAsync().ConfigureAwait(false);
+                await _connection.DisposeAsync().ConfigureAwait(false);
             }
         }
     }
