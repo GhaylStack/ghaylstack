@@ -1,87 +1,74 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { expect, test } from "@playwright/test";
-import { INVOICE_STATUS_KEYS, statusKey, TOPUP_STATUS_KEYS } from "../../src/lib/status-keys";
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import { INVOICE_STATUS_KEYS, TOPUP_STATUS_KEYS, statusKey } from '../../src/lib/status-keys'
 
-// Several labels build their catalog key from a value the API sends (`invoices.status.${status}`,
-// the ticket status/priority maps in src/lib/ticket-enums.ts). Catalog parity cannot see those —
-// both locales can be missing the same key and still match — so a value the backend emits and the
-// catalog never learned about renders as the key itself.
-//
-// The member list is read from the backend enum rather than copied here, so adding a member to the
-// C# enum without translating it fails this test instead of reaching a screen.
+const billing = 'Billing/Modules.Billing.Contracts/BillingEnums.cs'
+const ticketDtos = 'Tickets/Modules.Tickets.Contracts/Dtos/'
 
-const repoRoot = path.resolve("../..");
+function enumMembers(path: string, name: string) {
+  const file = new URL('../../../../src/Modules/' + path, import.meta.url)
+  const source = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, '')
+  const declaration = new RegExp(`\\benum\\s+${name}\\b(?:\\s*:\\s*[\\w.]+)?\\s*\\{([^{}]*)\\}`)
+  const body = declaration.exec(source)?.[1]
+  if (!body) throw new Error(`Missing or empty enum ${name} in ${path}`)
 
-function enumMembers(relativePath: string, enumName: string): string[] {
-  const source = readFileSync(path.join(repoRoot, relativePath), "utf8");
-  const declaration = new RegExp(`enum\\s+${enumName}\\s*\\{([^}]*)\\}`, "s").exec(source);
-  expect(declaration, `${enumName} not found in ${relativePath}`).not.toBeNull();
-  const members = [...declaration![1].matchAll(/^\s*([A-Z]\w*)\s*(?:=\s*-?\d+\s*)?,?\s*$/gm)].map(
-    (m) => m[1],
-  );
-  expect(members.length, `${enumName} parsed as empty`).toBeGreaterThan(0);
-  return members;
+  // Remove member attributes before splitting so their arguments cannot create extra members.
+  const fields = body.replace(/\[[^\]]*]/g, '').split(',').map(field => field.trim()).filter(Boolean)
+  expect(fields.length, name).toBeGreaterThan(0)
+  return fields.map(field => {
+    const member = /^@?([A-Za-z_]\w*)\s*(?:=\s*[+-]?\s*(?:[\d_]+|0[xX][\da-fA-F_]+)[uUlL]*)?$/.exec(field)
+    if (!member) throw new Error(`Unrecognized member in ${name}: ${field}`)
+    return member[1]
+  })
 }
 
-const readCatalog = (locale: string, ns: string): Record<string, string> =>
-  JSON.parse(
-    readFileSync(path.resolve("src/locales", locale, `${ns}.json`), "utf8"),
-  ) as Record<string, string>;
+test('status lookup only returns an explicitly registered value', () => {
+  expect(statusKey(INVOICE_STATUS_KEYS, 'Paid')).toBe('invoices.status.Paid')
+  expect(statusKey(INVOICE_STATUS_KEYS, 'constructor')).toBeUndefined()
+  expect(statusKey(INVOICE_STATUS_KEYS, 'toString')).toBeUndefined()
+  expect(statusKey(TOPUP_STATUS_KEYS, 'Expired')).toBeUndefined()
+})
 
-/** Looks a member up in the app's map (src/lib/status-keys.ts); a member it lacks has no key. */
-const mapped = (keys: Record<string, string>) => (member: string) =>
-  Object.hasOwn(keys, member) ? keys[member] : `(no entry for ${member} in src/lib/status-keys.ts)`;
-
-const CASES = [
+const contracts = [
   {
-    label: "invoices",
-    ns: "subscription",
-    file: "src/Modules/Billing/Modules.Billing.Contracts/BillingEnums.cs",
-    enumName: "InvoiceStatus",
-    key: mapped(INVOICE_STATUS_KEYS),
+    name: 'InvoiceStatus',
+    file: billing,
+    catalog: 'subscription',
+    lookup: (member: string) => statusKey(INVOICE_STATUS_KEYS, member),
   },
   {
-    label: "top-up requests",
-    ns: "subscription",
-    file: "src/Modules/Billing/Modules.Billing.Contracts/BillingEnums.cs",
-    enumName: "TopupRequestStatus",
-    key: mapped(TOPUP_STATUS_KEYS),
+    name: 'TopupRequestStatus',
+    file: billing,
+    catalog: 'subscription',
+    lookup: (member: string) => statusKey(TOPUP_STATUS_KEYS, member),
   },
   {
-    label: "ticket status",
-    ns: "tickets",
-    file: "src/Modules/Tickets/Modules.Tickets.Contracts/Dtos/TicketStatus.cs",
-    enumName: "TicketStatus",
-    key: (member: string) => `status.${member}`,
+    name: 'TicketStatus',
+    file: ticketDtos + 'TicketStatus.cs',
+    catalog: 'tickets',
+    lookup: (member: string) => 'status.' + member,
   },
   {
-    label: "ticket priority",
-    ns: "tickets",
-    file: "src/Modules/Tickets/Modules.Tickets.Contracts/Dtos/TicketPriority.cs",
-    enumName: "TicketPriority",
-    key: (member: string) => `priority.${member}`,
+    name: 'TicketPriority',
+    file: ticketDtos + 'TicketPriority.cs',
+    catalog: 'tickets',
+    lookup: (member: string) => 'priority.' + member,
   },
-];
+]
 
-test("a status the server added after this build has no key, so the badge shows the raw value", () => {
-  expect(statusKey(TOPUP_STATUS_KEYS, "Expired")).toBeUndefined();
-  expect(statusKey(INVOICE_STATUS_KEYS, "constructor")).toBeUndefined();
-  expect(statusKey(INVOICE_STATUS_KEYS, "Paid")).toBe("invoices.status.Paid");
-});
-
-test.describe("status keys built from backend enums", () => {
-  for (const testCase of CASES) {
-    test(`${testCase.label}: every member has a label in both locales`, () => {
-      const members = enumMembers(testCase.file, testCase.enumName);
-      const en = readCatalog("en-US", testCase.ns);
-      const pt = readCatalog("pt-BR", testCase.ns);
-
-      const missing = members
-        .map((member) => testCase.key(member))
-        .filter((key) => !(key in en) || !(key in pt));
-
-      expect(missing).toEqual([]);
-    });
-  }
-});
+for (const { name, file, catalog, lookup } of contracts) {
+  test(`every ${name} member has a label in both copies of ${catalog}`, () => {
+    const keys = enumMembers(file, name).map(member => {
+      const key = lookup(member)
+      if (!key) throw new Error(`Missing translation mapping for ${name}.${member}`)
+      return key
+    })
+    for (const locale of ['en-US', 'pt-BR']) {
+      const path = new URL(`../../src/locales/${locale}/${catalog}.json`, import.meta.url)
+      const labels: Record<string, unknown> = JSON.parse(readFileSync(path, 'utf8'))
+      for (const key of keys) {
+        expect.soft(labels[key], `${locale}/${catalog} — ${key}`).toEqual(expect.any(String))
+      }
+    }
+  })
+}
