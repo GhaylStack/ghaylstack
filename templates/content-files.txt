@@ -3202,6 +3202,7 @@ src/Tests/Integration.Tests/Tests/Multitenancy/TenantThemeTests.cs
 src/Tests/Integration.Tests/Tests/Notifications/NotificationInboxConcurrencyTests.cs
 src/Tests/Integration.Tests/Tests/Notifications/NotificationsEndpointTests.cs
 src/Tests/Integration.Tests/Tests/Observability/RedisCommandTracingTests.cs
+src/Tests/Integration.Tests/Tests/Organizations/OrganizationAuthorizationHttpTests.cs
 src/Tests/Integration.Tests/Tests/Organizations/OrganizationsTests.cs
 src/Tests/Integration.Tests/Tests/Quota/PostgreSqlUserCountQuotaGaugeProviderTests.cs
 src/Tests/Integration.Tests/Tests/Quota/ValkeyQuotaTests.cs
