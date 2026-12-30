@@ -93,22 +93,26 @@ def probe_build(root, baseline):
     return [folder / "Probe.csproj", "-p:PreviousInstallation=true"]
 
 
+AUDIT_ARGUMENTS = (
+    "-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-p:NuGetAuditLevel=low", "-warnaserror",
+)
+
+
 def build(root, product, baseline=False):
     probe = probe_build(root, baseline)
     project = root / "src/Host" / MIGRATOR / (MIGRATOR + ".csproj")
-    command = ["dotnet", "publish", project, "-c", "Release", "-o", product, "--nologo", "-v:minimal"]
+    command = ["dotnet", "publish", project, "-c", "Release", "-o", product,
+               "--nologo", "-v:minimal", *AUDIT_ARGUMENTS]
     print("Building", root.name, flush=True)
     # No test data or credentials have been generated at build time.
     result = subprocess.run(command, capture_output=True, timeout=900)
-    if result.returncode and baseline and b"NU1903" in result.stdout + result.stderr:
-        print("Frozen baseline only: retrying with NU1903 visible as a warning", flush=True)
-        result = subprocess.run([*command, "-p:WarningsNotAsErrors=NU1903"], capture_output=True, timeout=900)
     if result.returncode:
         codes = sorted(set(re.findall(rb"\b[A-Z]{2,6}[0-9]{3,5}\b", result.stdout + result.stderr)))
         raise RehearsalError("Publish failed: " + ", ".join(c.decode() for c in codes[:20]))
     subprocess.run(["dotnet", "build", *probe, "-c", "Release",
                     "--artifacts-path", product.parent / (root.name + "-probe"), "-o", product,
-                    f"-p:Product={product}", "--nologo", "-v:minimal"], check=True, timeout=300)
+                    f"-p:Product={product}", "--nologo", "-v:minimal", *AUDIT_ARGUMENTS],
+                   check=True, timeout=300)
     for library in (MIGRATOR, "GhaylStack.Migrations.PostgreSQL", "Probe"):
         print(root.name, library, digest((product / (library + ".dll")).read_bytes()), flush=True)
 
@@ -407,7 +411,7 @@ def main():
         operator = Path(directory) / "operator"
         kit = workspace / "operator/tools/compatibility/webhook-v1/GhaylStack.WebhookUpgrade.csproj"
         subprocess.run(["dotnet", "publish", kit, "-c", "Release", "-o", operator, "--nologo",
-                        "-v:minimal"], check=True, timeout=300)
+                        "-v:minimal", *AUDIT_ARGUMENTS], check=True, timeout=300)
         print("Webhook operator", KIT, digest((operator / "GhaylStack.WebhookUpgrade.dll").read_bytes()), flush=True)
         for image in (POSTGRES, VALKEY, RUSTFS, RUNTIME):
             print("Pulling", image, flush=True)
