@@ -1,0 +1,23 @@
+<Project>
+  <!-- Explicit import in an isolated copy of the Webhooks module only. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <DefineConstants>$(DefineConstants);GHAYL_WEBHOOK_TRANSITION</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)WebhookSecretProtector.Transition.cs"
+             Link="Operator/WebhookSecretProtector.Transition.cs" />
+  </ItemGroup>
+
+  <Target Name="CheckWebhookTransitionIsolation" BeforeTargets="PrepareForBuild;CoreCompile">
+    <Error Condition="'$(IsPackable)' != 'false' Or '$(IsPublishable)' != 'false' Or '$(GeneratePackageOnBuild)' != 'false'"
+           Text="The webhook transition must remain an isolated, nonpackable and nonpublishable build." />
+  </Target>
+
+  <Target Name="RejectWebhookTransitionDistribution" BeforeTargets="Pack;Publish;PublishOnly;GenerateNuspec;ComputeFilesToPublish">
+    <Error Text="The webhook transition cannot be packaged or published." />
+  </Target>
+</Project>
