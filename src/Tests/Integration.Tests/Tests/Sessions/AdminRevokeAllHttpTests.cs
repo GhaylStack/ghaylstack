@@ -60,8 +60,13 @@ public sealed class AdminRevokeAllHttpTests(GhaylWebApplicationFactory factory)
         using var client = await _auth.CreateAuthenticatedClientAsync(target.Email, target.Password, ct: _ct);
         var path = $"{Identity}/users/{target.UserId}/sessions/revoke-all";
         const string reason = "Synthetic access review";
-        object payload = shape == "reason" ? new { reason }
-            : new { reason, userId = shape == "empty" ? Guid.Empty : Guid.Parse(target.UserId) };
+        object payload = shape switch
+        {
+            "reason" => new { reason },
+            "empty" => new { reason, userId = Guid.Empty },
+            "matching" => new { reason, userId = Guid.Parse(target.UserId) },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        };
         await AssertCountAsync(admin, path, payload, 1);
         await AssertCountAsync(admin, path, new { reason = "Retry" }, 0);
         await AssertProfileAsync(client, HttpStatusCode.Unauthorized);
