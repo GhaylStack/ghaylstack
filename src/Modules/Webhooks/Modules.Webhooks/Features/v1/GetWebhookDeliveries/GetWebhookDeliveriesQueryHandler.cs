@@ -7,8 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Webhooks.Features.v1.GetWebhookDeliveries;
 
-public sealed class GetWebhookDeliveriesQueryHandler(
-    WebhookDbContext dbContext)
+public sealed class GetWebhookDeliveriesQueryHandler(WebhookDbContext dbContext)
     : IQueryHandler<GetWebhookDeliveriesQuery, PagedResponse<WebhookDeliveryDto>>
 {
     public async ValueTask<PagedResponse<WebhookDeliveryDto>> Handle(
@@ -17,23 +16,23 @@ public sealed class GetWebhookDeliveriesQueryHandler(
         ArgumentNullException.ThrowIfNull(query);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var rows = dbContext.Deliveries.AsNoTracking()
-            .Where(row => row.SubscriptionId == query.SubscriptionId)
-            .OrderByDescending(row => row.AttemptedAtUtc)
-            .ThenByDescending(row => row.Id)
-            .Select(row => new WebhookDeliveryDto
+        var history =
+            from attempt in dbContext.Deliveries.AsNoTracking()
+            where attempt.SubscriptionId == query.SubscriptionId
+            orderby attempt.AttemptedAtUtc descending, attempt.Id descending
+            select new WebhookDeliveryDto
             {
-                Id = row.Id,
-                SubscriptionId = row.SubscriptionId,
-                EventType = row.EventType,
-                HttpStatusCode = row.HttpStatusCode,
-                Success = row.Success,
-                AttemptCount = row.AttemptCount,
-                AttemptedAtUtc = row.AttemptedAtUtc,
-                ErrorMessage = row.ErrorMessage
-            });
+                Id = attempt.Id,
+                SubscriptionId = attempt.SubscriptionId,
+                EventType = attempt.EventType,
+                HttpStatusCode = attempt.HttpStatusCode,
+                Success = attempt.Success,
+                AttemptCount = attempt.AttemptCount,
+                AttemptedAtUtc = attempt.AttemptedAtUtc,
+                ErrorMessage = attempt.ErrorMessage
+            };
 
-        return await WebhookDbContext.ReadPageAsync(rows, query.PageNumber, query.PageSize, cancellationToken)
+        return await WebhookDbContext.ReadPageAsync(history, query.PageNumber, query.PageSize, cancellationToken)
             .ConfigureAwait(false);
     }
 }
