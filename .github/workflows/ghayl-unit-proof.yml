@@ -1,8 +1,8 @@
-name: GhaylStack public suite evidence
+name: GhaylStack full source line evidence
 
 on:
   push:
-    branches: [codex/qa-measurements]
+    branches: [codex/qa-source-lines]
     paths: ['.github/workflows/ghayl-unit-proof.yml']
 
 permissions:
@@ -15,7 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     env:
-      CANDIDATE_SHA: 'e3b25f9750fb509fd3978daa13f174f8741e52d1'
+      CANDIDATE_SHA: 'fec47c74c68a7f67c80e402748f4cfd7cc907e64'
+      VALKEY_IMAGE: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+      TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED: 'false'
+      TESTCONTAINERS_RYUK_CONTAINER_IMAGE: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
+      RUSTFS_IMAGE: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+      GN_TEST_POSTGRES_IMAGE: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true'
+      AWS_EC2_METADATA_DISABLED: 'true'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
@@ -40,7 +47,23 @@ jobs:
         working-directory: subject
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          dotnet build src/GhaylStack.slnx -c Release -warnaserror
+          test "$(dotnet --version)" = 11.0.101
+          dotnet restore src/GhaylStack.slnx --source https://api.nuget.org/v3/index.json \
+            -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror
+          dotnet build src/GhaylStack.slnx -c Release --no-restore -warnaserror
+          git diff --exit-code --quiet HEAD
+      - name: Bind the fixture tags on the disposable Linux host
+        shell: bash
+        run: |
+          set -euo pipefail
+          for image in "$GN_TEST_POSTGRES_IMAGE" "$RUSTFS_IMAGE" "$TESTCONTAINERS_RYUK_CONTAINER_IMAGE" "$VALKEY_IMAGE"; do
+            docker pull "$image" > /dev/null
+          done
+          for image in "$RUSTFS_IMAGE" "$VALKEY_IMAGE"; do
+            tag="${image%@*}"
+            docker image tag "$image" "$tag"
+            test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$(docker image inspect --format '{{.Id}}' "$image")"
+          done
       - name: Prepare the PDF browser on this disposable runner
         working-directory: subject
         run: |
@@ -48,4 +71,11 @@ jobs:
           bash .github/scripts/pdf-browser.sh
       - name: Collect TRX counters and deduplicate coverage attachments by content
         working-directory: subject
-        run: python3 -B ../driver/.github/scripts/ghayl_test_proof.py
+        run: |
+          set -euo pipefail
+          python3 -I -B ../driver/.github/scripts/ghayl_test_proof.py
+          git diff --exit-code --quiet HEAD
+          for image in "$RUSTFS_IMAGE" "$VALKEY_IMAGE"; do
+            tag="${image%@*}"
+            test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$(docker image inspect --format '{{.Id}}' "$image")"
+          done

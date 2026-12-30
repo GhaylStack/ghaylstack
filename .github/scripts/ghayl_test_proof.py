@@ -1,5 +1,5 @@
-"""Read-only test replay for the selected public commit. Only counters and digests leave the runner."""
-from collections import defaultdict
+"""Public test receipts and source line numbers. Keep raw test data on the runner."""
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from uuid import UUID
 from xml.etree import ElementTree
 
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
@@ -83,10 +84,116 @@ def ranges(nums):
     return ",".join(out)
 
 
+def source_inventory(tree, changes):
+    """Bind all product paths to Git objects from the tested tree, independent of the index."""
+    tracked = {}
+    for record in tree.split("\0"):
+        if record:
+            meta, path = record.split("\t", 1)
+            _, kind, oid = meta.split()
+            if kind == "blob":
+                tracked[path] = oid
+    products = {p: oid for p, oid in tracked.items() if p.endswith(".cs") and
+                not p.startswith(("src/Tests/", "src/ThirdParty/", "src/Host/GhaylStack.Migrations."))}
+    return tracked, products, products.keys() & set(changes.split("\0"))
+
+
+def emit_sources(products, changed, merged):
+    """Emit a reversible partition and keep the prior changed-file cohort reproducible."""
+    groups = defaultdict(Counter)
+    for path, blob in sorted(products.items()):
+        states = merged.get(path, {})
+        covered = [n for n, hit in states.items() if hit]
+        missed = [n for n, hit in states.items() if not hit]
+        group = groups["/".join(path.split("/")[:3])]
+        group.update(files=1, lines=len(states), hit=len(covered), unmeasured=int(not states))
+        if path in changed:
+            group.update(changedProducts=1, changedLines=len(states), changedHit=len(covered),
+                         changedUnmeasured=int(not states))
+        emit("file", path=path, blob=blob, changed=path in changed, unmeasured=not states,
+             lines=len(states), hit=len(covered), measurable=ranges(states),
+             covered=ranges(covered), missed=ranges(missed))
+    for name, group in sorted(groups.items()):
+        emit("scope", group=name, files=group["files"], lines=group["lines"], hit=group["hit"],
+             unmeasured=group["unmeasured"], changedProducts=group["changedProducts"],
+             changedLines=group["changedLines"], changedHit=group["changedHit"],
+             changedUnmeasured=group["changedUnmeasured"])
+    return sum(groups.values(), Counter())
+
+
+def digest_rows(values):
+    """Hash sorted UTF-8 rows with a final LF, preserving multiplicity."""
+    return sha256("".join(v + "\n" for v in sorted(values)).encode("utf-8")).hexdigest()
+
+
+def execution(trx, name, code, seen_executions):
+    """Reconcile every row with its definition and counters without printing test data."""
+    raw = trx.read_bytes()
+    parsed = ElementTree.fromstring(raw)
+    totals = parsed.findall(".//{*}Counters")
+    require(len(totals) == 1, "Invalid TRX counters")
+    counts = {key: int(totals[0].attrib[key])
+              for key in ("total", "passed", "notExecuted", "failed", "executed")}
+    receipt = dict(name=name, code=code, **counts, trx=sha256(raw).hexdigest())
+    definitions = {}
+    for test in parsed.findall(".//{*}UnitTest"):
+        key = UUID(test.attrib["id"])
+        method = test.find("{*}TestMethod")
+        cls = method.attrib["className"]
+        base = method.attrib["name"].split("(", 1)[0]
+        require(cls and base and not re.search(r"[\r\n]", cls + base), "Invalid test method")
+        identifier = cls + "." + base
+        require(definitions.setdefault(key, identifier) == identifier, "Conflicting test definitions")
+
+    cases = parsed.findall(".//{*}UnitTestResult")
+    executions = {UUID(r.attrib["executionId"]) for r in cases}
+    ids = [UUID(r.attrib["testId"]) for r in cases]
+    methods = [definitions[key] for key in ids]
+    outcomes = Counter(r.get("outcome") for r in cases)
+    passed, failed, skipped = (outcomes[k] for k in ("Passed", "Failed", "NotExecuted"))
+    other = len(cases) - passed - failed - skipped
+    consistent = (counts["total"] == len(cases) and counts["passed"] == passed
+                  and counts["failed"] == failed and counts["executed"] == passed + failed
+                  and counts["notExecuted"] == skipped == counts["total"] - counts["executed"]
+                  and other == 0)
+    required = {}
+    if name == "Integration.Tests":
+        expected = {
+            "operator": ".PostgresOperatorTests.",
+            "assetRewrite": ".StorageVisibilityRootTests.MigrationJob_Should_MoveLegacyPublicFiles_InEveryTenant_RewriteTheirUrls_And_BeIdempotent",
+        }
+        for key, fragment in expected.items():
+            required[key] = sum(r.get("outcome") == "Passed" and fragment in method
+                                and fragment in r.get("testName", "").split("(", 1)[0]
+                                for r, method in zip(cases, methods))
+    emit("execution", **receipt, requiredCases=required, rows=len(cases), observed=passed,
+         observedFailed=failed, observedNotExecuted=skipped, observedOther=other,
+         countersMatch=consistent, executionIds=len(executions), testIds=len(set(ids)),
+         methods=len(set(methods)), methodSha256=digest_rows(set(methods)),
+         methodRowsSha256=digest_rows(methods), testIdRowsSha256=digest_rows(map(str, ids)))
+    valid = code == 0 and 0 < len(cases) == passed
+    if required and (required["operator"] < 8 or required["assetRewrite"] < 1):
+        emit("incomplete", name=name, cause="Required integration evidence missing")
+        valid = False
+    if len(executions) != len(cases) or not executions.isdisjoint(seen_executions):
+        emit("incomplete", name=name, cause="Duplicate execution ID")
+        valid = False
+    seen_executions.update(executions)
+    if not consistent:
+        emit("incomplete", name=name, cause="Inconsistent TRX counters")
+        valid = False
+    unpassed = [(r.get("outcome"), method) for r, method in zip(cases, methods)
+                if r.get("outcome") != "Passed"]
+    for outcome, method in unpassed[:25]:
+        emit("unpassed", suite=name, case=digest_rows([method]),
+             outcome=outcome if outcome in {"Failed", "NotExecuted"} else "Other")
+    return receipt, valid
+
+
 def run():
     env = os.environ
     require(env.get("GITHUB_REPOSITORY") == "GhaylStack/ghaylstack" and
-            env.get("GITHUB_REF") == "refs/heads/codex/qa-measurements" and
+            env.get("GITHUB_REF") == "refs/heads/codex/qa-source-lines" and
             env.get("RUNNER_ENVIRONMENT") == "github-hosted" and
             env.get("RUNNER_OS") == "Linux" and env.get("GITHUB_EVENT_NAME") == "push",
             "Use the isolated public Linux job")
@@ -97,11 +204,9 @@ def run():
         return subprocess.check_output(["git", *args], text=True).strip()
     require(subject == git("rev-parse", "HEAD"), "Subject mismatch")
     require(git("merge-base", subject, BASE) == BASE, "Unexpected base")
-    tracked = set(git("ls-files", "-z", "--", "src").split("\0"))
-    changed = set(git("diff", "-z", "--name-only", "--diff-filter=ACMRT",
-                      BASE, subject, "--", "src").split("\0"))
-    focus = sorted(f for f in tracked & changed if f.endswith(".cs") and
-                   not f.startswith(("src/Tests/", "src/ThirdParty/", "src/Host/GhaylStack.Migrations.")))
+    tracked, products, changed = source_inventory(
+        git("ls-tree", "-rz", subject, "--", "src"),
+        git("diff", "-z", "--name-only", "--diff-filter=ACMRT", BASE, subject, "--", "src"))
     suites = sorted(Path("src/Tests").glob("*/*.csproj"))
     require({s.stem.removesuffix(".Tests") for s in suites} >= EXPECTED, "Missing required test project")
     require(len({s.stem for s in suites}) == len(suites), "Duplicate test name")
@@ -116,11 +221,13 @@ def run():
     settings.find(".//ExcludeByAttribute").text = "GeneratedCodeAttribute"
     settings.find(".//SkipAutoProps").text = "false"
     settings.write(out / "proof.runsettings", encoding="utf-8")
-    emit("subject", sha=subject, base=BASE, suites=len(suites), changedProducts=len(focus),
+    emit("subject", sha=subject, base=BASE, suites=len(suites), productFiles=len(products),
+         changedProducts=len(changed),
          settingsSha256=sha256((out / "proof.runsettings").read_bytes()).hexdigest())
     bad = []
     traced = 0
     merged = defaultdict(dict)
+    seen_executions = set()
     for proj in suites:
         name = proj.stem
         require(re.fullmatch("[A-Za-z0-9.]+", name), "Unexpected test assembly name")
@@ -132,36 +239,9 @@ def run():
         with (out / (name + ".log")).open("wb") as sink:
             result = subprocess.run(command, stdout=sink, stderr=subprocess.STDOUT, timeout=1500)
         try:
-            trx = dest / "data.trx"
-            parsed = ElementTree.parse(trx)
-            totals = parsed.find(".//{*}Counters").attrib
-            counts = {key: int(totals.get(key, 0)) for key in ("total", "passed", "notExecuted", "failed", "executed")}
-            cases = parsed.findall(".//{*}UnitTestResult")
-            observed = sum(r.get("outcome") == "Passed" for r in cases)
-            trx_digest = sha256(trx.read_bytes()).hexdigest()
-            receipts = {}
-            if name == "Integration.Tests":
-                expected = {
-                    "operator": ".PostgresOperatorTests.",
-                    "assetRewrite": ".StorageVisibilityRootTests.MigrationJob_Should_MoveLegacyPublicFiles_InEveryTenant_RewriteTheirUrls_And_BeIdempotent",
-                }
-                for key, fragment in expected.items():
-                    receipts[key] = sum(r.get("outcome") == "Passed"
-                                        and fragment in r.get("testName", "").split("(")[0] for r in cases)
-            emit("execution", name=name, code=result.returncode, **counts,
-                 trx=trx_digest, observed=observed, requiredCases=receipts)
-            if name == "Integration.Tests" and (
-                    receipts["operator"] < 8 or receipts["assetRewrite"] < 1):
-                emit("incomplete", name=name, cause="Required integration evidence missing")
+            receipt, valid = execution(dest / "data.trx", name, result.returncode, seen_executions)
+            if not valid:
                 bad.append(name)
-            if (result.returncode or counts["total"] < 1 or counts["total"] != counts["passed"]
-                    or counts["total"] != counts["executed"] or counts["total"] != observed):
-                if name not in bad:
-                    bad.append(name)
-                for r in [r for r in cases if r.get("outcome") != "Passed"][:25]:
-                    case = r.get("testName", "").split("(")[0]
-                    if re.fullmatch("[A-Za-z0-9_.]+", case):
-                        emit("unpassed", suite=name, case=case)
             report, digest, copies = one_report(dest)
             # Only publish a suite's data after all its source mappings are checked.
             partial = defaultdict(dict)
@@ -170,31 +250,22 @@ def run():
                 for line, hit in observed_lines.items():
                     merged[filename][line] = hit or merged[filename].get(line, False)
             traced += mapped
-            emit("suite", name=name, code=result.returncode, **counts, mapped=mapped,
-                 trx=trx_digest, coverage=digest, copies=copies)
+            emit("suite", **receipt, mapped=mapped, coverage=digest, copies=copies)
         except (ValueError, KeyError, AttributeError, FileNotFoundError, ElementTree.ParseError) as err:
             allowed = ("Missing or conflicting coverage reports", "Ambiguous source mapping",
-                       "Invalid source coverage")
+                       "Invalid source coverage", "Invalid TRX counters", "Invalid test method",
+                       "Conflicting test definitions")
             reason = str(err) if str(err) in allowed else type(err).__name__
             emit("incomplete", name=name, cause=reason, code=result.returncode,
                  copies=len(list(dest.rglob("coverage.cobertura.xml"))))
             if name not in bad:
                 bad.append(name)
-    groups = defaultdict(lambda: [0, 0, 0])
-    for filename in focus:
-        states = merged.get(filename, {})
-        missed = [n for n in states if not states[n]]
-        counts = groups["/".join(filename.split("/")[:3])]
-        counts[0] += len(states)
-        counts[1] += sum(states.values())
-        counts[2] += int(not states)
-        emit("file", path=filename, lines=len(states), hit=sum(states.values()), missed=ranges(missed))
-    for group, (total, hit, unmeasured) in sorted(groups.items()):
-        emit("scope", group=group, lines=total, hit=hit, unmeasured=unmeasured)
-    emit("complete", failed=bad, suites=len(suites), productFiles=len(focus))
+    totals = emit_sources(products, changed, merged)
+    emit("complete", failed=bad, suites=len(suites), productFiles=len(products),
+         changedProducts=len(changed), unmeasured=totals["unmeasured"])
     # A green job certifies complete execution only. Coverage acceptance and
     # uninstrumented paths require the independent release review.
-    return int(bool(bad) or not focus or traced < 1 or not any(group[0] for group in groups.values()))
+    return int(bool(bad) or not changed or traced < 1 or totals["changedLines"] < 1)
 
 
 if __name__ == "__main__":
