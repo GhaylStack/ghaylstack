@@ -236,7 +236,7 @@ internal sealed class UserProfileService(
         // A URL prefix, query string or escaped separator must not turn another user's key into an external URL.
         string path = image.IsAbsoluteUri
             ? image.GetComponents(UriComponents.Path, UriFormat.Unescaped)
-            : Uri.UnescapeDataString(image.OriginalString.Split('?', '#')[0]);
+            : Uri.UnescapeDataString(image.OriginalString.Split(['?', '#'], 2, StringSplitOptions.None)[0]);
         return StorageUploadKeys.IsUploadOf<GhaylUser>(path.TrimStart('/'));
     }
 
