@@ -1,41 +1,53 @@
-using System.Runtime.CompilerServices;
+using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.v1.Permissions.GetPermissionCatalog;
-using Finbuckle.MultiTenant.Abstractions;
 using Mediator;
+using System.Runtime.CompilerServices;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Permissions.GetPermissionCatalog;
 
-public sealed class GetPermissionCatalogQueryHandler(
-    IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
+public sealed class GetPermissionCatalogQueryHandler(IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
     : IQueryHandler<GetPermissionCatalogQuery, IReadOnlyList<PermissionCatalogEntryDto>>
 {
-    // Cache only immutable descriptions. Resolve the caller's tenant on every request.
-    // A late registration publishes a new list and the old entry can be collected.
-    private static readonly ConditionalWeakTable<IReadOnlyList<GhaylPermission>, Catalog> Catalogs = new();
-
-    private sealed class Catalog(IReadOnlyList<GhaylPermission> source)
-    {
-        public IReadOnlyList<PermissionCatalogEntryDto> Admin { get; } = Build(source, false);
-        public IReadOnlyList<PermissionCatalogEntryDto> Root { get; } = Build(source, true);
-
-        private static System.Collections.ObjectModel.ReadOnlyCollection<PermissionCatalogEntryDto> Build(IReadOnlyList<GhaylPermission> all, bool root) =>
-            Array.AsReadOnly(all.Where(p => root || !p.IsRoot).OrderBy(p => p.IsRoot)
-                .Select(p => new PermissionCatalogEntryDto(p.Name, p.Description, p.Resource, p.Action, p.IsBasic, p.IsRoot))
-                .ToArray());
-    }
+    // The registry publishes a new list on change. Tie both views to that list's lifetime.
+    private static readonly ConditionalWeakTable<IReadOnlyList<GhaylPermission>, CatalogViews> Catalogs = new();
 
     public ValueTask<IReadOnlyList<PermissionCatalogEntryDto>> Handle(
-        GetPermissionCatalogQuery query, CancellationToken cancellationToken)
+        GetPermissionCatalogQuery query,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var tenantId = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
+        string? tenantId = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
         bool isRoot = string.Equals(tenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
-
-        Catalog catalog = Catalogs.GetValue(PermissionConstants.All, static source => new Catalog(source));
-        return ValueTask.FromResult(isRoot ? catalog.Root : catalog.Admin);
+        CatalogViews views = Catalogs.GetValue(PermissionConstants.All, Project);
+        return ValueTask.FromResult(isRoot ? views.Root : views.Ordinary);
     }
+
+    private static CatalogViews Project(IReadOnlyList<GhaylPermission> permissions)
+    {
+        List<PermissionCatalogEntryDto> ordinary = [];
+        List<PermissionCatalogEntryDto> rootOnly = [];
+        foreach (GhaylPermission permission in permissions)
+        {
+            List<PermissionCatalogEntryDto> audience = permission.IsRoot ? rootOnly : ordinary;
+            audience.Add(new PermissionCatalogEntryDto(
+                permission.Name,
+                permission.Description,
+                permission.Resource,
+                permission.Action,
+                permission.IsBasic,
+                permission.IsRoot));
+        }
+
+        return new CatalogViews(
+            ordinary.AsReadOnly(),
+            Array.AsReadOnly<PermissionCatalogEntryDto>([.. ordinary, .. rootOnly]));
+    }
+
+    private sealed record CatalogViews(
+        IReadOnlyList<PermissionCatalogEntryDto> Ordinary,
+        IReadOnlyList<PermissionCatalogEntryDto> Root);
 }
