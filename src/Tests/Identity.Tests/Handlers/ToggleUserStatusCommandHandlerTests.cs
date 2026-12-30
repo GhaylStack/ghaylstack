@@ -70,4 +70,28 @@ public sealed class ToggleUserStatusCommandHandlerTests
         // Assert
         await _userService.Received(1).ToggleStatusAsync(false, command.UserId, cts.Token);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    [InlineData("\t")]
+    public async Task MissingTargetCannotInvokeTheAccountService(string? target)
+    {
+        var request = new ToggleUserStatusCommand { UserId = target };
+        var error = await Should.ThrowAsync<ArgumentException>(() =>
+            _sut.Handle(request, CancellationToken.None).AsTask());
+        error.ParamName.ShouldBe(nameof(request.UserId));
+        error.Message.ShouldStartWith("UserId must be provided.");
+        _userService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CancelledStatusChangeCannotReachTheAccountService()
+    {
+        var token = new CancellationToken(canceled: true);
+        var request = new ToggleUserStatusCommand { UserId = Guid.NewGuid().ToString(), ActivateUser = true };
+        var cancelled = await Should.ThrowAsync<OperationCanceledException>(() => _sut.Handle(request, token).AsTask());
+        cancelled.CancellationToken.ShouldBe(token);
+        _userService.ReceivedCalls().ShouldBeEmpty();
+    }
 }

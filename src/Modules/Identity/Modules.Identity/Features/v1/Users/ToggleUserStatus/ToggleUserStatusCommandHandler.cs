@@ -21,6 +21,6 @@ public sealed class ToggleUserStatusCommandHandler(IUserService userService)
 
     private static string RequireText(string? value, string fieldName)
         => string.IsNullOrWhiteSpace(value)
-            ? throw new ArgumentException("A user identifier is required.", fieldName)
+            ? throw new ArgumentException("UserId must be provided.", fieldName)
             : value;
 }

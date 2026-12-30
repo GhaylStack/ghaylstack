@@ -106,6 +106,54 @@ public sealed class UserManagementTests
     }
 
     [Fact]
+    public async Task RouteIsAuthoritativeForAccountStatusAndConflictingTargetsCannotWrite()
+    {
+        using var client = await _auth.CreateRootAdminClientAsync();
+        var name = $"target-{Guid.NewGuid():N}";
+        var password = $"A!7{Guid.NewGuid():N}b";
+        var users = $"{TestConstants.IdentityBasePath}/users";
+        async Task<string> CreateAsync(string suffix)
+        {
+            using var created = await client.PostAsJsonAsync($"{TestConstants.IdentityBasePath}/register", new
+            {
+                firstName = "Route",
+                lastName = "Test",
+                email = $"{name}{suffix}@example.com",
+                userName = name + suffix,
+                password,
+                confirmPassword = password
+            });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created);
+            return (await created.DeserializeAsync<RegisterResult>()).UserId;
+        }
+
+        async Task<bool> ReadAsync(string id)
+        {
+            using var response = await client.GetAsync($"{users}/{id}");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            return (await response.DeserializeAsync<UserDto>()).IsActive;
+        }
+
+        var first = await CreateAsync("a");
+        var other = await CreateAsync("b");
+        var route = $"{users}/{first}";
+        var previous = await ReadAsync(first);
+        var neighbor = await ReadAsync(other);
+        using var mismatch = await client.PatchAsJsonAsync(route, new { userId = other, activateUser = !previous });
+        mismatch.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ReadAsync(first)).ShouldBe(previous);
+        (await ReadAsync(other)).ShouldBe(neighbor);
+
+        using var implicitTarget = await client.PatchAsJsonAsync(route, new { userId = "  ", activateUser = !previous });
+        implicitTarget.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ReadAsync(first)).ShouldBe(!previous);
+        using var explicitTarget = await client.PatchAsJsonAsync(route, new { userId = first, activateUser = previous });
+        explicitTarget.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ReadAsync(first)).ShouldBe(previous);
+        (await ReadAsync(other)).ShouldBe(neighbor);
+    }
+
+    [Fact]
     public async Task DeleteUser_Should_ReturnNoContent_When_UserExists()
     {
         using var client = await _auth.CreateRootAdminClientAsync();
