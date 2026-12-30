@@ -49,7 +49,8 @@ public class LogJobFilter : IClientFilter, IServerFilter, IElectStateFilter, IAp
     public void OnPerformed(PerformedContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        Write(LogLevel.Debug, () => $"Performed {Identify(context.BackgroundJob)} success={context.Exception is null}");
+        var succeeded = !context.Canceled && context.Exception is null;
+        Write(LogLevel.Debug, () => $"Performed {Identify(context.BackgroundJob)} success={succeeded}");
     }
 
     public void OnStateElection(ElectStateContext context)

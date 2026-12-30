@@ -129,6 +129,7 @@ public sealed class LogJobFilterTests
         var entry = log.Entries.ShouldHaveSingleItem();
         entry.Message.ShouldContain("id=report-42");
         entry.Message.ShouldNotContain("success=True");
+        entry.Message.ShouldContain("success=False");
     }
 
     [Fact]
