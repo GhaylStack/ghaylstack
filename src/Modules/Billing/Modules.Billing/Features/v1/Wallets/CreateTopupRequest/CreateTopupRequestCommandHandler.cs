@@ -1,4 +1,3 @@
-using System.Net;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Domain;
@@ -11,6 +10,7 @@ using GhaylStack.Modules.Billing.Localization;
 using GhaylStack.Modules.Billing.Services;
 using Mediator;
 using Microsoft.Extensions.Options;
+using System.Net;
 
 namespace GhaylStack.Modules.Billing.Features.v1.Wallets.CreateTopupRequest;
 
@@ -19,41 +19,43 @@ public sealed class CreateTopupRequestCommandHandler(
     IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor,
     ICurrentUser currentUser,
     IBillingService billingService,
-    IOptions<BillingCurrencyOptions> currencyOptions)
-    : ICommandHandler<CreateTopupRequestCommand, Guid>
+    IOptions<BillingCurrencyOptions> currencyOptions) : ICommandHandler<CreateTopupRequestCommand, Guid>
 {
     public async ValueTask<Guid> Handle(CreateTopupRequestCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        // BillingDbContext is not tenant-filtered; resolve caller's own tenant and scope strictly to it.
         var tenantId = tenantAccessor.MultiTenantContext?.TenantInfo?.Id
             ?? throw new UnauthorizedException("Tenant context is required.").Localized("Error.TenantContextRequired");
 
-        // Existing wallets (and outstanding pre-upgrade requests) determine the currency.
-        // Old clients submitted an amount only, implicitly USD. Never interpret that as OMR.
         var wallet = await billingService.GetOrCreateWalletAsync(
-            tenantId, currencyOptions.Value.DefaultCurrency, cancellationToken).ConfigureAwait(false);
-        var requestedCurrency = command.Currency ?? "USD";
-        if (!string.Equals(wallet.Currency, requestedCurrency, StringComparison.Ordinal))
+            tenantId, currencyOptions.Value.DefaultCurrency, cancellationToken);
+        ValidateAmount(command, wallet.Currency);
+
+        var requester = currentUser.IsAuthenticated() ? currentUser.GetUserId().ToString() : null;
+        var request = TopupRequest.Create(tenantId, command.Amount, wallet.Currency, command.Note, requester);
+        db.TopupRequests.Add(request);
+        await db.SaveChangesAsync(cancellationToken);
+        return request.Id;
+    }
+
+    private static void ValidateAmount(CreateTopupRequestCommand command, string walletCurrency)
+    {
+        // Older clients sent amounts in USD even when a different wallet default was configured.
+        var denomination = command.Currency ?? "USD";
+        if (!string.Equals(denomination, walletCurrency, StringComparison.Ordinal))
         {
             throw new CustomException("The requested currency does not match the wallet currency.",
-                errors: null, HttpStatusCode.Conflict)
-                .Localized<BillingResources>("Billing.TopupCurrencyMismatch", requestedCurrency, wallet.Currency);
+                errors: null, statusCode: HttpStatusCode.Conflict)
+                .Localized<BillingResources>("Billing.TopupCurrencyMismatch", denomination, walletCurrency);
         }
 
-        var digits = Money.FractionDigits(wallet.Currency);
+        var digits = Money.FractionDigits(walletCurrency);
         if (decimal.Round(command.Amount, digits, MidpointRounding.AwayFromZero) != command.Amount)
         {
             throw new CustomException("The top-up amount has too many decimal places for the wallet currency.",
-                errors: null, HttpStatusCode.BadRequest)
-                .Localized<BillingResources>("Billing.TopupAmountPrecision", wallet.Currency, digits);
+                errors: null, statusCode: HttpStatusCode.BadRequest)
+                .Localized<BillingResources>("Billing.TopupAmountPrecision", walletCurrency, digits);
         }
-
-        var requestedBy = currentUser.IsAuthenticated() ? currentUser.GetUserId().ToString() : null;
-        var request = TopupRequest.Create(tenantId, command.Amount, wallet.Currency, command.Note, requestedBy);
-        db.TopupRequests.Add(request);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return request.Id;
     }
 }
