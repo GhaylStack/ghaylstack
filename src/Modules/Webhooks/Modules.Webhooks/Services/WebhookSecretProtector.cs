@@ -9,14 +9,18 @@ public interface IWebhookSecretProtector
     string? Unprotect(string? ciphertext);
 }
 
-public sealed class WebhookSecretProtector : IWebhookSecretProtector
+public sealed partial class WebhookSecretProtector : IWebhookSecretProtector
 {
     private readonly IDataProtector _protector;
 
     public WebhookSecretProtector(IDataProtectionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        _protector = PersistedWebhookSecrets.Open(provider);
+        var selected = provider.CreateProtector("GhaylStack.Webhooks.SubscriptionSecret.v2");
+#if GHAYL_WEBHOOK_TRANSITION
+        selected = SelectFormat(provider, selected);
+#endif
+        _protector = selected;
     }
 
     public string? Protect(string? plaintext) =>
@@ -28,10 +32,6 @@ public sealed class WebhookSecretProtector : IWebhookSecretProtector
 
 internal static class PersistedWebhookSecrets
 {
-    // A purpose change requires a coordinated key-ring and ciphertext migration.
-    internal static IDataProtector Open(IDataProtectionProvider provider) =>
-        provider.CreateProtector("FSH.Webhooks.SubscriptionSecret.v1");
-
     internal static string? Read(IWebhookSecretProtector protector, string? stored)
     {
         if (string.IsNullOrEmpty(stored))
@@ -39,6 +39,7 @@ internal static class PersistedWebhookSecrets
             return null;
         }
 
+        // A configured signing secret must never degrade to an unsigned delivery.
         var secret = protector.Unprotect(stored);
         return !string.IsNullOrEmpty(secret)
             ? secret
