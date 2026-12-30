@@ -1,29 +1,29 @@
 using System.Collections.ObjectModel;
 using GhaylStack.Framework.Mailing;
+using Shouldly;
+using Xunit;
 
 namespace Framework.Tests.Mailing;
 
 public sealed class MailRequestTests
 {
-    #region Happy Path
-
     [Fact]
     public void Ctor_Should_AssignProvidedValues_When_FullArgsGiven()
     {
-        // Arrange
-        var to = new Collection<string> { "a@x.com" };
-        var cc = new Collection<string> { "c@x.com" };
-        var bcc = new Collection<string> { "b@x.com" };
-        var attachments = new Dictionary<string, byte[]> { ["file.txt"] = [1, 2] };
+        Collection<string> recipients = ["a@x.com"];
+        Collection<string> blindCopies = ["b@x.com"];
+        Collection<string> copies = ["c@x.com"];
+        var files = new Dictionary<string, byte[]> { ["file.txt"] = [1, 2] };
         var headers = new Dictionary<string, string> { ["X-Test"] = "1" };
 
-        // Act
         var request = new MailRequest(
-            to, "subject", "body", "from@x.com", "Sender",
-            "reply@x.com", "Reply", bcc, cc, attachments, headers, "plain body");
+            recipients, "subject", "body",
+            from: "from@x.com", displayName: "Sender",
+            replyTo: "reply@x.com", replyToName: "Reply",
+            bcc: blindCopies, cc: copies,
+            attachmentData: files, headers: headers, textBody: "plain body");
 
-        // Assert
-        request.To.ShouldBe(to);
+        request.To.ShouldBe(recipients);
         request.Subject.ShouldBe("subject");
         request.Body.ShouldBe("body");
         request.TextBody.ShouldBe("plain body");
@@ -31,35 +31,24 @@ public sealed class MailRequestTests
         request.DisplayName.ShouldBe("Sender");
         request.ReplyTo.ShouldBe("reply@x.com");
         request.ReplyToName.ShouldBe("Reply");
-        request.Cc.ShouldBe(cc);
-        request.Bcc.ShouldBe(bcc);
+        request.Cc.ShouldBe(copies);
+        request.Bcc.ShouldBe(blindCopies);
         request.AttachmentData.ShouldContainKey("file.txt");
         request.Headers["X-Test"].ShouldBe("1");
     }
 
-    #endregion
-
-    #region Edge Cases
-
     [Fact]
     public void Ctor_Should_DefaultCollections_When_OptionalArgsOmitted()
     {
-        // Arrange & Act
-        var request = new MailRequest(new Collection<string> { "a@x.com" }, "subject");
+        Collection<string> recipients = ["a@x.com"];
+        var request = new MailRequest(recipients, "subject");
 
-        // Assert — nullable collections default to empty (never null).
         request.Body.ShouldBeNull();
         request.TextBody.ShouldBeNull();
         request.From.ShouldBeNull();
-        request.Cc.ShouldNotBeNull();
-        request.Cc.ShouldBeEmpty();
-        request.Bcc.ShouldNotBeNull();
-        request.Bcc.ShouldBeEmpty();
-        request.AttachmentData.ShouldNotBeNull();
-        request.AttachmentData.ShouldBeEmpty();
-        request.Headers.ShouldNotBeNull();
-        request.Headers.ShouldBeEmpty();
+        request.Cc.ShouldNotBeNull().ShouldBeEmpty();
+        request.Bcc.ShouldNotBeNull().ShouldBeEmpty();
+        request.AttachmentData.ShouldNotBeNull().ShouldBeEmpty();
+        request.Headers.ShouldNotBeNull().ShouldBeEmpty();
     }
-
-    #endregion
 }
