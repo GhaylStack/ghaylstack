@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Authorization;
@@ -12,13 +13,13 @@ using GhaylStack.Modules.Chat.Domain;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
 using GhaylStack.Modules.Chat.Localization;
 using GhaylStack.Modules.Chat.Services;
-using GhaylStack.Modules.Files.Contracts;
 using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using GhaylStack.Modules.Files.Contracts.v1.Queries;
+using GhaylStack.Modules.Files.Contracts;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Messages.SendMessage;
 
@@ -41,7 +42,7 @@ public sealed class SendMessageCommandHandler(
         if (cmd.Attachments is null or { Count: > AttachmentLimit } ||
             (cmd.Attachments.Count == 0 && string.IsNullOrWhiteSpace(cmd.Body)))
         {
-            throw ChatAction.BadInput();
+            throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
         }
 
         var saved = await action.PersistAsync(async ct =>
@@ -83,12 +84,12 @@ public sealed class SendMessageCommandHandler(
             .ConfigureAwait(false) ?? throw new NotFoundException().Localized<ChatResources>("Chat.ParentMessageNotFound");
         if (parent.ChannelId != cmd.ChannelId)
         {
-            throw ChatAction.InvalidMessage("Chat.ParentMessageDifferentChannel");
+            throw ChatAction.BadInput("Chat.ParentMessageDifferentChannel").Localized<ChatResources>("Chat.ParentMessageDifferentChannel");
         }
 
         if (parent.ParentMessageId.HasValue)
         {
-            throw ChatAction.InvalidMessage("Chat.CannotReplyToReply");
+            throw ChatAction.BadInput("Chat.CannotReplyToReply").Localized<ChatResources>("Chat.CannotReplyToReply");
         }
 
         return parent;
@@ -132,7 +133,7 @@ public sealed class SendMessageCommandHandler(
     {
         if (input is null)
         {
-            throw ChatAction.BadInput();
+            throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
         }
 
         if (input.FileAssetId is not Guid id)
@@ -142,7 +143,7 @@ public sealed class SendMessageCommandHandler(
                 url.UserInfo.Length > 0 || url.Query.Length > 0 || url.Fragment.Length > 0 ||
                 input.Url.Any(char.IsControl) || input.Url.Contains('\\', StringComparison.Ordinal))
             {
-                throw ChatAction.BadInput();
+                throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
             }
 
             message.AddAttachment(null, url.AbsoluteUri, input.ContentType, input.FileName, input.SizeBytes);
@@ -156,7 +157,7 @@ public sealed class SendMessageCommandHandler(
             asset.OwnerType != ChatChannelFileAccessPolicy.OwnerTypeName || asset.OwnerId != message.ChannelId ||
             !string.Equals(asset.CreatedByUserId, message.AuthorUserId, StringComparison.Ordinal))
         {
-            throw ChatAction.Forbidden();
+            throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
         }
 
         var access = new FileAccessContext(id, asset.OwnerType, asset.OwnerId, asset.CreatedByUserId, (int)asset.Visibility);
@@ -164,7 +165,7 @@ public sealed class SendMessageCommandHandler(
         if (!await policy.CanReadAsync(access, message.AuthorUserId, cancellationToken).ConfigureAwait(false) ||
             !await policy.CanAttachAsync(message.ChannelId, message.AuthorUserId, cancellationToken).ConfigureAwait(false))
         {
-            throw ChatAction.Forbidden();
+            throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
         }
 
         // Keep the grant endpoint and the authoritative file details. Download grants expire and are user-specific.

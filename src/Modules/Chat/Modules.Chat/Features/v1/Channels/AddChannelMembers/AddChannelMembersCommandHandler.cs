@@ -1,5 +1,5 @@
-using System.Data;
 using System.Data.Common;
+using System.Data;
 using System.Net;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
@@ -14,8 +14,8 @@ using GhaylStack.Modules.Chat.Localization;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Channels.AddChannelMembers
 {
@@ -89,7 +89,7 @@ namespace GhaylStack.Modules.Chat.Features.v1
             if (string.IsNullOrWhiteSpace(tenant) ||
                 !string.Equals(tenant, currentUser.GetTenant(), StringComparison.Ordinal))
             {
-                throw Forbidden();
+                throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
             }
 
             this.db = db;
@@ -110,22 +110,15 @@ namespace GhaylStack.Modules.Chat.Features.v1
         internal IClientProxy ChannelAudience(Guid id) => hub.Clients.Group(RealtimeGroups.Channel(TenantId, id));
         internal IClientProxy UserAudience(string id) => hub.Clients.Group(RealtimeGroups.User(TenantId, id));
 
-        internal static CustomException Forbidden() =>
-            new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
-
-        internal static CustomException BadInput() =>
-            new CustomException("Error.BadRequest", errors: null, statusCode: HttpStatusCode.BadRequest)
-                .Localized<SharedResources>("Error.BadRequest");
-
-        internal static CustomException InvalidMessage(string key) =>
-            new CustomException(key, errors: null, statusCode: HttpStatusCode.BadRequest).Localized<ChatResources>(key);
+        internal static CustomException BadInput(string message = "Error.BadRequest") =>
+            new(message, errors: null, statusCode: HttpStatusCode.BadRequest);
 
         internal static string[] Recipients(IReadOnlyList<string>? ids)
         {
             if (ids is not { Count: > 0 } ||
                 ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Contains(':', StringComparison.Ordinal)))
             {
-                throw BadInput();
+                throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
             }
 
             return ids.Distinct(StringComparer.Ordinal).ToArray();
@@ -140,7 +133,7 @@ namespace GhaylStack.Modules.Chat.Features.v1
                 var user = await directory.GetAsync(id, cancellationToken).ConfigureAwait(false);
                 if (user is not { IsActive: true } || !string.Equals(id, user.Id, StringComparison.Ordinal))
                 {
-                    throw Forbidden();
+                    throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
                 }
             }
         }

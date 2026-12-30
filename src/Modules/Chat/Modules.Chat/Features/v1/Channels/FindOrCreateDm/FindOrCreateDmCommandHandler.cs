@@ -1,10 +1,13 @@
 using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using GhaylStack.Modules.Chat.Data;
 using GhaylStack.Modules.Chat.Domain;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
+using GhaylStack.Modules.Chat.Localization;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
@@ -28,7 +31,7 @@ public sealed class FindOrCreateDmCommandHandler(ChatDbContext db, IHubContext<A
         var recipients = ChatAction.Recipients(cmd.UserIds);
         if (recipients.Contains(action.UserId, StringComparer.Ordinal))
         {
-            throw ChatAction.InvalidMessage("Chat.CannotDmYourself");
+            throw ChatAction.BadInput("Chat.CannotDmYourself").Localized<ChatResources>("Chat.CannotDmYourself");
         }
 
         var result = await action.PersistAsync(async ct =>
@@ -48,7 +51,7 @@ public sealed class FindOrCreateDmCommandHandler(ChatDbContext db, IHubContext<A
                     ChannelAuthorization.RequireMember(existing, action.UserId);
                     if (existing.Members.Count != 2 || !existing.Members.Any(m => m.UserId == peer))
                     {
-                        throw ChatAction.Forbidden();
+                        throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
                     }
 
                     return (existing.Id, Created: false);

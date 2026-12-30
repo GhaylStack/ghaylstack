@@ -1,4 +1,6 @@
 using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Data;
@@ -16,7 +18,7 @@ public sealed class RemoveReactionCommandHandler(ChatDbContext db, ICurrentUser 
         var action = new ChatAction(db, currentUser, hub, cancellationToken);
         if (string.IsNullOrWhiteSpace(cmd.Emoji))
         {
-            throw ChatAction.BadInput();
+            throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
         }
 
         var emoji = cmd.Emoji.Trim();

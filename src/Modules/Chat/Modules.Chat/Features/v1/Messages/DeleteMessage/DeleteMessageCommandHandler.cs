@@ -1,4 +1,6 @@
 using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.Authorization;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
@@ -25,7 +27,7 @@ public sealed class DeleteMessageCommandHandler(
                 .ConfigureAwait(false);
             if (!moderator && !string.Equals(message.AuthorUserId, action.UserId, StringComparison.Ordinal))
             {
-                throw ChatAction.Forbidden();
+                throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
             }
 
             if (message.DeletedAtUtc.HasValue)

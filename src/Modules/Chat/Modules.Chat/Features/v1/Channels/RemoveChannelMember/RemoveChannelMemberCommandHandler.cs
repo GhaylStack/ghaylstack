@@ -1,4 +1,6 @@
 using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Data;
@@ -30,7 +32,7 @@ public sealed class RemoveChannelMemberCommandHandler(
 
             if (string.IsNullOrWhiteSpace(cmd.UserId))
             {
-                throw ChatAction.BadInput();
+                throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
             }
 
             if (!channel.Members.Any(m => m.UserId == cmd.UserId))
