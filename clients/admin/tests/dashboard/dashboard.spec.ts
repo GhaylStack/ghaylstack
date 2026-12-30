@@ -1,147 +1,65 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
-
-// DashboardPage ("/") is protected. The RouteGuard reads the in-memory
-// permission set, which the auth context re-hydrates from
-// /identity/permissions after mount — installAdminShellMocks echoes ADMIN_PERMS
-// from that endpoint, so the seeded perms and the helper's perms must match.
-//
-// On load the page fires three queries:
-//   GET /api/v1/tenants/?PageNumber=1&PageSize=1   (totalCount drives "Tenants")
-//   GET /api/v1/billing/plans?includeInactive=true (array, drives "Plans")
-//   GET /api/v1/billing/invoices?pageNumber=1&pageSize=50 (paged, drives invoices)
-
-const TENANTS_PAGE = paged(
-  [
-    {
-      id: "acme",
-      name: "Acme Corp",
-      adminEmail: "admin@acme.com",
-      isActive: true,
-      validUpto: "2027-01-01T00:00:00Z",
-    },
-  ],
-  { pageNumber: 1, pageSize: 1, totalCount: 12 },
-);
-
-const PLANS = [
-  {
-    id: "p-free",
-    key: "free",
-    name: "Free",
-    currency: "USD",
-    monthlyBasePrice: 0,
-    overageRates: {},
-    isActive: true,
-  },
-  {
-    id: "p-pro",
-    key: "pro",
-    name: "Pro",
-    currency: "USD",
-    monthlyBasePrice: 49,
-    overageRates: {},
-    isActive: true,
-  },
-  {
-    id: "p-legacy",
-    key: "legacy",
-    name: "Legacy",
-    currency: "USD",
-    monthlyBasePrice: 19,
-    overageRates: {},
-    isActive: false,
-  },
-];
-
-const INVOICES_PAGE = paged(
-  [
-    {
-      id: "inv-1",
-      tenantId: "acme",
-      invoiceNumber: "INV-0001",
-      periodYear: 2026,
-      periodMonth: 5,
-      currency: "USD",
-      subtotalAmount: 49,
-      status: "Issued",
-      createdAtUtc: "2026-05-01T00:00:00Z",
-      lineItems: [],
-    },
-    {
-      id: "inv-2",
-      tenantId: "acme",
-      invoiceNumber: "INV-0002",
-      periodYear: 2026,
-      periodMonth: 4,
-      currency: "USD",
-      subtotalAmount: 49,
-      status: "Paid",
-      createdAtUtc: "2026-04-01T00:00:00Z",
-      lineItems: [],
-    },
-  ],
-  { pageNumber: 1, pageSize: 50, totalCount: 134 },
-);
+import { expect, test } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, ADMIN_PROFILE, installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
 
-  // Page-specific mocks AFTER the shell mocks so they win.
-  await mockJsonResponse(page, "**/api/v1/tenants**", TENANTS_PAGE);
-  await mockJsonResponse(page, "**/api/v1/billing/plans**", PLANS);
-  await mockJsonResponse(page, "**/api/v1/billing/invoices**", INVOICES_PAGE);
-});
+  const tenants = Array.from({ length: 12 }, (_, index) => ({
+    id: 'island-' + index,
+    name: 'Island ' + index,
+    isActive: true,
+  }))
+  const plans = [
+    { id: 'shore', name: 'Shore', isActive: true },
+    { id: 'ocean', name: 'Ocean', isActive: true },
+  ]
+  const ledger = Array.from({ length: 134 }, (_, index) => ({
+    id: 'invoice-' + index,
+    tenantId: 'island-' + (index % tenants.length),
+    status: 'Paid',
+  }))
+  const firstPage = paged(ledger.slice(0, 50), { pageSize: 50, totalCount: ledger.length })
+  const tenantSummary = paged(tenants.slice(0, 1), { pageSize: 1, totalCount: tenants.length })
 
-test.describe("admin dashboard", () => {
-  test("greets the operator by first name in the hero heading", async ({ page }) => {
-    await page.goto("/");
+  await mockJsonResponse(page, '**/api/v1/tenants/?*', tenantSummary, { method: 'GET' })
+  await mockJsonResponse(page, '**/api/v1/billing/plans?*', plans, { method: 'GET' })
+  await mockJsonResponse(page, '**/api/v1/billing/invoices?*', firstPage, { method: 'GET' })
+  await page.goto('/')
+})
 
-    // Seeded user is "Root Admin" → first name "Root". The EntityPageHeader h1
-    // renders "Overview" + a muted ", Root" subspan, so match the accessible name.
-    await expect(
-      page.getByRole("heading", { name: /Overview,\s*Root/i }),
-    ).toBeVisible({ timeout: 10_000 });
-  });
+test('Overview greets the signed-in operator by first name', async ({ page }) => {
+  const main = page.getByRole('main')
+  const name = 'Overview, ' + ADMIN_PROFILE.firstName
+  await expect(main.getByRole('heading', { name, exact: true })).toBeVisible()
+})
 
-  test("renders the four KPI tiles with values from the load endpoints", async ({ page }) => {
-    await page.goto("/");
+test('Overview summarizes tenants, plan availability and the entire invoice ledger', async ({ page }) => {
+  const cards = page.getByRole('main').locator('.stat')
+  const metric = (name: string) => cards.filter({ has: page.getByText(name, { exact: true }) })
+  for (const label of ['Tenants', 'Plans', 'Invoices', 'Outstanding']) {
+    await expect(cards.getByText(label, { exact: true })).toBeVisible()
+  }
+  await expect(metric('Tenants').getByText('12', { exact: true })).toBeVisible()
+  await expect(metric('Plans').getByText('2 active', { exact: true })).toBeVisible()
+  await expect(metric('Invoices').getByText('134 total ledger', { exact: true })).toBeVisible()
+})
 
-    // Scope to the page content region — the KPI labels ("Tenants", "Plans")
-    // also appear in the sidebar nav, so an unscoped getByText collides.
-    const main = page.getByRole("main");
-
-    // KPI tile labels render as the Stat component's mono-caps ".meta" crumb.
-    // "Tenants"/"Plans" also appear as pivot-card titles, so target the label
-    // element by its class rather than a bare text match.
-    const kpiLabel = (text: string) =>
-      main.locator("div.meta", { hasText: text });
-    await expect(kpiLabel("Tenants")).toBeVisible({ timeout: 10_000 });
-    await expect(kpiLabel("Plans")).toBeVisible();
-    await expect(kpiLabel("Invoices")).toBeVisible();
-    await expect(kpiLabel("Outstanding")).toBeVisible();
-
-    // Values: tenants totalCount = 12, plans length = 3, invoices on page = 2,
-    // outstanding (status === "Issued") = 1.
-    await expect(main.getByText("12", { exact: true })).toBeVisible();
-    await expect(main.getByText("2 active")).toBeVisible();
-    await expect(main.getByText("134 total ledger")).toBeVisible();
-  });
-
-  test("renders the entry-point pivot cards", async ({ page }) => {
-    await page.goto("/");
-
-    // The sidebar nav lives OUTSIDE <main>, so scoping to the content region
-    // isolates the four pivot-card links from the nav's own route links.
-    const main = page.getByRole("main");
-    await expect(main.getByText("Entry points")).toBeVisible({ timeout: 10_000 });
-
-    await expect(main.getByRole("link", { name: /Tenants/ })).toBeVisible();
-    await expect(main.getByRole("link", { name: /Users/ })).toBeVisible();
-    await expect(main.getByRole("link", { name: /Billing/ })).toBeVisible();
-    await expect(main.getByRole("link", { name: /Invoices/ })).toBeVisible();
-  });
-});
+test('Entry points link to each operator workspace', async ({ page }) => {
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Entry points', exact: true })).toBeVisible()
+  const destinations = {
+    Tenants: '/tenants',
+    Users: '/users',
+    Billing: '/billing/plans',
+    Invoices: '/billing/invoices',
+  }
+  for (const [name, path] of Object.entries(destinations)) {
+    const title = page.getByRole('heading', { name, exact: true })
+    const link = main.getByRole('link').filter({ has: title })
+    await expect(link).toBeVisible()
+    await expect(link).toHaveAttribute('href', path)
+  }
+})
