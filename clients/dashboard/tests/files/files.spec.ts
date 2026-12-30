@@ -128,7 +128,8 @@ test.describe('Arabic file details', () => {
     const details = page.getByRole('dialog', { name: privatePdf.originalFileName, exact: true })
     await expect(details.getByText('تاريخ الإنشاء', { exact: true })).toBeVisible()
     await expect(details.getByText(/^10\/05\/2026 · (?:[01]\d|2[0-3]):[0-5]\d$/)).toBeVisible()
-    const localPreview = new URL('/fixtures/preview.pdf', page.url()).href
-    await expect(details.getByTitle(privatePdf.originalFileName)).toHaveAttribute('src', localPreview)
+    // The service can run on a different origin from the dashboard in development.
+    const expectedPreview = new URL('/fixtures/preview.pdf', previewUrl.url()).href
+    await expect(details.getByTitle(privatePdf.originalFileName)).toHaveAttribute('src', expectedPreview)
   })
 })
