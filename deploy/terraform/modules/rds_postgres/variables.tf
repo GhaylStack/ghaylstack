@@ -1,317 +1,265 @@
-################################################################################
-# Required Variables
-################################################################################
-
 variable "name" {
-  type        = string
-  description = "Name identifier for the RDS instance."
+    description = "Stable identifier used to name the service and its network resources."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]*$", var.name))
-    error_message = "Name must start with a letter and contain only lowercase letters, numbers, and hyphens."
-  }
+    validation {
+        condition     = can(regex("^[a-z][a-z0-9-]*$", var.name))
+        error_message = "Start with a lowercase letter and use only lowercase letters, digits or hyphens."
+    }
 }
 
 variable "vpc_id" {
-  type        = string
-  description = "VPC ID for RDS."
+    description = "VPC containing the service security group."
+    type        = string
 }
 
 variable "subnet_ids" {
-  type        = list(string)
-  description = "Subnets for RDS subnet group."
+    description = "Subnets for the private subnet group."
+    type        = list(string)
 
-  validation {
-    condition     = length(var.subnet_ids) >= 2
-    error_message = "At least two subnets in different AZs are required."
-  }
+    validation {
+        condition     = length(var.subnet_ids) >= 2
+        error_message = "Provide at least two subnets."
+    }
 }
 
 variable "allowed_security_group_ids" {
-  type        = list(string)
-  description = "Security groups allowed to access RDS (use when SG IDs are known at plan time)."
-  default     = []
+    description = "Client security groups. Duplicate IDs share one ingress rule."
+    type        = list(string)
+    default     = []
 }
 
 variable "allowed_cidr_blocks" {
-  type        = list(string)
-  description = "CIDR blocks allowed to access RDS (use when security groups are not yet created)."
-  default     = []
+    description = "IPv4 client ranges. Each list position has a distinct ingress rule."
+    type        = list(string)
+    default     = []
 }
 
 variable "vpc_cidr_block" {
-  type        = string
-  description = "VPC CIDR block (used to restrict egress to VPC only)."
+    description = "Destination range for the VPC egress rule."
+    type        = string
 }
 
 variable "db_name" {
-  type        = string
-  description = "Database name."
+    description = "Initial PostgreSQL database name."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9_]*$", var.db_name))
-    error_message = "Database name must start with a letter and contain only alphanumeric characters and underscores."
-  }
+    validation {
+        condition     = can(regex("^[A-Za-z][A-Za-z0-9_]*$", var.db_name))
+        error_message = "Start with an ASCII letter and use only letters, digits or underscores."
+    }
 }
 
 variable "username" {
-  type        = string
-  description = "Database admin username."
-  sensitive   = true
+    description = "Master user for the database instance."
+    type        = string
+    sensitive   = true
 
-  validation {
-    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9_]*$", var.username))
-    error_message = "Username must start with a letter and contain only alphanumeric characters and underscores."
-  }
+    validation {
+        condition     = can(regex("^[A-Za-z][A-Za-z0-9_]*$", var.username))
+        error_message = "Start with an ASCII letter and use only letters, digits or underscores."
+    }
 }
 
-################################################################################
-# Password Options
-################################################################################
-
 variable "password" {
-  type        = string
-  description = "Database admin password. Required if manage_master_user_password is false."
-  default     = null
-  sensitive   = true
+    description = "Initial master password for self-managed credentials. Subsequent changes are ignored."
+    type        = string
+    default     = null
+    sensitive   = true
 }
 
 variable "manage_master_user_password" {
-  type        = bool
-  description = "Use AWS Secrets Manager to manage the master password."
-  default     = false
+    description = "Have RDS manage the master password and expose the secret ARN."
+    type        = bool
+    default     = false
 }
 
-################################################################################
-# Engine Configuration
-################################################################################
-
 variable "engine_version" {
-  type        = string
-  description = "PostgreSQL engine version."
-  default     = "18.7"
+    description = "PostgreSQL engine version."
+    type        = string
+    default     = "18.7"
 }
 
 variable "instance_class" {
-  type        = string
-  description = "RDS instance class."
-  default     = "db.t4g.micro"
+    description = "RDS instance size."
+    type        = string
+    default     = "db.t4g.micro"
 }
 
-################################################################################
-# Storage Configuration
-################################################################################
-
 variable "allocated_storage" {
-  type        = number
-  description = "Allocated storage in GB."
-  default     = 20
+    description = "Initial storage capacity in GiB."
+    type        = number
+    default     = 20
 
-  validation {
-    condition     = var.allocated_storage >= 20
-    error_message = "Allocated storage must be at least 20 GB."
-  }
+    validation {
+        condition     = var.allocated_storage >= 20
+        error_message = "Allocate at least 20 GiB."
+    }
 }
 
 variable "max_allocated_storage" {
-  type        = number
-  description = "Maximum allocated storage for autoscaling (0 to disable)."
-  default     = 100
+    description = "Storage autoscaling limit in GiB."
+    type        = number
+    default     = 100
 }
 
 variable "storage_type" {
-  type        = string
-  description = "Storage type (gp2, gp3, io1, io2)."
-  default     = "gp3"
+    description = "Volume type for the instance."
+    type        = string
+    default     = "gp3"
 
-  validation {
-    condition     = contains(["gp2", "gp3", "io1", "io2"], var.storage_type)
-    error_message = "Storage type must be gp2, gp3, io1, or io2."
-  }
+    validation {
+        condition     = contains(["gp2", "gp3", "io1", "io2"], var.storage_type)
+        error_message = "Choose gp2, gp3, io1 or io2."
+    }
 }
 
 variable "iops" {
-  type        = number
-  description = "Provisioned IOPS (for io1/io2 storage)."
-  default     = null
+    description = "Provisioned IOPS for io1 or io2 storage."
+    type        = number
+    default     = null
 }
 
 variable "kms_key_id" {
-  type        = string
-  description = "KMS key ID for storage encryption. Uses default AWS key if not specified."
-  default     = null
+    description = "Existing key used for encrypted database storage."
+    type        = string
+    default     = null
 }
 
-################################################################################
-# Backup Configuration
-################################################################################
-
 variable "backup_retention_period" {
-  type        = number
-  description = "Backup retention period in days."
-  default     = 7
+    description = "Days to keep automated backups. Zero disables automated backups."
+    type        = number
+    default     = 7
 
-  validation {
-    condition     = var.backup_retention_period >= 0 && var.backup_retention_period <= 35
-    error_message = "Backup retention period must be between 0 and 35 days."
-  }
+    validation {
+        condition     = var.backup_retention_period >= 0 && var.backup_retention_period <= 35
+        error_message = "Choose a backup retention period from 0 to 35 days."
+    }
 }
 
 variable "backup_window" {
-  type        = string
-  description = "Preferred backup window (UTC)."
-  default     = "03:00-04:00"
+    description = "Daily backup window in UTC."
+    type        = string
+    default     = "03:00-04:00"
 }
 
 variable "maintenance_window" {
-  type        = string
-  description = "Preferred maintenance window (UTC)."
-  default     = "sun:05:00-sun:06:00"
+    description = "Weekly maintenance window in UTC."
+    type        = string
+    default     = "sun:05:00-sun:06:00"
 }
 
 variable "skip_final_snapshot" {
-  type        = bool
-  description = "Skip final snapshot on destroy."
-  default     = false
+    description = "Skip creation of a final snapshot when deleting the service."
+    type        = bool
+    default     = false
 }
 
 variable "final_snapshot_identifier" {
-  type        = string
-  description = "Name of the final snapshot. Auto-generated from instance name if not specified."
-  default     = null
+    description = "Optional final snapshot name. Null or empty uses the instance name and a fixed suffix."
+    type        = string
+    default     = null
 }
 
 variable "delete_automated_backups" {
-  type        = bool
-  description = "Delete automated backups on instance deletion."
-  default     = true
+    description = "Remove automated backups when deleting the instance."
+    type        = bool
+    default     = true
 }
-
-################################################################################
-# High Availability Configuration
-################################################################################
 
 variable "multi_az" {
-  type        = bool
-  description = "Enable Multi-AZ deployment for high availability."
-  default     = false
+    description = "Request a standby in a second availability zone."
+    type        = bool
+    default     = false
 }
 
-################################################################################
-# Monitoring Configuration
-################################################################################
-
 variable "performance_insights_enabled" {
-  type        = bool
-  description = "Enable Performance Insights."
-  default     = true
+    description = "Enable database performance insights."
+    type        = bool
+    default     = true
 }
 
 variable "performance_insights_retention_period" {
-  type        = number
-  description = "Performance Insights retention period (7 or 731 days)."
-  default     = 7
+    description = "Performance data retention in days when insights are enabled."
+    type        = number
+    default     = 7
 
-  validation {
-    condition     = contains([7, 731], var.performance_insights_retention_period)
-    error_message = "Performance Insights retention must be 7 or 731 days."
-  }
+    validation {
+        condition     = contains([7, 731], var.performance_insights_retention_period)
+        error_message = "Set performance data retention to 7 or 731 days."
+    }
 }
 
 variable "monitoring_interval" {
-  type        = number
-  description = "Enhanced Monitoring interval in seconds (0 to disable, 1, 5, 10, 15, 30, or 60)."
-  default     = 0
+    description = "Enhanced monitoring interval in seconds. Zero disables the monitoring role."
+    type        = number
+    default     = 0
 
-  validation {
-    condition     = contains([0, 1, 5, 10, 15, 30, 60], var.monitoring_interval)
-    error_message = "Monitoring interval must be 0, 1, 5, 10, 15, 30, or 60 seconds."
-  }
+    validation {
+        condition     = contains([0, 1, 5, 10, 15, 30, 60], var.monitoring_interval)
+        error_message = "Choose 0, 1, 5, 10, 15, 30 or 60 seconds."
+    }
 }
 
-################################################################################
-# Upgrade Configuration
-################################################################################
-
 variable "auto_minor_version_upgrade" {
-  type        = bool
-  description = "Enable automatic minor version upgrades."
-  default     = true
+    description = "Allow automatic minor engine upgrades."
+    type        = bool
+    default     = true
 }
 
 variable "allow_major_version_upgrade" {
-  type        = bool
-  description = "Allow major version upgrades."
-  default     = false
+    description = "Permit an explicit change to a different PostgreSQL major version."
+    type        = bool
+    default     = false
 }
 
 variable "apply_immediately" {
-  type        = bool
-  description = "Apply changes immediately instead of during maintenance window."
-  default     = false
+    description = "Request pending changes immediately, which can interrupt client connections."
+    type        = bool
+    default     = false
 }
-
-################################################################################
-# IAM Authentication
-################################################################################
 
 variable "iam_database_authentication_enabled" {
-  type        = bool
-  description = "Enable IAM database authentication for passwordless access."
-  default     = false
+    description = "Enable IAM database authentication independently of password management."
+    type        = bool
+    default     = false
 }
-
-################################################################################
-# CloudWatch Log Exports
-################################################################################
 
 variable "cloudwatch_log_exports" {
-  type        = list(string)
-  description = "List of log types to export to CloudWatch (postgresql, upgrade)."
-  default     = ["postgresql"]
+    description = "PostgreSQL log streams exported to CloudWatch."
+    type        = list(string)
+    default     = ["postgresql"]
 
-  validation {
-    condition     = alltrue([for log in var.cloudwatch_log_exports : contains(["postgresql", "upgrade"], log)])
-    error_message = "Valid log types are: postgresql, upgrade."
-  }
+    validation {
+        condition     = alltrue([for stream in var.cloudwatch_log_exports : contains(["postgresql", "upgrade"], stream)])
+        error_message = "Each log stream must be postgresql or upgrade."
+    }
 }
-
-################################################################################
-# Protection Configuration
-################################################################################
 
 variable "deletion_protection" {
-  type        = bool
-  description = "Enable deletion protection."
-  default     = false
+    description = "Require deletion protection to be disabled before the instance can be removed."
+    type        = bool
+    default     = false
 }
 
-################################################################################
-# Parameter Group Configuration
-################################################################################
-
 variable "create_parameter_group" {
-  type        = bool
-  description = "Create a custom parameter group."
-  default     = false
+    description = "Attach a custom parameter group derived from the engine major version."
+    type        = bool
+    default     = false
 }
 
 variable "parameters" {
-  type = list(object({
-    name         = string
-    value        = string
-    apply_method = optional(string, "immediate")
-  }))
-  description = "List of DB parameters to apply."
-  default     = []
+    description = "Database parameters to include in the custom group."
+    type        = list(object({
+        name         = string
+        value        = string
+        apply_method = optional(string, "immediate")
+    }))
+    default     = []
 }
 
-################################################################################
-# Tags
-################################################################################
-
 variable "tags" {
-  type        = map(string)
-  description = "Tags to apply to RDS resources."
-  default     = {}
+    description = "Tags shared by the resources in this module."
+    type        = map(string)
+    default     = {}
 }
