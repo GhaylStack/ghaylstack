@@ -1,17 +1,14 @@
-using GhaylStack.Modules.Reporting.Contracts;
-using GhaylStack.Modules.Identity.Reporting;
 using Asp.Versioning;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Eventing;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Quota;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Storage;
-using GhaylStack.Framework.Storage.Local;
-using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Identity.Authorization;
 using GhaylStack.Modules.Identity.Authorization.Jwt;
-using Microsoft.AspNetCore.SignalR;
+using GhaylStack.Modules.Identity.Contracts.Authorization;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
@@ -31,8 +28,8 @@ using GhaylStack.Modules.Identity.Features.v1.Permissions.GetPermissionCatalog;
 using GhaylStack.Modules.Identity.Features.v1.Roles;
 using GhaylStack.Modules.Identity.Features.v1.Roles.DeleteRole;
 using GhaylStack.Modules.Identity.Features.v1.Roles.GetRoleById;
-using GhaylStack.Modules.Identity.Features.v1.Roles.GetRoles;
 using GhaylStack.Modules.Identity.Features.v1.Roles.GetRoleWithPermissions;
+using GhaylStack.Modules.Identity.Features.v1.Roles.GetRoles;
 using GhaylStack.Modules.Identity.Features.v1.Roles.UpdateRolePermissions;
 using GhaylStack.Modules.Identity.Features.v1.Roles.UpsertRole;
 using GhaylStack.Modules.Identity.Features.v1.Sessions.AdminRevokeAllSessions;
@@ -47,11 +44,10 @@ using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Identity.Features.v1.TwoFactor.Disable;
 using GhaylStack.Modules.Identity.Features.v1.TwoFactor.Enroll;
 using GhaylStack.Modules.Identity.Features.v1.TwoFactor.VerifyEnroll;
+using GhaylStack.Modules.Identity.Features.v1.Users.AdminConfirmEmail;
 using GhaylStack.Modules.Identity.Features.v1.Users.AssignUserRoles;
 using GhaylStack.Modules.Identity.Features.v1.Users.ChangePassword;
-using GhaylStack.Modules.Identity.Features.v1.Users.AdminConfirmEmail;
 using GhaylStack.Modules.Identity.Features.v1.Users.ConfirmEmail;
-using GhaylStack.Modules.Identity.Features.v1.Users.ResendConfirmationEmail;
 using GhaylStack.Modules.Identity.Features.v1.Users.DeleteUser;
 using GhaylStack.Modules.Identity.Features.v1.Users.ForgotPassword;
 using GhaylStack.Modules.Identity.Features.v1.Users.GetUserById;
@@ -61,18 +57,22 @@ using GhaylStack.Modules.Identity.Features.v1.Users.GetUserProfile;
 using GhaylStack.Modules.Identity.Features.v1.Users.GetUserRoles;
 using GhaylStack.Modules.Identity.Features.v1.Users.GetUsers;
 using GhaylStack.Modules.Identity.Features.v1.Users.RegisterUser;
+using GhaylStack.Modules.Identity.Features.v1.Users.ResendConfirmationEmail;
 using GhaylStack.Modules.Identity.Features.v1.Users.ResetPassword;
 using GhaylStack.Modules.Identity.Features.v1.Users.SearchUsers;
 using GhaylStack.Modules.Identity.Features.v1.Users.SelfRegistration;
 using GhaylStack.Modules.Identity.Features.v1.Users.SetProfileImage;
 using GhaylStack.Modules.Identity.Features.v1.Users.ToggleUserStatus;
 using GhaylStack.Modules.Identity.Features.v1.Users.UpdateUser;
+using GhaylStack.Modules.Identity.Reporting;
 using GhaylStack.Modules.Identity.Services;
+using GhaylStack.Modules.Reporting.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -85,190 +85,147 @@ public class IdentityModule : IModule
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddScoped<IReportDataProvider, DirectoryReportProvider>();
 
-        GhaylStack.Framework.Shared.Constants.PermissionConstants.Register(
-            GhaylStack.Modules.Identity.Contracts.Authorization.IdentityPermissions.All);
+        PermissionConstants.Register(IdentityPermissions.All);
 
         var services = builder.Services;
-        services.Configure<PermissionSyncOptions>(builder.Configuration.GetSection(PermissionSyncOptions.SectionName));
-        services.AddScoped<RolePermissionSyncer>();
-        services.AddHostedService<RolePermissionSyncHostedService>();
+        var config = builder.Configuration;
+        services.Configure<PermissionSyncOptions>(config.GetSection(PermissionSyncOptions.SectionName));
+        services.Configure<TenantGraceOptions>(config.GetSection(TenantGraceOptions.SectionName));
+        services.Configure<PasswordPolicyOptions>(config.GetSection("PasswordPolicy"));
+        services.AddOptions<TwoFactorOptions>()
+            .Bind(config.GetSection(nameof(TwoFactorOptions)))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddGhaylDbContext<IdentityDbContext>();
+        services.AddScoped<IDbInitializer, IdentityDbInitializer>();
+        services.AddHealthChecks().AddDbContextCheck<IdentityDbContext>("db:identity", HealthStatus.Unhealthy);
+        services.AddGhaylStorage(config);
+
+        services.AddIdentity<GhaylUser, GhaylRole>(ConfigureAccountPolicy)
+            .AddEntityFrameworkStores<IdentityDbContext>()
+            .AddDefaultTokenProviders();
+        services.ConfigureJwtAuth();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, PathAwareAuthorizationHandler>();
+        services.Configure<HubOptions>(static options => options.AddFilter<SessionHubFilter>());
+        services.AddSingleton<IdentityMetrics>();
+
+        // The middleware populates these objects before handlers read them within the same request.
         services.AddScoped<ICurrentUserService, CurrentUserService>();
-        services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<ICurrentUserService>());
-        services.AddScoped<ICurrentUserInitializer>(sp => sp.GetRequiredService<ICurrentUserService>());
+        services.AddScoped<ICurrentUser>(static sp => sp.GetRequiredService<ICurrentUserService>());
+        services.AddScoped<ICurrentUserInitializer>(static sp => sp.GetRequiredService<ICurrentUserService>());
         services.AddScoped<IRequestContextService, RequestContextService>();
-        services.AddScoped<IRequestContext>(sp => sp.GetRequiredService<IRequestContextService>());
-        services.Configure<HubOptions>(options => options.AddFilter<SessionHubFilter>());
+        services.AddScoped<IRequestContext>(static sp => sp.GetRequiredService<IRequestContextService>());
+
+        services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IImpersonationGrantService, ImpersonationGrantService>();
+        services.AddScoped<ISessionService, SessionService>();
+        services.AddScoped<IGroupRoleService, GroupRoleService>();
+        services.AddScoped<IMobileNotificationDelivery, MobileNotificationDelivery>();
+        services.AddScoped<IPasswordExpiryService, PasswordExpiryService>();
+        services.AddScoped<IPasswordHistoryService, PasswordHistoryService>();
+        services.AddScoped<IQuotaGaugeProvider, UserCountQuotaGaugeProvider>();
+        services.AddScoped<IReportDataProvider, DirectoryReportProvider>();
 
-        // User services - focused single-responsibility services
         services.AddTransient<IUserRegistrationService, UserRegistrationService>();
         services.AddTransient<IUserProfileService, UserProfileService>();
         services.AddTransient<IUserStatusService, UserStatusService>();
         services.AddTransient<IUserRoleService, UserRoleService>();
         services.AddTransient<IUserPasswordService, UserPasswordService>();
         services.AddTransient<IUserPermissionService, UserPermissionService>();
-
-        // Facade for backward compatibility
         services.AddTransient<IUserService, UserService>();
-
         services.AddTransient<IRoleService, RoleService>();
-        services.AddGhaylStorage(builder.Configuration);
-        services.AddScoped<IIdentityService, IdentityService>();
-        services.AddGhaylDbContext<IdentityDbContext>();
-        // Eventing itself is bootstrapped by the host (AddEventingCore) — the outbox is framework
-        // infrastructure, not Identity's. Handler registration stays per module.
-        services.AddIntegrationEventHandlers(typeof(IdentityModule).Assembly);
-        builder.Services.AddHealthChecks()
-            .AddDbContextCheck<IdentityDbContext>(
-                name: "db:identity",
-                failureStatus: HealthStatus.Unhealthy);
-        services.AddScoped<IDbInitializer, IdentityDbInitializer>();
 
-        // Configure password policy options
-        services.Configure<PasswordPolicyOptions>(builder.Configuration.GetSection("PasswordPolicy"));
-
-        // Tenant subscription grace period (shared "Billing" section) — used by the login expiry check.
-        services.Configure<TenantGraceOptions>(builder.Configuration.GetSection(TenantGraceOptions.SectionName));
-
-        services.AddOptions<TwoFactorOptions>()
-            .BindConfiguration(nameof(TwoFactorOptions))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
-        // Register password history service
-        services.AddScoped<IPasswordHistoryService, PasswordHistoryService>();
-
-        // Register password expiry service
-        services.AddScoped<IPasswordExpiryService, PasswordExpiryService>();
-
-        // Register session service and background cleanup
-        services.AddScoped<IMobileNotificationDelivery, MobileNotificationDelivery>();
-        services.AddScoped<ISessionService, SessionService>();
+        services.AddScoped<RolePermissionSyncer>();
+        services.AddHostedService<RolePermissionSyncHostedService>();
         services.AddHostedService<SessionCleanupHostedService>();
+        services.AddIntegrationEventHandlers(typeof(IdentityModule).Assembly);
+    }
 
-        // Register group role service for group-derived permissions
-        services.AddScoped<IGroupRoleService, GroupRoleService>();
-
-        // Quota gauge: reports live user count per tenant for the Users quota.
-        services.AddScoped<IQuotaGaugeProvider, UserCountQuotaGaugeProvider>();
-
-        services.AddIdentity<GhaylUser, GhaylRole>(options =>
-        {
-            options.Password.RequiredLength = IdentityModuleConstants.PasswordLength;
-            options.Password.RequireDigit = true;
-            options.Password.RequireLowercase = true;
-            options.Password.RequireNonAlphanumeric = false;
-            options.Password.RequireUppercase = true;
-            options.User.RequireUniqueEmail = true;
-
-            // Account lockout: 5 consecutive failed logins → 15-minute lockout (applies to new users by default).
-            // IdentityService's login flow drives AccessFailedAsync / IsLockedOutAsync.
-            options.Lockout.AllowedForNewUsers = true;
-            options.Lockout.MaxFailedAccessAttempts = 5;
-            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-        })
-           .AddEntityFrameworkStores<IdentityDbContext>()
-           .AddDefaultTokenProviders();
-
-        //metrics
-        services.AddSingleton<IdentityMetrics>();
-
-        services.ConfigureJwtAuth();
+    private static void ConfigureAccountPolicy(IdentityOptions options)
+    {
+        options.User.RequireUniqueEmail = true;
+        options.Password.RequiredLength = IdentityModuleConstants.PasswordLength;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireDigit = true;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var apiVersionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
-            .ReportApiVersions()
-            .Build();
+        var version = new ApiVersion(1);
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
+        var identity = endpoints.MapGroup("api/v{version:apiVersion}/identity")
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(version)
+            .WithTags("Identity");
 
-        var group = endpoints
-            .MapGroup("api/v{version:apiVersion}/identity")
-            .WithTags("Identity")
-            .WithApiVersionSet(apiVersionSet);
+        const string auth = "auth";
+        identity.MapGenerateTokenEndpoint().AllowAnonymous().RequireRateLimiting(auth);
+        identity.MapRefreshTokenEndpoint().AllowAnonymous().RequireRateLimiting(auth);
+        identity.MapSelfRegisterUserEndpoint().RequireRateLimiting(auth);
+        identity.MapResendConfirmationEmailEndpoint().RequireRateLimiting(auth);
+        identity.MapConfirmEmailEndpoint().RequireRateLimiting(auth);
+        identity.MapForgotPasswordEndpoint().RequireRateLimiting(auth);
+        identity.MapResetPasswordEndpoint().RequireRateLimiting(auth);
 
-        // tokens
-        group.MapMobileSessions();
-        group.MapGenerateTokenEndpoint().AllowAnonymous().RequireRateLimiting("auth");
-        group.MapRefreshTokenEndpoint().AllowAnonymous().RequireRateLimiting("auth");
+        identity.MapGetMeEndpoint();
+        identity.MapSetProfileImageEndpoint();
+        identity.MapChangePasswordEndpoint();
+        identity.MapGetCurrentUserPermissionsEndpoint();
+        identity.MapEnrollTwoFactorEndpoint();
+        identity.MapVerifyEnrollTwoFactorEndpoint();
+        identity.MapDisableTwoFactorEndpoint();
 
-        // The outbox is dispatched by the framework's OutboxDispatcherHostedService (on by default), which now claims
-        // rows with FOR UPDATE SKIP LOCKED so several instances can drain safely. This module still registers no
-        // dispatcher of its own: the outbox is framework infrastructure, not Identity's.
+        identity.MapMobileSessions();
+        identity.MapGetMySessionsEndpoint();
+        identity.MapRevokeSessionEndpoint();
+        identity.MapRevokeAllSessionsEndpoint();
+        identity.MapGetUserSessionsEndpoint();
+        identity.MapGetTenantSessionsEndpoint();
+        identity.MapAdminRevokeSessionEndpoint();
+        identity.MapAdminRevokeAllSessionsEndpoint();
 
-        // roles
-        group.MapGetRolesEndpoint();
-        group.MapGetRoleByIdEndpoint();
-        group.MapDeleteRoleEndpoint();
-        group.MapGetRolePermissionsEndpoint();
-        group.MapUpdateRolePermissionsEndpoint();
-        group.MapCreateOrUpdateRoleEndpoint();
+        identity.MapStartImpersonationEndpoint();
+        identity.MapEndImpersonationEndpoint();
+        identity.MapGetImpersonationGrantsEndpoint();
+        identity.MapRevokeImpersonationGrantEndpoint();
 
-        // permission catalog — every permission registered with the host,
-        // filtered to the caller's tenant context (root vs admin set)
-        group.MapGetPermissionCatalogEndpoint();
+        identity.MapGetUsersListEndpoint();
+        identity.MapSearchUsersEndpoint();
+        identity.MapGetUserByIdEndpoint();
+        identity.MapRegisterUserEndpoint();
+        identity.MapAdminConfirmEmailEndpoint();
+        identity.MapUpdateUserEndpoint();
+        identity.MapToggleUserStatusEndpoint();
+        identity.MapDeleteUserEndpoint();
+        identity.MapGetUserRolesEndpoint();
+        identity.MapAssignUserRolesEndpoint();
+        identity.MapGetUserGroupsEndpoint();
 
-        // users
-        group.MapAssignUserRolesEndpoint();
-        group.MapChangePasswordEndpoint();
-        group.MapAdminConfirmEmailEndpoint();
-        group.MapResendConfirmationEmailEndpoint().RequireRateLimiting("auth");
-        group.MapConfirmEmailEndpoint().RequireRateLimiting("auth");
-        group.MapDeleteUserEndpoint();
-        group.MapGetUserByIdEndpoint();
-        group.MapGetCurrentUserPermissionsEndpoint();
-        group.MapGetMeEndpoint();
-        group.MapGetUserRolesEndpoint();
-        group.MapGetUsersListEndpoint();
-        group.MapSearchUsersEndpoint();
-        group.MapRegisterUserEndpoint();
-        group.MapForgotPasswordEndpoint().RequireRateLimiting("auth");
-        group.MapResetPasswordEndpoint().RequireRateLimiting("auth");
-        group.MapSelfRegisterUserEndpoint().RequireRateLimiting("auth");
-        group.MapToggleUserStatusEndpoint();
-        group.MapUpdateUserEndpoint();
-        group.MapSetProfileImageEndpoint();
+        identity.MapGetGroupsEndpoint();
+        identity.MapGetGroupByIdEndpoint();
+        identity.MapCreateGroupEndpoint();
+        identity.MapUpdateGroupEndpoint();
+        identity.MapDeleteGroupEndpoint();
+        identity.MapGetGroupMembersEndpoint();
+        identity.MapAddUsersToGroupEndpoint();
+        identity.MapRemoveUserFromGroupEndpoint();
 
-        // sessions - user endpoints
-        group.MapGetMySessionsEndpoint();
-        group.MapRevokeSessionEndpoint();
-        group.MapRevokeAllSessionsEndpoint();
-
-        // sessions - admin endpoints
-        group.MapGetTenantSessionsEndpoint();
-        group.MapGetUserSessionsEndpoint();
-        group.MapAdminRevokeSessionEndpoint();
-        group.MapAdminRevokeAllSessionsEndpoint();
-
-        // groups
-        group.MapGetGroupsEndpoint();
-        group.MapGetGroupByIdEndpoint();
-        group.MapCreateGroupEndpoint();
-        group.MapUpdateGroupEndpoint();
-        group.MapDeleteGroupEndpoint();
-        group.MapGetGroupMembersEndpoint();
-        group.MapAddUsersToGroupEndpoint();
-        group.MapRemoveUserFromGroupEndpoint();
-
-        // user groups
-        group.MapGetUserGroupsEndpoint();
-
-        // impersonation
-        group.MapStartImpersonationEndpoint();
-        group.MapEndImpersonationEndpoint();
-        group.MapGetImpersonationGrantsEndpoint();
-        group.MapRevokeImpersonationGrantEndpoint();
-
-        // two-factor authentication (TOTP)
-        group.MapEnrollTwoFactorEndpoint();
-        group.MapVerifyEnrollTwoFactorEndpoint();
-        group.MapDisableTwoFactorEndpoint();
+        identity.MapGetRolesEndpoint();
+        identity.MapGetRoleByIdEndpoint();
+        identity.MapCreateOrUpdateRoleEndpoint();
+        identity.MapDeleteRoleEndpoint();
+        identity.MapGetPermissionCatalogEndpoint();
+        identity.MapGetRolePermissionsEndpoint();
+        identity.MapUpdateRolePermissionsEndpoint();
     }
 }

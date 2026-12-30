@@ -1,160 +1,125 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
+const string maintenance = "../../../deploy/docker/maintenance";
+const string migratorProject = "../GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj";
+const string bucket = "ghaylstack-uploads";
+const string region = "us-east-1";
+
 var builder = DistributedApplication.CreateBuilder(args);
+var settings = builder.Configuration;
+var local = builder.ExecutionContext.IsRunMode;
+var development = local && builder.Environment.IsDevelopment();
+var prefix = ResourcePrefix(settings["LocalResources:Prefix"], builder.Environment.ApplicationName);
+var lifetime = settings["LocalResources:Lifetime"] == "Session"
+    ? ContainerLifetime.Session
+    : ContainerLifetime.Persistent;
 
-// Per-app prefix from the AppHost assembly name (e.g. GhaylStack.AppHost -> ghaylstack); namespaces Docker volumes + resource names so multiple GhaylStack apps don't clash.
-#pragma warning disable CA1308 // resource + volume names are conventionally lowercase
-var appPrefix = (builder.Configuration["LocalResources:Prefix"] ?? builder.Environment.ApplicationName)
-    .Replace(".AppHost", string.Empty, StringComparison.OrdinalIgnoreCase)
-    .Replace('.', '-')
-    .ToLowerInvariant();
-#pragma warning restore CA1308
+var postgresVolume = $"{prefix}-postgres18-alpine-data";
+var cacheVolume = $"{prefix}-redis-data";
+var storageVolume = $"{prefix}-rustfs-data";
 
-// Register optional administration tools only for a local Development run.
-var localDevelopment = builder.ExecutionContext.IsRunMode && builder.Environment.IsDevelopment();
-var lifetime = builder.Configuration["LocalResources:Lifetime"] == "Session"
-    ? ContainerLifetime.Session : ContainerLifetime.Persistent;
-var postgresServer = builder.AddPostgres("postgres")
-    .WithEnvironment("POSTGRES_INITDB_ARGS", "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted")
-    .WithDataVolume($"{appPrefix}-postgres18-alpine-data")
-    .WithLifetime(lifetime);
+var https = string.Equals(settings["GHAYL_WEB_HTTPS"], "true", StringComparison.OrdinalIgnoreCase);
+var scheme = https ? "https" : "http";
+var adminOrigin = $"{scheme}://localhost:5173";
+var dashboardOrigin = $"{scheme}://localhost:5174";
 
-// Build the pinned image from the distributed sources on a clean Docker host.
-postgresServer.WithDockerfile("../../../deploy/docker/postgres");
+var postgres = builder.AddPostgres("postgres")
+    .WithDockerfile("../../../deploy/docker/postgres")
+    .WithLifetime(lifetime)
+    .WithDataVolume(postgresVolume)
+    .WithEnvironment("POSTGRES_INITDB_ARGS",
+        "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted");
+var database = postgres.AddDatabase("ghaylstack-db");
 
-if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:PgAdmin"], out bool enablePgAdmin) && enablePgAdmin)
-{
-    postgresServer.WithPgAdmin(pa => pa
-        .WithImageTag("9.20.0")
-        .WithDockerfile("../../../deploy/docker/maintenance", stage: "pgadmin")
-        .WithHostPort(5050));
-}
+var cache = builder.AddContainer("redis", "valkey/valkey", "9.2.1-alpine")
+    .WithDockerfile(maintenance, stage: "valkey-alpine")
+    .WithLifetime(lifetime)
+    .WithVolume(cacheVolume, "/data")
+    .WithEndpoint(targetPort: 6379, scheme: "tcp", name: "tcp");
 
-var postgres = postgresServer.AddDatabase("ghaylstack-db");
-
-// Warm pooled-connection floor for the long-running API — Npgsql's default Minimum Pool Size of 0 lets the pool drain to cold, so /health/ready's ~10 concurrent DbContext checks cold-open a cohort at once and intermittently stall the probe; a floor keeps connections warm for reuse.
-var apiPgConnection = ReferenceExpression.Create(
-    $"{postgres.Resource.ConnectionStringExpression};Minimum Pool Size=5");
-
-// Valkey (BSD-3 Redis fork) as a plain container: Aspire 13.4.0 AddRedis() forces TLS-by-default in run mode and never materializes the container, so we drop to plain RESP over TCP. Name stays "redis" so config keys don't churn.
-var redis = builder.AddContainer("redis", "valkey/valkey", "9.2.1-alpine")
-    .WithDockerfile("../../../deploy/docker/maintenance", stage: "valkey-alpine")
-    .WithEndpoint(targetPort: 6379, scheme: "tcp", name: "tcp")
-    .WithVolume($"{appPrefix}-redis-data", "/data")
-    .WithLifetime(lifetime);
-
-var redisEndpoint = redis.GetEndpoint("tcp");
-var redisConnectionString = ReferenceExpression.Create(
-    $"{redisEndpoint.Property(EndpointProperty.HostAndPort)}");
-
-// The cache is always available. Start the development administration UI only on explicit opt-in.
-if (localDevelopment && bool.TryParse(builder.Configuration["DevelopmentTools:RedisInsight"], out bool enableRedisInsight) && enableRedisInsight)
-{
-    builder.AddContainer("redis-insight", "redis/redisinsight", "3.10.2")
-        .WithDockerfile("../../../deploy/docker/maintenance", stage: "redis-insight")
-        .WithHttpEndpoint(port: 5540, targetPort: 5540, name: "http")
-        .WithEnvironment("RI_REDIS_HOST0", "redis")
-        .WithEnvironment("RI_REDIS_PORT0", "6379")
-        .WithEnvironment("RI_REDIS_ALIAS0", "ghaylstack-cache")
-        .WithEnvironment("RI_ACCEPT_TERMS_AND_CONDITIONS", "true")
-        .WaitFor(redis);
-}
-
-// Object storage (RustFS, S3-compatible; replaces MinIO, whose images were withdrawn). CORS via RUSTFS_CORS_ALLOWED_ORIGINS so browser presigned PUTs from the admin (:5173)/dashboard (:5174) dev origins work without proxying through the API.
-const string S3Bucket = "ghaylstack-uploads";
-var webHttps = string.Equals(builder.Configuration["GHAYL_WEB_HTTPS"], "true", StringComparison.OrdinalIgnoreCase);
-var webScheme = webHttps ? "https" : "http";
-var adminOrigin = $"{webScheme}://localhost:5173";
-var dashboardOrigin = $"{webScheme}://localhost:5174";
-
-var s3User = builder.AddParameter("rustfs-user", "rustfsadmin");
-var s3Password = builder.AddParameter("rustfs-password", "rustfsadmin", secret: true);
-
-var rustfs = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.7")
-    .WithDockerfile("../../../deploy/docker/maintenance", stage: "rustfs")
+var storageUser = DevelopmentSecret("rustfs-user", "Parameters:rustfs-user", accessKey: true);
+var storagePassword = DevelopmentSecret("rustfs-password", "Parameters:rustfs-password");
+var storage = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.7")
+    .WithDockerfile(maintenance, stage: "rustfs")
+    .WithLifetime(lifetime)
+    .WithVolume(storageVolume, "/data")
     .WithHttpEndpoint(targetPort: 9000, name: "api")
     .WithHttpEndpoint(targetPort: 9001, name: "console")
-    .WithEnvironment("RUSTFS_ACCESS_KEY", s3User)
-    .WithEnvironment("RUSTFS_SECRET_KEY", s3Password)
+    .WithEnvironment("RUSTFS_ACCESS_KEY", storageUser)
+    .WithEnvironment("RUSTFS_SECRET_KEY", storagePassword)
     .WithEnvironment("RUSTFS_CONSOLE_ENABLE", "true")
-    .WithEnvironment("RUSTFS_CORS_ALLOWED_ORIGINS", $"{adminOrigin},{dashboardOrigin}")
-    .WithVolume($"{appPrefix}-rustfs-data", "/data")
-    .WithLifetime(lifetime);
+    .WithEnvironment("RUSTFS_CORS_ALLOWED_ORIGINS", string.Join(',', adminOrigin, dashboardOrigin));
 
-// Keep the private origin policy identical in Compose and local development.
-var s3Init = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.43.2")
-    .WithDockerfile("../../../deploy/docker/maintenance", stage: "aws-cli")
+var initialize = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.43.2")
+    .WithDockerfile(maintenance, stage: "aws-cli")
     .WithEntrypoint("/bin/sh")
     .WithArgs("/aws/private-origin.sh")
-    .WithEnvironment("AWS_ACCESS_KEY_ID", s3User)
-    .WithEnvironment("AWS_SECRET_ACCESS_KEY", s3Password)
-    .WithEnvironment("AWS_DEFAULT_REGION", "us-east-1")
-    .WaitFor(rustfs);
+    .WithEnvironment("AWS_ACCESS_KEY_ID", storageUser)
+    .WithEnvironment("AWS_SECRET_ACCESS_KEY", storagePassword)
+    .WithEnvironment("AWS_DEFAULT_REGION", region)
+    .WaitFor(storage);
 
-var s3ApiEndpoint = rustfs.GetEndpoint("api");
-
-// DB migrator: applies pending migrations + seeds the root admin (admin@root.com), then exits; the API waits for its completion so it never starts against an unmigrated DB. Seed password is a dev-only default.
-var migrator = builder.AddDotnetProject($"{appPrefix}-db-migrator", "../GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj")
-    .WithReference(postgres)
-    .WaitFor(postgres)
-    .WithEnvironment("DatabaseOptions__Provider", "POSTGRESQL")
-    .WithEnvironment("DatabaseOptions__ConnectionString", postgres.Resource.ConnectionStringExpression)
-    .WithEnvironment("DatabaseOptions__MigrationsAssembly", "GhaylStack.Migrations.PostgreSQL")
-    .WithEnvironment("Seed__DefaultAdminPassword", "123Pa$$word!")
+var adminPassword = DevelopmentSecret("admin-password", "Seed:DefaultAdminPassword");
+var migrate = DatabaseClient("db-migrator", migratorProject)
+    .WithEnvironment("DatabaseOptions__ConnectionString", database.Resource.ConnectionStringExpression)
+    .WithEnvironment("Seed__DefaultAdminPassword", adminPassword)
     .WithArgs("apply", "--seed");
 
-// Demo seeder (dev-only): provisions the acme/globex tenants + demo-login users via seed-demo. DOTNET_ENVIRONMENT=Development is required (console host ignores ASPNETCORE_ENVIRONMENT) or seed-demo refuses to run.
-var demoSeeder = builder.AddDotnetProject($"{appPrefix}-demo-seeder", "../GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj")
-    .WithReference(postgres)
-    .WaitFor(postgres)
-    .WaitForCompletion(migrator)
-    .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
-    .WithEnvironment("DatabaseOptions__Provider", "POSTGRESQL")
-    .WithEnvironment("DatabaseOptions__ConnectionString", postgres.Resource.ConnectionStringExpression)
-    .WithEnvironment("DatabaseOptions__MigrationsAssembly", "GhaylStack.Migrations.PostgreSQL")
-    .WithEnvironment("Seed__DemoPassword", "Password123!")
-    .WithArgs("seed-demo");
-
-// API Service — keep the HTTPS endpoint used by web clients distinct from the
-// optional Vite development HTTPS endpoints and the production Caddy proxy.
-var api = builder.AddDotnetProject($"{appPrefix}-api", "../GhaylStack.Api/GhaylStack.Api.csproj")
-    .WithReference(postgres)
-    .WaitFor(postgres)
-    .WaitFor(redis)
-    .WaitForCompletion(s3Init)
-    .WaitForCompletion(migrator)
-    .WaitForCompletion(demoSeeder)
-    .WithExternalHttpEndpoints()
-    .WithEnvironment("DatabaseOptions__Provider", "POSTGRESQL")
-    .WithEnvironment("DatabaseOptions__ConnectionString", apiPgConnection)
-    .WithEnvironment("DatabaseOptions__MigrationsAssembly", "GhaylStack.Migrations.PostgreSQL")
-    .WithEnvironment("CachingOptions__Redis", redisConnectionString)
+var api = DatabaseClient("api", "../GhaylStack.Api/GhaylStack.Api.csproj")
+    .WithEnvironment("DatabaseOptions__ConnectionString", $"{database.Resource.ConnectionStringExpression};Minimum Pool Size=5")
+    .WithEnvironment("CachingOptions__Redis", cache.GetEndpoint("tcp").Property(EndpointProperty.HostAndPort))
     .WithEnvironment("CachingOptions__EnableSsl", "false")
-    // Hangfire dashboard (/jobs) creds — [Required], Password [MinLength(12)], ValidateOnStart; API won't boot without them. Dev-only, mirrors appsettings.Development.json.
-    .WithEnvironment("HangfireOptions__UserName", "admin")
-    .WithEnvironment("HangfireOptions__Password", "Password123!")
-    .WithEnvironment("Storage__Provider", "s3")
-    .WithEnvironment("Storage__S3__Bucket", S3Bucket)
-    .WithEnvironment("Storage__S3__Region", "us-east-1")
-    .WithEnvironment("Storage__S3__ServiceUrl", s3ApiEndpoint)
-    .WithEnvironment("Storage__S3__AccessKey", s3User)
-    .WithEnvironment("Storage__S3__SecretKey", s3Password)
-    .WithEnvironment("Storage__S3__ForcePathStyle", "true")
-    .WithEnvironment("Storage__S3__PublicRead", "false")
-    .WithEnvironment("Files__PublicDelivery__PathPrefix", S3Bucket)
     .WithEnvironment("FrontendOptions__AllowedOrigins__0", adminOrigin)
     .WithEnvironment("FrontendOptions__AllowedOrigins__1", dashboardOrigin)
-    .WithEnvironment("FrontendOptions__DefaultOrigin", dashboardOrigin);
+    .WithEnvironment("FrontendOptions__DefaultOrigin", dashboardOrigin)
+    .WithExternalHttpEndpoints()
+    .WaitFor(cache)
+    .WaitForCompletion(initialize)
+    .WaitForCompletion(migrate);
 
-var publicApi = api.GetEndpoint("https");
-api.WithEnvironment("Files__PublicDelivery__Origin", publicApi)
-    .WithEnvironment("Storage__S3__PublicBaseUrl", ReferenceExpression.Create($"{publicApi}/{S3Bucket}"));
-
-if (localDevelopment)
+const string dashboardPassword = "HangfireOptions:Password";
+if (settings[dashboardPassword] is { Length: < 12 })
 {
+    throw new InvalidOperationException("HangfireOptions:Password requires at least 12 characters.");
+}
+
+var jobsUser = DevelopmentSecret("hangfire-user", "HangfireOptions:UserName", accessKey: true);
+var jobsPassword = DevelopmentSecret("hangfire-password", dashboardPassword);
+var publicApi = api.GetEndpoint("https");
+api.WithEnvironment("HangfireOptions__UserName", jobsUser)
+    .WithEnvironment("HangfireOptions__Password", jobsPassword)
+    .WithEnvironment("Storage__Provider", "s3")
+    .WithEnvironment("Storage__S3__Bucket", bucket)
+    .WithEnvironment("Storage__S3__Region", region)
+    .WithEnvironment("Storage__S3__ServiceUrl", storage.GetEndpoint("api"))
+    .WithEnvironment("Storage__S3__AccessKey", storageUser)
+    .WithEnvironment("Storage__S3__SecretKey", storagePassword)
+    .WithEnvironment("Storage__S3__ForcePathStyle", "true")
+    .WithEnvironment("Storage__S3__PublicRead", "false")
+    .WithEnvironment("Storage__S3__PublicBaseUrl", $"{publicApi}/{bucket}")
+    .WithEnvironment("Files__PublicDelivery__Origin", publicApi)
+    .WithEnvironment("Files__PublicDelivery__PathPrefix", bucket);
+
+IResourceBuilder<ParameterResource>? demoPassword = null;
+if (development)
+{
+    demoPassword = DevelopmentSecret("demo-password", "Seed:DemoPassword");
+    var demo = DatabaseClient("demo-seeder", migratorProject)
+        .WithEnvironment("DatabaseOptions__ConnectionString", database.Resource.ConnectionStringExpression)
+        .WithEnvironment("DOTNET_ENVIRONMENT", Environments.Development)
+        .WithEnvironment("Seed__DemoPassword", demoPassword)
+        .WithArgs("seed-demo")
+        .WaitForCompletion(migrate);
+    api.WaitForCompletion(demo);
+
     var mail = builder.AddContainer("mailpit", "axllent/mailpit", "v1.34.1")
-        .WithEndpoint(targetPort: 1025, scheme: "tcp", name: "smtp")
+        .WithEndpoint(targetPort: 1025, name: "smtp", scheme: "tcp")
         .WithHttpEndpoint(targetPort: 8025, name: "inbox");
     var smtp = mail.GetEndpoint("smtp");
     api.WaitFor(mail)
@@ -162,89 +127,161 @@ if (localDevelopment)
         .WithEnvironment("MailOptions__From", "noreply@ghaylstack.local")
         .WithEnvironment("MailOptions__Smtp__Host", smtp.Property(EndpointProperty.Host))
         .WithEnvironment("MailOptions__Smtp__Port", smtp.Property(EndpointProperty.Port));
+
+    if (settings.GetValue<bool>("DevelopmentTools:PgAdmin"))
+    {
+        postgres.WithPgAdmin(tool => tool
+            .WithImageTag("9.20.0")
+            .WithDockerfile(maintenance, stage: "pgadmin")
+            .WithHostPort(5050));
+    }
+
+    if (settings.GetValue<bool>("DevelopmentTools:RedisInsight"))
+    {
+        builder.AddContainer("redis-insight", "redis/redisinsight", "3.10.2")
+            .WithDockerfile(maintenance, stage: "redis-insight")
+            .WithHttpEndpoint(port: 5540, targetPort: 5540)
+            .WithEnvironment("RI_REDIS_HOST0", "redis")
+            .WithEnvironment("RI_REDIS_PORT0", "6379")
+            .WithEnvironment("RI_REDIS_ALIAS0", "ghaylstack-cache")
+            .WithEnvironment("RI_ACCEPT_TERMS_AND_CONDITIONS", "true")
+            .WaitFor(cache);
+    }
 }
 
 //#if (frontend)
-// Admin console (React + Vite). Target the API's HTTPS endpoint directly — UseHttpsRedirection's 307 to https is cross-origin and strips the Authorization header.
-var adminApp = builder.AddJavaScriptApp($"{appPrefix}-admin", "../../../clients/admin", "dev")
-    .WithNpm()
-    .WithReference(api)
-    .WaitFor(api)
-    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"))
-    .WithEnvironment("GHAYL_WEB_HTTPS", webHttps ? "true" : "false")
-    .WithEnvironment("GHAYL_WEB_PFX_PATH", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PATH") ?? string.Empty)
-    .WithEnvironment("GHAYL_WEB_PFX_PASSWORD", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PASSWORD") ?? string.Empty);
-if (webHttps)
-{
-    adminApp.WithHttpsEndpoint(port: 5173, targetPort: 5173, isProxied: false);
-}
-else
-{
-    adminApp.WithHttpEndpoint(port: 5173, targetPort: 5173, isProxied: false);
-}
-adminApp.WithExternalHttpEndpoints();
+var certificatePassword = string.IsNullOrEmpty(settings["GHAYL_WEB_PFX_PASSWORD"])
+    ? null
+    : builder.AddParameterFromConfiguration("web-pfx-password", "GHAYL_WEB_PFX_PASSWORD", secret: true);
+AddClient("admin", 5173);
+AddClient("dashboard", 5174);
 
-// Tenant-facing dashboard (React + Vite, with SSE live feed)
-var dashboardApp = builder.AddJavaScriptApp($"{appPrefix}-dashboard", "../../../clients/dashboard", "dev")
-    .WithNpm()
-    .WithReference(api)
-    .WaitFor(api)
-    .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("https"))
-    .WithEnvironment("GHAYL_WEB_HTTPS", webHttps ? "true" : "false")
-    .WithEnvironment("GHAYL_WEB_PFX_PATH", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PATH") ?? string.Empty)
-    .WithEnvironment("GHAYL_WEB_PFX_PASSWORD", Environment.GetEnvironmentVariable("GHAYL_WEB_PFX_PASSWORD") ?? string.Empty);
-if (webHttps)
+void AddClient(string client, int port)
 {
-    dashboardApp.WithHttpsEndpoint(port: 5174, targetPort: 5174, isProxied: false);
+    var web = builder.AddJavaScriptApp($"{prefix}-{client}", $"../../../clients/{client}", "dev")
+        .WithNpm()
+        .WithReference(api)
+        .WaitFor(api)
+        .WithEnvironment("VITE_API_BASE_URL", publicApi)
+        .WithEnvironment("GHAYL_WEB_HTTPS", https ? "true" : "false")
+        .WithEnvironment("GHAYL_WEB_PFX_PATH", settings["GHAYL_WEB_PFX_PATH"] ?? string.Empty)
+        .WithEndpoint(port: port, targetPort: port, scheme: scheme, name: scheme, isProxied: false)
+        .WithExternalHttpEndpoints();
+
+    // Only the local dev server can consume the same fixture parameter as the seeder.
+    if (demoPassword is not null)
+    {
+        web.WithEnvironment("GHAYL_LOCAL_DEMO_PASSWORD", demoPassword);
+    }
+
+    if (certificatePassword is null)
+    {
+        web.WithEnvironment("GHAYL_WEB_PFX_PASSWORD", string.Empty);
+    }
+    else
+    {
+        web.WithEnvironment("GHAYL_WEB_PFX_PASSWORD", certificatePassword);
+    }
 }
-else
-{
-    dashboardApp.WithHttpEndpoint(port: 5174, targetPort: 5174, isProxied: false);
-}
-dashboardApp.WithExternalHttpEndpoints();
 //#else
-// React apps excluded: discard the unused api handle to keep the no-frontend scaffold warning-clean (S1481 under TreatWarningsAsErrors).
-_ = api;
+// The API still advertises both client origins when the template omits the clients.
 //#endif
 
-if (builder.ExecutionContext.IsRunMode)
+if (local)
 {
-    EnsureVolumesExist(
-        Environment.GetEnvironmentVariable("ASPIRE_CONTAINER_RUNTIME") ?? "docker",
-        $"{appPrefix}-postgres18-alpine-data",
-        $"{appPrefix}-redis-data",
-        $"{appPrefix}-rustfs-data");
+    var runtime = Environment.GetEnvironmentVariable("ASPIRE_CONTAINER_RUNTIME");
+    if (string.IsNullOrWhiteSpace(runtime))
+    {
+        runtime = "docker";
+    }
+
+    PrepareVolume(runtime, postgresVolume);
+    PrepareVolume(runtime, cacheVolume);
+    PrepareVolume(runtime, storageVolume);
 }
 
-await builder.Build().RunAsync();
+await builder.Build().RunAsync().ConfigureAwait(false);
 
-// Workaround for https://github.com/microsoft/aspire/issues/21664: Aspire's orchestrator (DCP) checks for a
-// named volume with `volume inspect` and only creates it when the error says "no such volume". Newer Docker
-// (29.5+) words it "volume ... not found", so on a machine where the volumes don't exist yet DCP retries
-// forever and no container ever starts. Creating them up front sidesteps that: `volume create` is a no-op
-// for an existing volume, and any failure here is ignored (Aspire reports a missing runtime itself).
-// Remove once an Aspire release ships the DCP fix.
-static void EnsureVolumesExist(string containerRuntime, params string[] volumes)
+IResourceBuilder<ParameterResource> DevelopmentSecret(string name, string key, bool accessKey = false)
 {
-    foreach (string volume in volumes)
+    // Explicit configuration always wins. Never invent credentials for a deployed resource.
+    if (!development || settings[key] is not null)
     {
-        try
+        return builder.AddParameterFromConfiguration(name, key, secret: true);
+    }
+
+    var policy = new GenerateParameterDefault
+    {
+        MinLength = accessKey ? 20 : 32,
+        Lower = true,
+        Upper = true,
+        Numeric = true,
+        Special = !accessKey,
+        MinLower = 2,
+        MinUpper = 2,
+        MinNumeric = 2,
+        MinSpecial = accessKey ? 0 : 2
+    };
+
+    // The local seed and the UI must keep the same value across restarts.
+    return builder.AddParameter(name, policy, secret: true, persist: true);
+}
+
+IResourceBuilder<DotnetProjectResource> DatabaseClient(string name, string path) =>
+    builder.AddDotnetProject($"{prefix}-{name}", path)
+        .WithReference(database)
+        .WithEnvironment("DatabaseOptions__Provider", "POSTGRESQL")
+        .WithEnvironment("DatabaseOptions__MigrationsAssembly", "GhaylStack.Migrations.PostgreSQL")
+        .WaitFor(database);
+
+static string ResourcePrefix(string? requested, string application)
+{
+    const string suffix = ".AppHost";
+    var name = string.IsNullOrWhiteSpace(requested) ? application : requested;
+    if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+    {
+        name = name[..^suffix.Length];
+    }
+
+    var prefix = name.Replace('.', '-');
+    if (prefix.Length == 0 || !char.IsAsciiLetter(prefix[0]) || prefix[^1] == '-'
+        || prefix.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
+    {
+        throw new InvalidOperationException("LocalResources:Prefix must form a valid resource name.");
+    }
+
+    return string.Concat(prefix.Select(char.ToLowerInvariant));
+}
+
+static void PrepareVolume(string runtime, string name)
+{
+    // A named volume can already hold data from a previous run. Creation is idempotent.
+    var start = new ProcessStartInfo(runtime)
+    {
+        ArgumentList = { "volume", "create", name },
+        UseShellExecute = false,
+        CreateNoWindow = true
+    };
+
+    try
+    {
+        using var process = Process.Start(start);
+        if (process is not null)
         {
-            using var process = System.Diagnostics.Process.Start(
-                new System.Diagnostics.ProcessStartInfo(containerRuntime, ["volume", "create", volume])
-                {
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                });
-            if (process is not null && !process.WaitForExit(TimeSpan.FromSeconds(15)))
+            if (!process.WaitForExit(15_000))
             {
-                process.Kill();
+                process.Kill(entireProcessTree: true);
+            }
+            else if (process.ExitCode == 0)
+            {
+                return;
             }
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return;
-        }
     }
+    catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+    {
+        // Report a bounded preflight failure below. Aspire owns container startup.
+    }
+
+    Console.Error.WriteLine($"Could not pre-create volume '{name}'. Verify the local container runtime.");
 }

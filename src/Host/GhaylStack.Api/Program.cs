@@ -1,163 +1,147 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GhaylStack.Api;
 using GhaylStack.Framework.Eventing;
+using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Storage.Local;
 using GhaylStack.Framework.Web;
 using GhaylStack.Framework.Web.Modules;
-using GhaylStack.Modules.Auditing;
 using GhaylStack.Modules.Files.Services.Delivery;
-using GhaylStack.Framework.Shared.Multitenancy;
-using GhaylStack.Modules.Identity;
+using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Services;
-using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
-using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Multitenancy;
-using GhaylStack.Modules.Multitenancy.Contracts.v1.GetTenantStatus;
-using GhaylStack.Modules.Webhooks;
-using GhaylStack.Modules.Billing;
-using GhaylStack.Modules.Catalog;
-using GhaylStack.Modules.Organizations;
-using GhaylStack.Modules.Workflows;
-using GhaylStack.Modules.Reporting;
-using GhaylStack.Modules.Tickets;
-using GhaylStack.Modules.Multitenancy.Features.v1.GetTenantStatus;
-using System.Reflection;
-using System.Text.Json.Serialization;
+using GhaylStack.Modules.Multitenancy.Domain;
+using Modules = GhaylStack.Modules;
 
 var builder = WebApplication.CreateBuilder(args);
 DevelopmentSettings.AddLocalOverride(builder);
-
-// Serialize enums as string names (reads still accept names or integers). [Flags] enums (AuditTag, BodyCapture)
-// opt back to numeric via their own NumericEnumConverter since comma-joined flag strings break bitwise consumers. Frontends mirror this as string unions.
-builder.Services.ConfigureHttpJsonOptions(options =>
-{
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
-});
-
 if (builder.Environment.IsProduction())
 {
-    static void Require(IConfiguration config, string key)
+    CheckProductionSettings(builder.Configuration);
+}
+
+var services = builder.Services;
+services.ConfigureHttpJsonOptions(static json => json.SerializerOptions.Converters.Add(new EnumNames()));
+services.AddMediator(options =>
+{
+    options.ServiceLifetime = ServiceLifetime.Scoped;
+    options.Assemblies =
+    [
+        typeof(Modules.Identity.IdentityModule),
+        typeof(Modules.Identity.Contracts.Authorization.IdentityPermissions),
+        typeof(Modules.Multitenancy.MultitenancyModule),
+        typeof(Modules.Multitenancy.Contracts.Authorization.MultitenancyPermissions),
+        typeof(Modules.Auditing.AuditingModule),
+        typeof(Modules.Auditing.Contracts.Authorization.AuditingPermissions),
+        typeof(Modules.Files.FilesModule),
+        typeof(Modules.Files.Contracts.Authorization.FilesPermissions),
+        typeof(Modules.Webhooks.WebhooksModule),
+        typeof(Modules.Webhooks.Contracts.Authorization.WebhooksPermissions),
+        typeof(Modules.Billing.BillingModule),
+        typeof(Modules.Billing.Contracts.Authorization.BillingPermissions),
+        typeof(Modules.Catalog.CatalogModule),
+        typeof(Modules.Catalog.Contracts.Authorization.CatalogPermissions),
+        typeof(Modules.Organizations.OrganizationsModule),
+        typeof(Modules.Organizations.Contracts.Authorization.OrganizationsPermissions),
+        typeof(Modules.Workflows.WorkflowsModule),
+        typeof(Modules.Workflows.Contracts.WorkflowPermissions),
+        typeof(Modules.Reporting.ReportingModule),
+        typeof(Modules.Reporting.Contracts.ReportPermissions),
+        typeof(Modules.Tickets.TicketsModule),
+        typeof(Modules.Tickets.Contracts.Authorization.TicketsPermissions),
+        typeof(Modules.Chat.ChatModule),
+        typeof(Modules.Chat.Contracts.Authorization.ChatPermissions),
+        typeof(Modules.Notifications.NotificationsModule),
+        typeof(Modules.Notifications.Contracts.Authorization.NotificationPermissions)
+    ];
+});
+
+builder.AddGhaylPlatform(static features =>
+{
+    features.EnableCaching = true;
+    features.EnableMailing = true;
+    features.EnableJobs = true;
+    features.EnableQuotas = true;
+    features.EnableSse = true;
+    features.EnableRealtime = true;
+});
+services.AddEventingCore(builder.Configuration);
+builder.AddModules(
+    typeof(Modules.Identity.IdentityModule).Assembly,
+    typeof(Modules.Multitenancy.MultitenancyModule).Assembly,
+    typeof(Modules.Auditing.AuditingModule).Assembly,
+    typeof(Modules.Files.FilesModule).Assembly,
+    typeof(Modules.Webhooks.WebhooksModule).Assembly,
+    typeof(Modules.Billing.BillingModule).Assembly,
+    typeof(Modules.Catalog.CatalogModule).Assembly,
+    typeof(Modules.Organizations.OrganizationsModule).Assembly,
+    typeof(Modules.Workflows.WorkflowsModule).Assembly,
+    typeof(Modules.Reporting.ReportingModule).Assembly,
+    typeof(Modules.Tickets.TicketsModule).Assembly,
+    typeof(Modules.Chat.ChatModule).Assembly,
+    typeof(Modules.Notifications.NotificationsModule).Assembly);
+
+var billing = builder.Configuration.GetSection(TenantBillingOptions.SectionName)
+    .Get<TenantBillingOptions>() ?? new TenantBillingOptions();
+var access = new TenantAccessWindow(billing.GracePeriodDays);
+services.AddSingleton(access);
+services.AddFileGrantIdentity(access.Allows);
+services.AddManagedFileDelivery(builder.Configuration);
+services.AddPublicBrandImage<GhaylUser>();
+services.AddPublicBrandImage<TenantTheme>();
+services.AddHostedService<OrphanedOutboxRecurringJobCleanupService>();
+
+var app = builder.Build();
+app.UseGhaylMultiTenantDatabases();
+app.UseGhaylPlatform(static pipeline =>
+{
+    pipeline.MapModules = true;
+    pipeline.UseQuotas = true;
+    pipeline.MapSseEndpoints = true;
+    pipeline.MapRealtime = true;
+    pipeline.ServeStaticFiles = true;
+    pipeline.BeforeStaticFiles = static files =>
     {
-        if (string.IsNullOrWhiteSpace(config[key]))
-        {
-            throw new InvalidOperationException($"Missing required configuration '{key}' in Production.");
-        }
+        files.UseLocalUploadProtection();
+        files.UseManagedFileDelivery();
+        files.UseLocalDownloadProtection();
+    };
+});
+
+app.MapGet("/", static () => Results.Ok(new { message = "hello world!" }))
+    .WithTags("GhaylStack")
+    .AllowAnonymous();
+
+await app.RunAsync().ConfigureAwait(false);
+
+static void CheckProductionSettings(IConfiguration configuration)
+{
+    string[] required = ["DatabaseOptions:ConnectionString", "CachingOptions:Redis", "JwtOptions:SigningKey"];
+    var missing = Array.Find(required, key => string.IsNullOrWhiteSpace(configuration[key]));
+    if (missing is not null)
+    {
+        throw new InvalidOperationException($"The production setting '{missing}' is required.");
     }
 
-    var config = builder.Configuration;
-    Require(config, "DatabaseOptions:ConnectionString");
-    Require(config, "CachingOptions:Redis");
-    Require(config, "JwtOptions:SigningKey");
-
-    // Password-reset / confirmation links are built from this; without it those flows can only 500.
-    // Absolute http(s) only: on Unix, Uri.TryCreate also accepts "/path" as a file:// URI.
-    if (!Uri.TryCreate(config["FrontendOptions:DefaultOrigin"], UriKind.Absolute, out Uri? defaultOrigin)
-        || (defaultOrigin.Scheme != Uri.UriSchemeHttp && defaultOrigin.Scheme != Uri.UriSchemeHttps))
+    const string originKey = "FrontendOptions:DefaultOrigin";
+    if (!Uri.TryCreate(configuration[originKey], UriKind.Absolute, out var origin)
+        || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp))
     {
-        throw new InvalidOperationException(
-            "Missing required configuration 'FrontendOptions:DefaultOrigin' in Production: set it to your dashboard URL, e.g. \"https://app.example.com\".");
+        throw new InvalidOperationException($"The production setting '{originKey}' must be an absolute HTTP or HTTPS origin.");
     }
 }
 
-builder.Services.AddMediator(o =>
+namespace GhaylStack.Api
 {
-    o.ServiceLifetime = ServiceLifetime.Scoped;
-    o.Assemblies = [
-        typeof(GenerateTokenCommand),
-        typeof(GenerateTokenCommandHandler),
-        typeof(GetTenantStatusQuery),
-        typeof(GetTenantStatusQueryHandler),
-        typeof(GhaylStack.Modules.Auditing.Contracts.AuditEnvelope),
-        typeof(GhaylStack.Modules.Auditing.Persistence.AuditDbContext),
-        typeof(GhaylStack.Modules.Webhooks.Contracts.v1.CreateWebhookSubscription.CreateWebhookSubscriptionCommand),
-        typeof(GhaylStack.Modules.Webhooks.WebhooksModule),
-        typeof(GhaylStack.Modules.Billing.Contracts.BillingContractsMarker),
-        typeof(GhaylStack.Modules.Billing.BillingModule),
-        typeof(GhaylStack.Modules.Catalog.Contracts.CatalogContractsMarker),
-        typeof(GhaylStack.Modules.Organizations.Contracts.OrganizationsContractsMarker),
-        typeof(GhaylStack.Modules.Workflows.Contracts.WorkflowsContractsMarker),
-        typeof(GhaylStack.Modules.Reporting.Contracts.ReportingContractsMarker),
-        typeof(GhaylStack.Modules.Catalog.CatalogModule),
-        typeof(GhaylStack.Modules.Organizations.OrganizationsModule),
-        typeof(GhaylStack.Modules.Workflows.WorkflowsModule),
-        typeof(GhaylStack.Modules.Reporting.ReportingModule),
-        typeof(GhaylStack.Modules.Tickets.Contracts.TicketsContractsMarker),
-        typeof(GhaylStack.Modules.Tickets.TicketsModule),
-        typeof(GhaylStack.Modules.Files.Contracts.v1.Commands.RequestUploadUrlCommand),
-        typeof(GhaylStack.Modules.Files.FilesModule),
-        typeof(GhaylStack.Modules.Chat.Contracts.v1.Commands.CreateChannelCommand),
-        typeof(GhaylStack.Modules.Chat.ChatModule),
-        typeof(GhaylStack.Modules.Notifications.Contracts.v1.Commands.MarkNotificationReadCommand),
-        typeof(GhaylStack.Modules.Notifications.NotificationsModule)];
-});
-
-var moduleAssemblies = new Assembly[]
-{
-    typeof(IdentityModule).Assembly,
-    typeof(MultitenancyModule).Assembly,
-    typeof(AuditingModule).Assembly,
-    typeof(GhaylStack.Modules.Files.FilesModule).Assembly,
-    typeof(WebhooksModule).Assembly,
-    typeof(BillingModule).Assembly,
-    typeof(CatalogModule).Assembly,
-    typeof(OrganizationsModule).Assembly,
-    typeof(WorkflowsModule).Assembly,
-    typeof(ReportingModule).Assembly,
-    typeof(TicketsModule).Assembly,
-    typeof(GhaylStack.Modules.Chat.ChatModule).Assembly,
-    typeof(GhaylStack.Modules.Notifications.NotificationsModule).Assembly,
-};
-
-builder.AddGhaylPlatform(o =>
-{
-    o.EnableCaching = true;
-    o.EnableMailing = true;
-    o.EnableJobs = true;
-    o.EnableQuotas = true;
-    o.EnableSse = true;
-    o.EnableRealtime = true;
-});
-
-// The transactional outbox is framework infrastructure with exactly one owner
-// (EventingDbContext), so the host registers it once for every module (issue #1349).
-builder.Services.AddEventingCore(builder.Configuration);
-
-builder.AddModules(moduleAssemblies);
-var billing = builder.Configuration.GetSection(TenantBillingOptions.SectionName).Get<TenantBillingOptions>()
-    ?? new TenantBillingOptions();
-var fileAccessWindow = new TenantAccessWindow(billing.GracePeriodDays);
-builder.Services.AddSingleton(fileAccessWindow);
-builder.Services.AddFileGrantIdentity(fileAccessWindow.Allows);
-builder.Services.AddManagedFileDelivery(builder.Configuration);
-builder.Services.AddPublicBrandImage<GhaylStack.Modules.Identity.Domain.GhaylUser>();
-builder.Services.AddPublicBrandImage<GhaylStack.Modules.Multitenancy.Domain.TenantTheme>();
-
-// Self-heal deployments carrying retired per-module `{module}-outbox-dispatcher` Hangfire recurring jobs
-// (the outbox is now dispatched by OutboxDispatcherHostedService). No-op once the storage is clean.
-builder.Services.AddHostedService<GhaylStack.Api.OrphanedOutboxRecurringJobCleanupService>();
-
-// Demo data is provisioned by the DbMigrator's `seed-demo` verb, not the API — the API never mutates data on startup.
-// See src/Host/GhaylStack.DbMigrator/README.md.
-
-var app = builder.Build();
-
-app.UseGhaylMultiTenantDatabases();
-app.UseGhaylPlatform(p =>
-{
-    p.MapModules = true;
-    p.ServeStaticFiles = true;
-    p.BeforeStaticFiles = static pipeline =>
+    // An explicit converter on a contract enum takes precedence over the API default.
+    file sealed class EnumNames : JsonConverterFactory
     {
-        // Admission precedes all object aliases, static responses and caching.
-        pipeline.UseLocalUploadProtection();
-        pipeline.UseManagedFileDelivery();
-        pipeline.UseLocalDownloadProtection();
-    };
-    p.UseQuotas = true;
-    p.MapSseEndpoints = true;
-    p.MapRealtime = true;
-});
+        private readonly JsonStringEnumConverter _names = new();
 
-app.MapGet("/", () => Results.Ok(new { message = "hello world!" }))
-   .WithTags("GhaylStack")
-   .AllowAnonymous();
-await app.RunAsync();
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert.IsEnum && !typeToConvert.IsDefined(typeof(JsonConverterAttribute), inherit: false);
+
+        public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+            _names.CreateConverter(typeToConvert, options);
+    }
+}
