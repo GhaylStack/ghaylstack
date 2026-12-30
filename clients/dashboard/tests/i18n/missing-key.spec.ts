@@ -1,41 +1,37 @@
-import { createInstance } from "i18next";
-import { expect, test } from "@playwright/test";
-import { missingKeyFallback } from "../../src/lib/i18n-fallback";
+import { expect, test } from '@playwright/test'
+import { createInstance } from 'i18next'
+import { missingKeyFallback } from '../../src/lib/i18n-fallback'
 
-// i18next calls parseMissingKeyHandler for a missing key whether or not the call site passed a
-// defaultValue, and the handler's return value is what renders. The first version of this handler
-// only took the key, which quietly turned every `{ defaultValue }` in the app into a truncation of
-// its own key — the permission matrix would have degraded to "Create" instead of "Create users".
-// These run against the real i18next so the contract, not a re-implementation of it, is what holds.
-const instance = createInstance({
-  lng: "pt-BR",
-  fallbackLng: "en-US",
-  resources: {
-    "pt-BR": { translation: { greeting: "Olá" } },
-    "en-US": { translation: {} },
-  },
-  interpolation: { escapeValue: false },
-  parseMissingKeyHandler: missingKeyFallback,
-});
+async function isolatedCatalog() {
+  const catalog = createInstance()
+  await catalog.init({
+    lng: 'ar-OM',
+    fallbackLng: false,
+    defaultNS: 'common',
+    ns: ['common', 'billing'],
+    parseMissingKeyHandler: missingKeyFallback,
+    resources: {
+      'ar-OM': { common: { greeting: 'أهلًا بكم في لوحة الفريق' }, billing: {} },
+    },
+  })
+  return catalog
+}
 
-test.beforeAll(async () => {
-  await instance.init();
-});
+test('a missing permission label preserves the exact wording supplied by its caller', async () => {
+  const catalog = await isolatedCatalog()
+  const label = 'Review pending requests (read only)'
+  expect(catalog.t('permissions.Requests.Review', { defaultValue: label })).toBe(label)
+})
 
-test.describe("missing key fallback", () => {
-  test("a caller's defaultValue survives the handler", () => {
-    expect(
-      instance.t("perm.entry.Permissions.Users.Create", { defaultValue: "Create users" }),
-    ).toBe("Create users");
-  });
+test('the final status segment supplies a readable label with or without a namespace', async () => {
+  const catalog = await isolatedCatalog()
+  expect(catalog.t('status.invoiced')).toBe('Invoiced')
+  expect(catalog.t('billing:status.refunded')).toBe('Refunded')
+  // i18next can consume the namespace before invoking its missing key handler.
+  expect(missingKeyFallback('billing:status.refunded')).toBe('Refunded')
+})
 
-  test("a key built from a server value degrades to its last segment", () => {
-    // No defaultValue to fall back on: `status.${topup.status}` for a status the catalog predates.
-    expect(instance.t("status.invoiced")).toBe("Invoiced");
-    expect(instance.t("billing:status.refunded")).toBe("Refunded");
-  });
-
-  test("a translated key is untouched", () => {
-    expect(instance.t("greeting")).toBe("Olá");
-  });
-});
+test('a translated greeting survives the fallback handler unchanged', async () => {
+  const catalog = await isolatedCatalog()
+  expect(catalog.t('greeting', { defaultValue: 'Welcome back' })).toBe('أهلًا بكم في لوحة الفريق')
+})

@@ -1,43 +1,38 @@
-import { createInstance } from "i18next";
-import { expect, test } from "@playwright/test";
-import { fallbackChain, missingKeyFallback } from "../../src/lib/i18n-fallback";
+import { expect, test } from '@playwright/test'
+import { createInstance } from 'i18next'
+import { fallbackChain, missingKeyFallback } from '../../src/lib/i18n-fallback'
 
-// A pt-BR translation is allowed to lag behind en-US, so a key pt-BR lacks must render the English
-// string. The trap is a deployment whose default is pt-BR: a fallback chain of just the deployment
-// default falls back from pt-BR to pt-BR, misses again, and the missing-key handler renders a
-// capitalized key segment instead. Runs against the real i18next with the app's own handler.
-const SUPPORTED = ["en-US", "pt-BR"] as const;
+// This instance exercises a hypothetical deployment without changing the app's locale list.
+const supported = ['en-US', 'pt-BR'] as const
 
-const instance = createInstance({
-  lng: "pt-BR",
-  fallbackLng: fallbackChain("pt-BR", SUPPORTED),
-  supportedLngs: [...SUPPORTED],
-  ns: ["identity"],
-  defaultNS: "identity",
-  resources: {
-    "en-US": { identity: { title: "Users", greeting: "Hello" } },
-    "pt-BR": { identity: { title: "Usuários" } },
-  },
-  interpolation: { escapeValue: false },
-  parseMissingKeyHandler: missingKeyFallback,
-});
+async function translatedMenu() {
+  const menu = createInstance()
+  await menu.init({
+    lng: 'pt-BR',
+    supportedLngs: [...supported],
+    fallbackLng: fallbackChain('pt-BR', supported),
+    parseMissingKeyHandler: missingKeyFallback,
+    defaultNS: 'menu',
+    resources: {
+      'pt-BR': { menu: { open: 'Abrir a pasta' } },
+      'en-US': { menu: { open: 'Open folder', pin: 'Keep in quick access' } },
+    },
+  })
+  return menu
+}
 
-test.beforeAll(async () => {
-  await instance.init();
-});
+test('an untranslated menu action uses the English resource', async () => {
+  const menu = await translatedMenu()
+  expect(menu.t('pin')).toBe('Keep in quick access')
+})
 
-test.describe("fallback chain", () => {
-  test("a key pt-BR lacks renders in English on a pt-BR deployment", () => {
-    expect(instance.t("greeting")).toBe("Hello");
-  });
+test('the local translation takes precedence when both catalogs contain the action', async () => {
+  const menu = await translatedMenu()
+  expect(menu.t('open')).toBe('Abrir a pasta')
+})
 
-  test("a translated key still renders in pt-BR", () => {
-    expect(instance.t("title")).toBe("Usuários");
-  });
-
-  test("the chain always ends in en-US, without repeating it", () => {
-    expect(fallbackChain("pt-BR", SUPPORTED)).toEqual(["pt-BR", "en-US"]);
-    expect(fallbackChain("en-US", SUPPORTED)).toBe("en-US");
-    expect(fallbackChain("fr-FR", SUPPORTED)).toBe("en-US");
-  });
-});
+test('only a supported non-English default adds a step before English', () => {
+  expect(fallbackChain('pt-BR', supported)).toEqual(['pt-BR', 'en-US'])
+  expect(fallbackChain('en-US', supported)).toBe('en-US')
+  expect(fallbackChain('fr-FR', supported)).toBe('en-US')
+})
