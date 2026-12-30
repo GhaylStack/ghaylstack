@@ -16,6 +16,9 @@ from native_schema import check_copy
 from dedicated import exercise as dedicated_rehearsal
 
 HERE = Path(__file__).resolve().parent
+OLD_PROBE = "5b645006324d1d860482f0ff0ea4dac02baeb887"
+OLD_TREE = "1a26a862f8556cd54e9fda7ede32b046053b8340"
+PROBE_DIR = "tools/independence/rehearsal/probe"
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
 MIGRATOR = "GhaylStack.DbMigrator"
 # Upstream image digests from the frozen deployment files and DbMigrator project.
@@ -73,7 +76,25 @@ def check_revision(root, expected):
     print(root.name, actual, flush=True)
 
 
+def probe_build(root, baseline):
+    """Bind a probe to its product before publishing or generating any test data."""
+    require(root.name == ("baseline" if baseline else "candidate"), "Probe product mismatch")
+    if not baseline:
+        return [HERE / "probe/Probe.csproj"]
+    old = root.parent / "previous-probe"
+    check_revision(old, OLD_PROBE)
+    tree = call(["git", "-C", old, "rev-parse", "HEAD:" + PROBE_DIR]).decode().strip()
+    require(tree == OLD_TREE, "Unexpected historical probe tree")
+    folder = old / PROBE_DIR
+    require(folder.resolve() == folder.absolute() and
+            {item.name for item in folder.iterdir()} == {"Probe.cs", "Probe.csproj"} and
+            all(item.is_file() and not item.is_symlink() for item in folder.iterdir()),
+            "Unexpected historical probe inputs")
+    return [folder / "Probe.csproj", "-p:PreviousInstallation=true"]
+
+
 def build(root, product, baseline=False):
+    probe = probe_build(root, baseline)
     project = root / "src/Host" / MIGRATOR / (MIGRATOR + ".csproj")
     command = ["dotnet", "publish", project, "-c", "Release", "-o", product, "--nologo", "-v:minimal"]
     print("Building", root.name, flush=True)
@@ -85,9 +106,8 @@ def build(root, product, baseline=False):
     if result.returncode:
         codes = sorted(set(re.findall(rb"\b[A-Z]{2,6}[0-9]{3,5}\b", result.stdout + result.stderr)))
         raise RehearsalError("Publish failed: " + ", ".join(c.decode() for c in codes[:20]))
-    subprocess.run(["dotnet", "build", HERE / "probe/Probe.csproj", "-c", "Release",
+    subprocess.run(["dotnet", "build", *probe, "-c", "Release",
                     "--artifacts-path", product.parent / (root.name + "-probe"), "-o", product,
-                    f"-p:PreviousInstallation={str(baseline).lower()}",
                     f"-p:Product={product}", "--nologo", "-v:minimal"], check=True, timeout=300)
     for library in (MIGRATOR, "GhaylStack.Migrations.PostgreSQL", "Probe"):
         print(root.name, library, digest((product / (library + ".dll")).read_bytes()), flush=True)

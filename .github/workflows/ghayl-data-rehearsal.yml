@@ -44,6 +44,13 @@ jobs:
           ref: '3c09a8d587ceccd95806b8be06d7d073f1d42c05'
           path: operator
           persist-credentials: false
+      - name: Read the frozen baseline probe in a separate checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '5b645006324d1d860482f0ff0ea4dac02baeb887'
+          path: previous-probe
+          persist-credentials: false
+          sparse-checkout: tools/independence/rehearsal/probe
       - name: Use the repository SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
