@@ -18,7 +18,7 @@ type AuditRow = {
   correlationId?: string | null;
   requestId?: string | null;
   source?: string | null;
-  tags: number;
+  tags: number | string;
 };
 
 function row(over: Partial<AuditRow> = {}): AuditRow {
@@ -54,6 +54,25 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("system/audits", () => {
+  for (const tags of ["PiiMasked, Authorization", 65, "65"]) {
+    test(`displays both audit flags for ${JSON.stringify(tags)}`, async ({ page }) => {
+      const entry = row({ id: "a-42", tags });
+      await mockJsonResponse(page, "**/api/v1/audits**", paged([entry], { totalCount: 1 }));
+      await mockSummary(page);
+      await mockJsonResponse(page, "**/api/v1/audits/a-42", {
+        ...entry,
+        receivedAtUtc: entry.occurredAtUtc,
+        payload: {},
+      });
+      await page.goto("/system/audits");
+      await page.getByText("api.identity.RegisterUser").last().click();
+      const detail = page.getByRole("dialog");
+      await expect(detail.getByText("PII masked", { exact: true })).toBeVisible();
+      await expect(detail.getByText("Authz", { exact: true })).toBeVisible();
+      await expect(detail.getByText("Auth", { exact: true })).toHaveCount(0);
+    });
+  }
+
   test("renders the 'Audit trail' heading + a desktop audit row", async ({ page }) => {
     await mockJsonResponse(
       page,
