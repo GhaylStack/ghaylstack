@@ -201,6 +201,16 @@ class Cluster:
                       *image_args(variables), RUNTIME, "dotnet", *args,
                       variables=variables, stdin=stdin, label=label, timeout=300)
 
+    def root_subscription(self):
+        # Never export the tenant row. Keep only a local fingerprint for the subsequent comparison.
+        expiry = self.sql(b"""
+            SELECT extract(epoch FROM "ValidUpto") FROM tenant."Tenants"
+            WHERE "Id"='root' AND "IsActive" AND "ConnectionString"=''
+              AND "ValidUpto" BETWEEN now() + interval '364 days' AND now() + interval '367 days';
+        """).strip()
+        require(re.fullmatch(rb"[0-9]+(?:\.[0-9]+)?", expiry), "Expected an active licensed root")
+        return digest(expiry)
+
     def assert_absent(self):
         require(re.fullmatch("[a-z_]+", DB), "Unexpected rehearsal name")
         present = self.pg("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
@@ -307,12 +317,14 @@ def bootstrap(product):
         clean.migrate(product, credentials, "list-pending", empty=True)
         clean.assert_absent()
         clean.migrate(product, credentials, "apply", "--seed")
+        subscription = clean.root_subscription()
         clean.migrate(product, credentials, "seed-demo")
         clean.check_catalog()
         clean.migrate(product, credentials, "apply", "--tenant", "root")
         clean.migrate(product, credentials, "apply")
         clean.migrate(product, credentials, "list-pending")
         clean.check_catalog()
+        require(clean.root_subscription() == subscription, "Provisioning altered the root subscription")
     print("Fresh catalog inspection, bootstrap and scoped apply completed.", flush=True)
 
 

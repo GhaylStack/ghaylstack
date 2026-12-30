@@ -71,6 +71,16 @@ class MigrationReceiptTests(unittest.TestCase):
                 with self.assertRaises(RehearsalError):
                     verify_receipt(self.new, invalid, ("list-pending",), empty=flag)
 
+    def test_second_application_cannot_extend_root_subscription(self):
+        from unittest.mock import Mock, patch
+        from run import Cluster
+        with patch("run.stack") as launch:
+            clean = launch.return_value.__enter__.return_value = Mock(spec=Cluster)
+            clean.root_subscription.side_effect = ["original", "renewed"]
+            with self.assertRaisesRegex(RehearsalError, "altered"):
+                bootstrap(self.new)
+            self.assertEqual(clean.root_subscription.call_count, 2)
+
     def test_inspection_cannot_provision_catalog(self):
         from unittest.mock import Mock, patch
         from run import Cluster
