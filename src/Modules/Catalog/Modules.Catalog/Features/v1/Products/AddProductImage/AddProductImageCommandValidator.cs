@@ -7,9 +7,7 @@ public sealed class AddProductImageCommandValidator : AbstractValidator<AddProdu
 {
     public AddProductImageCommandValidator()
     {
-        RuleFor(static command => command.ProductId).NotEmpty();
-        RuleFor(static command => command.Url)
-            .NotEmpty()
-            .MaximumLength(2048);
+        RuleFor(command => command.ProductId).NotEmpty();
+        this.RequireText(command => command.Url, maxLength: 2048);
     }
 }
