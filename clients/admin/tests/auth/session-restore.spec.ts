@@ -1,144 +1,97 @@
-import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { fakeJwt, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks } from '../helpers/shell-mocks'
 
-// Regression: a stale, EXPIRED access token left in localStorage must NOT make
-// the admin app treat you as signed in. The auth provider attempts ONE silent
-// refresh at boot:
-//   • refresh succeeds → session is restored, no /login bounce.
-//   • refresh fails    → the stale session is dropped and the app routes to
-//                        /login, instead of flashing a protected surface and
-//                        firing requests that 401 in a loop.
-// Before the fix the app rendered as authenticated off the expired token alone
-// (isAuthenticated was gated on token presence, not `exp`).
+const refresh = '**/api/v1/identity/token/refresh'
+const admin = 'GhaylStack.admin'
 
-const ACCESS_KEY = "GhaylStack.admin.accessToken";
-const REFRESH_KEY = "GhaylStack.admin.refreshToken";
-const TENANT_KEY = "GhaylStack.admin.tenant";
-const PERMS_KEY = "GhaylStack.admin.permissions";
-
-function fakeJwt(payload: Record<string, unknown>): string {
-  const b64url = (obj: unknown) =>
-    btoa(JSON.stringify(obj)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-  return [b64url({ alg: "HS256", typ: "JWT" }), b64url(payload), "sig"].join(".");
+function session(exp: number) {
+  const { sub, email, firstName, lastName, tenant } = TEST_USER
+  const token = fakeJwt({
+    sub, email, tenant,
+    given_name: firstName,
+    family_name: lastName,
+    name: `${firstName} ${lastName}`,
+    permissions: [],
+    iat: exp - 3600,
+    exp,
+  })
+  return { token, refreshToken: `fixture-${randomUUID()}` }
 }
 
-const now = () => Math.floor(Date.now() / 1000);
-
-const EXPIRED_TOKEN = fakeJwt({
-  sub: "u-stale-1",
-  email: "admin@root.com",
-  name: "Root Admin",
-  tenant: "root",
-  permissions: [],
-  iat: now() - 7200,
-  exp: now() - 3600, // expired an hour ago
-});
-
-const FRESH_TOKEN = fakeJwt({
-  sub: "u-stale-1",
-  email: "admin@root.com",
-  name: "Root Admin",
-  tenant: "root",
-  permissions: [],
-  iat: now(),
-  exp: now() + 3600,
-});
-
-async function seedExpiredSession(page: Page) {
-  await page.route("**/config.json", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ apiBase: "", defaultTenant: "root" }),
-    }),
-  );
-  await page.addInitScript(
-    ({ access, accessKey, refreshKey, tenantKey, permsKey }) => {
-      localStorage.setItem(accessKey, access);
-      localStorage.setItem(refreshKey, "stale-refresh-token");
-      localStorage.setItem(tenantKey, "root");
-      localStorage.setItem(permsKey, "[]");
-    },
-    {
-      access: EXPIRED_TOKEN,
-      accessKey: ACCESS_KEY,
-      refreshKey: REFRESH_KEY,
-      tenantKey: TENANT_KEY,
-      permsKey: PERMS_KEY,
-    },
-  );
+async function storePair(page: Page, scope: string, pair: ReturnType<typeof session>) {
+  await page.addInitScript(({ scope, pair }) => {
+    // A subsequent document load must not undo a refresh or a storage clear.
+    const initialized = `${scope}.fixture-initialized`
+    if (sessionStorage.getItem(initialized)) return
+    sessionStorage.setItem(initialized, 'yes')
+    localStorage.setItem(`${scope}.accessToken`, pair.token)
+    localStorage.setItem(`${scope}.refreshToken`, pair.refreshToken)
+    localStorage.setItem(`${scope}.tenant`, 'root')
+  }, { scope, pair })
 }
 
-test.describe("session restore — expired access token at boot", () => {
-  test("routes to /login when the silent refresh fails", async ({ page }) => {
-    await seedExpiredSession(page);
-    await page.route("**/api/v1/identity/token/refresh", (route) =>
-      route.fulfill({
-        status: 401,
-        headers: { "Content-Type": "application/problem+json" },
-        body: JSON.stringify({ title: "Unauthorized", status: 401 }),
-      }),
-    );
+function readPair(page: Page, scope: string) {
+  return page.evaluate(key => ({
+    token: localStorage.getItem(`${key}.accessToken`),
+    refreshToken: localStorage.getItem(`${key}.refreshToken`),
+  }), scope)
+}
 
-    await page.goto("/");
+async function restoreExpiredSession(page: Page) {
+  const expired = session(Math.floor(Date.now() / 1000) - 3600)
+  await storePair(page, admin, expired)
+  await installAdminShellMocks(page, [])
+  const [request] = await Promise.all([page.waitForRequest(refresh), page.goto('/')])
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON()).toMatchObject(expired)
+}
 
-    await expect(page).toHaveURL(/\/login$/);
-  });
+test('a rejected startup renewal returns the operator to sign-in', async ({ page }) => {
+  await mockProblemDetails(page, refresh, 401, { detail: 'The session has expired.' })
+  await restoreExpiredSession(page)
+  await expect(page).toHaveURL(/\/login(?:\?|$)/)
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+})
 
-  test("silently refreshes and stays signed in when the refresh succeeds", async ({ page }) => {
-    await seedExpiredSession(page);
-    // Catch-all first so any post-auth data fetch (incl. the permissions
-    // hydration) resolves; the refresh route is registered AFTER it so it takes
-    // precedence (Playwright: last route wins).
-    await page.route("**/api/v1/**", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "[]" }),
-    );
-    await page.route("**/api/v1/identity/token/refresh", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token: FRESH_TOKEN,
-          refreshToken: "rotated-refresh-token",
-          refreshTokenExpiryTime: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-        }),
-      }),
-    );
+test('successful renewal replaces both stored values and opens the shell', async ({ page }) => {
+  const renewed = session(Math.floor(Date.now() / 1000) + 3600)
+  await mockJsonResponse(page, refresh, {
+    ...renewed,
+    refreshTokenExpiryTime: new Date(Date.now() + 86400000).toISOString(),
+  }, { method: 'POST' })
+  await restoreExpiredSession(page)
+  await expect.poll(() => readPair(page, admin)).toEqual(renewed)
+  await expect(page.getByRole('heading', { name: /Overview/ })).toBeVisible()
+  await expect(page).not.toHaveURL(/\/login/)
+})
 
-    await page.goto("/");
+test('sign-in leaves a different project’s same-origin session untouched', async ({ page }) => {
+  const other = 'ExampleProject.admin'
+  const original = session(Math.floor(Date.now() / 1000) + 3600)
+  await storePair(page, other, original)
+  await page.goto('/login')
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page).toHaveURL('/login')
+  expect(await readPair(page, other)).toEqual(original)
+  expect(await readPair(page, admin)).toEqual({ token: null, refreshToken: null })
+})
 
-    await expect
-      .poll(async () => page.evaluate((k) => localStorage.getItem(k), ACCESS_KEY))
-      .toBe(FRESH_TOKEN);
-    await expect
-      .poll(async () => page.evaluate((k) => localStorage.getItem(k), REFRESH_KEY))
-      .toBe("rotated-refresh-token");
-    await expect(page).not.toHaveURL(/\/login$/);
-  });
-});
-
-test("ignores another project's session on the same origin", async ({ page }) => {
-  const otherAccess = ACCESS_KEY.replace("GhaylStack", "OtherProject");
-  const otherRefresh = REFRESH_KEY.replace("GhaylStack", "OtherProject");
-  await page.addInitScript(({ access, accessKey, refreshKey }) => {
-    localStorage.setItem(accessKey, access);
-    localStorage.setItem(refreshKey, "unrelated-refresh-token");
-  }, { access: FRESH_TOKEN, accessKey: otherAccess, refreshKey: otherRefresh });
-
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/login$/);
-  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), otherAccess)).toBe(FRESH_TOKEN);
-  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), otherRefresh)).toBe("unrelated-refresh-token");
-});
-
-test("opens the sign-in screen if stored auth values cannot be read", async ({ page }) => {
-  await page.addInitScript(keys => {
-    const get = Storage.prototype.getItem;
+test('a denied storage read still reaches a usable sign-in page', async ({ page }) => {
+  await page.addInitScript(scope => {
+    const read = Storage.prototype.getItem
     Storage.prototype.getItem = function (key) {
-      if (keys.includes(key)) throw new DOMException("Storage unavailable", "SecurityError");
-      return get.call(this, key);
-    };
-  }, [ACCESS_KEY, REFRESH_KEY, TENANT_KEY]);
-
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/login$/);
-});
+      if (this === localStorage && key.startsWith(scope)) {
+        sessionStorage.setItem('read-denied', 'yes')
+        throw new DOMException('Storage unavailable in this fixture', 'SecurityError')
+      }
+      return read.call(this, key)
+    }
+  }, admin + '.')
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/login(?:\?|$)/)
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('read-denied'))).toBe('yes')
+})

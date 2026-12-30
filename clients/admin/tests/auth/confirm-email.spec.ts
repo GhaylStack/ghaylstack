@@ -1,39 +1,61 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
 
-const VALID_LINK = "/confirm-email?userId=u-1&code=verify-code&tenant=root";
+const confirmation = '**/api/v1/identity/confirm-email**'
 
-test.describe("admin confirm-email", () => {
-  test("malformed-link state when params are missing", async ({ page }) => {
-    await page.goto("/confirm-email");
-    await expect(page.getByText(/missing required parameters/i)).toBeVisible();
-    await expect(page.getByRole("heading", { name: /couldn't confirm your email/i })).toBeVisible();
-  });
+async function followEmailLink(page: Page) {
+  const fields = { userId: randomUUID(), code: `link+${randomUUID()}/=`, tenant: 'root' }
+  const [request] = await Promise.all([
+    page.waitForRequest(confirmation),
+    page.goto(`/confirm-email?${new URLSearchParams(fields)}`),
+  ])
+  const url = new URL(request.url())
+  expect(request.method()).toBe('GET')
+  expect(url.pathname).toBe('/api/v1/identity/confirm-email')
+  expect(Object.fromEntries(url.searchParams)).toEqual(fields)
+  expect(request.headers().tenant).toBe(fields.tenant)
+}
 
-  test("success state on 2xx with continue-to-signin CTA", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/confirm-email**",
-      '"Your email is confirmed."',
-    );
-    await page.goto(VALID_LINK);
+test('a link without its parameters explains why confirmation failed', async ({ page }) => {
+  const requests: string[] = []
+  await page.route(confirmation, route => {
+    requests.push(route.request().method())
+    return route.abort()
+  })
+  await page.goto('/confirm-email')
+  await expect(page.getByRole('heading', { name: "Couldn't confirm your email" })).toBeVisible()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('missing required parameters')
+  expect(requests).toHaveLength(0)
+})
 
-    await expect(page.getByText(/your email is confirmed/i)).toBeVisible();
-    const cta = page.getByRole("link", { name: /continue to sign in/i });
-    await expect(cta).toBeVisible();
-    await cta.click();
-    await expect(page).toHaveURL(/\/login$/);
-  });
+test('opening an accepted link confirms the address and offers sign-in', async ({ page }) => {
+  const message = 'Your email address has been confirmed.'
+  await mockJsonResponse(page, confirmation, JSON.stringify(message), { method: 'GET' })
+  await followEmailLink(page)
+  const status = page.getByRole('status')
+  await expect(status.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+  await expect(status.getByText(message, { exact: true })).toBeVisible()
+  const next = status.getByRole('link', { name: 'Continue to sign in', exact: true })
+  await expect(next).toBeVisible()
+  await expect(next).toHaveAttribute('href', '/login')
+  await next.click()
+  await expect(page).toHaveURL('/login')
+})
 
-  test("failure state with recovery affordances", async ({ page }) => {
-    await mockProblemDetails(page, "**/api/v1/identity/confirm-email**", 400, {
-      title: "Invalid token",
-      detail: "The confirmation token is no longer valid.",
-    });
-    await page.goto(VALID_LINK);
-
-    await expect(page.getByText(/no longer valid/i)).toBeVisible();
-    await expect(page.getByRole("link", { name: "Back to sign in", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: /reset password instead/i })).toBeVisible();
-  });
-});
+test('a rejected link shows the problem and both recovery paths', async ({ page }) => {
+  const detail = 'This email confirmation link is invalid.'
+  await mockProblemDetails(page, confirmation, 400, { detail })
+  await followEmailLink(page)
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(detail)
+  const back = page.getByRole('link', { name: 'Back to sign in', exact: true })
+  const reset = page.getByRole('link', { name: 'Reset password instead', exact: true })
+  await expect(back).toBeVisible()
+  await expect(back).toHaveAttribute('href', '/login')
+  await expect(reset).toBeVisible()
+  await expect(reset).toHaveAttribute('href', '/forgot-password')
+})
