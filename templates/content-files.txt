@@ -1667,6 +1667,7 @@ src/Modules/Billing/Modules.Billing/Features/v1/Wallets/GetTopupRequests/GetTopu
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/RejectTopupRequest/RejectTopupRequestCommandHandler.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/RejectTopupRequest/RejectTopupRequestCommandValidator.cs
 src/Modules/Billing/Modules.Billing/Features/v1/Wallets/TopupDecision.cs
+src/Modules/Billing/Modules.Billing/Features/v1/Wallets/TopupRequestPaging.cs
 src/Modules/Billing/Modules.Billing/Features/v1/WalletsOperations.cs
 src/Modules/Billing/Modules.Billing/IntegrationEventHandlers/TenantRenewedIntegrationEventHandler.cs
 src/Modules/Billing/Modules.Billing/IntegrationEventHandlers/TenantSubscribedIntegrationEventHandler.cs
