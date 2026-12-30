@@ -40,40 +40,44 @@ public sealed class RoleService(
         string? search = null,
         CancellationToken cancellationToken = default)
     {
-        var query = ReadRoles();
-        pageNumber = Math.Max(1, pageNumber);
-        pageSize = Math.Clamp(pageSize, 1, 200);
-        if (!string.IsNullOrWhiteSpace(search))
+        var matches = ReadRoles();
+        if (search?.Trim() is { Length: > 0 } term)
         {
-            var term = search.Trim().ToUpperInvariant();
-            query = query.Where(role =>
-                (role.Name != null && role.Name.ToUpper().Contains(term)) ||
-                (role.Description != null && role.Description.ToUpper().Contains(term)));
+            var needle = term.ToUpperInvariant();
+            matches = matches.Where(role =>
+                (role.Name != null && role.Name.ToUpper().Contains(needle)) ||
+                (role.Description != null && role.Description.ToUpper().Contains(needle)));
         }
 
-        var total = await query.LongCountAsync(cancellationToken).ConfigureAwait(false);
-        long offset = (long)(pageNumber - 1) * pageSize;
+        var total = await matches.LongCountAsync(cancellationToken).ConfigureAwait(false);
+        var number = Math.Max(1, pageNumber);
+        var size = Math.Clamp(pageSize, 1, 200);
+        var (fullPages, remainder) = Math.DivRem(total, (long)size);
+        var offset = (number - 1L) * size;
         RoleDto[] items = [];
+
         if (offset < total)
         {
-            query = query.OrderBy(role => role.Name).ThenBy(role => role.Id);
-            while (offset > int.MaxValue)
+            IQueryable<GhaylRole> window = matches.OrderBy(role => role.Name).ThenBy(role => role.Id);
+
+            // Each Skip takes an int. Compose the full offset before executing the page query.
+            while (offset > 0)
             {
-                query = query.Skip(int.MaxValue);
-                offset -= int.MaxValue;
+                var step = int.CreateSaturating(offset);
+                window = window.Skip(step);
+                offset -= step;
             }
 
-            items = await query.Skip((int)offset).Take(pageSize).Select(Projection)
-                .ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            items = await window.Take(size).Select(Projection).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return new PagedResponse<RoleDto>
         {
             Items = items,
-            PageNumber = pageNumber,
-            PageSize = pageSize,
+            PageNumber = number,
+            PageSize = size,
             TotalCount = total,
-            TotalPages = (int)Math.Min(int.MaxValue, Math.Ceiling((decimal)total / pageSize))
+            TotalPages = int.CreateSaturating(remainder == 0 ? fullPages : fullPages + 1)
         };
     }
 
