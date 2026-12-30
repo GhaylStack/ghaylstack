@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from graph import observe_dependencies
+from ledgers import COLUMNS, historical_records
 from model import LEGACY, check, safe_relative, sha, sri, strict, table
 
 GROUPS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
@@ -70,7 +71,7 @@ def plugins(report, packages, directory):
 
 
 def npm(report):
-    records = report.t.records("licenses/npm-licenses.csv")
+    records = historical_records(report, "npm")
     ledger = {(x["app"], x["package"], x["version"], x["lock_path"]):
               (x["license"], x["direct"], x["dev_only"]) for x in records}
     observed = {}
@@ -191,5 +192,4 @@ def npm(report):
                 continue
             report.add("ledger-diff", "npm", finding, *k)
     if rows:
-        report.extra["npm-observed.csv"] = table(
-            "app package version license lock_path direct dev_only flags integrity".split(), rows)
+        report.extra["npm-observed.csv"] = table(COLUMNS["npm"], rows)
