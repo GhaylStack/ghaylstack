@@ -2746,6 +2746,7 @@ src/Tests/Auditing.Tests/Persistence/AuditingSaveChangesInterceptorTests.cs
 src/Tests/Auditing.Tests/Serialization/JsonMaskingServiceTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingModelContractTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingViewContractTests.cs
+src/Tests/Billing.Tests/Acceptance/PlanUpdateContractTests.cs
 src/Tests/Billing.Tests/Billing.Tests.csproj
 src/Tests/Billing.Tests/Domain/BillingPlanTests.cs
 src/Tests/Billing.Tests/Domain/EnumOrderingTests.cs
