@@ -147,7 +147,7 @@ public sealed class ProfileImageStorageSafetyTests : IAsyncLifetime
         await Should.ThrowAsync<CustomException>(() => service.UpdateAsync(
             foreign.Id, "First", "Last", string.Empty, null!, true, null, null, ct));
         await other.Entry(foreign).ReloadAsync(ct);
-        foreign.ImageUrl!.OriginalString.ShouldBe(OwnUpload);
+        foreign.ImageUrl.OriginalString.ShouldBe(OwnUpload);
         await _userManager.DidNotReceive().UpdateAsync(Arg.Any<GhaylUser>());
         await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
     }
