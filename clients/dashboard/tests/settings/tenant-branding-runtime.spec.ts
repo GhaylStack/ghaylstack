@@ -102,6 +102,13 @@ test('an account without theme grants neither fetches nor edits branding', async
 test('a logo alone leaves the violet accent in place and loads only local resources', async ({ page, baseURL }) => {
   const origin = new URL('/', baseURL).origin
   const logoUrl = new URL('/icon-192.png', origin).href
+  // Exercise the same-origin deployment profile even when Vite points to a separate API.
+  await page.route(new URL('/config.json', origin).href, async route => {
+    const response = await route.fetch({ maxRedirects: 0 })
+    expect(response.status()).toBe(200)
+    const settings = await response.json()
+    await route.fulfill({ response, json: { ...settings, apiBase: '' } })
+  })
   const foreign: string[] = []
   page.on('request', request => {
     const destination = new URL(request.url()).origin
