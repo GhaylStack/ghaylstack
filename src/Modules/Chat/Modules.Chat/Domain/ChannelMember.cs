@@ -5,12 +5,10 @@ namespace GhaylStack.Modules.Chat.Domain;
 
 public sealed class ChannelMember : BaseEntity<Guid>
 {
-    private ChannelMember()
-    {
-    }
+    private ChannelMember() => UserId = string.Empty;
 
     public Guid ChannelId { get; private set; }
-    public string UserId { get; private set; } = string.Empty;
+    public string UserId { get; private set; }
     public ChannelMemberRole Role { get; private set; }
     public DateTime JoinedAtUtc { get; private set; }
     public Guid? LastReadMessageId { get; private set; }
@@ -18,16 +16,18 @@ public sealed class ChannelMember : BaseEntity<Guid>
     internal static ChannelMember Create(Guid channelId, string userId, ChannelMemberRole role)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         return new ChannelMember
         {
-            Id = Guid.CreateVersion7(),
             ChannelId = channelId,
             UserId = userId,
-            JoinedAtUtc = DateTime.UtcNow,
-            Role = role
+            Role = role,
+            Id = Guid.CreateVersion7(),
+            JoinedAtUtc = DateTime.UtcNow
         };
     }
 
+    // The read handler compares message timestamps before updating this marker.
     internal void MarkRead(Guid messageId) => LastReadMessageId = messageId;
 
     internal void Promote(ChannelMemberRole role) => Role = role;
