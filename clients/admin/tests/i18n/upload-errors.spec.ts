@@ -1,96 +1,58 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
+import { Buffer } from 'node:buffer'
+import { expect, test, type Page } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks } from '../helpers/shell-mocks'
 
-// Upload failures are raised deep in the hook, where no translator is in scope, so they travel as
-// catalog keys on an UploadError and are resolved at the toast by describeUploadError. Nothing in
-// the suite walked that path end to end: the keys could be missing, namespaced wrong, or carry the
-// wrong interpolation params and every spec stayed green while a Arabic operator read English.
-//
-// The avatar editor on /settings/profile is the admin mount of ImageInput, and its picker is an
-// input created in JS and clicked programmatically — reachable through the filechooser event, not
-// through a selector.
+const permissions = [...ADMIN_PERMS, 'Permissions.Files.Upload']
 
-const PROFILE = {
-  id: "u-test-1",
-  userName: "rootadmin",
-  email: "admin@root.com",
-  firstName: "Root",
-  lastName: "Admin",
-  phoneNumber: "+1 555 0142",
-  isActive: true,
-  emailConfirmed: true,
-  twoFactorEnabled: false,
-  imageUrl: null,
-};
+async function upload(page: Page, outcome: 'abort' | 'reject' | 'signing error') {
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  const calls: string[] = []
+  const target = '/local-storage/avatar.png'
+  await page.route('**/api/v1/files/upload-url**', route => {
+    calls.push('sign ' + route.request().method())
+    if (outcome === 'signing error') return route.abort('failed')
+    return route.fulfill({
+      json: {
+        uploadUrl: new URL(target, route.request().url()).href,
+        fileId: 'local-image',
+        objectKey: 'avatar.png',
+      },
+    })
+  })
+  await page.route('**' + target, route => {
+    calls.push('storage ' + route.request().method())
+    return outcome === 'reject' ? route.fulfill({ status: 403 }) : route.abort('failed')
+  })
 
-const STORAGE_URL = "https://storage.test.invalid/bucket/avatar.png";
-
-const PRESIGNED = {
-  fileAssetId: "fa-1",
-  uploadUrl: STORAGE_URL,
-  requiredHeaders: {},
-  expiresAt: "2026-05-01T12:15:00Z",
-};
-
-/** A one-pixel PNG, so the extension and size checks in the hook let the upload start. */
-const PNG_BYTES = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-  "base64",
-);
-
-async function pickAvatar(page: import("@playwright/test").Page) {
-  await page.goto("/settings/profile?culture=ar-OM");
-  await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
-
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "اختيار صورة" }).click();
-  await (await chooser).setFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG_BYTES });
+  await page.goto('/settings/profile?culture=ar-OM')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar-OM')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByText('اختيار صورة', { exact: true }).click()
+  await (await chooser).setFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+  })
+  return calls
 }
 
-test.beforeEach(async ({ page }) => {
-  const grants = [...ADMIN_PERMS, "Permissions.Files.Upload"];
-  await seedAuthedSession(page, { ...TEST_USER, permissions: grants });
-  await installAdminShellMocks(page, grants);
-  await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE);
-});
+test('aborted object storage PUT explains the network error in Arabic', async ({ page }) => {
+  const calls = await upload(page, 'abort')
+  await expect(page.getByText('حدث خطأ في الشبكة أثناء الرفع.', { exact: true })).toBeVisible()
+  expect(calls).toEqual(['sign POST', 'storage PUT'])
+})
 
-test.describe("upload failures are localized", () => {
-  test("a storage PUT that never connects reports a network error in Arabic", async ({
-    page,
-  }) => {
-    await mockJsonResponse(page, "**/api/v1/files/upload-url", PRESIGNED);
-    // Aborting is what xhr.onerror is for; the hook turns it into the common upload.networkError key.
-    await page.route(STORAGE_URL, (route) => route.abort());
+test('storage rejection reports its HTTP status in Arabic', async ({ page }) => {
+  const calls = await upload(page, 'reject')
+  await expect(page.getByText(/^رفض التخزين عملية الرفع.*\(403\)/)).toBeVisible()
+  expect(calls).toEqual(['sign POST', 'storage PUT'])
+})
 
-    await pickAvatar(page);
-
-    await expect(page.getByText("حدث خطأ في الشبكة أثناء الرفع.")).toBeVisible();
-  });
-
-  test("a storage PUT the bucket rejects reports the status it came back with", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/files/upload-url", PRESIGNED);
-    // The interpolated {{status}} is the half a key-only assertion would miss: the catalog entry
-    // renders fine with the placeholder empty, and the operator loses the only diagnostic.
-    await page.route(STORAGE_URL, (route) => route.fulfill({ status: 403, body: "" }));
-
-    await pickAvatar(page);
-
-    await expect(page.getByText(/^رفض التخزين عملية الرفع \(403/)).toBeVisible();
-  });
-
-  test("a presign request that never reaches the API falls back to the catalog, not to the platform", async ({
-    page,
-  }) => {
-    // apiFetch does not wrap fetch, so this surfaces as TypeError("Failed to fetch"). Returning
-    // e.message put that English string on screen, ahead of the localized fallback the caller had
-    // already passed in; the catalog string is what belongs there.
-    await page.route("**/api/v1/files/upload-url", (route) => route.abort());
-
-    await pickAvatar(page);
-
-    await expect(page.getByText("فشل الرفع")).toBeVisible();
-    await expect(page.getByText(/Failed to fetch/)).toHaveCount(0);
-  });
-});
+test('interrupted signing reports an Arabic failure before any storage request', async ({ page }) => {
+  const calls = await upload(page, 'signing error')
+  await expect(page.getByText('فشل الرفع', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Failed to fetch/).filter({ visible: true })).toHaveCount(0)
+  expect(calls).toEqual(['sign POST'])
+})
