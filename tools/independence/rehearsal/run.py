@@ -11,10 +11,10 @@ import tempfile
 import time
 
 from evidence import Backup, RehearsalError, compare, digest, external_counts, migrations, read_snapshot, report, require
+from rotation import DB, KIT, rotation_only, transfer
 
 HERE = Path(__file__).resolve().parent
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
-DB = "ghayl_rehearsal"
 MIGRATOR = "GhaylStack.DbMigrator"
 # Upstream image digests from the frozen deployment files and DbMigrator project.
 POSTGRES = "postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71"
@@ -33,6 +33,7 @@ def guard(environment, args):
     require(not args and not any(name.upper().startswith((
         "DATABASEOPTIONS", "CONNECTIONSTRINGS", "PGHOST", "PGPORT", "PGSERVICE", "PGDATABASE", "PGPASSWORD",
         "POSTGRES_", "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT", "RUSTFS_", "CACHINGOPTIONS",
+        "GS_WEBHOOK_", "PGPASS", "PGUSER", "PGOPTIONS", "PGSSLCERT", "PGSSLKEY",
     )) for name in environment), "No arguments or external connection settings accepted")
     candidate = environment.get("CANDIDATE_SHA", "")
     require(re.fullmatch("[0-9a-f]{40}", candidate) and candidate != BASE, "Pin a distinct full candidate SHA")
@@ -84,6 +85,7 @@ def build(root, product, baseline=False):
         raise RehearsalError("Publish failed: " + ", ".join(c.decode() for c in codes[:20]))
     subprocess.run(["dotnet", "build", HERE / "probe/Probe.csproj", "-c", "Release",
                     "--artifacts-path", product.parent / (root.name + "-probe"), "-o", product,
+                    f"-p:PreviousInstallation={str(baseline).lower()}",
                     f"-p:Product={product}", "--nologo", "-v:minimal"], check=True, timeout=300)
     for library in (MIGRATOR, "GhaylStack.Migrations.PostgreSQL", "Probe"):
         print(root.name, library, digest((product / (library + ".dll")).read_bytes()), flush=True)
@@ -99,14 +101,46 @@ def wait_for(container, command, label):
     raise RehearsalError(label + " readiness timeout")
 
 
+def verify_receipt(product, result, args, *, empty=False):
+    """Require the evidence produced by the actual pinned binary for this operation."""
+    if product.name == "baseline":
+        require(f"[migrator] connected as role=postgres database={DB}".encode() in result
+                and b"[migrator] finished successfully." in result, "Missing baseline completion proof")
+        if args == ("apply",):
+            for name in ("acme", "globex", "root"):
+                require(f"[{name}] migrating".encode() in result, "Missing baseline tenant pass")
+        return
+    require(product.name == "candidate", "Unknown migration product")
+    lines = [line.strip() for line in result.splitlines()]
+    receipts = sorted(line for line in lines if line.startswith(b"tenant-applied"))
+    if args == ("list-pending",):
+        counts = [line for line in lines if line.startswith(b"Pending catalog migrations:")]
+        require(len(counts) == 1 and not receipts, "Unexpected inspection receipt")
+        if empty:
+            require(re.fullmatch(rb"Pending catalog migrations: [1-9][0-9]*", counts[0]), "No pending migrations")
+        else:
+            require(counts[0] == b"Pending catalog migrations: 0", "Unexpected pending migrations")
+        return
+    identities = [line for line in lines if line.removeprefix(b"info: ") == b"Verified the configured catalog identity."]
+    require(not empty and len(identities) == 1
+            and lines.count(b"Migration completed.") == 1, "Missing candidate completion proof")
+    names = {("apply", "--seed"): ("root",), ("seed-demo",): (), ("apply", "--catalog-only"): (),
+             ("apply",): ("acme", "globex", "root"), ("apply", "--tenant", "root"): ("root",)}
+    require(args in names, "Unexpected operation")
+    expected = sorted(("tenant-applied sha256=" + digest(name.encode())).encode() for name in names[args])
+    require(receipts == expected, "Unexpected tenant receipt set")
+    require(not receipts or lines.index(b"Migration completed.") > max(lines.index(row) for row in receipts),
+            "Completion preceded a tenant application")
+
+
 @contextmanager
-def stack():
+def stack(*, empty=False):
     # A distinct PostgreSQL cluster, Valkey store, RustFS bucket and loopback
     # namespace for *each* restore. Never reuse ports, volumes or external services.
     password = secrets.token_hex(24)
     storage = {"RUSTFS_ACCESS_KEY": secrets.token_hex(10), "RUSTFS_SECRET_KEY": secrets.token_hex(20)}
     pg = {
-        "POSTGRES_PASSWORD": password, "POSTGRES_DB": DB,
+        "POSTGRES_PASSWORD": password, "POSTGRES_DB": "postgres" if empty else DB,
         "POSTGRES_INITDB_ARGS": "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted"
     }
     ids = []
@@ -124,7 +158,7 @@ def stack():
         network = "container:" + server
         cache = start(VALKEY, network, {})
         start(RUSTFS, network, storage)
-        wait_for(server, ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DB], "Postgres")
+        wait_for(server, ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", pg["POSTGRES_DB"]], "Postgres")
         wait_for(cache, ["valkey-cli", "ping"], "Valkey")
         wait_for(server, ["busybox", "wget", "-q", "-O", "-", "http://127.0.0.1:9000/health"], "RustFS")
         yield Cluster(server, password, storage)
@@ -159,15 +193,32 @@ class Cluster:
         """)
         require(result.strip() == b"t", "Expected only the three shared-database fixtures")
 
-    def invoke(self, product, args, variables, label, stdin=b""):
+    def invoke(self, product, args, variables, label, stdin=b"", *, operator=False):
+        identity = f"{os.getuid()}:{os.getgid()}" if operator else "1654:1654"
         return docker("run", "--rm", "-i", "--pull=never", "--log-driver=none",
                       "--network", "container:" + self.server, "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                      "--user", "1654:1654", "--workdir", "/app",
+                      "--user", identity, "--workdir", "/app",
                       "--mount", f"type=bind,src={product},dst=/app,readonly",
                       *image_args(variables), RUNTIME, "dotnet", *args,
                       variables=variables, stdin=stdin, label=label, timeout=300)
 
-    def migrate(self, product, credentials, *args):
+    def root_subscription(self):
+        # Never export the tenant row. Keep only a local fingerprint for the subsequent comparison.
+        expiry = self.sql(b"""
+            SELECT extract(epoch FROM "ValidUpto") FROM tenant."Tenants"
+            WHERE "Id"='root' AND "IsActive" AND "ConnectionString"=''
+              AND "ValidUpto" BETWEEN now() + interval '364 days' AND now() + interval '367 days';
+        """).strip()
+        require(re.fullmatch(rb"[0-9]+(?:\.[0-9]+)?", expiry), "Expected an active licensed root")
+        return digest(expiry)
+
+    def assert_absent(self):
+        require(re.fullmatch("[a-z_]+", DB), "Unexpected rehearsal name")
+        present = self.pg("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
+                          stdin=f"SELECT count(*) FROM pg_database WHERE datname='{DB}';".encode())
+        require(present.strip() == b"0", "Catalog exists before provisioning")
+
+    def migrate(self, product, credentials, *args, empty=False):
         print(product.name, MIGRATOR, *args, flush=True)
         connection = f"Host=127.0.0.1;Port=5432;Database={DB};Username=postgres;Password={self.password}"
         variables = {
@@ -178,12 +229,11 @@ class Cluster:
             "Seed__DemoPassword": credentials["Seed__DemoPassword"],
             "Seed__DefaultAdminPassword": credentials["Seed__DemoPassword"],
         }
+        require(product.name in ("baseline", "candidate"), "Unrecognized executable")
+        if product.name == "candidate":
+            variables["Migration__TenantReceipts"] = "true"
         result = self.invoke(product, [MIGRATOR + ".dll", *args], variables, "DbMigrator " + args[0])
-        require(b"[migrator] connected as role=postgres database=ghayl_rehearsal" in result
-                and b"[migrator] finished successfully." in result, "Missing DbMigrator completion proof")
-        if args == ("apply",):
-            for name in ("acme", "globex", "root"):
-                require(f"[{name}] migrating".encode() in result, "Missing per-tenant migration pass")
+        verify_receipt(product, result, args, empty=empty)
 
     def probe(self, product, credentials, action, data=b""):
         args = ["exec", "--depsfile", MIGRATOR + ".deps.json",
@@ -220,7 +270,7 @@ class Cluster:
         self.probe(product, credentials, "restore", backup.external)
 
 
-def rehearse(old, new, expected):
+def rehearse(old, new, expected, operator):
     credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!", "WITNESS": secrets.token_hex(28)}
     with stack() as source:
         source.migrate(old, credentials, "apply", "--seed")
@@ -236,15 +286,22 @@ def rehearse(old, new, expected):
         with stack() as target:
             target.restore(backup, old, credentials)
             compare(reference, target.observe(old, credentials, expected, "restored before upgrade")[0])
-            for phase in ("upgraded", "second apply"):
-                target.migrate(new, credentials, "apply")
-                observed, files = target.observe(new, credentials, expected, phase)
-                compare(reference, observed)
+            original, changed = transfer(target, operator, backup.external)
+            target.migrate(new, credentials, "apply")
+            candidate, files = target.observe(new, credentials, expected, "upgraded")
+            rotation_only(reference, candidate, original, changed)
+            target.migrate(new, credentials, "apply")
+            observed, files = target.observe(new, credentials, expected, "second apply")
+            compare(candidate, observed)
             upgraded = target.backup(files)
 
         with stack() as recovered:
             recovered.restore(upgraded, new, credentials)
-            compare(reference, recovered.observe(new, credentials, expected, "candidate recovery")[0])
+            compare(candidate, recovered.observe(new, credentials, expected, "candidate recovery")[0])
+            current, reversed_rows = transfer(recovered, operator, upgraded.external, reverse=True)
+            require(current == changed, "Restored ciphertext differs from conversion output")
+            restored, _ = recovered.observe(old, credentials, expected, "operator rollback")
+            rotation_only(candidate, restored, current, reversed_rows)
     finally:
         with stack() as rolled_back:
             rolled_back.restore(backup, old, credentials)
@@ -254,12 +311,62 @@ def rehearse(old, new, expected):
     print("Shared-database rehearsal complete. No writes were admitted after the baseline freeze.", flush=True)
 
 
+def catalog_only(product):
+    """Exercise the container smoke operation twice on a separate empty cluster."""
+    directory = HERE.parents[2] / "src/Host/GhaylStack.Migrations.PostgreSQL/MultiTenancy"
+    expected = sorted(path.name.removesuffix(".Designer.cs").encode()
+                      for path in directory.glob("*.Designer.cs"))
+    require(len(expected) == 6, "Catalog history changed. Review each owner before proceeding")
+    credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!"}
+    with stack(empty=True) as clean:
+        clean.assert_absent()
+        first = None
+        for _ in range(2):
+            clean.migrate(product, credentials, "apply", "--catalog-only")
+            rows = clean.sql(b'SELECT "MigrationId" FROM public."__EFMigrationsHistory";')
+            require(sorted(rows.splitlines()) == expected, "Unexpected catalog migration identity")
+            tables = clean.sql(b"""
+                SELECT schemaname || '.' || tablename FROM pg_catalog.pg_tables
+                WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+                  AND schemaname NOT LIKE 'pg_toast%';
+            """)
+            require(sorted(tables.splitlines()) == [
+                b"public.__EFMigrationsHistory", b"tenant.TenantExpiryNotices", b"tenant.TenantProvisioningSteps",
+                b"tenant.TenantProvisionings", b"tenant.TenantThemes", b"tenant.Tenants"
+            ], "Catalog-only run touched an unexpected table")
+            require(clean.sql(b'SELECT count(*) FROM tenant."Tenants";').strip() == b"1",
+                    "Unexpected catalog population")
+            current = clean.root_subscription()
+            require(first is None or first == current, "Repeated catalog application changed root validity")
+            first = current
+    print("Catalog-only apply verified twice on a separate empty cluster.", flush=True)
+
+
+def bootstrap(product):
+    credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!"}
+    with stack(empty=True) as clean:
+        clean.assert_absent()
+        clean.migrate(product, credentials, "list-pending", empty=True)
+        clean.assert_absent()
+        clean.migrate(product, credentials, "apply", "--seed")
+        subscription = clean.root_subscription()
+        clean.migrate(product, credentials, "seed-demo")
+        clean.check_catalog()
+        clean.migrate(product, credentials, "apply", "--tenant", "root")
+        clean.migrate(product, credentials, "apply")
+        clean.migrate(product, credentials, "list-pending")
+        clean.check_catalog()
+        require(clean.root_subscription() == subscription, "Provisioning altered the root subscription")
+    print("Fresh catalog inspection, bootstrap and scoped apply completed.", flush=True)
+
+
 def main():
     candidate = guard(os.environ, sys.argv[1:])
     workspace = Path(os.environ["GITHUB_WORKSPACE"])
     check_revision(workspace / "driver", os.environ["GITHUB_SHA"])
     check_revision(workspace / "baseline", BASE)
     check_revision(workspace / "candidate", candidate)
+    check_revision(workspace / "operator", KIT)
     expected = migrations(workspace / "baseline")
     require(expected == migrations(workspace / "candidate"), "Migration inventory changed. Review the contract first")
     trees = [call(["git", "-C", workspace / revision, "rev-parse",
@@ -269,10 +376,17 @@ def main():
         old, new = Path(directory) / "baseline", Path(directory) / "candidate"
         build(workspace / "baseline", old, baseline=True)
         build(workspace / "candidate", new)
+        operator = Path(directory) / "operator"
+        kit = workspace / "operator/tools/compatibility/webhook-v1/GhaylStack.WebhookUpgrade.csproj"
+        subprocess.run(["dotnet", "publish", kit, "-c", "Release", "-o", operator, "--nologo",
+                        "-v:minimal"], check=True, timeout=300)
+        print("Webhook operator", KIT, digest((operator / "GhaylStack.WebhookUpgrade.dll").read_bytes()), flush=True)
         for image in (POSTGRES, VALKEY, RUSTFS, RUNTIME):
             print("Pulling", image, flush=True)
             docker("pull", image, label="Fetch pinned image", timeout=300)
-        rehearse(old, new, expected)
+        rehearse(old, new, expected, operator)
+        bootstrap(new)
+        catalog_only(new)
 
 
 if __name__ == "__main__":

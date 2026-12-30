@@ -256,14 +256,18 @@ jobs:
             -p:ContainerImageTags=smoke
 
       - name: Run DbMigrator against ephemeral Postgres
+        shell: bash
         run: |
+          set -euo pipefail
           docker run --rm --network host \
+            -e LANG=en_US.UTF-8 \
+            -e Migration__TenantReceipts=true \
             -e DatabaseOptions__Provider=POSTGRESQL \
             -e DatabaseOptions__ConnectionString="Host=localhost;Port=5432;Database=ghaylstack_migrator_smoke;Username=postgres;Password=migrator_smoke_pwd" \
             -e DatabaseOptions__MigrationsAssembly=GhaylStack.Migrations.PostgreSQL \
             ghaylstack-db-migrator:smoke apply --catalog-only \
-            | tee migrator.log
-          grep -q "finished successfully" migrator.log
+            > migrator.log
+          python3 -B -E -s tools/independence/rehearsal/catalog_receipt.py < migrator.log
 
   coverage:
     name: Coverage Gate
