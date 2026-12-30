@@ -1,92 +1,96 @@
-import { expect, test } from "@playwright/test";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { expect, test } from '@playwright/test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-// en-US is the source catalog; translated catalogs may lag behind it. A key (or a whole
-// namespace file) a translation lacks is fine: it renders in English at runtime
-// (fallback-chain.spec.ts). What breaks the UI is a translated key nothing renders (an orphan,
-// usually a renamed or deleted en-US key) and a translation whose placeholders drift from the
-// English, so those two fail here. Read via fs (cwd = the admin app dir) to avoid ESM JSON
-// import-attribute rules.
-const readCatalog = (locale: string, ns: string): Record<string, string> =>
-  JSON.parse(readFileSync(path.resolve("src/locales", locale, `${ns}.json`), "utf8"));
+const root = fileURLToPath(new URL('../../src/locales/', import.meta.url))
+const namespaces = [
+  'audits', 'auth', 'billing', 'common', 'dashboard', 'health', 'impersonation', 'nav',
+  'notifications', 'roles', 'sessions', 'settings', 'tenants', 'users', 'webhooks',
+]
+const categories = ['zero', 'one', 'two', 'few', 'many', 'other']
+type Messages = Map<string, string>
 
-// A contributor who adds a namespace without a translation ships no translation file at all.
-const readTranslation = (locale: string, ns: string): Record<string, string> => {
+function stems(locale: string) {
   try {
-    return readCatalog(locale, ns);
+    return readdirSync(join(root, locale))
+      .filter(file => file.endsWith('.json'))
+      .map(file => file.slice(0, -5))
+      .sort()
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw error;
+    if (locale !== 'en-US' && (error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
   }
-};
+}
 
-const catalogFiles = (locale: string): string[] =>
-  readdirSync(path.resolve("src/locales", locale))
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => f.replace(/\.json$/, ""))
-    .sort();
-
-const namespaces = ["common", "nav", "auth", "settings", "sessions", "users", "roles", "impersonation", "billing", "tenants", "webhooks", "audits", "notifications", "health", "dashboard"];
-const translatedLocales = ["pt-BR", "ar-OM"];
-const PLURAL_SUFFIXES = ["zero", "one", "two", "few", "many", "other"] as const;
-
-const isLegitimatePluralVariant = (key: string, en: Record<string, string>): boolean => {
-  const m = key.match(/^(.*)_(zero|one|two|few|many|other)$/);
-  if (!m) return false;
-  const base = m[1];
-  return PLURAL_SUFFIXES.some((suffix) => `${base}_${suffix}` in en);
-};
-
-test.describe("catalog parity", () => {
-  test("the namespace list covers every catalog file on disk", () => {
-    expect(catalogFiles("en-US")).toEqual([...namespaces].sort());
-  });
-
-  for (const locale of translatedLocales) {
-    test(`every ${locale} catalog file has an en-US counterpart`, () => {
-      expect(catalogFiles(locale).filter((ns) => !namespaces.includes(ns))).toEqual([]);
-    });
+function readMessages(locale: string, namespace: string): Messages {
+  const file = join(root, locale, namespace + '.json')
+  const messages: Messages = new Map()
+  if (locale !== 'en-US' && !stems(locale).includes(namespace)) return messages
+  const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new Error(`${file} must contain a flat dictionary`)
   }
-
-  for (const locale of translatedLocales) {
-    for (const ns of namespaces) {
-      test(`${ns}: ${locale} has no key en-US lacks (except legitimate plural forms)`, () => {
-        const en = readCatalog("en-US", ns);
-        const orphans = Object.keys(readTranslation(locale, ns)).filter(
-          (key) => !(key in en) && !isLegitimatePluralVariant(key, en),
-        );
-        expect(orphans).toEqual([]);
-      });
-    }
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== 'string') throw new Error(`${file} has a non-string value at ${key}`)
+    messages.set(key, value)
   }
+  return messages
+}
 
-  const placeholders = (value: string): string[] =>
-    [...value.matchAll(/{{\s*([^},]+?)\s*(?:,[^}]*)?}}/g)].map((m) => m[1]).sort();
+function pluralBase(key: string) {
+  const split = key.lastIndexOf('_')
+  return split > 0 && categories.includes(key.slice(split + 1)) ? key.slice(0, split) : undefined
+}
 
-  for (const locale of translatedLocales) {
-    for (const ns of namespaces) {
-      test(`${ns}: en-US and ${locale} interpolate the same variables`, () => {
-        const en = readCatalog("en-US", ns);
-        const tr = readTranslation(locale, ns);
-        const divergent: Array<{ key: string; en: string[]; tr: string[] }> = [];
+function variables(message: string) {
+  return Array.from(message.matchAll(/\{\{([^{}]+)\}\}/g), ([, field = '']) =>
+    field.replace(/,.*/s, '').trim().replace(/^-\s*/, ''),
+  ).sort()
+}
 
-        for (const key of Object.keys(tr)) {
-          if (typeof tr[key] !== "string") continue;
-          let refKey = key;
-          if (!(key in en)) {
-            if (!isLegitimatePluralVariant(key, en)) continue;
-            const base = key.replace(/_(zero|one|two|few|many|other)$/, "");
-            refKey = [`${base}_other`, `${base}_one`, `${base}_many`].find((k) => k in en) ?? key;
-          }
-          if (!(refKey in en) || typeof en[refKey] !== "string") continue;
-          const a = placeholders(en[refKey]);
-          const b = placeholders(tr[key]);
-          if (a.join("|") !== b.join("|")) divergent.push({ key, en: a, tr: b });
+function reference(english: Messages, key: string) {
+  const exact = english.get(key)
+  const base = pluralBase(key)
+  if (exact !== undefined || !base) return exact
+  return english.get(base + '_other') ?? english.get(base + '_one') ?? english.get(base + '_many')
+}
+
+test('the English file list fixes the namespace inventory', () => {
+  expect(stems('en-US')).toEqual(namespaces)
+})
+
+for (const locale of ['pt-BR', 'ar-OM']) {
+  test(`${locale} ships only namespaces defined in English`, () => {
+    const known = new Set(stems('en-US'))
+    expect(stems(locale).filter(name => !known.has(name))).toEqual([])
+  })
+
+  for (const namespace of namespaces) {
+    test(`${locale}/${namespace} uses known keys or additional plural forms`, () => {
+      const english = readMessages('en-US', namespace)
+      const translated = readMessages(locale, namespace)
+      const unsupported = [...translated.keys()].filter(key => {
+        if (english.has(key)) return false
+        const base = pluralBase(key)
+        return !base || !categories.some(form => english.has(`${base}_${form}`))
+      })
+      expect(unsupported).toEqual([])
+    })
+
+    test(`${locale}/${namespace} preserves the names and counts of interpolated fields`, () => {
+      const english = readMessages('en-US', namespace)
+      const mismatches = []
+      for (const [key, message] of readMessages(locale, namespace)) {
+        const source = reference(english, key)
+        if (source === undefined) continue
+        const expected = variables(source)
+        const actual = variables(message)
+        if (expected.length !== actual.length || expected.some((name, i) => name !== actual[i])) {
+          mismatches.push({ key, expected, actual })
         }
-
-        expect(divergent).toEqual([]);
-      });
-    }
+      }
+      expect(mismatches).toEqual([])
+    })
   }
-});
+}
