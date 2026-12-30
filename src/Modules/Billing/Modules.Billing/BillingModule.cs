@@ -1,14 +1,14 @@
-using GhaylStack.Modules.Reporting.Contracts;
-using GhaylStack.Modules.Billing.Reporting;
 using Asp.Versioning;
 using GhaylStack.Framework.Eventing;
 using GhaylStack.Framework.Persistence;
+using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Web.Modules;
+using GhaylStack.Modules.Billing.Contracts.Authorization;
 using GhaylStack.Modules.Billing.Data;
 using GhaylStack.Modules.Billing.Features.v1.Invoices.GenerateInvoices;
 using GhaylStack.Modules.Billing.Features.v1.Invoices.GetInvoiceById;
-using GhaylStack.Modules.Billing.Features.v1.Invoices.GetInvoices;
 using GhaylStack.Modules.Billing.Features.v1.Invoices.GetInvoicePdf;
+using GhaylStack.Modules.Billing.Features.v1.Invoices.GetInvoices;
 using GhaylStack.Modules.Billing.Features.v1.Invoices.GetMyInvoices;
 using GhaylStack.Modules.Billing.Features.v1.Invoices.IssueInvoice;
 using GhaylStack.Modules.Billing.Features.v1.Invoices.MarkInvoicePaid;
@@ -26,12 +26,14 @@ using GhaylStack.Modules.Billing.Features.v1.Wallets.GetMyTopupRequests;
 using GhaylStack.Modules.Billing.Features.v1.Wallets.GetMyWallet;
 using GhaylStack.Modules.Billing.Features.v1.Wallets.GetTopupRequests;
 using GhaylStack.Modules.Billing.Features.v1.Wallets.RejectTopupRequest;
+using GhaylStack.Modules.Billing.Reporting;
 using GhaylStack.Modules.Billing.Services;
+using GhaylStack.Modules.Reporting.Contracts;
 using Hangfire;
-using Hangfire.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -45,89 +47,74 @@ public sealed class BillingModule : IModule
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddScoped<IReportDataProvider, BillingReportProvider>();
 
-        GhaylStack.Framework.Shared.Constants.PermissionConstants.Register(
-            GhaylStack.Modules.Billing.Contracts.Authorization.BillingPermissions.All);
+        PermissionConstants.Register(BillingPermissions.All);
 
-        builder.Services.AddOptions<BillingCurrencyOptions>()
+        var services = builder.Services;
+        services.AddOptions<BillingCurrencyOptions>()
             .Bind(builder.Configuration.GetSection(BillingCurrencyOptions.SectionName))
-            .Validate(options => BillingCurrencyOptions.IsCurrencyCode(options.DefaultCurrency),
-                "Billing:DefaultCurrency must be a three-letter uppercase currency code.")
+            .Validate(static options => BillingCurrencyOptions.IsCurrencyCode(options.DefaultCurrency),
+                "Billing:DefaultCurrency must contain three uppercase letters.")
             .ValidateOnStart();
 
-        builder.Services.AddGhaylDbContext<BillingDbContext>();
-        builder.Services.AddScoped<IDbInitializer, BillingDbInitializer>();
-        builder.Services.AddScoped<IUsageReporter, UsageReporter>();
-        builder.Services.AddScoped<IBillingService, BillingService>();
-        builder.Services.AddSingleton<IInvoicePdfRenderer, InvoicePdfRenderer>();
+        services.AddGhaylDbContext<BillingDbContext>();
+        services.AddScoped<IDbInitializer, BillingDbInitializer>();
+        services.AddHealthChecks().AddDbContextCheck<BillingDbContext>("db:billing", HealthStatus.Unhealthy);
 
-        // React to tenant create/renew events (Multitenancy.Contracts) to drive subscriptions + invoices.
-        builder.Services.AddIntegrationEventHandlers(typeof(BillingModule).Assembly);
-
-        builder.Services.AddHealthChecks()
-            .AddDbContextCheck<BillingDbContext>(
-                name: "db:billing",
-                failureStatus: HealthStatus.Unhealthy);
+        services.AddScoped<IUsageReporter, UsageReporter>();
+        services.AddScoped<IBillingService, BillingService>();
+        services.AddScoped<IReportDataProvider, BillingReportProvider>();
+        services.AddSingleton<IInvoicePdfRenderer, InvoicePdfRenderer>();
+        services.AddIntegrationEventHandlers(typeof(BillingModule).Assembly);
     }
 
     public void ConfigureMiddleware(IApplicationBuilder app)
     {
-        // No custom middleware needed
+        ArgumentNullException.ThrowIfNull(app);
+
+        using var scope = app.ApplicationServices.CreateScope();
+        scope.ServiceProvider.GetService<IRecurringJobManager>()?.AddOrUpdate<MonthlyInvoiceJob>(
+            "billing-monthly-invoices",
+            job => job.RunAsync(CancellationToken.None),
+            Cron.Monthly(1, 0, 5),
+            new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var versionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
-            .ReportApiVersions()
-            .Build();
-
-        var group = endpoints
-            .MapGroup("api/v{version:apiVersion}/billing")
+        var version = new ApiVersion(1);
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
+        var billing = endpoints.MapGroup("api/v{version:apiVersion}/billing")
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(version)
             .WithTags("Billing")
-            .WithApiVersionSet(versionSet)
             .RequireAuthorization();
 
-        group.MapGetPlansEndpoint();
-        group.MapCreatePlanEndpoint();
-        group.MapUpdatePlanEndpoint();
+        billing.MapGetPlansEndpoint();
+        billing.MapCreatePlanEndpoint();
+        billing.MapUpdatePlanEndpoint();
+        billing.MapGetMySubscriptionEndpoint();
+        billing.MapGetSubscriptionEndpoint();
+        billing.MapAssignSubscriptionEndpoint();
 
-        group.MapGetSubscriptionEndpoint();
-        group.MapGetMySubscriptionEndpoint();
-        group.MapAssignSubscriptionEndpoint();
+        billing.MapGetUsageSnapshotsEndpoint();
+        billing.MapCaptureUsageSnapshotsEndpoint();
+        billing.MapGetMyInvoicesEndpoint();
+        billing.MapGetInvoicesEndpoint();
+        billing.MapGetInvoiceByIdEndpoint();
+        billing.MapGetInvoicePdfEndpoint();
+        billing.MapGenerateInvoicesEndpoint();
+        billing.MapIssueInvoiceEndpoint();
+        billing.MapMarkInvoicePaidEndpoint();
+        billing.MapVoidInvoiceEndpoint();
 
-        group.MapGetInvoicesEndpoint();
-        group.MapGetMyInvoicesEndpoint();
-        group.MapGetInvoiceByIdEndpoint();
-        group.MapGetInvoicePdfEndpoint();
-        group.MapGenerateInvoicesEndpoint();
-        group.MapIssueInvoiceEndpoint();
-        group.MapMarkInvoicePaidEndpoint();
-        group.MapVoidInvoiceEndpoint();
-
-        group.MapGetUsageSnapshotsEndpoint();
-        group.MapCaptureUsageSnapshotsEndpoint();
-
-        group.MapGetMyWalletEndpoint();
-        group.MapCreateTopupRequestEndpoint();
-        group.MapGetMyTopupRequestsEndpoint();
-
-        group.MapGetTopupRequestsEndpoint();
-        group.MapApproveTopupRequestEndpoint();
-        group.MapRejectTopupRequestEndpoint();
-
-        var jobManager = endpoints.ServiceProvider.GetService<IRecurringJobManager>();
-        if (jobManager is not null)
-        {
-            // Fire at 00:05 UTC on the 1st of every month; the job bills the previous period.
-            jobManager.AddOrUpdate(
-                "billing-monthly-invoices",
-                Job.FromExpression<MonthlyInvoiceJob>(j => j.RunAsync(CancellationToken.None)),
-                "5 0 1 * *",
-                new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-        }
+        billing.MapGetMyWalletEndpoint();
+        billing.MapGetMyTopupRequestsEndpoint();
+        billing.MapCreateTopupRequestEndpoint();
+        billing.MapGetTopupRequestsEndpoint();
+        billing.MapApproveTopupRequestEndpoint();
+        billing.MapRejectTopupRequestEndpoint();
     }
 }

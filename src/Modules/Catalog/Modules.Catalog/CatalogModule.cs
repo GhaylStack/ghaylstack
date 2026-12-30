@@ -6,7 +6,6 @@ using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Catalog.Authorization;
 using GhaylStack.Modules.Catalog.Contracts.Authorization;
 using GhaylStack.Modules.Catalog.Data;
-using GhaylStack.Modules.Files.Contracts;
 using GhaylStack.Modules.Catalog.Features.v1.Brands.CreateBrand;
 using GhaylStack.Modules.Catalog.Features.v1.Brands.DeleteBrand;
 using GhaylStack.Modules.Catalog.Features.v1.Brands.GetBrandById;
@@ -35,6 +34,7 @@ using GhaylStack.Modules.Catalog.Features.v1.Products.RestoreProduct;
 using GhaylStack.Modules.Catalog.Features.v1.Products.SearchProducts;
 using GhaylStack.Modules.Catalog.Features.v1.Products.SetProductThumbnail;
 using GhaylStack.Modules.Catalog.Features.v1.Products.UpdateProduct;
+using GhaylStack.Modules.Files.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -54,77 +54,61 @@ public sealed class CatalogModule : IModule
 
         PermissionConstants.Register(CatalogPermissions.All);
 
-        builder.Services.AddGhaylDbContext<CatalogDbContext>();
-        builder.Services.AddScoped<IDbInitializer, CatalogDbInitializer>();
-
-        // OwnerType=Product policy for Files module attachments (product images).
-        builder.Services.AddScoped<IFileAccessPolicy, ProductFileAccessPolicy>();
-
-        // Keeps persisted product-image URLs pointing at their FileAsset when Files moves its object.
-        builder.Services.AddIntegrationEventHandlers(typeof(CatalogModule).Assembly);
-
-        builder.Services.AddHealthChecks()
-            .AddDbContextCheck<CatalogDbContext>(
-                name: "db:catalog",
-                failureStatus: HealthStatus.Unhealthy);
+        var services = builder.Services;
+        services.AddGhaylDbContext<CatalogDbContext>();
+        services.AddScoped<IDbInitializer, CatalogDbInitializer>();
+        services.AddHealthChecks().AddDbContextCheck<CatalogDbContext>("db:catalog", HealthStatus.Unhealthy);
+        services.AddScoped<IFileAccessPolicy, ProductFileAccessPolicy>();
+        services.AddIntegrationEventHandlers(typeof(CatalogModule).Assembly);
     }
 
     public void ConfigureMiddleware(IApplicationBuilder app)
     {
-        // No custom middleware needed
+        // Catalog uses the common tenant and authorization middleware.
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var versionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
-            .ReportApiVersions()
-            .Build();
-
-        var group = endpoints
-            .MapGroup("api/v{version:apiVersion}/catalog")
+        var version = new ApiVersion(1);
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
+        var catalog = endpoints.MapGroup("api/v{version:apiVersion}/catalog")
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(version)
             .WithTags("Catalog")
-            .WithApiVersionSet(versionSet)
             .RequireAuthorization();
 
-        // Trash routes registered first so the literal `/trash` segment wins
-        // over the catch-all `/{id:guid}`.
-        group.MapListTrashedBrandsEndpoint();
-        group.MapRestoreBrandEndpoint();
-        group.MapCreateBrandEndpoint();
-        group.MapUpdateBrandEndpoint();
-        group.MapDeleteBrandEndpoint();
-        group.MapGetBrandByIdEndpoint();
-        group.MapSearchBrandsEndpoint();
+        catalog.MapSearchBrandsEndpoint();
+        catalog.MapGetBrandByIdEndpoint();
+        catalog.MapCreateBrandEndpoint();
+        catalog.MapUpdateBrandEndpoint();
+        catalog.MapDeleteBrandEndpoint();
+        catalog.MapListTrashedBrandsEndpoint();
+        catalog.MapRestoreBrandEndpoint();
 
-        // Category /tree and /trash must be registered before /{categoryId:guid}
-        // so the literal routes win.
-        group.MapGetCategoryTreeEndpoint();
-        group.MapListTrashedCategoriesEndpoint();
-        group.MapRestoreCategoryEndpoint();
-        group.MapCreateCategoryEndpoint();
-        group.MapUpdateCategoryEndpoint();
-        group.MapDeleteCategoryEndpoint();
-        group.MapGetCategoryByIdEndpoint();
-        group.MapSearchCategoriesEndpoint();
+        catalog.MapGetCategoryTreeEndpoint();
+        catalog.MapSearchCategoriesEndpoint();
+        catalog.MapGetCategoryByIdEndpoint();
+        catalog.MapCreateCategoryEndpoint();
+        catalog.MapUpdateCategoryEndpoint();
+        catalog.MapDeleteCategoryEndpoint();
+        catalog.MapListTrashedCategoriesEndpoint();
+        catalog.MapRestoreCategoryEndpoint();
 
-        group.MapListTrashedProductsEndpoint();
-        group.MapRestoreProductEndpoint();
-        group.MapCreateProductEndpoint();
-        group.MapUpdateProductEndpoint();
-        group.MapDeleteProductEndpoint();
-        group.MapChangeProductPriceEndpoint();
-        group.MapAdjustProductStockEndpoint();
+        catalog.MapSearchProductsEndpoint();
+        catalog.MapGetProductByIdEndpoint();
+        catalog.MapCreateProductEndpoint();
+        catalog.MapUpdateProductEndpoint();
+        catalog.MapChangeProductPriceEndpoint();
+        catalog.MapAdjustProductStockEndpoint();
+        catalog.MapDeleteProductEndpoint();
+        catalog.MapListTrashedProductsEndpoint();
+        catalog.MapRestoreProductEndpoint();
 
-        // Product images — collection sub-resource under /products/{id}/images.
-        group.MapAddProductImageEndpoint();
-        group.MapRemoveProductImageEndpoint();
-        group.MapSetProductThumbnailEndpoint();
-        group.MapReorderProductImagesEndpoint();
-
-        group.MapGetProductByIdEndpoint();
-        group.MapSearchProductsEndpoint();
+        catalog.MapAddProductImageEndpoint();
+        catalog.MapRemoveProductImageEndpoint();
+        catalog.MapReorderProductImagesEndpoint();
+        catalog.MapSetProductThumbnailEndpoint();
     }
 }

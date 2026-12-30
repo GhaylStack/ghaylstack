@@ -27,6 +27,7 @@ using Hangfire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -36,13 +37,6 @@ using Microsoft.Extensions.Hosting;
 
 namespace GhaylStack.Modules.Files;
 
-/// <summary>
-/// Files module: presigned-URL file lifecycle (upload, finalize, serve, delete) shared across the
-/// kit's owning features (Catalog product images, Ticket attachments, My Files, avatars, tenant
-/// logos). Module order 350 places it between Auditing (300) and Webhooks (400); owning modules
-/// (Catalog=600, Tickets=700) load later and register their <see cref="IFileAccessPolicy"/>
-/// implementations during their own ConfigureServices.
-/// </summary>
 public sealed class FilesModule : IModule
 {
     public void ConfigureServices(IHostApplicationBuilder builder)
@@ -51,84 +45,72 @@ public sealed class FilesModule : IModule
 
         PermissionConstants.Register(FilesPermissions.All);
 
-        builder.Services.Configure<FilesOptions>(builder.Configuration.GetSection("Files"));
-        builder.Services.AddGhaylDbContext<FilesDbContext>();
-        builder.Services.AddScoped<IDbInitializer, FilesDbInitializer>();
+        var services = builder.Services;
+        var settings = builder.Configuration.GetSection("Files");
+        services.Configure<FilesOptions>(settings);
+        services.Configure<UploadCleanupOptions>(settings.GetSection("UploadCleanup"));
+        services.TryAddScoped<IUploadCleanupEvidence, CompletedUploadEvidence>();
+        services.AddFileScanning(builder.Configuration, builder.Environment);
 
-        builder.Services.AddScoped<FileAccessPolicyRegistry>();
-        builder.Services.AddScoped<FileStorageRelocator>();
-        builder.Services.AddOptions<UploadCleanupOptions>().Bind(builder.Configuration.GetSection("Files:UploadCleanup"));
-        builder.Services.TryAddScoped<IUploadCleanupEvidence, CompletedUploadEvidence>();
-        builder.Services.AddTransient<MigrateLegacyPublicFileKeysJob>();
-        // DeleteSupersededObjectHandler: durable removal of objects left behind by a storage move.
-        builder.Services.AddIntegrationEventHandlers(typeof(FilesModule).Assembly);
-        builder.Services.AddFileScanning(builder.Configuration, builder.Environment);
-        builder.Services.AddValidatorsFromAssembly(typeof(FilesModule).Assembly);
+        services.AddGhaylDbContext<FilesDbContext>();
+        services.AddScoped<IDbInitializer, FilesDbInitializer>();
+        services.AddHealthChecks().AddDbContextCheck<FilesDbContext>("db:files", HealthStatus.Unhealthy);
 
-        // Default uploader-only policies for the built-in OwnerTypes. Owning modules register their
-        // own policies for additional OwnerTypes via services.AddFileAccessPolicy<TPolicy>().
-        builder.Services.AddScoped<IFileAccessPolicy>(_ => new DefaultUploaderOnlyPolicy("MyFiles"));
-        builder.Services.AddScoped<IFileAccessPolicy>(_ => new DefaultUploaderOnlyPolicy("User"));
-
-        builder.Services.AddHealthChecks().AddDbContextCheck<FilesDbContext>(
-            name: "db:files",
-            failureStatus: HealthStatus.Unhealthy);
+        services.AddScoped<IFileAccessPolicy>(_ => new DefaultUploaderOnlyPolicy("MyFiles"));
+        services.AddScoped<IFileAccessPolicy>(_ => new DefaultUploaderOnlyPolicy("User"));
+        services.AddScoped<FileAccessPolicyRegistry>();
+        services.AddScoped<FileStorageRelocator>();
+        services.AddTransient<MigrateLegacyPublicFileKeysJob>();
+        services.AddValidatorsFromAssemblyContaining<FilesModule>();
+        services.AddIntegrationEventHandlers(typeof(FilesModule).Assembly);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var versionSet = endpoints.NewApiVersionSet()
-            .HasApiVersion(new ApiVersion(1))
-            .ReportApiVersions()
-            .Build();
-
-        var group = endpoints.MapGroup("api/v{version:apiVersion}/files")
+        var version = new ApiVersion(1);
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
+        var files = endpoints.MapGroup("api/v{version:apiVersion}/files")
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(version)
             .WithTags("Files")
-            .WithApiVersionSet(versionSet)
             .RequireAuthorization();
 
-        // Literal routes first so they win over the /{id:guid} catch-all (matches the Catalog
-        // pattern for /trash etc.).
-        group.MapRequestUploadUrlEndpoint();         // POST  /upload-url
-        group.MapListMyFilesEndpoint();              // GET   /mine
-        group.MapListSharedFilesEndpoint();          // GET   /shared
-        group.MapListTrashedFilesEndpoint();         // GET   /trash
-        group.MapRestoreFileEndpoint();              // POST  /{id}/restore  (literal verb path)
+        files.MapRequestUploadUrlEndpoint();
+        files.MapFinalizeUploadEndpoint();
+        files.MapGetFileMetadataEndpoint();
+        files.MapGetFileDownloadUrlEndpoint();
+        files.MapChangeFileVisibilityEndpoint();
+        files.MapListMyFilesEndpoint();
+        files.MapListSharedFilesEndpoint();
+        files.MapListTrashedFilesEndpoint();
+        files.MapDeleteFileEndpoint();
+        files.MapRestoreFileEndpoint();
 
-        group.MapFinalizeUploadEndpoint();           // POST  /{id}/finalize
-        group.MapGetFileDownloadUrlEndpoint();       // GET   /{id}/url
-        group.MapChangeFileVisibilityEndpoint();     // PATCH /{id}/visibility
-        group.MapGetFileMetadataEndpoint();          // GET   /{id}
-        group.MapDeleteFileEndpoint();               // DELETE /{id}
+        RegisterMaintenance(endpoints.ServiceProvider);
+    }
 
-        // Recurring Hangfire jobs (orphan + retention purges). Registration here matches the
-        // pattern Billing uses for MonthlyInvoiceJob.
-        var jobManager = endpoints.ServiceProvider.GetService<IRecurringJobManager>();
-        if (jobManager is not null)
+    private static void RegisterMaintenance(IServiceProvider root)
+    {
+        using var scope = root.CreateScope();
+        var services = scope.ServiceProvider;
+        var recurring = services.GetService<IRecurringJobManager>();
+        if (recurring is not null)
         {
-            jobManager.AddOrUpdate<PurgeOrphanedFilesJob>(
+            recurring.AddOrUpdate<PurgeOrphanedFilesJob>(
                 "files-purge-orphans",
-                j => j.RunAsync(CancellationToken.None),
-                "0 * * * *", // hourly
+                job => job.RunAsync(CancellationToken.None),
+                Cron.Hourly(),
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-
-            jobManager.AddOrUpdate<PurgeDeletedFilesJob>(
+            recurring.AddOrUpdate<PurgeDeletedFilesJob>(
                 "files-purge-deleted",
-                j => j.RunAsync(CancellationToken.None),
-                "30 3 * * *", // daily 03:30 UTC
+                job => job.RunAsync(CancellationToken.None),
+                Cron.Daily(3, 30),
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         }
 
-        // One-shot upgrade step (#1410): public files uploaded before visibility lived in the key are
-        // moved under public/, which is all bucket policies let anonymous readers see. Enqueued on every
-        // start: it is idempotent, reads a partial index that is empty once nothing is left to move, and
-        // per-file row locks make overlapping runs (several instances, retries) safe.
-        using (var scope = endpoints.ServiceProvider.CreateScope())
-        {
-            scope.ServiceProvider.GetService<IJobService>()?
-                .Enqueue<MigrateLegacyPublicFileKeysJob>(j => j.RunAsync(CancellationToken.None));
-        }
+        services.GetService<IJobService>()?
+            .Enqueue<MigrateLegacyPublicFileKeysJob>(job => job.RunAsync(CancellationToken.None));
     }
 }
