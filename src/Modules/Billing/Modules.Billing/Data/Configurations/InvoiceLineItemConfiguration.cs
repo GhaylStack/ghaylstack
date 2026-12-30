@@ -1,3 +1,4 @@
+using System;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,24 +11,16 @@ public sealed class InvoiceLineItemConfiguration : IEntityTypeConfiguration<Invo
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("InvoiceLineItems", "billing");
-        builder.HasKey(row => row.Id);
-        builder.Ignore(row => row.DomainEvents);
+        builder.ToTable("InvoiceLineItems", "billing").HasKey(line => line.Id);
+        builder.Ignore(line => line.DomainEvents);
+        builder.Property(line => line.InvoiceId).IsRequired();
+        builder.HasIndex(line => line.InvoiceId);
 
-        builder.Property(row => row.InvoiceId).IsRequired();
-        builder.Property(row => row.Kind).HasConversion<int>();
-        builder.Property(row => row.Resource).HasConversion<int?>();
-        builder.Property(row => row.Description).HasMaxLength(512).IsRequired();
-        builder.Property(row => row.Quantity).HasPrecision(18, 4);
-        builder.Property(row => row.UnitPrice).HasPrecision(18, 4);
-
-        builder.OwnsOne(row => row.Amount, money =>
-        {
-            money.Property(row => row.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
-            money.Property(row => row.Currency).HasColumnName("AmountCurrency").HasMaxLength(8).IsRequired();
-        });
-        builder.Navigation(row => row.Amount).IsRequired();
-
-        builder.HasIndex(row => row.InvoiceId);
+        builder.Property(line => line.Description).HasMaxLength(512).IsRequired();
+        builder.Property(line => line.Kind).HasConversion<int>();
+        builder.Property(line => line.Resource).HasConversion<int?>();
+        builder.Property(line => line.Quantity).HasPrecision(18, 4);
+        builder.Property(line => line.UnitPrice).HasPrecision(18, 4);
+        builder.OwnsMoney(line => line.Amount, "Amount", "AmountCurrency");
     }
 }

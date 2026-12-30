@@ -1,3 +1,4 @@
+using System;
 using GhaylStack.Modules.Billing.Contracts;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -11,38 +12,31 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("Invoices", "billing");
-        builder.HasKey(row => row.Id);
-        builder.Ignore(row => row.Currency);
-        builder.Ignore(row => row.DomainEvents);
+        builder.ToTable("Invoices", "billing").HasKey(invoice => invoice.Id);
+        builder.Ignore(invoice => invoice.DomainEvents);
+        builder.Property(invoice => invoice.InvoiceNumber).HasMaxLength(64).IsRequired();
+        builder.HasIndex(invoice => invoice.InvoiceNumber).IsUnique();
+        builder.Property(invoice => invoice.Status).HasConversion<int>();
+        builder.HasIndex(invoice => invoice.Status);
+        builder.Property(invoice => invoice.Notes).HasMaxLength(2048).IsRequired(false);
 
-        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
-        builder.Property(row => row.InvoiceNumber).HasMaxLength(64).IsRequired();
-        builder.Property(row => row.Status).HasConversion<int>();
-        builder.Property(row => row.Purpose).HasConversion<int>().HasDefaultValue(InvoicePurpose.Usage);
-        builder.Property(row => row.PeriodStartUtc).IsRequired(false);
-        builder.Property(row => row.PeriodEndUtc).IsRequired(false);
-        builder.Property(row => row.Notes).HasMaxLength(2048);
+        ConfigurePeriod(builder);
+        builder.Ignore(invoice => invoice.Currency);
+        builder.OwnsMoney(invoice => invoice.SubtotalAmount, "SubtotalAmount");
+        builder.HasEntryCollection(invoice => invoice.LineItems, line => line.InvoiceId);
+    }
 
-        builder.OwnsOne(row => row.SubtotalAmount, money =>
-        {
-            money.Property(row => row.Amount).HasColumnName("SubtotalAmount").HasPrecision(18, 4).IsRequired();
-            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
-        });
-        builder.Navigation(row => row.SubtotalAmount).IsRequired();
+    private static void ConfigurePeriod(EntityTypeBuilder<Invoice> builder)
+    {
+        builder.Property(invoice => invoice.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(invoice => invoice.PeriodStartUtc).IsRequired(false);
+        builder.Property(invoice => invoice.PeriodEndUtc).IsRequired(false);
+        builder.Property(invoice => invoice.Purpose).HasConversion<int>().HasDefaultValue(InvoicePurpose.Usage);
 
-        builder.HasMany(row => row.LineItems)
-            .WithOne()
-            .HasForeignKey(item => item.InvoiceId)
-            .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(row => row.LineItems).UsePropertyAccessMode(PropertyAccessMode.Field);
-
-        builder.HasIndex(row => new { row.TenantId, row.PeriodYear, row.PeriodMonth, row.Purpose })
-            .IsUnique()
+        // Topups can recur within the same billing period.
+        builder.HasIndex(invoice => new { invoice.TenantId, invoice.PeriodYear, invoice.PeriodMonth, invoice.Purpose })
+            .HasDatabaseName("ux_invoices_tenant_period_purpose")
             .HasFilter("\"Purpose\" <> 2")
-            .HasDatabaseName("ux_invoices_tenant_period_purpose");
-        builder.HasIndex(row => row.Status);
-        builder.HasIndex(row => row.InvoiceNumber)
             .IsUnique();
     }
 }
