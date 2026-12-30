@@ -141,15 +141,14 @@ public sealed class SearchUsersQueryHandler(
         IQueryable<GhaylUser> users,
         IOrderedQueryable<GhaylUser>? ordered,
         bool descending,
-        Expression<Func<GhaylUser, T>> selector)
-    {
-        if (ordered is null)
+        Expression<Func<GhaylUser, T>> selector) =>
+        (ordered, descending) switch
         {
-            return descending ? users.OrderByDescending(selector) : users.OrderBy(selector);
-        }
-
-        return descending ? ordered.ThenByDescending(selector) : ordered.ThenBy(selector);
-    }
+            (null, false) => users.OrderBy(selector),
+            (null, true) => users.OrderByDescending(selector),
+            ({ } prior, false) => prior.ThenBy(selector),
+            ({ } prior, true) => prior.ThenByDescending(selector)
+        };
 
     private static string? DisplayImage(Uri? image, string? origin)
     {
