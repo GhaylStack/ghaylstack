@@ -1,129 +1,86 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-const AUDIT_ROW = {
-  id: "aud-1111-2222-3333",
-  occurredAtUtc: "2026-05-20T14:22:01Z",
-  eventType: "Security", // string name — the real API contract
-  severity: "Error",
-  tenantId: "root",
-  userId: "u-77",
-  userName: "rootadmin",
-  traceId: "trace-abc",
-  correlationId: "corr-xyz-001",
-  requestId: "req-9",
-  source: "POST /api/v1/identity/token",
-  tags: 0,
-};
+const login = {
+  id: 'db2c96ae-665a-45b8-be11-b64f3a5496b1',
+  source: 'Harbor sign-in',
+  correlationId: 'dock-514',
+  tenantId: TEST_USER.tenant,
+  userId: TEST_USER.sub,
+  severity: 'Information',
+  eventType: 'Security',
+  receivedAtUtc: '2026-08-01T08:00:05Z',
+  occurredAtUtc: '2026-08-01T08:00:00Z',
+}
 
-const AUDIT_DETAIL = {
-  ...AUDIT_ROW,
-  receivedAtUtc: "2026-05-20T14:22:02Z",
-  spanId: "span-def",
-  payload: { action: "login", outcome: "success" },
-};
+async function viewAuditTrail(page: Page, events: typeof login[]) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  const api = '**/api/v1/audits'
+  await mockJsonResponse(page, api + '/?*', paged(events, { pageSize: 25 }), { method: 'GET' })
+  function countBy(field: keyof typeof login) {
+    const counts: Record<string, number> = {}
+    for (const event of events) {
+      const key = event[field]
+      counts[key] = (counts[key] ?? 0) + 1
+    }
+    return counts
+  }
+  const summary = {
+    eventsByType: countBy('eventType'),
+    eventsBySeverity: countBy('severity'),
+    eventsBySource: countBy('source'),
+    eventsByTenant: countBy('tenantId'),
+  }
+  await mockJsonResponse(page, api + '/summary*', summary, { method: 'GET' })
+  const details = { ...login, payload: JSON.stringify({ action: 'login' }) }
+  await mockJsonResponse(page, api + '/' + login.id, details, { method: 'GET' })
+  await page.goto('/audits')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Audit trail', exact: true })).toBeVisible()
+  return main
+}
 
-const SUMMARY = {
-  eventsByType: { Security: 12, Exception: 3, EntityChange: 40 },
-  eventsBySeverity: { Information: 50, Error: 4, Critical: 1 },
-  eventsBySource: { "POST /api/v1/identity/token": 12 },
-  eventsByTenant: { root: 55 },
-};
+test('The audit summary accompanies the source and correlation preview', async ({ page }) => {
+  const main = await viewAuditTrail(page, [login])
+  for (const label of ['Total events', 'Errors + critical', 'Security events', 'Exceptions']) {
+    await expect(main.getByText(label, { exact: true })).toBeVisible()
+  }
+  for (const label of ['Total events', 'Security events']) {
+    const card = main.locator('.stat').filter({ has: page.getByText(label, { exact: true }) })
+    await expect(card.getByText('1', { exact: true })).toBeVisible()
+  }
+  const record = main.getByRole('row').filter({ hasText: login.source })
+  await expect(record.getByRole('button', { name: login.source, exact: true })).toBeVisible()
+  const preview = 'corr · ' + login.correlationId
+  await expect(record.getByText(preview, { exact: true })).toBeVisible()
+})
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+test('Empty audit results explain that no events match the filters', async ({ page }) => {
+  const main = await viewAuditTrail(page, [])
+  const name = 'No audit events match your filters.'
+  await expect(main.getByRole('heading', { name, exact: true })).toBeVisible()
+})
 
-test.describe("audit trail list", () => {
-  test("renders the heading, KPI strip, and an audit row from the mock", async ({ page }) => {
-    // Register the more-specific summary glob LAST so it wins over the list glob.
-    await mockJsonResponse(page, "**/api/v1/audits/?*", paged([AUDIT_ROW], { pageSize: 25 }));
-    await mockJsonResponse(page, "**/api/v1/audits/summary*", SUMMARY);
+test('Audit filters start at all types and severities and offer a scoped search', async ({ page }) => {
+  const main = await viewAuditTrail(page, [login])
+  const filters = main.getByRole('group', { name: 'Filters', exact: true })
+  await expect(filters).toBeVisible()
+  await expect(filters.getByRole('button', { name: 'All event types', exact: true })).toBeVisible()
+  await expect(filters.getByRole('button', { name: 'All severities', exact: true })).toBeVisible()
+  const search = filters.getByRole('searchbox')
+  await expect(search).toBeVisible()
+  await expect(search).toHaveAttribute('placeholder', /user.*source.*correlation/i)
+})
 
-    await page.goto("/audits");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Audit trail", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // KPI strip labels.
-    await expect(main.getByText("Total events", { exact: true })).toBeVisible();
-    await expect(main.getByText("Errors + critical", { exact: true })).toBeVisible();
-    await expect(main.getByText("Security events", { exact: true })).toBeVisible();
-    await expect(main.getByText("Exceptions", { exact: true })).toBeVisible();
-
-    // The audit row from our mock (source + correlation).
-    await expect(main.getByText("POST /api/v1/identity/token", { exact: true })).toBeVisible();
-    await expect(main.getByText(/corr · corr-xyz-001/)).toBeVisible();
-  });
-
-  test("shows the empty state when no events match", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/audits/?*", paged([], { pageSize: 25 }));
-    await mockJsonResponse(page, "**/api/v1/audits/summary*", SUMMARY);
-
-    await page.goto("/audits");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByText("No audit events match your filters.", { exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-  });
-
-  test("has the event-type and severity filters", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/audits/?*", paged([AUDIT_ROW], { pageSize: 25 }));
-    await mockJsonResponse(page, "**/api/v1/audits/summary*", SUMMARY);
-
-    await page.goto("/audits");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Audit trail", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // The // Filters rail with its two dropdown triggers (Radix button-based
-    // selects). Assert the triggers by their default empty-label text.
-    await expect(main.getByText("// Filters", { exact: true })).toBeVisible();
-    await expect(
-      main.getByRole("button", { name: "All event types" }),
-    ).toBeVisible();
-    await expect(
-      main.getByRole("button", { name: "All severities" }),
-    ).toBeVisible();
-    // Search box.
-    await expect(
-      main.getByPlaceholder("Search user, source, correlation…"),
-    ).toBeVisible();
-  });
-});
-
-test.describe("audit detail", () => {
-  test("loads the forensic record with correlation + payload", async ({ page }) => {
-    // The detail is now a side sheet opened by clicking a list row — the old
-    // /audits/:id route redirects to /audits. Mock the list + the detail by id.
-    await mockJsonResponse(page, "**/api/v1/audits/?*", paged([AUDIT_ROW], { pageSize: 25 }));
-    await mockJsonResponse(page, "**/api/v1/audits/summary*", SUMMARY);
-    await mockJsonResponse(page, `**/api/v1/audits/${AUDIT_DETAIL.id}`, AUDIT_DETAIL);
-
-    await page.goto("/audits");
-
-    // Click the audit row (its source line) to open the detail sheet.
-    const main = page.getByRole("main");
-    await main.getByText("POST /api/v1/identity/token", { exact: true }).click();
-
-    // The sheet renders in a Radix portal (role=dialog), outside <main>.
-    const sheet = page.getByRole("dialog");
-    // Header shows "<EventType> event" — Security → "Security event".
-    await expect(sheet.getByText("Security event")).toBeVisible({ timeout: 10_000 });
-
-    // Correlation chip + value.
-    await expect(sheet.getByText("Correlation id", { exact: true })).toBeVisible();
-    await expect(sheet.getByText("corr-xyz-001", { exact: true })).toBeVisible();
-
-    // Payload pane shows the JSON we returned.
-    await expect(sheet.getByText(/"action": "login"/)).toBeVisible();
-  });
-});
+test('Selecting a source opens the matching login event with its payload', async ({ page }) => {
+  const main = await viewAuditTrail(page, [login])
+  await main.getByRole('button', { name: login.source, exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Security event', exact: true })
+  await expect(details).toBeVisible()
+  await expect(details.getByText('Correlation id', { exact: true })).toBeVisible()
+  await expect(details.getByText(login.correlationId, { exact: true })).toBeVisible()
+  await expect(details.getByText(/"action"\s*:\s*"login"/)).toBeVisible()
+})
