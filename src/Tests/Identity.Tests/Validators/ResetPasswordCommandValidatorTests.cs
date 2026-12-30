@@ -7,24 +7,18 @@ namespace Identity.Tests.Validators;
 
 public sealed class ResetPasswordCommandValidatorTests
 {
-    private readonly ResetPasswordCommandValidator _sut = new();
+    private readonly ResetPasswordCommandValidator _validator = new();
+
+    private static ResetPasswordCommand Reset(
+        string email = "test@example.com",
+        string password = "Password123!",
+        string token = "token") =>
+        new() { Email = email, Password = password, Token = token };
 
     [Fact]
     public void Validate_Should_Pass_When_AllFieldsValid()
     {
-        // Arrange
-        var command = new ResetPasswordCommand 
-        { 
-            Email = "test@example.com", 
-            Password = "Password123!", 
-            Token = "valid-token" 
-        };
-
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeTrue();
+        _validator.Validate(Reset(token: "valid-token")).IsValid.ShouldBeTrue();
     }
 
     [Theory]
@@ -33,57 +27,27 @@ public sealed class ResetPasswordCommandValidatorTests
     [InlineData("12345")]
     public void Validate_Should_Fail_When_PasswordIsTooShort(string password)
     {
-        // Arrange
-        var command = new ResetPasswordCommand 
-        { 
-            Email = "test@example.com", 
-            Password = password, 
-            Token = "token" 
-        };
+        var outcome = _validator.Validate(Reset(password: password));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Password");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Password");
     }
 
     [Fact]
     public void Validate_Should_Fail_When_EmailIsInvalid()
     {
-        // Arrange
-        var command = new ResetPasswordCommand 
-        { 
-            Email = "not-an-email", 
-            Password = "Password123!", 
-            Token = "token" 
-        };
+        var outcome = _validator.Validate(Reset(email: "not-an-email"));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Email");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Email");
     }
 
     [Fact]
     public void Validate_Should_Fail_When_TokenIsEmpty()
     {
-        // Arrange
-        var command = new ResetPasswordCommand 
-        { 
-            Email = "test@example.com", 
-            Password = "Password123!", 
-            Token = "" 
-        };
+        var outcome = _validator.Validate(Reset(token: ""));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Token");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Token");
     }
 }
