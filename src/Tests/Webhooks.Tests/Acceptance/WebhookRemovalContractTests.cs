@@ -20,7 +20,7 @@ using NSubstitute;
 
 namespace Webhooks.Tests.Acceptance;
 
-public sealed class WebhookRemovalContractTests
+public sealed class WebhookRemovalContractTests(ITestOutputHelper output)
 {
     private const string Owner = "owner";
     private const string Other = "other";
@@ -94,6 +94,105 @@ public sealed class WebhookRemovalContractTests
         await ExpectMissingAsync(handler, Guid.Empty);
         await ExpectMissingAsync(handler, Guid.Parse("11111111-2222-3333-4444-555555555555"));
         Assert.Equal(0, probe.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoTrackingDefaultStillRemovesTheSubscription(bool alreadyTracked)
+    {
+        var store = new Store();
+        var data = await store.SeedAsync();
+        var save = new SaveProbe();
+        await using var db = store.Open(Owner, noTracking: true, save);
+        Assert.Equal(QueryTrackingBehavior.NoTracking, db.ChangeTracker.QueryTrackingBehavior);
+        if (alreadyTracked)
+        {
+            var existing = await db.Subscriptions.AsTracking().SingleAsync(row => row.Id == data.Active, Token);
+            Assert.Equal(EntityState.Unchanged, db.Entry(existing).State);
+        }
+        else
+        {
+            Assert.Empty(db.ChangeTracker.Entries<WebhookSubscription>());
+        }
+
+        var handler = new DeleteWebhookSubscriptionCommandHandler(db);
+        try
+        {
+            var result = await handler.Handle(new DeleteWebhookSubscriptionCommand(data.Active), Token);
+            Assert.Equal(Unit.Value, result);
+        }
+        finally
+        {
+            await using var check = store.Open(Owner);
+            var visible = await check.Subscriptions.AnyAsync(row => row.Id == data.Active, Token);
+            var history = await check.Deliveries.SingleAsync(Token);
+            output.WriteLine($"NoTracking, already tracked={alreadyTracked}, saves={save.Calls}, still visible={visible}.");
+            Assert.Equal(data.History, history.Id);
+            Assert.Equal(data.Active, history.SubscriptionId);
+            await store.ExpectOtherAsync(data);
+        }
+
+        Assert.Equal(1, save.Calls);
+        await store.ExpectOwnerAsync(data, data.Inactive);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationAtMaterializationDoesNotCommitAndAFreshContextCanRetry(bool noTracking)
+    {
+        var store = new Store();
+        var data = await store.SeedAsync();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var events = new List<string>();
+        var load = new MaterializationProbe(data.Active, () =>
+        {
+            events.Add("initialized/cancel");
+            caller.Cancel();
+        });
+        var save = new SaveProbe();
+        await using var db = store.Open(Owner, noTracking, load, save);
+        db.ChangeTracker.Tracked += (_, args) =>
+        {
+            if (args.Entry.Entity is WebhookSubscription row && row.Id == data.Active)
+            {
+                events.Add($"tracked/{args.Entry.State}");
+            }
+        };
+        db.ChangeTracker.StateChanged += (_, args) =>
+        {
+            if (args.Entry.Entity is WebhookSubscription row && row.Id == data.Active)
+            {
+                events.Add($"state/{args.NewState}");
+            }
+        };
+        db.SavingChanges += (_, _) => events.Add("saving");
+
+        var handler = new DeleteWebhookSubscriptionCommandHandler(db);
+        var command = new DeleteWebhookSubscriptionCommand(data.Active);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await handler.Handle(command, caller.Token).ConfigureAwait(true));
+        var states = db.ChangeTracker.Entries<WebhookSubscription>()
+            .Where(entry => entry.Entity.Id == data.Active).Select(entry => entry.State.ToString()).DefaultIfEmpty("absent");
+        output.WriteLine($"Default={db.ChangeTracker.QueryTrackingBehavior}, events={string.Join(" > ", events)}, " +
+            $"save attempts={save.Calls}, final state={string.Join(", ", states)}, caller token={error.CancellationToken == caller.Token}.");
+        Assert.Equal(1, load.Calls);
+        Assert.True(caller.IsCancellationRequested);
+        Assert.Equal(caller.Token, error.CancellationToken);
+        Assert.InRange(save.Calls, 0, 1);
+        if (save.Calls != 0)
+        {
+            Assert.Equal(caller.Token, await save.Entered.Task.WaitAsync(Timeout, Token));
+        }
+
+        await store.ExpectOwnerAsync(data, data.Active, data.Inactive);
+        await store.ExpectOtherAsync(data);
+        await using var fresh = store.Open(Owner);
+        var retry = new DeleteWebhookSubscriptionCommandHandler(fresh);
+        Assert.Equal(Unit.Value, await retry.Handle(command, Token));
+        await store.ExpectOwnerAsync(data, data.Inactive);
+        await store.ExpectOtherAsync(data);
     }
 
     [Theory]
@@ -255,7 +354,10 @@ public sealed class WebhookRemovalContractTests
     {
         private readonly InMemoryDatabaseRoot root = new();
 
-        internal WebhookDbContext Open(string tenantId, params IInterceptor[] probes)
+        internal WebhookDbContext Open(string tenantId, params IInterceptor[] probes) =>
+            Open(tenantId, noTracking: false, probes);
+
+        internal WebhookDbContext Open(string tenantId, bool noTracking, params IInterceptor[] probes)
         {
             var tenant = new AppTenantInfo(tenantId, tenantId, tenantId);
             var scope = new MultiTenantContext<AppTenantInfo>(tenant);
@@ -265,8 +367,13 @@ public sealed class WebhookRemovalContractTests
             var host = Substitute.For<IHostEnvironment>();
             host.EnvironmentName.Returns(Environments.Development);
             var options = new DbContextOptionsBuilder<WebhookDbContext>()
-                .UseInMemoryDatabase("subscriptions", root).AddInterceptors(probes).Options;
-            return new WebhookDbContext(accessor, options, Options.Create(new DatabaseOptions()), host);
+                .UseInMemoryDatabase("subscriptions", root).AddInterceptors(probes);
+            if (noTracking)
+            {
+                options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
+            }
+
+            return new WebhookDbContext(accessor, options.Options, Options.Create(new DatabaseOptions()), host);
         }
 
         internal async Task<Rows> SeedAsync()
@@ -308,6 +415,22 @@ public sealed class WebhookRemovalContractTests
             await using var lifetime = other.ConfigureAwait(false);
             Assert.Equal(data.Foreign, (await other.Subscriptions.AsNoTracking().SingleAsync(Token).ConfigureAwait(false)).Id);
             Assert.Empty(await other.Deliveries.AsNoTracking().ToListAsync(Token).ConfigureAwait(false));
+        }
+    }
+
+    private sealed class MaterializationProbe(Guid target, Action onLoad) : IMaterializationInterceptor
+    {
+        internal int Calls { get; private set; }
+
+        public object InitializedInstance(MaterializationInterceptionData materializationData, object entity)
+        {
+            if (entity is WebhookSubscription row && row.Id == target)
+            {
+                Calls++;
+                onLoad();
+            }
+
+            return entity;
         }
     }
 
