@@ -2015,6 +2015,7 @@ src/Modules/Files/Modules.Files/Services/Scanning/ClamAvProtocol.cs
 src/Modules/Files/Modules.Files/Services/Scanning/FileScanningExtensions.cs
 src/Modules/Files/Modules.Files/Services/Scanning/IContentBoundFileScanner.cs
 src/Modules/Files/Modules.Files/Services/StorageKeyBuilder.cs
+src/Modules/Files/Modules.Files/Services/Uploads/PendingUploadName.cs
 src/Modules/Files/Modules.Files/Services/Uploads/UploadBoundary.cs
 src/Modules/Files/Modules.Files/Services/Uploads/UploadLock.cs
 src/Modules/Files/Modules.Files/Services/Uploads/UploadOutcome.cs
@@ -2819,9 +2820,13 @@ src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
 src/Tests/Files.Tests/Acceptance/FilesValidationContractTests.cs
 src/Tests/Files.Tests/Acceptance/PublicFolderBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlAccessTests.cs
+src/Tests/Files.Tests/Acceptance/RequestUploadUrlFilenameLimitDiagnostics.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlGrantTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlValidationTests.cs
 src/Tests/Files.Tests/Acceptance/RestoreFileContractTests.cs
+src/Tests/Files.Tests/Acceptance/UploadFilenameBoundaryTests.cs
+src/Tests/Files.Tests/Acceptance/UploadFilenameFixture.cs
+src/Tests/Files.Tests/Acceptance/UploadFilenameLifecycleTests.cs
 src/Tests/Files.Tests/Acceptance/UploadRequestScope.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
@@ -3174,6 +3179,7 @@ src/Tests/Integration.Tests/Tests/Files/RequestAndFinalizeUploadTests.cs
 src/Tests/Integration.Tests/Tests/Files/SoftDeleteAndRestoreTests.cs
 src/Tests/Integration.Tests/Tests/Files/StorageFlowTests.cs
 src/Tests/Integration.Tests/Tests/Files/StorageVisibilityRootTests.cs
+src/Tests/Integration.Tests/Tests/Files/UploadFilenameFlowTests.cs
 src/Tests/Integration.Tests/Tests/Files/UploadValidationTests.cs
 src/Tests/Integration.Tests/Tests/Groups/GroupCrudTests.cs
 src/Tests/Integration.Tests/Tests/Groups/GroupMembershipTests.cs
