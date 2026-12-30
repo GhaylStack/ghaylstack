@@ -1,126 +1,71 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks, paged } from '../helpers/shell-mocks'
+import { mockJsonResponse } from '../helpers/api-mocks'
 
-type SessionRow = {
-  id: string;
-  userId?: string | null;
-  userName?: string | null;
-  userEmail?: string | null;
-  ipAddress?: string | null;
-  deviceType?: string | null;
-  browser?: string | null;
-  browserVersion?: string | null;
-  operatingSystem?: string | null;
-  osVersion?: string | null;
-  createdAt: string;
-  lastActivityAt: string;
-  expiresAt: string;
-  isActive: boolean;
-  isCurrentSession: boolean;
-};
+const address = '192.0.2.73'
+const sessionsPath = '/api/v1/identity/sessions'
 
-function session(over: Partial<SessionRow> = {}): SessionRow {
+function desktop(isCurrentSession = false) {
+  const now = Date.now()
   return {
-    id: "s-1",
-    userId: "u-9",
-    userName: "Bob Carter",
-    userEmail: "bob@acme.com",
-    ipAddress: "203.0.113.7",
-    deviceType: "Desktop",
-    browser: "Chrome",
-    browserVersion: "124",
-    operatingSystem: "Windows",
-    osVersion: "11",
-    createdAt: "2026-05-20T10:00:00.000Z",
-    lastActivityAt: "2026-05-20T14:30:00.000Z",
-    expiresAt: "2026-05-21T10:00:00.000Z",
+    id: '35ca288e-f8e1-47fc-a468-e72ce16a6cba',
+    userId: TEST_USER.sub,
+    userName: TEST_USER.firstName,
+    userEmail: TEST_USER.email,
+    deviceType: 'Desktop',
+    operatingSystem: 'Linux',
+    osVersion: '6.8',
+    browser: 'Chrome',
+    browserVersion: '124',
+    ipAddress: address,
     isActive: true,
-    isCurrentSession: false,
-    ...over,
-  };
+    isCurrentSession,
+    createdAt: new Date(now - 3_600_000).toISOString(),
+    lastActivityAt: new Date(now - 60_000).toISOString(),
+    expiresAt: new Date(now + 3_600_000).toISOString(),
+  }
 }
 
-// The sessions list lives under /api/v1/identity/sessions. The shell mock
-// already covers /identity/profile and /identity/permissions; the sessions
-// glob is registered AFTER the shell so it wins.
-const SESSIONS = "**/api/v1/identity/sessions**";
+async function openSessions(page: Page, rows: ReturnType<typeof desktop>[]) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page, ['Permissions.Sessions.ViewAll', 'Permissions.Sessions.Revoke'])
+  await mockJsonResponse(page, `**${sessionsPath}*`, paged(rows), { method: 'GET' })
+  await page.goto('/system/sessions')
+  await expect(page.getByRole('heading', { name: 'Active sessions', level: 1, exact: true })).toBeVisible()
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page, ["Permissions.Sessions.ViewAll", "Permissions.Sessions.Revoke"]);
-});
+test('a single active device shows its browser version and IP address', async ({ page }) => {
+  await openSessions(page, [desktop()])
+  const device = page.getByRole('row').filter({ hasText: address })
+  await expect(device.getByRole('cell', {
+    name: 'Chrome 124 · Linux 6.8 · Desktop',
+    exact: true,
+  })).toBeVisible()
+  await expect(device.getByRole('cell', { name: address, exact: true })).toBeVisible()
+  await expect(page.getByText('1 session found', { exact: true })).toBeVisible()
+})
 
-test.describe("system/sessions", () => {
-  test("renders the 'Active sessions' heading + a session row (browser + IP)", async ({
-    page,
-  }) => {
-    await mockJsonResponse(
-      page,
-      SESSIONS,
-      paged([session({ browser: "Chrome", browserVersion: "124", ipAddress: "203.0.113.7" })], {
-        totalCount: 1,
-      }),
-    );
+test('the current session carries the You badge', async ({ page }) => {
+  await openSessions(page, [desktop(true)])
+  await expect(page.getByText('You', { exact: true })).toBeVisible()
+})
 
-    await page.goto("/system/sessions");
+test('the empty state explains how sessions are created', async ({ page }) => {
+  await openSessions(page, [])
+  await expect(page.getByRole('heading', { name: /no active sessions/i })).toBeVisible()
+  await expect(page.getByText(/sessions.*sign in/i)).toBeVisible()
+})
 
-    await expect(
-      page.getByRole("heading", { name: "Active sessions", level: 1 }),
-    ).toBeVisible();
-
-    // Browser string is "Chrome 124"; rendered in both the hidden mobile
-    // card and the visible desktop row → assert on the last occurrence.
-    await expect(page.getByText("Chrome 124").last()).toBeVisible();
-    await expect(page.getByText("203.0.113.7").last()).toBeVisible();
-    await expect(page.getByText(/1 session found/i)).toBeVisible();
-  });
-
-  test("flags the current session with a 'You' badge", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      SESSIONS,
-      paged([session({ id: "s-me", isCurrentSession: true, userName: "Alice Nguyen" })], {
-        totalCount: 1,
-      }),
-    );
-
-    await page.goto("/system/sessions");
-
-    await expect(page.getByText("You", { exact: true }).last()).toBeVisible();
-  });
-
-  test("renders the empty state when there are no sessions", async ({ page }) => {
-    await mockJsonResponse(page, SESSIONS, paged<SessionRow>([], { totalCount: 0 }));
-
-    await page.goto("/system/sessions");
-
-    await expect(
-      page.getByRole("heading", { name: /no active sessions/i }),
-    ).toBeVisible();
-    await expect(page.getByText(/sessions appear when users sign in/i)).toBeVisible();
-  });
-
-  test("toggling 'Include inactive' re-queries with includeInactive=true", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      SESSIONS,
-      paged([session()], { totalCount: 1 }),
-    );
-
-    await page.goto("/system/sessions");
-    await expect(
-      page.getByRole("heading", { name: "Active sessions", level: 1 }),
-    ).toBeVisible();
-
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().includes("/api/v1/identity/sessions") &&
-        r.url().includes("includeInactive=true"),
-      { timeout: 5_000 },
-    );
-    await page.getByRole("button", { name: /include inactive/i }).click();
-    await reqPromise;
-  });
-});
+test('including inactive devices changes the session list request', async ({ page }) => {
+  await openSessions(page, [desktop()])
+  await expect(page.getByText('1 session found', { exact: true })).toBeVisible()
+  const [nextList] = await Promise.all([
+    page.waitForRequest(request =>
+      request.method() === 'GET' && new URL(request.url()).pathname === sessionsPath,
+    ),
+    page.getByRole('button', { name: 'Include inactive', exact: true }).click(),
+  ])
+  const query = new URL(nextList.url()).searchParams
+  expect(query.getAll('includeInactive')).toEqual(['true'])
+})
