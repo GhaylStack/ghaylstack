@@ -2799,6 +2799,7 @@ src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/LocalUploadHttpTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
+src/Tests/Framework.Tests/Acceptance/RestrictedCorsContractTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
 src/Tests/Framework.Tests/Core/CoreBoundaryContractTests.cs
 src/Tests/Framework.Tests/Core/CurrencyArithmeticContractTests.cs
@@ -2911,6 +2912,7 @@ src/Tests/Generic.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
+src/Tests/Identity.Tests/Acceptance/ClientHintBoundaryTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
