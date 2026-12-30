@@ -40,7 +40,14 @@ public sealed class TicketsDbContext : BaseDbContext
         tickets.HasIndex(t => t.SlaUnitId);
         tickets.HasOne<SlaPolicy>().WithMany().HasForeignKey(t => t.SlaPolicyId).OnDelete(DeleteBehavior.Restrict);
         tickets.HasMany(t => t.SlaTargets).WithOne().HasForeignKey(t => t.TicketId);
-        tickets.Navigation(t => t.SlaTargets).AutoInclude();
+        // The aggregate exposes live read-only views. Relationship fix-up must populate the lists.
+        tickets.Navigation(t => t.Comments)
+            .HasField("_comments")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+        tickets.Navigation(t => t.SlaTargets)
+            .HasField("_slaTargets")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .AutoInclude();
         var targets = modelBuilder.Entity<SlaTarget>();
         targets.HasIndex(t => new { t.TenantId, t.TicketId, t.Kind }).IsUnique();
         targets.HasIndex(t => new { t.TenantId, t.NextCheckAtUtc });
