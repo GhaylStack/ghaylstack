@@ -40,36 +40,15 @@ public sealed class RoleService(
         string? search = null,
         CancellationToken cancellationToken = default)
     {
-        var matches = ReadRoles();
-        if (search?.Trim() is { Length: > 0 } term)
-        {
-            var needle = term.ToUpperInvariant();
-            matches = matches.Where(role =>
-                (role.Name != null && role.Name.ToUpper().Contains(needle)) ||
-                (role.Description != null && role.Description.ToUpper().Contains(needle)));
-        }
-
+        var matches = ApplySearch(ReadRoles(), search);
         var total = await matches.LongCountAsync(cancellationToken).ConfigureAwait(false);
+
         var number = Math.Max(1, pageNumber);
         var size = Math.Clamp(pageSize, 1, 200);
-        var (fullPages, remainder) = Math.DivRem(total, (long)size);
         var offset = (number - 1L) * size;
-        RoleDto[] items = [];
-
-        if (offset < total)
-        {
-            IQueryable<GhaylRole> window = matches.OrderBy(role => role.Name).ThenBy(role => role.Id);
-
-            // Each Skip takes an int. Compose the full offset before executing the page query.
-            while (offset > 0)
-            {
-                var step = int.CreateSaturating(offset);
-                window = window.Skip(step);
-                offset -= step;
-            }
-
-            items = await window.Take(size).Select(Projection).ToArrayAsync(cancellationToken).ConfigureAwait(false);
-        }
+        RoleDto[] items = offset >= total
+            ? []
+            : await ProjectPage(matches, offset, size).ToArrayAsync(cancellationToken).ConfigureAwait(false);
 
         return new PagedResponse<RoleDto>
         {
@@ -77,8 +56,36 @@ public sealed class RoleService(
             PageNumber = number,
             PageSize = size,
             TotalCount = total,
-            TotalPages = int.CreateSaturating(remainder == 0 ? fullPages : fullPages + 1)
+            TotalPages = total == 0 ? 0 : (int)Math.Min(int.MaxValue, (total - 1) / size + 1)
         };
+
+        static IQueryable<GhaylRole> ApplySearch(IQueryable<GhaylRole> roles, string? text)
+        {
+            if (text?.Trim() is not { Length: > 0 } term)
+            {
+                return roles;
+            }
+
+            var fragment = term.ToUpperInvariant();
+            return roles.Where(role =>
+                (role.Name != null && role.Name.ToUpper().Contains(fragment)) ||
+                (role.Description != null && role.Description.ToUpper().Contains(fragment)));
+        }
+
+        static IQueryable<RoleDto> ProjectPage(IQueryable<GhaylRole> roles, long start, int limit)
+        {
+            IQueryable<GhaylRole> ordered = roles.OrderBy(role => role.Name).ThenBy(role => role.Id);
+
+            // Each Skip accepts an Int32. Compose all chunks before executing the page query.
+            while (start > 0)
+            {
+                var chunk = (int)Math.Min(start, int.MaxValue);
+                ordered = ordered.Skip(chunk);
+                start -= chunk;
+            }
+
+            return ordered.Take(limit).Select(Projection);
+        }
     }
 
     public async Task<RoleDto?> GetRoleAsync(string id, CancellationToken cancellationToken = default) =>
