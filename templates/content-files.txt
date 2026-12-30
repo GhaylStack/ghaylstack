@@ -1585,7 +1585,9 @@ src/Modules/Billing/Modules.Billing/Localization/BillingResources.resx
 src/Modules/Billing/Modules.Billing/Mappings/WalletMappings.cs
 src/Modules/Billing/Modules.Billing/Modules.Billing.csproj
 src/Modules/Billing/Modules.Billing/Reporting/BillingReportProvider.cs
+src/Modules/Billing/Modules.Billing/Services/BillingAccess.cs
 src/Modules/Billing/Modules.Billing/Services/BillingService.cs
+src/Modules/Billing/Modules.Billing/Services/BillingWrite.cs
 src/Modules/Billing/Modules.Billing/Services/IBillingService.cs
 src/Modules/Billing/Modules.Billing/Services/IInvoicePdfRenderer.cs
 src/Modules/Billing/Modules.Billing/Services/IUsageReporter.cs
