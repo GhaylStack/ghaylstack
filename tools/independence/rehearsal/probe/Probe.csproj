@@ -7,8 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-  <!-- Compile directly against each published migrator. Run beside its DLL using
-       dotnet exec with its own deps and runtimeconfig. No replacement packages. -->
+  <!-- This project accepts only the candidate. The installed version is checked separately. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Reference Include="$(Product)/GhaylStack.*.dll;$(Product)/StackExchange.Redis.dll;$(Product)/AWSSDK.*.dll;$(Product)/Npgsql.dll" Private="false" />

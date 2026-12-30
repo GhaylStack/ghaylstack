@@ -91,10 +91,35 @@ internal static class Probe
 
         await using var db = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
         {
-            Host = "127.0.0.1", Port = 5432, Username = "postgres", Database = "ghayl_rehearsal",
+            Host = "127.0.0.1", Port = 5432, Username = "postgres", Database = "gs_snapshot_rehearsal",
             Password = Value("POSTGRES_PASSWORD"), Pooling = false, CommandTimeout = 20
         }.ConnectionString);
         await db.OpenAsync();
+        if (action == "inspect")
+        {
+            // Return a fixed enumeration only. No driver exception text or connection values.
+            var result = "complete";
+            try
+            {
+                await GhaylStack.PostgresSchema.PostgresInspection.VerifyAsync(
+                    db, false, false, true, CancellationToken.None);
+            }
+            catch (InvalidOperationException refusal)
+            {
+                var reasons = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["PostgreSQL inspection requires"] = "session",
+                    ["PostgreSQL migration history"] = "history",
+                    ["PostgreSQL physical verification"] = "physical",
+                    ["PostgreSQL inspection exceeded"] = "timing",
+                    ["PostgreSQL migrations are pending"] = "pending"
+                };
+                result = reasons.FirstOrDefault(pair =>
+                    refusal.Message.StartsWith(pair.Key, StringComparison.Ordinal)).Value ?? "other";
+            }
+            Console.WriteLine(result);
+            return;
+        }
         var actors = await CheckAccountsAsync(db);
         var protector = new WebhookSecretProtector(provider.GetRequiredService<IDataProtectionProvider>());
         if (action == "seed")
