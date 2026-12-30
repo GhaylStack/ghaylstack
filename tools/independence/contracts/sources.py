@@ -67,10 +67,10 @@ def capture(root: Path):
     tests, links = test_references(root, tracked)
 
     def registration(source):
-        module_list = re.search(r'\bmoduleAssemblies\s*=\s*(?:new\s+Assembly\[\]\s*)?[{\[](.+?)[}\]];', source, re.S)
-        if not module_list or not re.search(r'\.AddModules\(\s*moduleAssemblies\s*\)', source):
-            raise ValueError("Review host assembly discovery before comparing the snapshot")
-        return sorted(re.findall(r'typeof\((?:[\w.]+\.)?(\w+Module)\)\.Assembly', module_list[1]))
+        probe = Path(__file__).resolve().parent / "bin/Release/net11.0/ContractProbe.dll"
+        payload = subprocess.check_output(["dotnet", str(probe), "registrations"],
+                                          input=source, encoding="utf-8", cwd=root)
+        return json.loads(payload)
 
     def direct_routes(source):
         # The only host-owned inline route at the pinned baseline is a simple GET.
