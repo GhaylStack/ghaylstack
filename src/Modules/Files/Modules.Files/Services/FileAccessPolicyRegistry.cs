@@ -8,7 +8,7 @@ namespace GhaylStack.Modules.Files.Services;
 
 public sealed class FileAccessPolicyRegistry
 {
-    private readonly Dictionary<string, IFileAccessPolicy> _owners = new(StringComparer.OrdinalIgnoreCase);
+    private readonly OrderedDictionary<string, IFileAccessPolicy> _owners = new(StringComparer.OrdinalIgnoreCase);
 
     public FileAccessPolicyRegistry(IEnumerable<IFileAccessPolicy> policies)
     {
@@ -20,58 +20,104 @@ public sealed class FileAccessPolicyRegistry
             var owner = policy.OwnerType;
             ArgumentException.ThrowIfNullOrWhiteSpace(owner);
 
-            // Later registrations may refine a policy, but must preserve any private-only boundary.
-            if (!_owners.TryGetValue(owner, out var prior) || !prior.RequiresPrivateFiles || policy.RequiresPrivateFiles)
+            // Replace in place to retain the first registration's position, even when casing changes.
+            if (_owners.TryGetValue(owner, out var current) && current.RequiresPrivateFiles && !policy.RequiresPrivateFiles)
             {
-                _owners[owner] = policy;
+                continue;
             }
+
+            _owners[owner] = policy;
         }
     }
 
     public IFileAccessPolicy? Resolve(string ownerType)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ownerType);
-        return _owners.GetValueOrDefault(ownerType);
+        return _owners.TryGetValue(ownerType, out var policy) ? policy : null;
     }
 
     internal IFileAccessPolicy? ForGenericListing(string ownerType)
-        => !string.IsNullOrWhiteSpace(ownerType) && Resolve(ownerType) is { RequiresPrivateFiles: false } policy
-            ? policy
-            : null;
+    {
+        var policy = string.IsNullOrWhiteSpace(ownerType) ? null : Resolve(ownerType);
+        return policy is { RequiresPrivateFiles: false } ? policy : null;
+    }
 
     internal string[] GetPrivateOwners()
-        => _owners.Values.Where(policy => policy.RequiresPrivateFiles).Select(policy => policy.OwnerType).ToArray();
+    {
+        var names = new List<string>();
+        foreach (var policy in _owners.Values)
+        {
+            if (policy.RequiresPrivateFiles)
+            {
+                names.Add(policy.OwnerType);
+            }
+        }
+
+        var result = new string[names.Count];
+        names.CopyTo(result);
+        return result;
+    }
 }
 
 internal static class FileListing
 {
-    internal static FileAssetDto Describe(FileAsset file, string? publicUrl = null)
-        => new(
-            file.Id, file.OwnerType, file.OwnerId, file.OriginalFileName, file.ContentType, file.SizeBytes,
-            file.Visibility, file.Status, (int)file.ScanStatus, file.CreatedAtUtc, publicUrl,
-            file.CreatedByUserId, file.DeletedOnUtc, file.DeletedBy);
+    internal static FileAssetDto Describe(FileAsset file, string? publicUrl = null) =>
+        new(
+            Id: file.Id,
+            OwnerType: file.OwnerType,
+            OwnerId: file.OwnerId,
+            OriginalFileName: file.OriginalFileName,
+            ContentType: file.ContentType,
+            SizeBytes: file.SizeBytes,
+            Visibility: file.Visibility,
+            Status: file.Status,
+            ScanStatus: (int)file.ScanStatus,
+            CreatedAtUtc: file.CreatedAtUtc,
+            PublicUrl: publicUrl,
+            CreatedByUserId: file.CreatedByUserId,
+            DeletedOnUtc: file.DeletedOnUtc,
+            DeletedBy: file.DeletedBy);
 
-    // Reconstruct the expected key using its storage month. Upload and creation may straddle a month.
     internal static bool MatchesPublicKey(FileAsset file, string tenantId, bool rooted)
     {
-        if (string.IsNullOrWhiteSpace(file.FileName) || string.IsNullOrWhiteSpace(file.StorageKey)
-            || file.StorageKey.AsSpan().IndexOfAny("\\?#%") >= 0 || file.StorageKey.Any(char.IsControl))
+        var name = file.FileName;
+        var key = file.StorageKey;
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || string.IsNullOrWhiteSpace(key))
         {
             return false;
         }
 
-        var parts = file.StorageKey.Split('/');
-        var yearIndex = rooted ? 4 : 3;
-        if (parts.Length != yearIndex + 4 || file.FileName is "." or ".."
-            || !DateTimeOffset.TryParseExact(
-                $"{parts[yearIndex]}/{parts[yearIndex + 1]}", "yyyy/MM",
-                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var month))
+        if (!TryReadStorageMonth(key, rooted, out var month))
         {
             return false;
         }
 
-        var key = StorageKeyBuilder.Build(tenantId, file.OwnerType, file.Id, file.FileName, month, Visibility.Public);
-        var expected = rooted ? key : key[StorageVisibilityRoot.Public.Length..];
-        return string.Equals(file.StorageKey, expected, StringComparison.Ordinal);
+        var canonical = StorageKeyBuilder.Build(tenantId, file.OwnerType, file.Id, name, month, Visibility.Public);
+        var start = rooted ? 0 : StorageVisibilityRoot.Public.Length;
+        return canonical.AsSpan(start).Equals(key.AsSpan(), StringComparison.Ordinal);
+    }
+
+    private static bool TryReadStorageMonth(ReadOnlySpan<char> key, bool rooted, out DateTimeOffset month)
+    {
+        month = default;
+        foreach (var character in key)
+        {
+            if (character is '\\' or '?' or '#' or '%' || char.IsControl(character))
+            {
+                return false;
+            }
+        }
+
+        // An extra slot detects excess components. Empty components count toward the path shape.
+        Span<Range> parts = stackalloc Range[9];
+        var count = key.Split(parts, '/');
+        if (count != (rooted ? 8 : 7))
+        {
+            return false;
+        }
+
+        var period = key[parts[count - 4].Start..parts[count - 3].End];
+        return DateTimeOffset.TryParseExact(
+            period, "yyyy'/'MM", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out month);
     }
 }
