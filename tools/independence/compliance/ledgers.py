@@ -133,10 +133,8 @@ def compare_current(report):
                     report.add("ledger-diff", kind, column + "-differs", *key)
         for key in current.keys() - observed.keys():
             report.add("ledger-diff", kind, "outside-observed-graph", *key)
-    report.checks["currentLedgers"] = {
-        "differences": len(report.rows["ledger-diff"]),
-        "collectionGaps": len(report.rows["gaps"]),
-    }
+    # Provenance, package inspection and graph finalization can still add gaps.
+    report.checks["currentLedgers"] = {"differences": len(report.rows["ledger-diff"])}
     return diff_counts(historical)
 
 
@@ -151,7 +149,8 @@ def verify_ledger_summary(files, tracked, coverage):
         expected["historical-ledger-diff.csv"] = coverage["historicalLedgerDiff"]
         current = coverage["checks"]["currentLedgers"]
         check(current["differences"] == sum(coverage["ledgerDiff"].values()), "incorrect current ledger count")
-        check(0 <= current["collectionGaps"] <= sum(coverage["gaps"].values()), "invalid ledger gap count")
+        check(type(current.get("collectionGaps")) is int and
+              current["collectionGaps"] == coverage["tables"]["gaps"], "invalid ledger gap count")
     columns = Report.COLUMNS["ledger-diff"].split()
     for path, counts in expected.items():
         reader = csv.reader(io.StringIO(files[path].decode()), strict=True)

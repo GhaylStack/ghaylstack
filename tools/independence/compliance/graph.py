@@ -54,12 +54,15 @@ def compile_graph(root, components, edges, gaps):
     """Keep partial edges in the ledger. A partial set must never look like a complete adjacency."""
     ids = set(components) | {root}
     links, unresolved = defaultdict(set), Counter()
-    for parent, child in edges:
+    requests = defaultdict(Counter)
+    for _, parent, child, relation, _, _ in edges:
         check(parent in ids and (not child or child in ids), "edge outside component inventory")
+        check(label(relation), "missing edge relation")
         if child:
             links[parent].add(child)
         else:
             unresolved[parent] += 1
+            requests[relation][parent] += 1
 
     graph, records = {}, []
     incomplete = {"orphan-npm-lock", "orphan-nuget-lock", "dynamic-docker-base",
@@ -84,20 +87,36 @@ def compile_graph(root, components, edges, gaps):
             graph[ref] = sorted(children)
         records.append((ref, state, basis, len(children), unresolved[ref]))
 
+    # A parent can have many absent targets. A missing set can also have no requests.
+    findings = [("dependency-" + state, ref, "") for ref, state, *_ in records if ref not in graph]
+    if not components:
+        findings.append(("empty-dependency-scope", root, ""))
+    seen = reachable(root, links)
+    for ref in sorted(components.keys() - seen):
+        findings.append(("disconnected-component", ref, components[ref]["name"]))
     visited = reachable(root, graph)
     stats = {
         "complete": bool(components) and set(graph) == ids == visited,
         "states": dict(Counter(row[1] for row in records)),
-        "ids": len(ids), "adjacencies": len(graph), "unresolvedRequests": sum(unresolved.values()),
+        "ids": len(ids), "adjacencies": len(graph), "missingAdjacencies": len(ids) - len(graph),
+        "unresolvedRequests": sum(unresolved.values()), "unresolvedParents": len(unresolved),
+        "unresolvedByRelation": {rel: {"requests": sum(parents.values()), "parents": len(parents)}
+                                 for rel, parents in requests.items()},
         "observedEdges": sum(map(len, links.values())), "serializedEdges": sum(map(len, graph.values())),
-        "reachableComponents": len(visited) - 1,
+        "observedReachableComponents": len(seen) - 1, "reachableComponents": len(visited) - 1,
     }
-    return graph, records, stats
+    return graph, records, stats, findings
 
 
 class Inventory(Report):
     """Retain the raw occurrence model and require evidence before serializing adjacency."""
-    COLUMNS = {**Report.COLUMNS, "adjacency": "ref status basis observed_children unresolved_requests"}
+    COLUMNS = {**Report.COLUMNS, "adjacency": "ref status basis observed_children unresolved_requests",
+               "gap-stages": Report.COLUMNS["gaps"] + " stage"}
+
+    def close_stage(self, stage):
+        """Keep one stage attribution per emitted gap, including identical occurrences."""
+        staged = self.rows["gap-stages"]
+        staged.extend((*row, stage) for row in self.rows["gaps"][len(staged):])
 
     def node(self, kind, name, version, context, loc, rel, flags="", lic="", source="", digest="",
              component_type="library"):
@@ -137,17 +156,12 @@ class Inventory(Report):
         for row in self.rows["licenses"]:
             if row[1] == "file" and row[6] == "inline" and row[4] in tracked:
                 self.edge(row[4], tracked[row[4]], row[0], "embedded-payload", row[5])
-        edges = ((parent, child) for _, parent, child, *_ in self.rows["edges"])
-        graph, records, stats = compile_graph(self.root, self.components, edges,
-                                              (row[0] for row in self.rows["gaps"]))
+        graph, records, stats, findings = compile_graph(self.root, self.components, self.rows["edges"],
+                                                       (row[0] for row in self.rows["gaps"]))
         self.graph = graph
         self.rows["adjacency"] = records
         self.checks["dependencyGraph"] = stats
-        for ref, state, *_ in records:
-            if ref not in graph:
-                self.gap("dependency-" + state, ref)
-        if not self.components:
-            self.gap("empty-dependency-scope", self.root)
+        self.rows["gaps"].extend(findings)
 
     def bom(self):
         doc = super().bom()
