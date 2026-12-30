@@ -7,16 +7,18 @@ import posixpath
 import re
 import xml.etree.ElementTree as ET
 
+from central import project_versions
 from graph import observe_dependencies
 from ledgers import has_current, historical_records, nuget_observations
 from model import LEGACY, check, encode, read_local, safe_relative, sha, sri, strict, table
 
 
-def xml(raw):
+def xml(raw, *, strip_namespaces=True):
     check(b"<!DOCTYPE" not in raw.upper(), "unsupported XML doctype")
     root = ET.fromstring(raw)
-    for e in root.iter():
-        e.tag = e.tag.rsplit("}", 1)[-1]
+    if strip_namespaces:
+        for e in root.iter():
+            e.tag = e.tag.rsplit("}", 1)[-1]
     return root
 
 
@@ -64,12 +66,15 @@ def project_path(project, relative):
 def declared(report):
     refs = defaultdict(dict)
     links = defaultdict(set)
-    versions = defaultdict(dict)
+    documents = {}
     files = report.t.files
     for p, raw in files.items():
         if not p.lower().endswith((".csproj", ".fsproj", ".vbproj", ".props", ".targets", ".nuspec")):
             continue
-        root = xml(raw)
+        central_file = posixpath.basename(p) == "Directory.Packages.props"
+        root = xml(raw, strip_namespaces=not central_file)
+        if central_file:
+            documents[p] = root
         if p.endswith(".nuspec"):
             for dep in root.iter("dependency"):
                 report.add("declarations", p, "nuspec-dependency", dep.get("id", ""), dep.get("version", ""))
@@ -87,9 +92,7 @@ def declared(report):
             report.add("declarations", p, kind, name, value)
             if LEGACY.search(name):
                 report.legacy("declaration", p, name)
-            if kind == "PackageVersion":
-                versions[p][name.lower()] = value
-            elif kind == "PackageReference":
+            if kind == "PackageReference":
                 refs[p][name] = value
             elif kind == "ProjectReference":
                 links[p].add(project_path(p, name))
@@ -102,11 +105,8 @@ def declared(report):
         if not p.endswith((".csproj", ".fsproj", ".vbproj")):
             continue
         props = nearest(p, "Directory.Packages.props")
-        if props and "$(SubjectRoot)/src/Directory.Packages.props" in report.t.text(props):
-            props = "src/Directory.Packages.props"
-        central[p] = versions.get(props, {})
         merged = {**refs.get(nearest(p, "Directory.Build.props"), {}), **refs.get(p, {})}
-        refs[p] = {key: version or central[p].get(key.lower(), "") for key, version in merged.items()}
+        refs[p], central[p] = project_versions(report, p, documents, props, merged)
     return refs, links, central
 
 
@@ -142,6 +142,7 @@ def verify_spec(recorded_root, path, entry, refs, links, central, expected):
     """Check each nested restore specification against its own tracked project and versions."""
     project = normalized_path(recorded_root, path)
     check(project in central, "untracked-input")
+    check(central[project] is not None, "unverified-central-packages")
     restore = entry["restore"]
     check(restore["projectPath"] == path, "nested-project-path-mismatch")
     check(entry["frameworks"] and set(entry["frameworks"]) == set(restore["frameworks"]),
@@ -361,7 +362,9 @@ def dotnet(report, restore_root=None, cache=None):
         lock = str(PurePosixPath(proj).with_name("packages.lock.json"))
         graphs = {}
         status = "no-restore-root" if restore_root is None else "input-drift"
-        if lock in report.t.files:
+        if central[proj] is None:
+            status = "unverified-central-packages"
+        elif lock in report.t.files:
             locked = strict(report.t.files[lock])
             check(locked["version"] in (1, 2), "unsupported NuGet lockfile")
             graphs = locked["dependencies"]

@@ -159,7 +159,7 @@ def generate(tree, baseline, restores, cache, package_dir=None):
         "buildIdentity": "unverified", "licenseViolations": None, "coverage": counts,
         "files": {k: {"sha256": sha(data), "bytes": len(data)} for k, data in files.items()},
         "tool": {k: sha((program / k).read_bytes().replace(b"\r\n", b"\n")) for k in (
-            "audit.py", "build_inputs.py", "dotnet.py", "graph.py", "javascript.py", "model.py",
+            "audit.py", "build_inputs.py", "central.py", "dotnet.py", "graph.py", "javascript.py", "model.py",
             "ledgers.py", "packages.py", "provenance.py")},
         "limits": LIMITS,
     }
