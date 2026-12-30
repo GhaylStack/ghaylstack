@@ -26,6 +26,8 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     command: "npm run dev",
+    // The intercepted sign-in flow needs a short-lived fixture, never a developer password.
+    env: { GHAYL_LOCAL_DEMO_PASSWORD: crypto.randomUUID() },
     url: "http://localhost:5173",
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

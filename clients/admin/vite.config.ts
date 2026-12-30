@@ -4,6 +4,44 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import fs from "node:fs";
 
+// Keep a local seed out of global define tables, logs and build outputs.
+function localDemo(apiBase: string): import("vite").Plugin {
+  let enabled = false;
+  const local = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+  const file = path.resolve(import.meta.dirname, "src/pages/login.demo-accounts.ts");
+  return {
+    name: "ghayl-admin-local-demo",
+    apply: (_, environment) => environment.command === "serve" && !environment.isPreview,
+    enforce: "post",
+    configResolved(config) {
+      const binding = config.server.host;
+      const api = URL.canParse(apiBase) ? new URL(apiBase) : undefined;
+      enabled = config.mode === "development" && !config.isProduction &&
+        (!binding || (typeof binding === "string" && local.has(binding))) &&
+        !!api && local.has(api.hostname) && ["http:", "https:"].includes(api.protocol) &&
+        !api.username && !api.password;
+    },
+    transform(code, id, options) {
+      if (!enabled || options?.ssr || path.resolve(id.split("?")[0]) !== file) return;
+      const password = process.env.GHAYL_LOCAL_DEMO_PASSWORD;
+      if (!password?.trim()) return;
+      const payload = JSON.stringify(makeLocalSeed(password));
+      return { code: "const __GHAYL_ADMIN_DEMO_JSON__ = " + JSON.stringify(payload) + ";\n" + code, map: null };
+    },
+  };
+}
+
+function makeLocalSeed(password: string) {
+  return {
+    email: "superadmin@root.com",
+    password,
+    tenant: "root",
+    label: "SuperAdmin",
+    initials: "SA",
+    persona: "Platform administration · إدارة المنصة",
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const apiBase = env.VITE_API_BASE_URL ?? "http://localhost:5030";
@@ -15,7 +53,7 @@ export default defineConfig(({ mode }) => {
     : undefined;
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), localDemo(apiBase)],
     resolve: {
       alias: {
         "@": path.resolve(import.meta.dirname, "./src"),

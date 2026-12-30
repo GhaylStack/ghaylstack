@@ -4,6 +4,64 @@ import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 
+// Keep a local seed out of global define tables, logs and build outputs.
+function localDemo(apiBase: string): import("vite").Plugin {
+  let enabled = false;
+  const local = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+  const file = path.resolve(import.meta.dirname, "src/pages/login.demo-accounts.ts");
+  return {
+    name: "ghayl-dashboard-local-demo",
+    apply: (_, environment) => environment.command === "serve" && !environment.isPreview,
+    enforce: "post",
+    configResolved(config) {
+      const binding = config.server.host;
+      const api = URL.canParse(apiBase) ? new URL(apiBase) : undefined;
+      enabled = config.mode === "development" && !config.isProduction &&
+        (!binding || (typeof binding === "string" && local.has(binding))) &&
+        !!api && local.has(api.hostname) && ["http:", "https:"].includes(api.protocol) &&
+        !api.username && !api.password;
+    },
+    transform(code, id, options) {
+      if (!enabled || options?.ssr || path.resolve(id.split("?")[0]) !== file) return;
+      const password = process.env.GHAYL_LOCAL_DEMO_PASSWORD;
+      if (!password?.trim()) return;
+      const payload = JSON.stringify(makeLocalSeed(password));
+      return { code: "const __GHAYL_DASHBOARD_DEMO_JSON__ = " + JSON.stringify(payload) + ";\n" + code, map: null };
+    },
+  };
+}
+
+function makeLocalSeed(password: string) {
+  function account(tenant: string, alias: string, firstName: string, lastName: string, tier: string, persona: string) {
+    return { email: [alias, tenant + ".com"].join("@"), firstName, lastName, tier, persona };
+  }
+
+  function administrator(tenant: string, first: string) {
+    return account(tenant, "admin", first, "Admin", "tenant-admin", "Tenant administrator · مدير المؤسسة");
+  }
+
+  return {
+    password,
+    groups: [
+      { tenant: "root", tenantLabel: "Root", blurb: "Admin console only · لوحة الإدارة فقط",
+        accounts: [administrator("root", "Root")] },
+      { tenant: "acme", tenantLabel: "Acme Corp", blurb: "Service and catalog teams · فرق الخدمة والمنتجات",
+        accounts: [
+          administrator("acme", "Acme"),
+          account("acme", "manager", "Maya", "Lin", "manager", "Product coordination · تنسيق المنتجات"),
+          account("acme", "support", "Sam", "Rivera", "support", "Service desk · مكتب الدعم"),
+          account("acme", "alice", "Alice", "Nguyen", "basic", "Team member · عضو الفريق"),
+          account("acme", "bob", "Bob", "Patel", "basic", "Team member · عضو الفريق"),
+        ] },
+      { tenant: "globex", tenantLabel: "Globex", blurb: "New organization · مؤسسة جديدة",
+        accounts: [
+          administrator("globex", "Globex"),
+          account("globex", "dave", "Dave", "Hartwell", "basic", "Team member · عضو الفريق"),
+        ] },
+    ],
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const apiBase = env.VITE_API_BASE_URL ?? "https://localhost:7030";
@@ -45,7 +103,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [devDirectApiConfig, react(), tailwindcss()],
+    plugins: [devDirectApiConfig, react(), tailwindcss(), localDemo(apiBase)],
     resolve: {
       alias: {
         "@": path.resolve(import.meta.dirname, "./src"),
