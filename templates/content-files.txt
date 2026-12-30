@@ -2870,6 +2870,7 @@ src/Tests/Identity.Tests/Services/PasswordExpiryStatusTests.cs
 src/Tests/Identity.Tests/Services/ProfileImageStorageSafetyTests.cs
 src/Tests/Identity.Tests/Services/RequestContextServiceTests.cs
 src/Tests/Identity.Tests/Services/RoleServiceIdentityResultTests.cs
+src/Tests/Identity.Tests/Services/SessionLifecycleTests.cs
 src/Tests/Identity.Tests/Services/StaleProfileLocalizationTests.cs
 src/Tests/Identity.Tests/Services/TenantPermissionFlowTests.cs
 src/Tests/Identity.Tests/Services/TokenServiceTests.cs
