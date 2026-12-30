@@ -1,72 +1,49 @@
-import type { Page } from "@playwright/test";
-
-const ACCESS_KEY = "GhaylStack.admin.accessToken";
-const REFRESH_KEY = "GhaylStack.admin.refreshToken";
-const TENANT_KEY = "GhaylStack.admin.tenant";
-const PERMS_KEY = "GhaylStack.admin.permissions";
+import { Buffer } from 'node:buffer'
+import type { Page } from '@playwright/test'
 
 export type SeededUser = {
-  sub: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  tenant: string;
-  permissions?: string[];
-};
-
-export function fakeJwt(payload: Record<string, unknown>): string {
-  const b64url = (obj: unknown) =>
-    // UTF-8 bytes, like the server emits, so non-ASCII claims hit the real decode path.
-    btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(obj))))
-      .replace(/=+$/, "")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_");
-  return [b64url({ alg: "HS256", typ: "JWT" }), b64url(payload), "sig"].join(".");
+  sub: string
+  email: string
+  firstName: string
+  lastName: string
+  tenant: string
+  permissions?: string[]
 }
 
-export async function seedAuthedSession(page: Page, user: SeededUser) {
-  const payload = {
+// Only the payload is useful to the UI. The algorithm and signature are fictitious.
+export function fakeJwt(payload: Record<string, unknown>): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+  return [encode({ typ: 'JWT', alg: 'fixture' }), encode(payload), 'test'].join('.')
+}
+
+export const TEST_USER: SeededUser = {
+  sub: 'u-test-1',
+  tenant: 'root',
+  email: 'admin@root.com',
+  firstName: 'Root',
+  lastName: 'Admin',
+  permissions: [],
+}
+
+export async function seedAuthedSession(page: Page, user: SeededUser): Promise<void> {
+  const iat = Math.floor(Date.now() / 1000)
+  const permissions = user.permissions ?? []
+  const token = fakeJwt({
     sub: user.sub,
+    tenant: user.tenant,
     email: user.email,
     given_name: user.firstName,
     family_name: user.lastName,
     name: `${user.firstName} ${user.lastName}`.trim(),
-    tenant: user.tenant,
-    permissions: user.permissions ?? [],
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    iat: Math.floor(Date.now() / 1000),
-  };
-  const accessToken = fakeJwt(payload);
+    permissions,
+    iat,
+    exp: iat + 3600,
+  })
 
-  await page.addInitScript(
-    ({ access, refresh, tenant, perms, accessKey, refreshKey, tenantKey, permsKey }) => {
-      localStorage.setItem(accessKey, access);
-      localStorage.setItem(refreshKey, refresh);
-      localStorage.setItem(tenantKey, tenant);
-      // Pre-seed permissions so RouteGuard sees them on first paint.
-      // The runtime auth context still re-hydrates from /identity/permissions
-      // after mount; tests should mock that endpoint to keep the in-memory
-      // permissions consistent across the route's lifetime.
-      localStorage.setItem(permsKey, JSON.stringify(perms));
-    },
-    {
-      access: accessToken,
-      refresh: "fake-refresh-token",
-      tenant: user.tenant,
-      perms: user.permissions ?? [],
-      accessKey: ACCESS_KEY,
-      refreshKey: REFRESH_KEY,
-      tenantKey: TENANT_KEY,
-      permsKey: PERMS_KEY,
-    },
-  );
+  await page.addInitScript(({ token, tenant, permissions }) => {
+    localStorage.setItem('GhaylStack.admin.accessToken', token)
+    localStorage.setItem('GhaylStack.admin.refreshToken', 'admin-test-only')
+    localStorage.setItem('GhaylStack.admin.tenant', tenant)
+    localStorage.setItem('GhaylStack.admin.permissions', JSON.stringify(permissions))
+  }, { token, tenant: user.tenant, permissions })
 }
-
-export const TEST_USER: SeededUser = {
-  sub: "u-test-1",
-  email: "admin@root.com",
-  firstName: "Root",
-  lastName: "Admin",
-  tenant: "root",
-  permissions: [],
-};

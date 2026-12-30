@@ -1,43 +1,50 @@
-import type { Page, Route } from "@playwright/test";
+import type { Page } from '@playwright/test'
 
-const JSON_HEADERS = { "Content-Type": "application/json" } as const;
+type ResponseOptions = {
+  method?: string
+  status?: number
+}
+
+type Problem = {
+  title?: string
+  detail?: string
+  errors?: Record<string, string[]>
+}
 
 export async function mockJsonResponse<T>(
   page: Page,
   urlGlob: string,
   body: T,
-  options: { method?: string; status?: number } = {},
-) {
-  await page.route(urlGlob, async (route: Route) => {
-    if (options.method && route.request().method() !== options.method) {
-      await route.fallback();
-      return;
+  { method, status = 200 }: ResponseOptions = {},
+): Promise<void> {
+  const verb = method?.toUpperCase()
+  await page.route(urlGlob, route => {
+    if (verb !== undefined && route.request().method().toUpperCase() !== verb) {
+      return route.fallback()
     }
-    await route.fulfill({
-      status: options.status ?? 200,
-      headers: JSON_HEADERS,
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    });
-  });
+
+    return route.fulfill({
+      status,
+      contentType: 'application/json',
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+  })
 }
 
 export async function mockProblemDetails(
   page: Page,
   urlGlob: string,
   status: number,
-  problem: { title?: string; detail?: string; errors?: Record<string, string[]> },
-) {
-  await page.route(urlGlob, async (route: Route) => {
-    await route.fulfill({
-      status,
-      headers: { "Content-Type": "application/problem+json" },
-      body: JSON.stringify({
-        type: `https://httpstatuses.io/${status}`,
-        title: problem.title ?? "Error",
-        status,
-        detail: problem.detail,
-        errors: problem.errors,
-      }),
-    });
-  });
+  { title, detail, errors }: Problem,
+): Promise<void> {
+  const body = JSON.stringify({
+    type: `https://httpstatuses.io/${status}`,
+    status,
+    title: title ?? 'Error',
+    detail,
+    errors,
+  })
+  await page.route(urlGlob, route =>
+    route.fulfill({ status, contentType: 'application/problem+json', body }),
+  )
 }
