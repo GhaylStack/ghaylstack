@@ -354,8 +354,8 @@ internal static class Program
 
         if (!tenants.Any(tenant => Matches(tenant.Id, RootTenant.Id)))
         {
+            // Construction sets the initial state. The root cannot transition through Activate or Deactivate.
             var root = new AppTenantInfo(RootTenant.Id, RootTenant.Name, null, RootTenant.EmailAddress, RootTenant.Issuer);
-            root.Activate();
             root.SetValidity(DateTime.UtcNow.AddYears(1));
             catalog.TenantInfo.Add(root);
             await catalog.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
