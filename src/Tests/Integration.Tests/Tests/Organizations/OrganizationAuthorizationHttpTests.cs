@@ -111,8 +111,8 @@ public sealed class OrganizationAuthorizationHttpTests(GhaylWebApplicationFactor
         var actor = await _scenario.CreateUserAsync(admin);
         using var viewer = await _auth.CreateAuthenticatedClientAsync(actor.Email, TestConstants.DefaultPassword, ct: _ct);
 
-        Task<Guid> CreateAsync(int sortOrder, Guid typeId, Guid? parentId, string name, string? arabicName = null) =>
-            PostIdAsync(admin, "units", new { sortOrder, typeId, parentId, name, arabicName, code = Guid.NewGuid().ToString("N") });
+        async Task<Guid> CreateAsync(int sortOrder, Guid typeId, Guid? parentId, string name, string? arabicName = null) =>
+            await PostIdAsync(admin, "units", new { sortOrder, typeId, parentId, name, arabicName, code = Guid.NewGuid().ToString("N") });
 
         var hidden = await CreateAsync(1, type, null, marker);
         var branch = await CreateAsync(2, type, hidden, "Regional office");
