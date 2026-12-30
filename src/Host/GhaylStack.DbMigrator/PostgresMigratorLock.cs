@@ -1,192 +1,163 @@
-using System.Globalization;
+using System;
 using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace GhaylStack.DbMigrator;
 
-/// <summary>
-/// Coordinates concurrent migrator invocations via a Postgres session-level
-/// advisory lock plus a wait-for-database backoff loop. Cheap, deterministic,
-/// no extra infrastructure required — and the lock auto-releases when the
-/// holding connection is disposed (or if the migrator process crashes mid-run).
-/// </summary>
-internal static partial class PostgresMigratorLock
+internal static class PostgresMigratorLock
 {
-    // Arbitrary 64-bit key (spottable in pg_locks) for the ghaylstack-db-migrator session lock.
-    // Held at server level, so the target database doesn't affect instance-wide coordination.
-    private const long MigratorAdvisoryLockKey = unchecked((long)0xFE514EC0_DEB1ADE4UL);
+    // All migrator versions must contend for the same signed bigint.
+    private const long LockKey = unchecked((long)0xFE514EC0DEB1ADE4UL);
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromMinutes(2);
 
-    // Parameterised SQL: the bigint key is constant, but a parameter satisfies
-    // CA2100 (SQL injection review) without an analyzer suppression.
-    private const string AcquireSql = "SELECT pg_advisory_lock(@key)";
-    private const string ReleaseSql = "SELECT pg_advisory_unlock(@key)";
-
-    /// <summary>
-    /// Polls the configured database until it accepts a connection — handles
-    /// Aspire/K8s cold-starts where Postgres takes a few seconds to become
-    /// reachable. Exponential backoff up to 10s per attempt, bounded by a
-    /// total deadline. Returns when:
-    ///   · the database accepts a connection (server is ready), OR
-    ///   · the connection fails with SQLSTATE 3D000 "database does not exist"
-    ///     — server is reachable; EF will create the database on Migrate.
-    /// </summary>
     public static async Task WaitForDatabaseAsync(
-        string connectionString,
-        ILogger logger,
-        CancellationToken cancellationToken)
+        string connectionString, ILogger logger, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        ArgumentNullException.ThrowIfNull(logger);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var delay = TimeSpan.FromSeconds(1);
-        var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(2);
-        var attempt = 0;
-
-        while (DateTime.UtcNow < deadline)
-        {
-            attempt++;
-            try
-            {
-                await using var conn = new NpgsqlConnection(connectionString);
-                await conn.OpenAsync(cancellationToken).ConfigureAwait(false);
-                LogPostgresReady(logger, attempt);
-                return;
-            }
-            catch (PostgresException ex) when (ex.SqlState == "3D000")
-            {
-                // Server reachable; target database doesn't exist yet. EF
-                // will create it on the first MigrateAsync call.
-                LogTargetDatabaseMissing(logger, ex);
-                return;
-            }
-            catch (Exception ex) when (ex is NpgsqlException or TimeoutException or SocketException)
-            {
-                LogPostgresNotReady(logger, ex, attempt, delay.TotalSeconds);
-                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 1.5, 10));
-            }
-        }
-
-        throw new TimeoutException(string.Create(
-            CultureInfo.InvariantCulture,
-            $"Postgres did not become reachable within 2 minutes (after {attempt} attempts)."));
-    }
-
-    /// <summary>
-    /// Acquires the migrator advisory lock — blocks until it's available, so
-    /// concurrent migrator invocations serialise automatically. The returned
-    /// disposable holds the dedicated lock connection; disposing it (or the
-    /// process crashing) releases the lock.
-    ///
-    /// On a first-run where the target database doesn't exist, falls back to
-    /// a no-op holder — there's nothing to protect yet, EF will create the
-    /// database on MigrateAsync, and subsequent runs get the real lock.
-    /// </summary>
-    public static async Task<IAsyncDisposable> AcquireAsync(
-        string connectionString,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-
-        var conn = new NpgsqlConnection(connectionString);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(WaitLimit);
+        TimeSpan pause = TimeSpan.FromSeconds(1);
         try
         {
-            await conn.OpenAsync(cancellationToken).ConfigureAwait(false);
+            while (true)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    await using var probe = Session(connectionString);
+                    await probe.OpenAsync(deadline.Token).ConfigureAwait(false);
+                    return;
+                }
+                catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidCatalogName)
+                {
+                    // The server is accepting connections. Provisioning is a separate write decision.
+                    return;
+                }
+                catch (Exception error) when (CanRetry(error))
+                {
+                    MigratorText.Report(logger, "Waiting for PostgreSQL.", "في انتظار اتصال PostgreSQL.");
+                    await Task.Delay(pause, deadline.Token).ConfigureAwait(false);
+                    pause = TimeSpan.FromSeconds(Math.Min(10, pause.TotalSeconds * 1.5));
+                }
+            }
         }
-        catch (PostgresException ex) when (ex.SqlState == "3D000")
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {
-            LogSkipLockForMissingDb(logger, ex);
-            await conn.DisposeAsync().ConfigureAwait(false);
-            return NoopLock.Instance;
+            throw new TimeoutException(MigratorText.Select(
+                "PostgreSQL was unavailable for two minutes.",
+                "تعذّر الاتصال بقاعدة PostgreSQL لمدة دقيقتين."));
         }
-
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = AcquireSql;
-            cmd.Parameters.Add(new NpgsqlParameter("key", NpgsqlDbType.Bigint) { Value = MigratorAdvisoryLockKey });
-            LogAcquiringLock(logger, MigratorAdvisoryLockKey);
-            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-        LogLockAcquired(logger);
-
-        return new LockHolder(conn, logger);
     }
 
-    private sealed class LockHolder : IAsyncDisposable
+    public static async Task<IAsyncDisposable> AcquireAsync(
+        string connectionString, ILogger logger, CancellationToken cancellationToken)
     {
-        private readonly NpgsqlConnection _conn;
-        private readonly ILogger _logger;
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        ArgumentNullException.ThrowIfNull(logger);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        public LockHolder(NpgsqlConnection conn, ILogger logger)
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(WaitLimit);
+        var connection = Session(connectionString);
+        bool handedOff = false;
+        try
         {
-            _conn = conn;
-            _logger = logger;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            // Closing the connection auto-releases all session-level advisory
-            // locks held on it. The explicit unlock is logging-friendly.
             try
             {
-                await using var cmd = _conn.CreateCommand();
-                cmd.CommandText = ReleaseSql;
-                cmd.Parameters.Add(new NpgsqlParameter("key", NpgsqlDbType.Bigint) { Value = MigratorAdvisoryLockKey });
-                await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-                LogLockReleased(_logger);
+                await connection.OpenAsync(deadline.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+            catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidCatalogName)
             {
-                // Best-effort — the connection drop below releases the lock anyway.
-                LogUnlockBestEffortFail(_logger, ex);
+                MigratorText.Report(logger, "Database absent. No target lock held.", "قاعدة البيانات غير موجودة. لم يُحجز قفل عليها.");
+                return new AbsentDatabase();
             }
-            finally
+
+            await using (var take = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", connection))
             {
-                await _conn.DisposeAsync().ConfigureAwait(false);
+                take.CommandTimeout = (int)WaitLimit.TotalSeconds;
+                take.Parameters.AddWithValue("key", LockKey);
+                await take.ExecuteNonQueryAsync(deadline.Token).ConfigureAwait(false);
+            }
+
+            deadline.Token.ThrowIfCancellationRequested();
+            var owner = new Lease(connection, logger);
+            handedOff = true;
+            return owner;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException(MigratorText.Select(
+                "Timed out acquiring the catalog lock.", "انتهت مهلة انتظار قفل السجل."));
+        }
+        finally
+        {
+            if (!handedOff)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
             }
         }
     }
 
-    private sealed class NoopLock : IAsyncDisposable
+    internal static bool IsMissing(IAsyncDisposable lease) => lease is AbsentDatabase;
+
+    private static NpgsqlConnection Session(string connectionString)
     {
-        public static readonly NoopLock Instance = new();
+        // An advisory lock belongs to one physical session. Never pool or multiplex it.
+        var options = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            Pooling = false,
+            Enlist = false
+        };
+        return new NpgsqlConnection(options.ConnectionString);
+    }
+
+    private static bool CanRetry(Exception exception) => exception switch
+    {
+        PostgresException server => server.IsTransient,
+        NpgsqlException or SocketException or TimeoutException => true,
+        _ => false
+    };
+
+    private sealed class AbsentDatabase : IAsyncDisposable
+    {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    // LoggerMessage source-gen: compile-time templates avoid CA1873 (eager arg eval)
-    // and pair cleanly with S6667 (catch-block logging passes the exception explicitly).
+    private sealed class Lease(NpgsqlConnection connection, ILogger logger) : IAsyncDisposable
+    {
+        private int _released;
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Information,
-        Message = "Postgres ready (attempt {Attempt}).")]
-    private static partial void LogPostgresReady(ILogger logger, int attempt);
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+            {
+                return;
+            }
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Information,
-        Message = "Postgres reachable but target database doesn't exist yet — EF will create it.")]
-    private static partial void LogTargetDatabaseMissing(ILogger logger, Exception ex);
-
-    [LoggerMessage(EventId = 3, Level = LogLevel.Information,
-        Message = "Postgres not ready (attempt {Attempt}). Retrying in {Delay}s…")]
-    private static partial void LogPostgresNotReady(ILogger logger, Exception ex, int attempt, double delay);
-
-    [LoggerMessage(EventId = 4, Level = LogLevel.Information,
-        Message = "Target database doesn't exist — skipping advisory lock for first-run; EF will create it.")]
-    private static partial void LogSkipLockForMissingDb(ILogger logger, Exception ex);
-
-    [LoggerMessage(EventId = 5, Level = LogLevel.Information,
-        Message = "Acquiring DbMigrator advisory lock (key {Key:X16})…")]
-    private static partial void LogAcquiringLock(ILogger logger, long key);
-
-    [LoggerMessage(EventId = 6, Level = LogLevel.Information,
-        Message = "DbMigrator advisory lock acquired.")]
-    private static partial void LogLockAcquired(ILogger logger);
-
-    [LoggerMessage(EventId = 7, Level = LogLevel.Information,
-        Message = "DbMigrator advisory lock released.")]
-    private static partial void LogLockReleased(ILogger logger);
-
-    [LoggerMessage(EventId = 8, Level = LogLevel.Debug,
-        Message = "Advisory unlock failed; connection close will release the lock.")]
-    private static partial void LogUnlockBestEffortFail(ILogger logger, Exception ex);
+            try
+            {
+                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", connection);
+                release.CommandTimeout = 5;
+                release.Parameters.AddWithValue("key", LockKey);
+                if (await release.ExecuteScalarAsync(CancellationToken.None).ConfigureAwait(false) is not true)
+                {
+                    MigratorText.Report(logger, "The session no longer held the catalog lock.", "لم يعد قفل السجل محجوزاً لهذه الجلسة.");
+                }
+            }
+            catch (Exception error) when (error is NpgsqlException or InvalidOperationException or TimeoutException or SocketException)
+            {
+                MigratorText.Report(logger, "Closing the session to release the catalog lock.", "جارٍ إغلاق الجلسة لتحرير قفل السجل.");
+            }
+            finally
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
 }

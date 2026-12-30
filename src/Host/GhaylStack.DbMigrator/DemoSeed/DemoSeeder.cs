@@ -1,8 +1,14 @@
+using System;
+using System.Collections.Generic;
 using System.Globalization;
-using Finbuckle.MultiTenant;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
+using Finbuckle.MultiTenant.EntityFrameworkCore;
+using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Framework.Shared.Constants;
-using GhaylStack.Framework.Shared.Identity.Claims;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Billing;
 using GhaylStack.Modules.Billing.Contracts;
@@ -11,9 +17,9 @@ using GhaylStack.Modules.Billing.Domain;
 using GhaylStack.Modules.Catalog.Contracts.Authorization;
 using GhaylStack.Modules.Catalog.Data;
 using GhaylStack.Modules.Catalog.Domain;
+using GhaylStack.Modules.Chat.Contracts.Authorization;
 using GhaylStack.Modules.Chat.Data;
 using GhaylStack.Modules.Chat.Domain;
-using GhaylStack.Modules.Identity.Contracts.Authorization;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Multitenancy.Contracts;
@@ -27,852 +33,563 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using RootTenant = GhaylStack.Framework.Shared.Multitenancy.MultitenancyConstants.Root;
 
 namespace GhaylStack.DbMigrator.DemoSeed;
 
-/// <summary>
-/// Owns the "rich demo content" that the dev environment needs to feel lived-in:
-/// the <c>acme</c> and <c>globex</c> tenants, their demo users, custom roles,
-/// catalog content, tickets, and chat. Invoked by the migrator's
-/// <c>seed-demo</c> verb — never by the API runtime.
-///
-/// Idempotent: every step checks before writing, so re-running the verb
-/// against an already-seeded database is a no-op.
-///
-/// Naming: pre-2026-05-17 this lived in the API as <c>DevDataSeeder</c>
-/// (a hosted service) — moved here so the API no longer mutates data on
-/// startup, matching the same principle that pulled migrations out into
-/// this project. See <c>docs/superpowers/specs/2026-05-14-remove-api-auto-migration-design.md</c>.
-/// </summary>
-internal sealed class DemoSeeder
+internal sealed class DemoSeeder(IServiceProvider services, IConfiguration config, ILogger<DemoSeeder> logger)
 {
-    private readonly IServiceProvider _services;
-    private readonly IConfiguration _config;
-    private readonly ILogger<DemoSeeder> _logger;
-    private string _sharedPassword = string.Empty;
+    private sealed record DemoTenant(string Id, string Name, string AdminEmail, string Issuer, string PlanKey);
+    private sealed record DemoUser(string UserName, string Email, string FirstName, string LastName, IReadOnlyList<string> Roles);
+    private sealed record DemoRole(string Name, string Description, IReadOnlyList<string> Permissions);
 
-    public static readonly DemoTenant Acme = new(
-        Id: "acme",
-        Name: "Acme Corp",
-        AdminEmail: "admin@acme.com",
-        Issuer: "fsh.demo.acme",
-        PlanKey: "pro-annual");
+    private static readonly DemoTenant Acme = new("acme", "Acme Corp", "admin@acme.com", "ghayl.demo.acme", "pro-annual");
+    private static readonly DemoTenant Globex = new("globex", "Globex", "admin@globex.com", "ghayl.demo.globex", "free");
 
-    public static readonly DemoTenant Globex = new(
-        Id: "globex",
-        Name: "Globex",
-        AdminEmail: "admin@globex.com",
-        Issuer: "fsh.demo.globex",
-        PlanKey: "free");
+    private static readonly DemoRole[] AcmeRoles =
+    [
+        new("Manager", "Catalog and request coordinator / منسق المنتجات والطلبات",
+        [
+            CatalogPermissions.Brands.View, CatalogPermissions.Categories.View,
+            CatalogPermissions.Products.View, CatalogPermissions.Products.Update,
+            CatalogPermissions.Products.AdjustStock, TicketsPermissions.Tickets.View,
+            TicketsPermissions.Tickets.Assign, TicketsPermissions.Tickets.Comment,
+            ChatPermissions.Channels.View, ChatPermissions.Messages.Send
+        ]),
+        new("Support", "Service desk team / فريق الدعم",
+        [
+            TicketsPermissions.Tickets.View, TicketsPermissions.Tickets.Respond,
+            TicketsPermissions.Tickets.Comment, TicketsPermissions.Tickets.Resolve,
+            ChatPermissions.Channels.View, ChatPermissions.Messages.Send
+        ])
+    ];
 
-    public DemoSeeder(IServiceProvider services, IConfiguration config, ILogger<DemoSeeder> logger)
-    {
-        _services = services;
-        _config = config;
-        _logger = logger;
-    }
+    private static readonly DemoUser[] AcmeUsers =
+    [
+        Member("acme", "manager", "Maya", "Lin", "Manager"),
+        Member("acme", "support", "Sam", "Rivera", "Support"),
+        Member("acme", "alice", "Alice", "Nguyen"),
+        Member("acme", "bob", "Bob", "Patel"),
+        Member("acme", "carol", "Carol", "Smith"),
+        Member("acme", "dan", "Dan", "Mueller"),
+        Member("acme", "erin", "Erin", "Okafor"),
+        Member("acme", "frank", "Frank", "Tanaka"),
+        Member("acme", "gina", "Gina", "Kowalski"),
+        Member("acme", "henry", "Henry", "Park")
+    ];
+
+    private static readonly DemoUser GlobexMember = Member("globex", "dave", "Dave", "Hartwell");
+    private static readonly DemoUser RootMember = new(
+        "root.superadmin", "superadmin@root.com", "Super", "Admin", [RoleConstants.Admin]);
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        // Sourced from configuration so the demo credential isn't hard-coded.
-        _sharedPassword = _config["Seed:DemoPassword"]
-            ?? throw new InvalidOperationException(
-                "Seed:DemoPassword must be configured (see appsettings.Development.json).");
-
-        await EnsureDemoTenantsExistAsync(cancellationToken).ConfigureAwait(false);
-        await SeedRootSuperAdminAsync(cancellationToken).ConfigureAwait(false);
-
-        foreach (var demo in new[] { Acme, Globex })
+        cancellationToken.ThrowIfCancellationRequested();
+        RequireDevelopment(services.GetRequiredService<IHostEnvironment>(), config);
+        string password = config["Seed:DemoPassword"]!;
+        var catalog = services.GetRequiredService<TenantDbContext>();
+        var tenants = await catalog.TenantInfo.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+        VerifyInstallation(tenants);
+        var root = tenants.SingleOrDefault(item => item.Id == RootTenant.Id) ?? throw WrongInstallation();
+        if (Same(root.AdminEmail, RootMember.Email))
         {
-            await SeedTenantSubscriptionAsync(demo, cancellationToken).ConfigureAwait(false);
-            await SeedTenantUsersAsync(demo, cancellationToken).ConfigureAwait(false);
-            await SeedTenantCatalogAsync(demo, cancellationToken).ConfigureAwait(false);
-            await SeedTenantTicketsAsync(demo, cancellationToken).ConfigureAwait(false);
-            await SeedTenantChatAsync(demo, cancellationToken).ConfigureAwait(false);
+            throw WrongInstallation();
         }
 
-        if (_logger.IsEnabled(LogLevel.Information))
+        foreach (var profile in new[] { Acme, Globex })
         {
-            _logger.LogInformation(
-                "[demo-seed] complete · root superadmin + {Acme} + {Globex} populated with users / catalog / tickets / chat",
-                Acme.Id, Globex.Id);
+            cancellationToken.ThrowIfCancellationRequested();
+            var tenant = tenants.SingleOrDefault(item => item.Id == profile.Id)
+                ?? await CreateTenantAsync(catalog, profile, cancellationToken).ConfigureAwait(false);
+            await InitializeAsync(tenant, password, cancellationToken).ConfigureAwait(false);
+            await PopulateAsync(tenant, profile, password, cancellationToken).ConfigureAwait(false);
+            await CompleteHistoryAsync(catalog, tenant.Id, cancellationToken).ConfigureAwait(false);
+        }
+
+        await PopulateAsync(root, null, password, cancellationToken).ConfigureAwait(false);
+        MigratorText.Report(logger, "Development fixtures prepared.", "تم تجهيز البيانات التجريبية.");
+    }
+
+    internal static void RequireDevelopment(IHostEnvironment environment, IConfiguration configuration)
+    {
+        if (!environment.IsDevelopment() ||
+            ConflictingEnvironment(configuration["DOTNET_ENVIRONMENT"]) ||
+            ConflictingEnvironment(configuration["ASPNETCORE_ENVIRONMENT"]))
+        {
+            throw new MigrationRefusedException(
+                "Demo seeding requires an isolated Development installation.",
+                "تتطلب البيانات التجريبية بيئة تطوير معزولة.");
+        }
+
+        if (string.IsNullOrWhiteSpace(configuration["Seed:DemoPassword"]))
+        {
+            throw new MigrationRefusedException(
+                "Set Seed:DemoPassword before seeding the demo.",
+                "حدّد Seed:DemoPassword قبل تهيئة البيانات التجريبية.");
         }
     }
 
-    // ─── Tenant provisioning ────────────────────────────────────────────
-
-    /// <summary>
-    /// Adds the demo tenants to the catalog if missing, then walks them through
-    /// the same <see cref="ITenantService"/> migrate + seed path the runtime
-    /// uses. The provisioning service inside the migrator falls back to inline
-    /// execution because Hangfire isn't running here — we get a synchronous
-    /// "tenant is ready" before this method returns.
-    /// </summary>
-    private async Task EnsureDemoTenantsExistAsync(CancellationToken cancellationToken)
+    internal static void VerifyInstallation(IReadOnlyList<AppTenantInfo> tenants)
     {
-        using var scope = _services.CreateScope();
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenantService = scope.ServiceProvider.GetRequiredService<ITenantService>();
-        var tenantDb = scope.ServiceProvider.GetRequiredService<TenantDbContext>();
-
-        foreach (var demo in new[] { Acme, Globex })
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tenant in tenants)
         {
-            var existing = await tenantStore.GetAsync(demo.Id).ConfigureAwait(false);
-            if (existing is null)
+            if (!ids.Add(tenant.Id) || tenant.Identifier != tenant.Id ||
+                !string.IsNullOrWhiteSpace(tenant.ConnectionString) || !tenant.IsActive)
             {
-                if (_logger.IsEnabled(LogLevel.Information))
-                {
-                    _logger.LogInformation("[demo-seed] creating tenant '{TenantId}'", demo.Id);
-                }
-                var tenant = new AppTenantInfo(demo.Id, demo.Name, connectionString: string.Empty, demo.AdminEmail, demo.Issuer);
-                tenant.SetValidity(DateTime.UtcNow.AddYears(1));
-                await tenantDb.TenantInfo.AddAsync(tenant, cancellationToken).ConfigureAwait(false);
-                await tenantDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                existing = tenant;
+                throw WrongInstallation();
             }
 
-            // Same per-tenant path the migrator's apply verb uses. The Identity initializer creates
-            // the tenant admin, while Catalog/Tickets/Chat initializers are no-ops today.
-            await tenantService.MigrateTenantAsync(existing, cancellationToken).ConfigureAwait(false);
-            await tenantService.SeedTenantAsync(existing, cancellationToken).ConfigureAwait(false);
-
-            await EnsureProvisioningRecordAsync(tenantDb, demo.Id, cancellationToken).ConfigureAwait(false);
+            bool recognized = tenant.Id == RootTenant.Id
+                ? tenant.Name == RootTenant.Name && Same(tenant.AdminEmail, RootTenant.EmailAddress)
+                : Recognizes(tenant, Acme) || Recognizes(tenant, Globex);
+            if (!recognized)
+            {
+                throw WrongInstallation();
+            }
         }
     }
 
-    /// <summary>
-    /// Demo tenants are migrated + seeded inline above, bypassing the provisioning
-    /// pipeline — so no <see cref="TenantProvisioning"/> row exists and the admin
-    /// Provisioning panel would 404. Record a completed run (all steps done) so the
-    /// panel shows a real "Completed" history instead. Idempotent: skips if a row
-    /// already exists for the tenant.
-    /// </summary>
-    private static async Task EnsureProvisioningRecordAsync(TenantDbContext tenantDb, string tenantId, CancellationToken cancellationToken)
+    // Issuer belongs to the stored tenant. Matching must neither rewrite it nor rely on an issuer alias.
+    private static bool Recognizes(AppTenantInfo tenant, DemoTenant profile) =>
+        tenant.Id == profile.Id && tenant.Name == profile.Name && Same(tenant.AdminEmail, profile.AdminEmail);
+
+    private static bool ConflictingEnvironment(string? value) =>
+        !string.IsNullOrEmpty(value) && !Same(value, Environments.Development);
+
+    private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static MigrationRefusedException WrongInstallation() => new(
+        "The installation or an account does not match the isolated demo.",
+        "لا تتطابق البيئة أو أحد الحسابات مع البيانات التجريبية المعزولة.");
+
+    private static DemoUser Member(string tenant, string handle, string first, string last, string? role = null) =>
+        new($"{tenant}.{handle}", $"{handle}@{tenant}.com", first, last,
+            role is null ? [RoleConstants.Basic] : [RoleConstants.Basic, role]);
+
+    private static async Task<AppTenantInfo> CreateTenantAsync(
+        TenantDbContext catalog, DemoTenant profile, CancellationToken cancellationToken)
     {
-        var alreadyTracked = await tenantDb.Set<TenantProvisioning>()
-            .AnyAsync(p => p.TenantId == tenantId, cancellationToken)
-            .ConfigureAwait(false);
-        if (alreadyTracked)
+        var tenant = new AppTenantInfo(profile.Id, profile.Name, null, profile.AdminEmail, profile.Issuer)
+        {
+            Plan = profile.PlanKey
+        };
+        tenant.Activate();
+        tenant.SetValidity(DateTime.UtcNow.AddYears(1));
+        catalog.TenantInfo.Add(tenant);
+        await catalog.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return tenant;
+    }
+
+    private async Task InitializeAsync(AppTenantInfo tenant, string password, CancellationToken cancellationToken)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var operations = scope.ServiceProvider.GetRequiredService<ITenantService>();
+        await operations.MigrateTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var initial = scope.ServiceProvider.GetService<ITenantInitialPasswordBuffer>();
+        initial?.Store(tenant.Id, password);
+        try
+        {
+            await operations.SeedTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            initial?.TryConsume(tenant.Id);
+        }
+    }
+
+    private async Task PopulateAsync(
+        AppTenantInfo tenant, DemoTenant? profile, string password, CancellationToken cancellationToken)
+    {
+        var accessor = services.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>();
+        var setter = services.GetRequiredService<IMultiTenantContextSetter>();
+        var previous = accessor.MultiTenantContext;
+        setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            var local = scope.ServiceProvider;
+            CheckScope(local.GetRequiredService<IdentityDbContext>(), tenant.Id);
+            var users = local.GetRequiredService<UserManager<GhaylUser>>();
+            var roles = local.GetRequiredService<RoleManager<GhaylRole>>();
+            if (profile is null)
+            {
+                await EnsureUserAsync(users, roles, RootMember, password, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (profile == Acme)
+            {
+                foreach (var role in AcmeRoles)
+                {
+                    await EnsureRoleAsync(roles, role, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            var members = await LocalMembersAsync(users, roles, profile, password, cancellationToken).ConfigureAwait(false);
+            await SubscribeAsync(local.GetRequiredService<BillingDbContext>(), profile, cancellationToken).ConfigureAwait(false);
+            string currency = local.GetRequiredService<IOptions<BillingCurrencyOptions>>().Value.DefaultCurrency;
+            await CatalogAsync(local.GetRequiredService<CatalogDbContext>(), profile.Id, currency, cancellationToken).ConfigureAwait(false);
+            await TicketsAsync(local.GetRequiredService<TicketsDbContext>(), profile, members, cancellationToken).ConfigureAwait(false);
+            await ChatAsync(local.GetRequiredService<ChatDbContext>(), profile, members, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            setter.MultiTenantContext = previous;
+        }
+    }
+
+    private static void CheckScope(IMultiTenantDbContext context, string expected)
+    {
+        if (context.TenantInfo?.Id != expected)
+        {
+            throw WrongInstallation();
+        }
+    }
+
+    private static async Task CompleteHistoryAsync(
+        TenantDbContext catalog, string tenantId, CancellationToken cancellationToken)
+    {
+        if (await catalog.TenantProvisionings.AnyAsync(item => item.TenantId == tenantId, cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
-        var provisioning = new TenantProvisioning(tenantId, Guid.NewGuid().ToString());
-        foreach (var step in Enum.GetValues<TenantProvisioningStepName>())
+        var history = new TenantProvisioning(tenantId, Guid.NewGuid().ToString("N"));
+        history.MarkRunning(TenantProvisioningStepName.Database.ToString());
+        foreach (var name in Enum.GetValues<TenantProvisioningStepName>())
         {
-            var stepEntity = new TenantProvisioningStep(provisioning.Id, step);
-            stepEntity.MarkRunning();
-            stepEntity.MarkCompleted();
-            provisioning.Steps.Add(stepEntity);
+            var step = new TenantProvisioningStep(history.Id, name);
+            step.MarkRunning();
+            step.MarkCompleted();
+            history.Steps.Add(step);
         }
-        provisioning.MarkCompleted();
 
-        tenantDb.Add(provisioning);
-        await tenantDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        history.MarkCompleted();
+        catalog.TenantProvisionings.Add(history);
+        await catalog.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // ─── Subscription ──────────────────────────────────────────────────
-
-    /// <summary>
-    /// Attaches an active billing <see cref="Subscription"/> to the demo tenant so the dashboard's
-    /// PLAN / subscription cards are populated out of the box. The real tenant-create path drives this
-    /// via <c>TenantSubscribedIntegrationEvent</c>, but demo tenants are provisioned inline (see
-    /// <see cref="EnsureDemoTenantsExistAsync"/>) and never publish it — so we write the row directly.
-    ///
-    /// Paid plans also get an issued term invoice, matching the real flow. It's written directly
-    /// rather than via <c>IBillingService</c> so we don't publish <c>InvoiceIssuedIntegrationEvent</c>
-    /// — the one-shot migrator has no outbox dispatcher and demo seeding shouldn't fire
-    /// notifications/emails. The subscription's term is aligned to the tenant's <c>ValidUpto</c> so the
-    /// dashboard's term matches the enforced validity window.
-    ///
-    /// Idempotent: skips when the tenant already has an active subscription.
-    /// </summary>
-    private async Task SeedTenantSubscriptionAsync(DemoTenant demo, CancellationToken cancellationToken)
+    private static async Task<Dictionary<string, string>> LocalMembersAsync(
+        UserManager<GhaylUser> users, RoleManager<GhaylRole> roles, DemoTenant profile,
+        string password, CancellationToken cancellationToken)
     {
-        using var scope = _services.CreateScope();
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenant = await tenantStore.GetAsync(demo.Id).ConfigureAwait(false);
-        if (tenant is null) return;
+        var members = new Dictionary<string, string>(StringComparer.Ordinal);
+        var admin = await users.FindByEmailAsync(profile.AdminEmail).ConfigureAwait(false);
+        if (admin is not null)
+        {
+            if (!admin.IsActive || !Same(admin.Email, profile.AdminEmail) ||
+                !await users.IsInRoleAsync(admin, RoleConstants.Admin).ConfigureAwait(false))
+            {
+                throw WrongInstallation();
+            }
 
-        // BillingDbContext is NOT tenant-filtered (TenantId is an explicit column), so no Finbuckle
-        // context juggling is required — we scope by TenantId directly.
-        var billingDb = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+            await MatchPasswordAsync(users, admin, password, cancellationToken).ConfigureAwait(false);
+            members.Add("admin", admin.Id);
+        }
 
-        var plan = await billingDb.Plans
-            .FirstOrDefaultAsync(p => p.Key == demo.PlanKey && p.IsActive, cancellationToken)
-            .ConfigureAwait(false);
+        DemoUser[] accounts = profile == Acme ? AcmeUsers : [GlobexMember];
+        foreach (var account in accounts)
+        {
+            var user = await EnsureUserAsync(users, roles, account, password, cancellationToken).ConfigureAwait(false);
+            string handle = account.UserName[(profile.Id.Length + 1)..];
+            members.Add(handle, user.Id);
+        }
+
+        return members;
+    }
+
+    private static async Task EnsureRoleAsync(
+        RoleManager<GhaylRole> roles, DemoRole profile, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var role = await roles.FindByNameAsync(profile.Name).ConfigureAwait(false);
+        if (role is null)
+        {
+            role = new GhaylRole(profile.Name, profile.Description);
+            Succeeded(await roles.CreateAsync(role).ConfigureAwait(false));
+        }
+
+        var existing = await roles.GetClaimsAsync(role).ConfigureAwait(false);
+        foreach (string permission in profile.Permissions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!existing.Any(claim => claim.Type == ClaimConstants.Permission && claim.Value == permission))
+            {
+                Succeeded(await roles.AddClaimAsync(role, new Claim(ClaimConstants.Permission, permission)).ConfigureAwait(false));
+            }
+        }
+    }
+
+    private static async Task<GhaylUser> EnsureUserAsync(
+        UserManager<GhaylUser> users, RoleManager<GhaylRole> roles, DemoUser profile,
+        string password, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var user = await users.FindByEmailAsync(profile.Email).ConfigureAwait(false);
+        if (user is null)
+        {
+            if (await users.FindByNameAsync(profile.UserName).ConfigureAwait(false) is not null)
+            {
+                throw WrongInstallation();
+            }
+
+            user = new GhaylUser
+            {
+                UserName = profile.UserName,
+                Email = profile.Email,
+                FirstName = profile.FirstName,
+                LastName = profile.LastName,
+                IsActive = true,
+                EmailConfirmed = true
+            };
+            Succeeded(await users.CreateAsync(user, password).ConfigureAwait(false));
+        }
+        else
+        {
+            if (!user.IsActive || !Same(user.Email, profile.Email) || !Same(user.UserName, profile.UserName) ||
+                user.FirstName != profile.FirstName || user.LastName != profile.LastName)
+            {
+                throw WrongInstallation();
+            }
+
+            await MatchPasswordAsync(users, user, password, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (string role in profile.Roles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await roles.RoleExistsAsync(role).ConfigureAwait(false) &&
+                !await users.IsInRoleAsync(user, role).ConfigureAwait(false))
+            {
+                Succeeded(await users.AddToRoleAsync(user, role).ConfigureAwait(false));
+            }
+        }
+
+        return user;
+    }
+
+    private static async Task MatchPasswordAsync(
+        UserManager<GhaylUser> users, GhaylUser user, string password, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!await users.CheckPasswordAsync(user, password).ConfigureAwait(false))
+        {
+            string reset = await users.GeneratePasswordResetTokenAsync(user).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            Succeeded(await users.ResetPasswordAsync(user, reset, password).ConfigureAwait(false));
+        }
+    }
+
+    private static void Succeeded(IdentityResult result)
+    {
+        if (!result.Succeeded)
+        {
+            throw new MigrationRefusedException(
+                "A demo identity update failed. Check the configured password policy and account ownership.",
+                "تعذّر تحديث حساب تجريبي. تحقّق من سياسة كلمة المرور وملكية الحساب.");
+        }
+    }
+
+    private static async Task SubscribeAsync(BillingDbContext billing, DemoTenant profile, CancellationToken cancellationToken)
+    {
+        var plan = await billing.Plans.AsNoTracking().SingleOrDefaultAsync(
+            item => item.Key == profile.PlanKey && item.IsActive, cancellationToken).ConfigureAwait(false);
         if (plan is null)
         {
-            if (_logger.IsEnabled(LogLevel.Warning))
-            {
-                _logger.LogWarning(
-                    "[demo-seed] [{Tenant}] plan '{PlanKey}' not found — skipping subscription", demo.Id, demo.PlanKey);
-            }
             return;
         }
 
-        // Reuse the existing active subscription's term if present so re-runs don't re-subscribe but
-        // still backfill a missing invoice, otherwise start fresh aligned to the tenant's ValidUpto.
-        var existing = await billingDb.Subscriptions
-            .FirstOrDefaultAsync(s => s.TenantId == demo.Id && s.Status == SubscriptionStatus.Active, cancellationToken)
-            .ConfigureAwait(false);
-
-        var startUtc = existing?.StartUtc ?? DateTime.UtcNow;
-        var endUtc = existing?.EndUtc ?? DateTime.SpecifyKind(tenant.ValidUpto, DateTimeKind.Utc);
-
-        if (existing is null)
+        var subscription = await billing.Subscriptions.SingleOrDefaultAsync(
+            item => item.TenantId == profile.Id && item.Status == SubscriptionStatus.Active,
+            cancellationToken).ConfigureAwait(false);
+        if (subscription is null)
         {
-            billingDb.Subscriptions.Add(Subscription.Create(demo.Id, plan.Id, startUtc, endUtc));
-            if (_logger.IsEnabled(LogLevel.Information))
-            {
-                _logger.LogInformation(
-                    "[demo-seed] [{Tenant}] subscribed to plan '{PlanKey}' (term ends {End:o})",
-                    demo.Id, plan.Key, endUtc);
-            }
+            DateTime start = DateTime.UtcNow;
+            subscription = Subscription.Create(profile.Id, plan.Id, start, start.AddMonths(plan.TermMonths));
+            billing.Subscriptions.Add(subscription);
         }
 
-        // Paid plans get an issued term invoice (like real CreateTenant), written directly so no InvoiceIssuedIntegrationEvent fires
-        // (no outbox dispatcher; seeding mustn't email). Idempotent on invoice number; free plans (term price 0) get none, as in production.
-        if (plan.TermPrice.Amount > 0m)
+        if (subscription.PlanId == plan.Id && plan.TermPrice.Amount > 0)
         {
-            var invoiceNumber = string.Create(
-                CultureInfo.InvariantCulture, $"SUB-{startUtc:yyyyMM}-{demo.Id.ToUpperInvariant()}");
-            var invoiceExists = await billingDb.Invoices
-                .AnyAsync(i => i.TenantId == demo.Id && i.InvoiceNumber == invoiceNumber, cancellationToken)
-                .ConfigureAwait(false);
-            if (!invoiceExists)
-            {
-                var invoice = Invoice.CreateDraft(
-                    demo.Id, invoiceNumber, startUtc.Year, startUtc.Month, plan.Currency,
-                    InvoicePurpose.Subscription, startUtc, endUtc);
-                invoice.AddLineItem(
-                    InvoiceLineItemKind.BaseFee,
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"{plan.Name} — {plan.Interval} subscription ({startUtc:yyyy-MM-dd} to {endUtc:yyyy-MM-dd})"),
-                    1m,
-                    plan.TermPrice.Amount);
-                invoice.Issue();
-                billingDb.Invoices.Add(invoice);
-                if (_logger.IsEnabled(LogLevel.Information))
-                {
-                    _logger.LogInformation(
-                        "[demo-seed] [{Tenant}] issued term invoice {InvoiceNumber} ({Amount} {Currency})",
-                        demo.Id, invoiceNumber, plan.TermPrice, plan.Currency);
-                }
-            }
+            await EnsureInvoiceAsync(billing, subscription, plan, cancellationToken).ConfigureAwait(false);
         }
 
-        await billingDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await billing.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // ─── Users + roles ─────────────────────────────────────────────────
-
-    private async Task SeedRootSuperAdminAsync(CancellationToken cancellationToken)
+    private static async Task EnsureInvoiceAsync(
+        BillingDbContext billing, Subscription subscription, BillingPlan plan, CancellationToken cancellationToken)
     {
-        var rootTenant = new AppTenantInfo(
-            id: MultitenancyConstants.Root.Id,
-            name: MultitenancyConstants.Root.Name,
-            connectionString: string.Empty,
-            adminEmail: MultitenancyConstants.Root.EmailAddress,
-            issuer: MultitenancyConstants.Root.Issuer);
-
-        await SeedUsersInTenantAsync(rootTenant, BuildRootUsers(), [], cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task SeedTenantUsersAsync(DemoTenant demo, CancellationToken cancellationToken)
-    {
-        using var scope = _services.CreateScope();
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenant = await tenantStore.GetAsync(demo.Id).ConfigureAwait(false);
-        if (tenant is null) return;
-
-        var users = demo.Id == Acme.Id ? BuildAcmeUsers() : BuildGlobexUsers();
-        var customRoles = demo.Id == Acme.Id ? BuildAcmeCustomRoles() : Array.Empty<DemoRole>();
-        await SeedUsersInTenantAsync(tenant, users, customRoles, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task SeedUsersInTenantAsync(
-        AppTenantInfo tenant,
-        IReadOnlyList<DemoUser> users,
-        IReadOnlyList<DemoRole> customRoles,
-        CancellationToken cancellationToken)
-    {
-        using var scope = _services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-            .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<GhaylUser>>();
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<GhaylRole>>();
-        var context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        var hasher = new PasswordHasher<GhaylUser>();
-
-        foreach (var demoRole in customRoles)
-        {
-            var role = await roleManager.FindByNameAsync(demoRole.Name).ConfigureAwait(false);
-            if (role is null)
-            {
-                role = new GhaylRole(demoRole.Name, demoRole.Description);
-                await roleManager.CreateAsync(role).ConfigureAwait(false);
-                if (_logger.IsEnabled(LogLevel.Information))
-                {
-                    _logger.LogInformation("[demo-seed] [{Tenant}] created custom role '{Role}'", tenant.Id, demoRole.Name);
-                }
-            }
-
-            var existingClaims = await roleManager.GetClaimsAsync(role).ConfigureAwait(false);
-            foreach (var permission in demoRole.Permissions)
-            {
-                if (existingClaims.Any(c => c.Type == ClaimConstants.Permission && c.Value == permission))
-                {
-                    continue;
-                }
-                context.RoleClaims.Add(new GhaylRoleClaim
-                {
-                    RoleId = role.Id,
-                    ClaimType = ClaimConstants.Permission,
-                    ClaimValue = permission,
-                    CreatedBy = "DemoSeeder",
-                    CreatedOn = DateTimeOffset.UtcNow,
-                });
-            }
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach (var demoUser in users)
-        {
-            var existing = await userManager.FindByEmailAsync(demoUser.Email).ConfigureAwait(false);
-            if (existing is null)
-            {
-                var user = new GhaylUser
-                {
-                    UserName = demoUser.UserName,
-                    Email = demoUser.Email,
-                    EmailConfirmed = true,
-                    FirstName = demoUser.FirstName,
-                    LastName = demoUser.LastName,
-                    IsActive = true,
-                    NormalizedEmail = demoUser.Email.ToUpperInvariant(),
-                    NormalizedUserName = demoUser.UserName.ToUpperInvariant(),
-                };
-                user.PasswordHash = hasher.HashPassword(user, _sharedPassword);
-                var created = await userManager.CreateAsync(user).ConfigureAwait(false);
-                if (!created.Succeeded)
-                {
-                    if (_logger.IsEnabled(LogLevel.Warning))
-                    {
-                        _logger.LogWarning(
-                            "[demo-seed] [{Tenant}] failed to create '{Email}': {Errors}",
-                            tenant.Id, demoUser.Email,
-                            string.Join("; ", created.Errors.Select(e => e.Description)));
-                    }
-                    continue;
-                }
-                existing = user;
-            }
-            else
-            {
-                await EnsureSharedPasswordAsync(userManager, hasher, existing).ConfigureAwait(false);
-            }
-
-            foreach (var role in demoUser.Roles)
-            {
-                if (!await userManager.IsInRoleAsync(existing, role).ConfigureAwait(false))
-                {
-                    var roleEntity = await roleManager.FindByNameAsync(role).ConfigureAwait(false);
-                    if (roleEntity is null) continue;
-                    await userManager.AddToRoleAsync(existing, role).ConfigureAwait(false);
-                }
-            }
-        }
-
-        // Tenant admin (admin@<tenant>.com) was created by IdentityDbInitializer with the framework default password.
-        // Realign it to the shared password so the dev login panel's advertised credential is truthful.
-        if (!string.IsNullOrWhiteSpace(tenant.AdminEmail))
-        {
-            var admin = await userManager.FindByEmailAsync(tenant.AdminEmail).ConfigureAwait(false);
-            if (admin is not null)
-            {
-                await EnsureSharedPasswordAsync(userManager, hasher, admin).ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task EnsureSharedPasswordAsync(
-        UserManager<GhaylUser> userManager,
-        PasswordHasher<GhaylUser> hasher,
-        GhaylUser user)
-    {
-        if (await userManager.CheckPasswordAsync(user, _sharedPassword).ConfigureAwait(false))
-        {
-            return;
-        }
-        user.PasswordHash = hasher.HashPassword(user, _sharedPassword);
-        var result = await userManager.UpdateAsync(user).ConfigureAwait(false);
-        if (!result.Succeeded && _logger.IsEnabled(LogLevel.Warning))
-        {
-            _logger.LogWarning(
-                "[demo-seed] failed to reset password for '{Email}': {Errors}",
-                user.Email,
-                string.Join("; ", result.Errors.Select(e => e.Description)));
-        }
-    }
-
-    // ─── Catalog ────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Idempotently seeds the Catalog demo dataset (4 brands / 11 categories /
-    /// 10 products) into the demo tenant. Bails when any catalog row already
-    /// exists for that tenant.
-    /// </summary>
-    private async Task SeedTenantCatalogAsync(DemoTenant demo, CancellationToken cancellationToken)
-    {
-        using var scope = _services.CreateScope();
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenant = await tenantStore.GetAsync(demo.Id).ConfigureAwait(false);
-        if (tenant is null) return;
-
-        scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-            .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-        var dbContext = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
-        bool alreadySeeded = await dbContext.Brands.AnyAsync(cancellationToken).ConfigureAwait(false)
-            || await dbContext.Categories.AnyAsync(cancellationToken).ConfigureAwait(false)
-            || await dbContext.Products.AnyAsync(cancellationToken).ConfigureAwait(false);
-        if (alreadySeeded) return;
-
-        var brands = CatalogSeedData.BuildBrands();
-        dbContext.Brands.AddRange(brands);
-
-        var (roots, children) = CatalogSeedData.BuildCategories();
-        dbContext.Categories.AddRange(roots);
-        dbContext.Categories.AddRange(children);
-
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        var brandsByName = brands.ToDictionary(b => b.Name, b => b);
-        var categoriesByName = roots.Concat(children).ToDictionary(c => c.Name, c => c);
-        var currency = scope.ServiceProvider.GetRequiredService<IOptions<BillingCurrencyOptions>>().Value.DefaultCurrency;
-        var products = CatalogSeedData.BuildProducts(brandsByName, categoriesByName, currency);
-        dbContext.Products.AddRange(products);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation(
-                "[demo-seed] [{Tenant}] seeded {BrandCount} brands, {CategoryCount} categories, {ProductCount} products",
-                tenant.Id, brands.Count, roots.Count + children.Count, products.Count);
-        }
-    }
-
-    // ─── Tickets ────────────────────────────────────────────────────────
-
-    private async Task SeedTenantTicketsAsync(DemoTenant demo, CancellationToken cancellationToken)
-    {
-        using var scope = _services.CreateScope();
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenant = await tenantStore.GetAsync(demo.Id).ConfigureAwait(false);
-        if (tenant is null) return;
-
-        scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-            .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-        var dbContext = scope.ServiceProvider.GetRequiredService<TicketsDbContext>();
-        if (await dbContext.Tickets.AnyAsync(cancellationToken).ConfigureAwait(false))
+        DateTime start = subscription.StartUtc;
+        string number = string.Create(CultureInfo.InvariantCulture, $"SUB-{start:yyyyMM}-{subscription.TenantId.ToUpperInvariant()}");
+        if (await billing.Invoices.AnyAsync(
+            item => item.TenantId == subscription.TenantId && item.InvoiceNumber == number, cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<GhaylUser>>();
-        var usersByEmail = await userManager.Users
-            .ToDictionaryAsync(u => u.Email!, u => Guid.Parse(u.Id), cancellationToken)
-            .ConfigureAwait(false);
-
-        Guid? UserId(string email) =>
-            usersByEmail.TryGetValue(email, out var id) ? id : null;
-
-        IReadOnlyList<TicketScenario> scenarios;
-        if (demo.Id == Acme.Id) scenarios = AcmeTicketScenarios(UserId);
-        else if (demo.Id == Globex.Id) scenarios = GlobexTicketScenarios(UserId);
-        else scenarios = [];
-
-        int number = 1;
-        foreach (var scenario in scenarios)
-        {
-            if (scenario.ReporterUserId is null) continue;
-
-            var ticket = Ticket.Create(
-                number: $"TK-{number.ToString(CultureInfo.InvariantCulture)}",
-                title: scenario.Title,
-                description: scenario.Description,
-                priority: scenario.Priority,
-                reporterUserId: scenario.ReporterUserId.Value,
-                assignedToUserId: scenario.AssignedToUserId);
-
-            foreach (var (authorUserId, body) in scenario.Comments)
-            {
-                if (authorUserId is null) continue;
-                ticket.AddComment(authorUserId.Value, body);
-            }
-
-            if (scenario.Resolve)
-            {
-                ticket.Resolve(scenario.ResolutionNote);
-            }
-
-            dbContext.Tickets.Add(ticket);
-            number++;
-        }
-
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation(
-                "[demo-seed] [{Tenant}] seeded {Count} demo ticket(s)",
-                tenant.Id, number - 1);
-        }
+        var invoice = Invoice.CreateDraft(subscription.TenantId, number, start.Year, start.Month,
+            plan.Currency, InvoicePurpose.Subscription, start, subscription.EndUtc ?? start.AddMonths(plan.TermMonths));
+        invoice.AddLineItem(InvoiceLineItemKind.BaseFee, plan.Name, 1m, plan.TermPrice.Amount);
+        invoice.Issue();
+        billing.Invoices.Add(invoice);
     }
 
-    // ─── Chat ───────────────────────────────────────────────────────────
-
-    private async Task SeedTenantChatAsync(DemoTenant demo, CancellationToken cancellationToken)
+    private static async Task CatalogAsync(
+        CatalogDbContext catalog, string tenantId, string currency, CancellationToken cancellationToken)
     {
-        using var scope = _services.CreateScope();
-        var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenant = await tenantStore.GetAsync(demo.Id).ConfigureAwait(false);
-        if (tenant is null) return;
-
-        scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-            .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-        var dbContext = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
-        if (await dbContext.Channels.AnyAsync(cancellationToken).ConfigureAwait(false))
+        CheckScope(catalog, tenantId);
+        if (await catalog.Brands.AnyAsync(cancellationToken).ConfigureAwait(false) ||
+            await catalog.Categories.AnyAsync(cancellationToken).ConfigureAwait(false) ||
+            await catalog.Products.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<GhaylUser>>();
-        var usersByEmail = await userManager.Users
-            .ToDictionaryAsync(u => u.Email!, u => u.Id, cancellationToken)
-            .ConfigureAwait(false);
-
-        string? UserId(string email) =>
-            usersByEmail.TryGetValue(email, out var id) ? id : null;
-
-        int channelCount = 0;
-        int messageCount = 0;
-
-        if (demo.Id == Acme.Id)
-        {
-            var general = await SeedChannelAsync(
-                dbContext,
-                creator: UserId("admin@acme.com"),
-                name: "general",
-                description: "Company-wide announcements and watercooler chatter.",
-                isPrivate: false,
-                additionalMembers: usersByEmail.Values
-                    .Where(id => id != UserId("admin@acme.com"))
-                    .ToList(),
-                messages:
-                [
-                    (UserId("admin@acme.com"), "Welcome to Acme! 👋 This channel is for company-wide announcements."),
-                    (UserId("manager@acme.com"), "Glad to have everyone here. Standups Mondays 10am sharp."),
-                    (UserId("alice@acme.com"), "👋"),
-                    (UserId("bob@acme.com"), "Coffee chat in 10?"),
-                ],
-                cancellationToken);
-            if (general is not null) { channelCount++; messageCount += 4; }
-
-            var engineering = await SeedChannelAsync(
-                dbContext,
-                creator: UserId("manager@acme.com"),
-                name: "engineering",
-                description: "Eng-only. Tickets, deploys, post-mortems.",
-                isPrivate: true,
-                additionalMembers: [UserId("alice@acme.com"), UserId("bob@acme.com"), UserId("carol@acme.com")],
-                messages:
-                [
-                    (UserId("manager@acme.com"), "What's everyone shipping this week?"),
-                    (UserId("alice@acme.com"), "Login redesign — code review out tomorrow."),
-                    (UserId("bob@acme.com"), "Mobile hydration fix, then a perf pass on /reports."),
-                ],
-                cancellationToken);
-            if (engineering is not null) { channelCount++; messageCount += 3; }
-
-            var random = await SeedChannelAsync(
-                dbContext,
-                creator: UserId("admin@acme.com"),
-                name: "random",
-                description: "Off-topic. Memes, weekend plans, dog photos.",
-                isPrivate: false,
-                additionalMembers: usersByEmail.Values
-                    .Where(id => id != UserId("admin@acme.com"))
-                    .ToList(),
-                messages:
-                [
-                    (UserId("gina@acme.com"), "Anyone tried the new ramen place on 5th?"),
-                    (UserId("henry@acme.com"), "Two thumbs up. The tonkotsu is worth the wait."),
-                ],
-                cancellationToken);
-            if (random is not null) { channelCount++; messageCount += 2; }
-
-            // DM between alice + bob
-            var aliceId = UserId("alice@acme.com");
-            var bobId = UserId("bob@acme.com");
-            if (aliceId is not null && bobId is not null)
-            {
-                var dm = ChatChannel.CreateDirect(aliceId, bobId);
-                dbContext.Channels.Add(dm);
-                await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-                dbContext.Messages.Add(Message.Create(dm.Id, aliceId, "hey, got a sec for the hydration thing?"));
-                dbContext.Messages.Add(Message.Create(dm.Id, bobId,   "yeah, throw me a repro and i'll look in the morning"));
-                await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-                channelCount++; messageCount += 2;
-            }
-        }
-        else if (demo.Id == Globex.Id)
-        {
-            var general = await SeedChannelAsync(
-                dbContext,
-                creator: UserId("admin@globex.com"),
-                name: "general",
-                description: "Company-wide channel.",
-                isPrivate: false,
-                additionalMembers: [UserId("dave@globex.com")],
-                messages:
-                [
-                    (UserId("admin@globex.com"), "Welcome to Globex. Ping me here if you need anything."),
-                ],
-                cancellationToken);
-            if (general is not null) { channelCount++; messageCount += 1; }
-        }
-
-        if (_logger.IsEnabled(LogLevel.Information) && channelCount > 0)
-        {
-            _logger.LogInformation(
-                "[demo-seed] [{Tenant}] seeded {Channels} chat channel(s) and {Messages} message(s)",
-                tenant.Id, channelCount, messageCount);
-        }
+        var brand = Brand.Create("Fieldnote", "Field supplies / لوازم ميدانية", null);
+        var paper = Category.Create("Stationery", "Paper goods / قرطاسية", null);
+        var bags = Category.Create("Organizers", "Storage and carrying / حفظ ونقل", null);
+        catalog.Brands.Add(brand);
+        catalog.Categories.AddRange(paper, bags);
+        catalog.Products.AddRange(
+            Product.Create("FIELD-N01", "Trail journal", "دفتر الرحلات", brand.Id, paper.Id, new Money(4.50m, currency), 48),
+            Product.Create("FIELD-N02", "Index cards", "بطاقات الفهرسة", brand.Id, paper.Id, new Money(1.25m, currency), 130),
+            Product.Create("FIELD-B01", "Canvas case", "حافظة قماشية", brand.Id, bags.Id, new Money(8m, currency), 17));
+        await catalog.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<ChatChannel?> SeedChannelAsync(
-        ChatDbContext dbContext,
-        string? creator,
-        string name,
-        string description,
-        bool isPrivate,
-        IReadOnlyList<string?> additionalMembers,
-        IReadOnlyList<(string? AuthorUserId, string Body)> messages,
-        CancellationToken cancellationToken)
+    private static async Task TicketsAsync(
+        TicketsDbContext db, DemoTenant profile, Dictionary<string, string> members, CancellationToken cancellationToken)
     {
-        if (creator is null) return null;
-
-        var channel = ChatChannel.CreateChannel(name, description, isPrivate, creator);
-        foreach (var memberId in additionalMembers.Where(m => m is not null && m != creator).Distinct())
+        CheckScope(db, profile.Id);
+        if (await db.Tickets.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
-            try
-            {
-                channel.AddMember(memberId!, addedByUserId: creator);
-            }
-            catch (InvalidOperationException)
-            {
-                // "User already a member" — defensive against duplicate ids in the list.
-            }
+            return;
         }
-        dbContext.Channels.Add(channel);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var (authorUserId, body) in messages)
+        if (profile == Acme)
         {
-            if (authorUserId is null) continue;
-            dbContext.Messages.Add(Message.Create(channel.Id, authorUserId, body));
+            AddTicket(db, members, "A-001", "alice", "support", TicketPriority.High,
+                "Barcode labels shifted / انزياح ملصقات الباركود", "The left edge is clipped.", "I adjusted the paper guide.", true);
+            AddTicket(db, members, "A-002", "bob", "support", TicketPriority.Medium,
+                "Reserve two cases / حجز حافظتين", "Please hold them for the workshop.", "I will check shelf four.", false);
+            AddTicket(db, members, "A-003", "carol", "manager", TicketPriority.Low,
+                "Update pickup hours / تعديل مواعيد الاستلام", "Saturday hours have changed.", "The new hours are posted.", true);
+            AddTicket(db, members, "A-004", "dan", "support", TicketPriority.High,
+                "Damaged paper carton / تلف صندوق الورق", "The corner is damp.", "We have set it aside for inspection.", false);
+            AddTicket(db, members, "A-005", "erin", "manager", TicketPriority.Medium,
+                "Recount aisle three / جرد الممر الثالث", "The count differs by one.", "The last unit was on display.", true);
+            AddTicket(db, members, "A-006", "gina", "support", TicketPriority.Low,
+                "Add a shelf divider / إضافة فاصل للرف", "Two sizes are mixed.", "I ordered a narrow divider.", false);
         }
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        else
+        {
+            AddTicket(db, members, "G-001", "dave", "admin", TicketPriority.Medium,
+                "Replace the sign / استبدال اللافتة", "The print has faded.", "A replacement is installed.", true);
+            AddTicket(db, members, "G-002", "admin", "dave", TicketPriority.Low,
+                "Check delivery window / مراجعة موعد التسليم", "Please confirm Thursday.", "I requested the morning slot.", false);
+        }
 
-        return channel;
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // ─── Demo content shapes ───────────────────────────────────────────
+    private static void AddTicket(
+        TicketsDbContext db, Dictionary<string, string> members, string number, string reporter, string author,
+        TicketPriority priority, string title, string description, string comment, bool resolved)
+    {
+        if (!Guid.TryParse(members.GetValueOrDefault(reporter), out var submitter))
+        {
+            return;
+        }
 
-    internal sealed record DemoTenant(string Id, string Name, string AdminEmail, string Issuer, string PlanKey);
-    internal sealed record DemoUser(
-        string UserName,
-        string Email,
-        string FirstName,
-        string LastName,
-        IReadOnlyList<string> Roles);
-    internal sealed record DemoRole(string Name, string Description, IReadOnlyList<string> Permissions);
-    private sealed record TicketScenario(
-        string Title,
-        string? Description,
-        TicketPriority Priority,
-        Guid? ReporterUserId,
-        Guid? AssignedToUserId,
-        IReadOnlyList<(Guid? AuthorUserId, string Body)> Comments,
-        bool Resolve,
-        string? ResolutionNote);
+        bool assigned = Guid.TryParse(members.GetValueOrDefault(author), out var responder);
+        var ticket = Ticket.Create(number, title, description, priority, submitter, assigned ? responder : null);
+        if (assigned)
+        {
+            ticket.AddComment(responder, comment);
+            if (resolved)
+            {
+                ticket.Resolve(comment);
+            }
+        }
 
-    private static IReadOnlyList<DemoUser> BuildRootUsers() =>
-    [
-        new("superadmin", "superadmin@root.com", "Super", "Admin", [RoleConstants.Admin]),
-    ];
+        db.Tickets.Add(ticket);
+    }
 
-    private static IReadOnlyList<DemoUser> BuildAcmeUsers() =>
-    [
-        new("acme.manager",  "manager@acme.com",  "Maya",   "Lin",      ["Manager"]),
-        new("acme.support",  "support@acme.com",  "Sam",    "Rivera",   ["Support"]),
-        new("acme.alice",    "alice@acme.com",    "Alice",  "Nguyen",   [RoleConstants.Basic]),
-        new("acme.bob",      "bob@acme.com",      "Bob",    "Patel",    [RoleConstants.Basic]),
-        new("acme.carol",    "carol@acme.com",    "Carol",  "Smith",    [RoleConstants.Basic]),
-        new("acme.dan",      "dan@acme.com",      "Dan",    "Mueller",  [RoleConstants.Basic]),
-        new("acme.erin",     "erin@acme.com",     "Erin",   "Okafor",   [RoleConstants.Basic]),
-        new("acme.frank",    "frank@acme.com",    "Frank",  "Tanaka",   [RoleConstants.Basic]),
-        new("acme.gina",     "gina@acme.com",     "Gina",   "Kowalski", [RoleConstants.Basic]),
-        new("acme.henry",    "henry@acme.com",    "Henry",  "Park",     [RoleConstants.Basic]),
-    ];
+    private static async Task ChatAsync(
+        ChatDbContext db, DemoTenant profile, Dictionary<string, string> members, CancellationToken cancellationToken)
+    {
+        CheckScope(db, profile.Id);
+        if (await db.Channels.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
 
-    private static IReadOnlyList<DemoUser> BuildGlobexUsers() =>
-    [
-        new("globex.dave",   "dave@globex.com",   "Dave",   "Hartwell", [RoleConstants.Basic]),
-    ];
+        if (profile == Acme)
+        {
+            Room(db, members, "packing-desk", false, ["manager", "alice", "bob", "carol", "support"],
+                [("alice", "The label roll is ready."), ("bob", "I will print the first batch."),
+                 ("carol", "سأراجع الكميات قبل الإرسال."), ("manager", "Please keep one sample for the desk.")]);
+            Room(db, members, "field-notes", false, ["erin", "frank", "gina", "henry"],
+                [("erin", "Which case fits the new cards?"), ("frank", "The canvas one leaves room for a pencil."),
+                 ("henry", "سأضع نموذجاً قرب المدخل.")]);
+            Room(db, members, "shift-leads", true, ["manager", "support"],
+                [("support", "Two requests need a second look."), ("manager", "Let's review them after the count.")]);
+            if (members.TryGetValue("alice", out var first) && members.TryGetValue("dan", out var second) && first != second)
+            {
+                var direct = ChatChannel.CreateDirect(first, second);
+                db.Channels.Add(direct);
+                Post(db, direct, first, "Did the spare guides arrive?");
+                Post(db, direct, second, "نعم، وضعتها في الدرج العلوي.");
+            }
+        }
+        else
+        {
+            Room(db, members, "receiving", false, ["dave", "admin"], [("dave", "The receiving desk opens at nine.")]);
+        }
 
-    // Permission claims reference the module contracts constants — never raw strings.
-    // A hand-typed name that doesn't match a registry entry (e.g. the old
-    // "Permissions.Brands.View" vs the real "Permissions.Catalog.Brands.View")
-    // is a claim that grants nothing, silently.
-    private static IReadOnlyList<DemoRole> BuildAcmeCustomRoles() =>
-    [
-        new(
-            "Manager",
-            "Operations manager — full catalog + tickets + read-only users.",
-            [
-                IdentityPermissions.Users.View,
-                IdentityPermissions.Users.Update,
-                IdentityPermissions.UserRoles.View,
-                IdentityPermissions.Roles.View,
-                IdentityPermissions.Sessions.View,
-                IdentityPermissions.Sessions.Revoke,
-                IdentityPermissions.Groups.View,
-                CatalogPermissions.Brands.View,
-                CatalogPermissions.Brands.Create,
-                CatalogPermissions.Brands.Update,
-                CatalogPermissions.Brands.Delete,
-                CatalogPermissions.Categories.View,
-                CatalogPermissions.Categories.Create,
-                CatalogPermissions.Categories.Update,
-                CatalogPermissions.Categories.Delete,
-                CatalogPermissions.Products.View,
-                CatalogPermissions.Products.Create,
-                CatalogPermissions.Products.Update,
-                CatalogPermissions.Products.Delete,
-                TicketsPermissions.Tickets.View,
-                TicketsPermissions.Tickets.Create,
-                TicketsPermissions.Tickets.Update,
-                TicketsPermissions.Tickets.Delete,
-            ]),
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
 
-        new(
-            "Support",
-            "Support agent — full tickets + read-only users.",
-            [
-                IdentityPermissions.Users.View,
-                IdentityPermissions.UserRoles.View,
-                IdentityPermissions.Sessions.View,
-                IdentityPermissions.Sessions.Revoke,
-                TicketsPermissions.Tickets.View,
-                TicketsPermissions.Tickets.Create,
-                TicketsPermissions.Tickets.Update,
-            ]),
-    ];
+    private static void Room(
+        ChatDbContext db, Dictionary<string, string> members, string name, bool restricted,
+        string[] invitees, (string Handle, string Text)[] posts)
+    {
+        string[] local = invitees.Where(members.ContainsKey).Select(handle => members[handle])
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (local.Length == 0)
+        {
+            return;
+        }
 
-    private static IReadOnlyList<TicketScenario> AcmeTicketScenarios(Func<string, Guid?> uid) =>
-    [
-        new("Login button broken on mobile",
-            "Tapping login on iOS Safari does nothing on first tap. Have to double-tap.",
-            TicketPriority.High,
-            uid("alice@acme.com"),
-            uid("support@acme.com"),
-            [
-                (uid("support@acme.com"),
-                 "Confirmed on iPhone 15 Safari. Looks like a hydration race on the auth button. Looking now."),
-            ],
-            Resolve: false,
-            ResolutionNote: null),
+        var channel = ChatChannel.CreateChannel(name, null, restricted, local[0]);
+        foreach (string id in local.Where(id => !channel.Members.Any(item => item.UserId == id)))
+        {
+            channel.AddMember(id, local[0]);
+        }
 
-        new("Add dark mode to the dashboard",
-            "Several customers have asked. Let's match the system preference by default.",
-            TicketPriority.Medium,
-            uid("bob@acme.com"),
-            uid("manager@acme.com"),
-            [],
-            Resolve: false,
-            ResolutionNote: null),
+        db.Channels.Add(channel);
+        foreach (var (handle, text) in posts)
+        {
+            if (members.TryGetValue(handle, out var author))
+            {
+                Post(db, channel, author, text);
+            }
+        }
+    }
 
-        new("Slow page load on /reports",
-            "Initial render takes 6-8s with the full quarter view. Need to chunk the query or add a loader.",
-            TicketPriority.High,
-            uid("carol@acme.com"),
-            uid("manager@acme.com"),
-            [
-                (uid("manager@acme.com"), "Profiling now — the join against audits is the culprit."),
-                (uid("carol@acme.com"),   "Thanks. Let me know if you need a repro account."),
-            ],
-            Resolve: false,
-            ResolutionNote: null),
-
-        new("Update copyright year in footer",
-            "Footer still says © 2024. Tiny fix, just flagging.",
-            TicketPriority.Low,
-            uid("dan@acme.com"),
-            uid("support@acme.com"),
-            [],
-            Resolve: true,
-            ResolutionNote: "Bumped to 2026 and added a year() helper so we don't have to chase it again."),
-
-        new("Email notifications missing tenant logo",
-            "Notification emails render the default placeholder instead of the tenant brand mark.",
-            TicketPriority.Medium,
-            uid("erin@acme.com"),
-            uid("manager@acme.com"),
-            [
-                (uid("manager@acme.com"),
-                 "Template was hardcoded to /assets/default.png — switched to tenant.theme.logoUrl."),
-            ],
-            Resolve: true,
-            ResolutionNote: "Released in 1.4.2. Verified across acme and globex."),
-
-        new("Onboarding survey wording feels stiff",
-            "Step 3 copy is robotic. Could we soften it?",
-            TicketPriority.Low,
-            uid("frank@acme.com"),
-            null,
-            [],
-            Resolve: false,
-            ResolutionNote: null),
-    ];
-
-    private static IReadOnlyList<TicketScenario> GlobexTicketScenarios(Func<string, Guid?> uid) =>
-    [
-        new("Need help wiring our Salesforce integration",
-            "We're trying to set up the inbound webhook but it keeps returning 401. Maybe a tenant header thing?",
-            TicketPriority.Medium,
-            uid("dave@globex.com"),
-            null,
-            [],
-            Resolve: false,
-            ResolutionNote: null),
-
-        new("Export to CSV truncates long descriptions",
-            "Product descriptions over ~500 chars get cut off in the CSV download.",
-            TicketPriority.Low,
-            uid("dave@globex.com"),
-            null,
-            [],
-            Resolve: false,
-            ResolutionNote: null),
-    ];
+    private static void Post(ChatDbContext db, ChatChannel channel, string author, string text)
+    {
+        if (channel.Members.Any(member => member.UserId == author))
+        {
+            var message = Message.Create(channel.Id, author, text);
+            db.Messages.Add(message);
+            channel.TouchLastMessage(message.CreatedAtUtc);
+        }
+    }
 }

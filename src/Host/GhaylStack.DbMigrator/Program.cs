@@ -1,374 +1,436 @@
-using System.Globalization;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using GhaylStack.DbMigrator.DemoSeed;
 using GhaylStack.Framework.Eventing;
+using GhaylStack.Framework.Jobs.Services;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Web;
+using GhaylStack.Framework.Web.Mediator;
 using GhaylStack.Framework.Web.Modules;
 using GhaylStack.Modules.Auditing;
 using GhaylStack.Modules.Billing;
 using GhaylStack.Modules.Catalog;
-using GhaylStack.Modules.Organizations;
-using GhaylStack.Modules.Workflows;
-using GhaylStack.Modules.Reporting;
+using GhaylStack.Modules.Chat;
+using GhaylStack.Modules.Files;
 using GhaylStack.Modules.Identity;
-using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
-using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
+using GhaylStack.Modules.Identity.Contracts.DTOs;
+using GhaylStack.Modules.Identity.Contracts.Services;
+using GhaylStack.Modules.Identity.Services;
 using GhaylStack.Modules.Multitenancy;
 using GhaylStack.Modules.Multitenancy.Contracts;
-using GhaylStack.Modules.Multitenancy.Contracts.v1.GetTenantStatus;
 using GhaylStack.Modules.Multitenancy.Data;
-using GhaylStack.Modules.Multitenancy.Features.v1.GetTenantStatus;
+using GhaylStack.Modules.Notifications;
+using GhaylStack.Modules.Organizations;
+using GhaylStack.Modules.Reporting;
 using GhaylStack.Modules.Tickets;
 using GhaylStack.Modules.Webhooks;
-using GhaylStack.DbMigrator;
-using GhaylStack.DbMigrator.DemoSeed;
-using Finbuckle.MultiTenant.Abstractions;
+using GhaylStack.Modules.Workflows;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
+using RootTenant = GhaylStack.Framework.Shared.Multitenancy.MultitenancyConstants.Root;
 
-// Ghayl DbMigrator — one-shot console that migrates every DB to head, optionally seeds, then exits 0/1.
-// Runs as a deployment step (not at API startup) so it can use an elevated-DDL connection string. Verbs: see MigratorCommand.HelpText.
+namespace GhaylStack.DbMigrator;
 
-var cli = MigratorCommand.Parse(args);
-if (cli.Help)
+internal static class Program
 {
-    await Console.Out.WriteLineAsync(MigratorCommand.HelpText).ConfigureAwait(false);
-    return 0;
-}
-var builder = Host.CreateApplicationBuilder(args);
-
-// Disable build-time DI validation: auto-on in Development, it walks ALL descriptors incl. handlers this
-// reduced-graph process never invokes (Chat→IHubContext, Identity→IMailService) and throws — false positive.
-builder.ConfigureContainer(new DefaultServiceProviderFactory(
-    new ServiceProviderOptions { ValidateOnBuild = false, ValidateScopes = false }));
-
-// Under dotnet run the cwd is the project folder but appsettings.json is copied to the output dir,
-// so load it from AppContext.BaseDirectory for IdentityModule's JwtOptions to validate.
-builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: true);
-builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, $"appsettings.{builder.Environment.EnvironmentName}.json"), optional: true);
-
-// Re-add environment variables and command line args so they maintain priority over the manually added JSON files.
-builder.Configuration.AddEnvironmentVariables();
-builder.Configuration.AddCommandLine(args);
-
-// IdentityModule's JwtOptions.ValidateOnStart() trips on the empty SigningKey in base appsettings, but
-// the migrator never mints JWTs. Inject a labelled placeholder only when nothing real is configured.
-if (string.IsNullOrWhiteSpace(builder.Configuration["JwtOptions:SigningKey"]))
-{
-    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    public static async Task<int> Main(string[] args)
     {
-        ["JwtOptions:SigningKey"] = "ghaylstack-dbmigrator-placeholder-never-mints-tokens-32+",
-        ["JwtOptions:Issuer"] = builder.Configuration["JwtOptions:Issuer"] ?? "ghayl.local",
-        ["JwtOptions:Audience"] = builder.Configuration["JwtOptions:Audience"] ?? "ghayl.clients",
-    });
-}
-
-// Fail-fast with one clear line if DatabaseOptions__ConnectionString is unset, rather than letting
-// host-build-time option validation throw a stack trace.
-if (string.IsNullOrWhiteSpace(builder.Configuration["DatabaseOptions:ConnectionString"]))
-{
-    await Console.Error.WriteLineAsync(
-        "[migrator] FAILED: DatabaseOptions:ConnectionString is empty — refusing to run against an unconfigured target. "
-        + "Set DatabaseOptions__ConnectionString to an elevated-DDL connection string before invoking the migrator.")
-        .ConfigureAwait(false);
-    return 1;
-}
-
-// Mirror the API's mediator registration so module handlers wire correctly —
-// some module DbInitializers depend on services that mediator pipelines build.
-builder.Services.AddMediator(o =>
-{
-    o.ServiceLifetime = ServiceLifetime.Scoped;
-    o.Assemblies =
-    [
-        typeof(GenerateTokenCommand),
-        typeof(GenerateTokenCommandHandler),
-        typeof(GetTenantStatusQuery),
-        typeof(GetTenantStatusQueryHandler),
-        typeof(GhaylStack.Modules.Auditing.Contracts.AuditEnvelope),
-        typeof(GhaylStack.Modules.Auditing.Persistence.AuditDbContext),
-        typeof(GhaylStack.Modules.Webhooks.Contracts.v1.CreateWebhookSubscription.CreateWebhookSubscriptionCommand),
-        typeof(GhaylStack.Modules.Webhooks.WebhooksModule),
-        typeof(GhaylStack.Modules.Billing.Contracts.BillingContractsMarker),
-        typeof(GhaylStack.Modules.Billing.BillingModule),
-        typeof(GhaylStack.Modules.Catalog.Contracts.CatalogContractsMarker),
-        typeof(GhaylStack.Modules.Organizations.Contracts.OrganizationsContractsMarker),
-        typeof(GhaylStack.Modules.Workflows.Contracts.WorkflowsContractsMarker),
-        typeof(GhaylStack.Modules.Reporting.Contracts.ReportingContractsMarker),
-        typeof(GhaylStack.Modules.Catalog.CatalogModule),
-        typeof(GhaylStack.Modules.Organizations.OrganizationsModule),
-        typeof(GhaylStack.Modules.Workflows.WorkflowsModule),
-        typeof(GhaylStack.Modules.Reporting.ReportingModule),
-        typeof(GhaylStack.Modules.Tickets.Contracts.TicketsContractsMarker),
-        typeof(GhaylStack.Modules.Tickets.TicketsModule),
-        typeof(GhaylStack.Modules.Files.Contracts.v1.Commands.RequestUploadUrlCommand),
-        typeof(GhaylStack.Modules.Files.FilesModule),
-        typeof(GhaylStack.Modules.Chat.Contracts.v1.Commands.CreateChannelCommand),
-        typeof(GhaylStack.Modules.Chat.ChatModule),
-        typeof(GhaylStack.Modules.Notifications.Contracts.v1.Commands.MarkNotificationReadCommand),
-        typeof(GhaylStack.Modules.Notifications.NotificationsModule),
-    ];
-});
-
-var moduleAssemblies = new Assembly[]
-{
-    typeof(IdentityModule).Assembly,
-    typeof(MultitenancyModule).Assembly,
-    typeof(AuditingModule).Assembly,
-    typeof(GhaylStack.Modules.Files.FilesModule).Assembly,
-    typeof(WebhooksModule).Assembly,
-    typeof(BillingModule).Assembly,
-    typeof(CatalogModule).Assembly,
-    typeof(OrganizationsModule).Assembly,
-    typeof(WorkflowsModule).Assembly,
-    typeof(ReportingModule).Assembly,
-    typeof(TicketsModule).Assembly,
-    typeof(GhaylStack.Modules.Chat.ChatModule).Assembly,
-    typeof(GhaylStack.Modules.Notifications.NotificationsModule).Assembly,
-};
-
-// Disable runtime-only concerns; persistence + multitenancy stay on so DbInitializers resolve. Caching
-// stays on because some modules' ctor wiring touches IDistributedCache (in-memory fallback if no Redis).
-builder.AddHeroPlatform(o =>
-{
-    o.EnableOpenTelemetry = false;
-    o.EnableCors = false;
-    o.EnableOpenApi = false;
-    o.EnableJobs = false;
-    o.EnableMailing = false;
-    o.EnableSse = false;
-    o.EnableRealtime = false;
-    o.EnableQuotas = false;
-    o.EnableFeatureFlags = false;
-    o.EnableIdempotency = false;
-    o.EnableCaching = true;
-});
-
-// Registers EventingDbContext + its IDbInitializer, so the per-tenant migrate loop below
-// creates the framework outbox/inbox schema alongside every module's (issue #1349).
-builder.Services.AddEventingCore(builder.Configuration);
-
-builder.AddModules(moduleAssemblies);
-
-// TenantProvisioningService needs IJobService, but Hangfire's is gated behind EnableJobs (off here).
-// Provide a throwing no-op so the DI graph resolves; the migration code paths don't enqueue jobs.
-builder.Services.AddSingleton<GhaylStack.Framework.Jobs.Services.IJobService, NoOpJobService>();
-
-// Strip every BackgroundService (+ TenantStoreInitializerHostedService) before StartAsync: left running they
-// poll/write tables BEFORE Step 1/2 create them (42P01). StartupValidator + Serilog flush IHostedServices stay.
-foreach (var descriptor in builder.Services
-    .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
-        && (typeof(Microsoft.Extensions.Hosting.BackgroundService).IsAssignableFrom(d.ImplementationType)
-            || d.ImplementationType?.Name == "TenantStoreInitializerHostedService"))
-    .ToList())
-{
-    builder.Services.Remove(descriptor);
-}
-
-// DemoSeeder is opt-in via the `seed-demo` verb. Register unconditionally so
-// the DI graph is satisfied; the verb dispatch below decides whether to call it.
-builder.Services.AddScoped<DemoSeeder>();
-
-using var host = builder.Build();
-var logger = host.Services.GetRequiredService<ILogger<MigratorCommand>>();
-
-// Start the host so logging providers / option validators initialise.
-await host.StartAsync().ConfigureAwait(false);
-
-try
-{
-    // ── Step 0 — wait for the database to come up ────────────────────────
-    // Postgres may still be initialising on cold-start; exp. backoff (≤2 min), then TimeoutException + exit 1.
-    var connectionString = host.Services.GetRequiredService<IConfiguration>()["DatabaseOptions:ConnectionString"]
-        ?? throw new InvalidOperationException("DatabaseOptions:ConnectionString is not configured.");
-    await Console.Out.WriteLineAsync("[migrator] waiting for postgres…").ConfigureAwait(false);
-    await PostgresMigratorLock.WaitForDatabaseAsync(connectionString, logger, CancellationToken.None)
-        .ConfigureAwait(false);
-    await Console.Out.WriteLineAsync("[migrator] postgres ready").ConfigureAwait(false);
-
-    // Log the connected role + database so a misconfigured low-priv connection string surfaces now,
-    // not as "permission denied for schema public" during MigrateAsync.
-    await LogConnectionIdentityAsync(connectionString).ConfigureAwait(false);
-
-    // ── Step 0b — acquire the advisory lock ──────────────────────────────
-    // Session-level lock: concurrent runs block here; auto-releases on connection close (no orphan on crash).
-    await Console.Out.WriteLineAsync("[migrator] acquiring advisory lock…").ConfigureAwait(false);
-    await using var migratorLock = await PostgresMigratorLock
-        .AcquireAsync(connectionString, logger, CancellationToken.None)
-        .ConfigureAwait(false);
-    await Console.Out.WriteLineAsync("[migrator] advisory lock acquired").ConfigureAwait(false);
-
-    // ── Step 1 — tenant catalog ───────────────────────────────────────────
-    // Always applied first: the per-tenant migrator below reads every tenant out of this database.
-    using (var scope = host.Services.CreateScope())
-    {
-        var tenantDb = scope.ServiceProvider.GetRequiredService<TenantDbContext>();
-        var pending = (await tenantDb.Database.GetPendingMigrationsAsync(CancellationToken.None)
-            .ConfigureAwait(false)).ToList();
-
-        if (cli.Command == "list-pending")
+        try
         {
-            await Console.Out.WriteLineAsync(string.Create(
-                CultureInfo.InvariantCulture,
-                $"[tenant-catalog] {pending.Count} pending migration(s)"))
-                .ConfigureAwait(false);
-            foreach (var name in pending)
+            var (command, settings) = MigratorCommand.Read(args);
+            if (command.Help)
             {
-                await Console.Out.WriteLineAsync($"  · {name}").ConfigureAwait(false);
-            }
-        }
-        else if (pending.Count > 0)
-        {
-            await Console.Out.WriteLineAsync(string.Create(
-                CultureInfo.InvariantCulture,
-                $"[tenant-catalog] applying {pending.Count} migration(s)…"))
-                .ConfigureAwait(false);
-            await tenantDb.Database.MigrateAsync(CancellationToken.None).ConfigureAwait(false);
-            await Console.Out.WriteLineAsync("[tenant-catalog] done").ConfigureAwait(false);
-        }
-        else
-        {
-            await Console.Out.WriteLineAsync("[tenant-catalog] already at head").ConfigureAwait(false);
-        }
-
-        // Seed the root tenant the first time the catalog comes up so the
-        // per-tenant pass below has at least one tenant to iterate.
-        var seeded = await tenantDb.TenantInfo
-            .FindAsync([MultitenancyConstants.Root.Id], CancellationToken.None)
-            .ConfigureAwait(false);
-        if (seeded is null && cli.Command != "list-pending")
-        {
-            var rootTenant = new AppTenantInfo(
-                MultitenancyConstants.Root.Id,
-                MultitenancyConstants.Root.Name,
-                connectionString: string.Empty,
-                MultitenancyConstants.Root.EmailAddress,
-                issuer: MultitenancyConstants.Root.Issuer);
-            rootTenant.SetValidity(TimeProvider.System.GetUtcNow().UtcDateTime.AddYears(1));
-            await tenantDb.TenantInfo.AddAsync(rootTenant, CancellationToken.None).ConfigureAwait(false);
-            await tenantDb.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
-            await Console.Out.WriteLineAsync("[tenant-catalog] seeded root tenant").ConfigureAwait(false);
-        }
-    }
-
-    // ── Step 2 — per-tenant migrations + (optional) seeds ────────────────
-    // `seed-demo` short-circuits this: it provisions its own demo tenants inline (Step 3 below).
-    if (!cli.CatalogOnly && cli.Command != "seed-demo")
-    {
-        var tenantStore = host.Services.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-        var tenantService = host.Services.GetRequiredService<ITenantService>();
-
-        var allTenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).ToList();
-        var tenants = string.IsNullOrEmpty(cli.Tenant)
-            ? allTenants
-            : allTenants.Where(t => string.Equals(t.Id, cli.Tenant, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        if (tenants.Count == 0)
-        {
-            await Console.Out.WriteLineAsync($"[migrator] no tenants matched {cli.Tenant ?? "(all)"}")
-                .ConfigureAwait(false);
-        }
-
-        foreach (var tenant in tenants)
-        {
-            if (cli.Command == "list-pending")
-            {
-                await Console.Out.WriteLineAsync(
-                    $"[{tenant.Id}] migrations are evaluated per-tenant by each module's IDbInitializer")
-                    .ConfigureAwait(false);
-                continue;
-            }
-            if (cli.Command == "seed")
-            {
-                await Console.Out.WriteLineAsync($"[{tenant.Id}] seeding…").ConfigureAwait(false);
-                await tenantService.SeedTenantAsync(tenant, CancellationToken.None).ConfigureAwait(false);
-                continue;
+                Console.WriteLine(MigratorText.Select(MigratorCommand.HelpText, MigratorCommand.ArabicHelp));
+                return 0;
             }
 
-            await Console.Out.WriteLineAsync($"[{tenant.Id}] migrating…").ConfigureAwait(false);
-            await tenantService.MigrateTenantAsync(tenant, CancellationToken.None).ConfigureAwait(false);
-
-            if (cli.SeedAfter)
+            var builder = Configure(settings);
+            string? connection = builder.Configuration["DatabaseOptions:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connection))
             {
-                await Console.Out.WriteLineAsync($"[{tenant.Id}] seeding…").ConfigureAwait(false);
-                await tenantService.SeedTenantAsync(tenant, CancellationToken.None).ConfigureAwait(false);
+                return Fail("DatabaseOptions:ConnectionString is required.", "يجب تحديد DatabaseOptions:ConnectionString.");
             }
-        }
-    }
 
-    // ── Step 3 — demo seed (verb: `seed-demo`) ───────────────────────────
-    // Dev-only: provisions acme + globex with rich demo content; hard-fails outside Development.
-    if (cli.Command == "seed-demo")
-    {
-        var env = host.Services.GetRequiredService<IHostEnvironment>();
-        if (!env.IsDevelopment())
+            var target = new NpgsqlConnectionStringBuilder(connection);
+            if (string.IsNullOrWhiteSpace(target.Database) || string.IsNullOrWhiteSpace(target.Host))
+            {
+                return Fail("Specify the PostgreSQL host and database.", "حدّد خادم PostgreSQL واسم قاعدة البيانات.");
+            }
+
+            if (command.Command == "seed-demo")
+            {
+                DemoSeeder.RequireDevelopment(builder.Environment, builder.Configuration);
+            }
+
+            Register(builder);
+            using var output = LoggerFactory.Create(logs => logs.AddSimpleConsole());
+            using var host = builder.Build();
+            await RunAsync(host, command, target, output.CreateLogger("GhaylStack.DbMigrator")).ConfigureAwait(false);
+            return 0;
+        }
+        catch (OperationCanceledException)
         {
-            await Console.Error.WriteLineAsync(
-                $"[demo-seed] REFUSING to run — DOTNET_ENVIRONMENT is '{env.EnvironmentName}'. "
-                + "seed-demo is dev-only by design.")
-                .ConfigureAwait(false);
+            return Fail("Migration cancelled.", "أُلغيت عملية الترحيل.");
+        }
+        catch (MigrationRefusedException failure)
+        {
+            await Console.Error.WriteLineAsync(failure.Message).ConfigureAwait(false);
             return 1;
         }
-
-        await Console.Out.WriteLineAsync("[demo-seed] provisioning acme + globex with demo content…")
-            .ConfigureAwait(false);
-        using var scope = host.Services.CreateScope();
-        var seeder = scope.ServiceProvider.GetRequiredService<DemoSeeder>();
-        await seeder.RunAsync(CancellationToken.None).ConfigureAwait(false);
-        await Console.Out.WriteLineAsync("[demo-seed] done").ConfigureAwait(false);
-    }
-
-    await Console.Out.WriteLineAsync("[migrator] finished successfully.").ConfigureAwait(false);
-    return 0;
-}
-#pragma warning disable CA1031 // Top-level Main intentionally catches every exception to convert any failure into exit code 1.
-catch (Exception ex)
-#pragma warning restore CA1031
-{
-    logger.LogError(ex, "DbMigrator failed");
-    await Console.Error.WriteLineAsync($"[migrator] FAILED: {ex.GetType().Name}: {ex.Message}")
-        .ConfigureAwait(false);
-    if (ex.StackTrace is { } stack)
-    {
-        await Console.Error.WriteLineAsync(stack).ConfigureAwait(false);
-    }
-    return 1;
-}
-finally
-{
-    // Flush logging buffers + run host shutdown so the operator (and any
-    // CI log collector) sees the final lines before the process exits.
-    await host.StopAsync().ConfigureAwait(false);
-}
-
-static async Task LogConnectionIdentityAsync(string connectionString)
-{
-    // Best-effort identity probe — never fail the migrator over a logging step.
-    try
-    {
-        await using var conn = new Npgsql.NpgsqlConnection(connectionString);
-        await conn.OpenAsync().ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT current_user, current_database()";
-        await using var reader = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
-        if (await reader.ReadAsync().ConfigureAwait(false))
+        catch (Exception)
         {
-            var role = reader.GetString(0);
-            var db = reader.GetString(1);
-            await Console.Out.WriteLineAsync(string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"[migrator] connected as role={role} database={db}")).ConfigureAwait(false);
+            // Provider, configuration and Identity exceptions may contain credentials or user data.
+            return Fail(
+                "Migration failed. Check command options, configuration and database access. See --help.",
+                "تعذّر الترحيل. تحقق من الخيارات والإعدادات وصلاحية الوصول إلى قاعدة البيانات. راجع --help.");
         }
     }
-#pragma warning disable CA1031 // Logging-only path: any exception swallowed and reported, never fatal.
-    catch (Exception ex)
-#pragma warning restore CA1031
+
+    private static int Fail(string english, string arabic)
     {
-        await Console.Out.WriteLineAsync($"[migrator] WARN: could not log connection identity: {ex.Message}")
-            .ConfigureAwait(false);
+        Console.Error.WriteLine(MigratorText.Select(english, arabic));
+        return 1;
+    }
+
+    private static HostApplicationBuilder Configure(Dictionary<string, string?> settings)
+    {
+        string environment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+            ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? Environments.Production;
+        if (environment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new MigrationRefusedException("Invalid environment name.", "اسم البيئة غير صالح.");
+        }
+
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            DisableDefaults = true,
+            EnvironmentName = environment,
+            ContentRootPath = Directory.GetCurrentDirectory()
+        });
+        builder.Configuration
+            .AddJsonFile("appsettings.json", optional: true, reloadOnChange: false)
+            .AddJsonFile($"appsettings.{environment}.json", optional: true, reloadOnChange: false)
+            .AddEnvironmentVariables()
+            .AddInMemoryCollection(settings);
+        return builder;
+    }
+
+    private static void Register(HostApplicationBuilder builder)
+    {
+        // Startup validates JWT options even here. The ephemeral value cannot issue tokens in this host.
+        var transient = new Dictionary<string, string?>();
+        if (string.IsNullOrWhiteSpace(builder.Configuration["JwtOptions:SigningKey"]))
+        {
+            transient["JwtOptions:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        }
+
+        if (string.IsNullOrWhiteSpace(builder.Configuration["JwtOptions:Issuer"]))
+        {
+            transient["JwtOptions:Issuer"] = "ghayl.local";
+        }
+
+        if (string.IsNullOrWhiteSpace(builder.Configuration["JwtOptions:Audience"]))
+        {
+            transient["JwtOptions:Audience"] = "ghayl.clients";
+        }
+
+        builder.Configuration.AddInMemoryCollection(transient);
+        builder.AddGhaylPlatform(options =>
+        {
+            options.EnableCaching = true;
+            options.EnableCors = false;
+            options.EnableOpenApi = false;
+            options.EnableOpenTelemetry = false;
+            options.EnableJobs = false;
+            options.EnableMailing = false;
+            options.EnableSse = false;
+            options.EnableRealtime = false;
+            options.EnableQuotas = false;
+            options.EnableFeatureFlags = false;
+            options.EnableIdempotency = false;
+        });
+
+        Assembly[] modules =
+        [
+            typeof(IdentityModule).Assembly, typeof(MultitenancyModule).Assembly,
+            typeof(OrganizationsModule).Assembly, typeof(WorkflowsModule).Assembly,
+            typeof(ReportingModule).Assembly, typeof(AuditingModule).Assembly,
+            typeof(BillingModule).Assembly, typeof(CatalogModule).Assembly,
+            typeof(ChatModule).Assembly, typeof(FilesModule).Assembly,
+            typeof(NotificationsModule).Assembly, typeof(TicketsModule).Assembly,
+            typeof(WebhooksModule).Assembly
+        ];
+
+        var services = builder.Services;
+        services.AddMediator(options => options.ServiceLifetime = ServiceLifetime.Scoped);
+        services.EnableMediator(modules);
+        services.AddEventingCore(builder.Configuration);
+        builder.AddModules(modules);
+        services.RemoveAll<IJobService>();
+        services.AddSingleton<IJobService, NoOpJobService>();
+        services.RemoveAll<ITokenService>();
+        services.RemoveAll<TokenService>();
+        services.AddSingleton<ITokenService, TokenIssuanceDisabled>();
+        services.AddScoped<DemoSeeder>();
+        services.RemoveAll<IHostedService>();
+        builder.Logging.ClearProviders();
+    }
+
+    private static async Task RunAsync(IHost host, MigratorCommand command, NpgsqlConnectionStringBuilder target, ILogger logger)
+    {
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        CancellationToken cancellationToken = lifetime.ApplicationStopping;
+        await host.StartAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            var catalog = scope.ServiceProvider.GetRequiredService<TenantDbContext>();
+            string connection = target.ConnectionString;
+            VerifyDestination(catalog, target);
+            await PostgresMigratorLock.WaitForDatabaseAsync(connection, logger, cancellationToken).ConfigureAwait(false);
+            await using var lease = await PostgresMigratorLock.AcquireAsync(connection, logger, cancellationToken).ConfigureAwait(false);
+            bool absent = PostgresMigratorLock.IsMissing(lease);
+            if (command.Command == "list-pending")
+            {
+                await ListAsync(catalog, command, absent, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (absent && command.Tenant is { } requested && !Matches(RootTenant.Id, requested))
+            {
+                throw MissingTenant();
+            }
+
+            await using var created = absent
+                ? await ProvisionAsync(catalog, target, logger, cancellationToken).ConfigureAwait(false)
+                : null;
+            await ReportIdentityAsync(target, logger, cancellationToken).ConfigureAwait(false);
+            await ApplyAsync(scope.ServiceProvider, catalog, command, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private static void VerifyDestination(TenantDbContext catalog, NpgsqlConnectionStringBuilder target)
+    {
+        var resolved = new NpgsqlConnectionStringBuilder(catalog.Database.GetDbConnection().ConnectionString);
+        if (!Matches(resolved.Host, target.Host) || resolved.Port != target.Port || resolved.Database != target.Database)
+        {
+            throw new MigrationRefusedException("The catalog target differs from the configuration.", "وجهة السجل لا تطابق الإعدادات.");
+        }
+    }
+
+    private static async Task<IAsyncDisposable> ProvisionAsync(
+        TenantDbContext catalog, NpgsqlConnectionStringBuilder target, ILogger logger, CancellationToken cancellationToken)
+    {
+        // Serialize the initial create through the maintenance database, then transfer to the target lock.
+        var maintenance = new NpgsqlConnectionStringBuilder(target.ConnectionString) { Database = "postgres" };
+        await using var gate = await PostgresMigratorLock.AcquireAsync(
+            maintenance.ConnectionString, logger, cancellationToken).ConfigureAwait(false);
+        if (PostgresMigratorLock.IsMissing(gate))
+        {
+            throw new MigrationRefusedException("The provisioning lock is unavailable.", "تعذّر الحصول على قفل التجهيز.");
+        }
+
+        var creator = catalog.GetService<IRelationalDatabaseCreator>();
+        if (!await creator.ExistsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await creator.CreateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var lease = await PostgresMigratorLock.AcquireAsync(target.ConnectionString, logger, cancellationToken).ConfigureAwait(false);
+        if (!PostgresMigratorLock.IsMissing(lease))
+        {
+            return lease;
+        }
+
+        await lease.DisposeAsync().ConfigureAwait(false);
+        throw new MigrationRefusedException("The new catalog is unavailable.", "تعذّر الوصول إلى السجل الجديد.");
+    }
+
+    private static async Task ReportIdentityAsync(
+        NpgsqlConnectionStringBuilder target, ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection = new NpgsqlConnection(target.ConnectionString);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var check = new NpgsqlCommand("SELECT current_database()", connection);
+            check.CommandTimeout = 5;
+            if (await check.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is string database && database == target.Database)
+            {
+                MigratorText.Report(logger, "Connected to the configured catalog.", "تم الاتصال بالسجل المحدد.");
+            }
+        }
+        catch (Exception error) when (error is NpgsqlException or InvalidOperationException or TimeoutException)
+        {
+            MigratorText.Report(logger, "Catalog identity check unavailable.", "تعذّر التحقق من هوية السجل.");
+        }
+    }
+
+    private static async Task ListAsync(
+        TenantDbContext catalog, MigratorCommand command, bool absent, CancellationToken cancellationToken)
+    {
+        var migrations = absent
+            ? catalog.Database.GetMigrations()
+            : await catalog.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        string[] names = migrations.ToArray();
+        Console.WriteLine(MigratorText.Select($"Pending catalog migrations: {names.Length}", $"ترحيلات السجل المعلقة: {names.Length}"));
+        foreach (string name in names)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Console.WriteLine(name);
+        }
+
+        if (command.CatalogOnly || absent)
+        {
+            return;
+        }
+
+        var tenants = await ReadTenantsAsync(catalog, cancellationToken).ConfigureAwait(false);
+        if (tenants is null)
+        {
+            return;
+        }
+
+        foreach (string id in SelectTenants(tenants, command.Tenant).Select(item => item.Id))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Console.WriteLine(MigratorText.Select(
+                $"{id}: module initializers evaluate tenant migrations during apply.",
+                $"{id}: تفحص مهيئات الوحدات ترحيلات المستأجر عند التنفيذ."));
+        }
+    }
+
+    private static async Task ApplyAsync(
+        IServiceProvider services, TenantDbContext catalog, MigratorCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Command is not ("apply" or "seed" or "seed-demo"))
+        {
+            throw new MigrationRefusedException("Unknown operation.", "عملية غير معروفة.");
+        }
+
+        if (command.Tenant is not null || command.Command == "seed-demo")
+        {
+            var before = await ReadTenantsAsync(catalog, cancellationToken).ConfigureAwait(false) ?? [];
+            if (command.Command == "seed-demo")
+            {
+                DemoSeeder.VerifyInstallation(before);
+            }
+            else if (!Matches(command.Tenant, RootTenant.Id) || before.Any(item => Matches(item.Id, RootTenant.Id)))
+            {
+                _ = SelectTenants(before, command.Tenant);
+            }
+        }
+
+        await catalog.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        var tenants = await catalog.TenantInfo.AsNoTracking().OrderBy(item => item.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (command.Command == "seed-demo")
+        {
+            DemoSeeder.VerifyInstallation(tenants);
+        }
+
+        if (!tenants.Any(tenant => Matches(tenant.Id, RootTenant.Id)))
+        {
+            var root = new AppTenantInfo(RootTenant.Id, RootTenant.Name, null, RootTenant.EmailAddress, RootTenant.Issuer);
+            root.Activate();
+            root.SetValidity(DateTime.UtcNow.AddYears(1));
+            catalog.TenantInfo.Add(root);
+            await catalog.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            tenants.Add(root);
+        }
+
+        if (command.CatalogOnly)
+        {
+            return;
+        }
+
+        if (command.Command == "seed-demo")
+        {
+            await services.GetRequiredService<DemoSeeder>().RunAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var tenant in SelectTenants(tenants, command.Tenant))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await using var scope = services.CreateAsyncScope();
+            var operations = scope.ServiceProvider.GetRequiredService<ITenantService>();
+            if (command.Command == "apply")
+            {
+                await operations.MigrateTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (command.Command == "seed" || command.SeedAfter)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await operations.SeedTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task<List<AppTenantInfo>?> ReadTenantsAsync(TenantDbContext catalog, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await catalog.TenantInfo.AsNoTracking().OrderBy(item => item.Id)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedTable)
+        {
+            // The first catalog migration has not created the tenant table yet.
+            return null;
+        }
+    }
+
+    private static List<AppTenantInfo> SelectTenants(List<AppTenantInfo> tenants, string? selection)
+    {
+        if (selection is null)
+        {
+            return tenants;
+        }
+
+        var matches = tenants.Where(item => Matches(item.Id, selection)).Take(2).ToList();
+        return matches.Count == 1 ? matches : throw MissingTenant();
+    }
+
+    private static MigrationRefusedException MissingTenant() => new(
+        "The selected tenant is missing or ambiguous.", "المستأجر المحدد غير موجود أو يتطابق مع أكثر من سجل.");
+
+    private static bool Matches(string? first, string? second) =>
+        string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+    private sealed class TokenIssuanceDisabled : ITokenService
+    {
+        public Task<TokenResponse> IssueAsync(
+            string subject, IEnumerable<Claim> claims, string? tenant = null, CancellationToken ct = default) =>
+            throw Disabled();
+
+        public Task<(string AccessToken, DateTime ExpiresAtUtc)> IssueAccessOnlyAsync(
+            string subject, IEnumerable<Claim> claims, TimeSpan? lifetime = null, CancellationToken ct = default) =>
+            throw Disabled();
+
+        private static InvalidOperationException Disabled() => new(MigratorText.Select(
+            "The migrator cannot issue tokens.", "لا تملك أداة الترحيل صلاحية إصدار الرموز."));
     }
 }
+
+internal sealed class MigrationRefusedException(string english, string arabic)
+    : InvalidOperationException(MigratorText.Select(english, arabic));
