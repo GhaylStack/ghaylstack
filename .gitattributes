@@ -34,3 +34,8 @@ licenses/packages/Microsoft.Data.SqlClient.SNI.runtime/7.1.2/LICENSE.txt -text -
 
 # Preserve upstream browser attribution on all checkouts.
 clients/*/public/licenses/** text eol=lf
+
+# Preserve portable SQL and declaration fingerprints across checkouts.
+src/Host/GhaylStack.PostgresSchema/Sql/*.sql text eol=lf
+src/Host/GhaylStack.PostgresSchema/Models/*.cs text eol=lf
+tools/independence/schema/contracts/*.json text eol=lf
