@@ -48,7 +48,8 @@ public static class GenerateTokenEndpoint
             var headers = context.Request.Headers;
             string primary = headers[GhaylAppHeader].ToString();
             string? secondary = extraHeader is null ? null : headers[extraHeader].ToString();
-            if (string.IsNullOrWhiteSpace(tenant) || tenant.Contains(',') || HasAmbiguousApp(primary, secondary))
+            if (string.IsNullOrWhiteSpace(tenant) || tenant.Contains(',', StringComparison.Ordinal)
+                || HasAmbiguousApp(primary, secondary))
             {
                 return Results.Problem(title: text["Error.BadRequest"], statusCode: StatusCodes.Status400BadRequest);
             }
@@ -71,7 +72,7 @@ public static class GenerateTokenEndpoint
     }
 
     internal static bool HasAmbiguousApp(string? modern, string? legacy) =>
-        modern?.Contains(',') == true || legacy?.Contains(',') == true ||
+        modern?.Contains(',', StringComparison.Ordinal) == true || legacy?.Contains(',', StringComparison.Ordinal) == true ||
         (!string.IsNullOrWhiteSpace(modern) && !string.IsNullOrWhiteSpace(legacy)
             && !string.Equals(modern.Trim(), legacy.Trim(), StringComparison.OrdinalIgnoreCase));
 

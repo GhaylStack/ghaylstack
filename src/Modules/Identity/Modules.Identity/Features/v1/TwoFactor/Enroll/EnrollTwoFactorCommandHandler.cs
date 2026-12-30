@@ -31,8 +31,11 @@ public sealed class EnrollTwoFactorCommandHandler(
         }
 
         var issuer = Uri.EscapeDataString(options.Value.Issuer);
-        var label = !string.IsNullOrWhiteSpace(user.Email) ? user.Email
-            : !string.IsNullOrWhiteSpace(user.UserName) ? user.UserName : user.Id;
+        var label = string.IsNullOrWhiteSpace(user.Email) ? user.UserName : user.Email;
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            label = user.Id;
+        }
 
         var reset = await userManager.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
