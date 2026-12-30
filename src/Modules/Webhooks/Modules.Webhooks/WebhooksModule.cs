@@ -9,9 +9,9 @@ using GhaylStack.Modules.Webhooks.Contracts.Authorization;
 using GhaylStack.Modules.Webhooks.Data;
 using GhaylStack.Modules.Webhooks.Features.v1.CreateWebhookSubscription;
 using GhaylStack.Modules.Webhooks.Features.v1.DeleteWebhookSubscription;
-using GhaylStack.Modules.Webhooks.Features.v1.TestWebhookSubscription;
-using GhaylStack.Modules.Webhooks.Features.v1.GetWebhookSubscriptions;
 using GhaylStack.Modules.Webhooks.Features.v1.GetWebhookDeliveries;
+using GhaylStack.Modules.Webhooks.Features.v1.GetWebhookSubscriptions;
+using GhaylStack.Modules.Webhooks.Features.v1.TestWebhookSubscription;
 using GhaylStack.Modules.Webhooks.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -29,10 +29,14 @@ public sealed class WebhooksModule : IModule
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+
         PermissionConstants.Register(WebhooksPermissions.All);
+
         var services = builder.Services;
         services.AddGhaylDbContext<WebhookDbContext>();
         services.AddScoped<IDbInitializer, WebhookDbInitializer>();
+        services.AddHealthChecks().AddDbContextCheck<WebhookDbContext>("db:webhooks", HealthStatus.Unhealthy);
+
         services.AddSingleton<IWebhookSecretProtector, WebhookSecretProtector>();
         services.AddScoped<IWebhookDeliveryService, WebhookDeliveryService>();
         services.AddScoped<IWebhookDispatcher, WebhookDispatcher>();
@@ -41,22 +45,13 @@ public sealed class WebhooksModule : IModule
 
         services.AddHttpClient(WebhookDeliveryService.ClientName)
             .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseCookies = false,
-                UseProxy = false,
-                ConnectCallback = WebhookUrlGuard.ConnectAsync
-            })
+            .ConfigurePrimaryHttpMessageHandler(CreateTransport)
             .AddGhaylResilience(builder.Configuration);
-
-        services.AddHealthChecks().AddDbContextCheck<WebhookDbContext>(
-            "db:webhooks", failureStatus: HealthStatus.Unhealthy);
     }
 
     public void ConfigureMiddleware(IApplicationBuilder app)
     {
-        // Authentication and tenant resolution belong to the host pipeline.
+        // The shared pipeline authenticates callers and selects their tenant.
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
@@ -64,17 +59,25 @@ public sealed class WebhooksModule : IModule
         ArgumentNullException.ThrowIfNull(endpoints);
 
         var version = new ApiVersion(1);
-        var supported = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
-        var group = endpoints.MapGroup("api/v{version:apiVersion}/webhooks")
-            .WithApiVersionSet(supported)
-            .MapToApiVersion(version)
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
+        var webhooks = endpoints.MapGroup("api/v{version:apiVersion}/webhooks")
             .WithTags("Webhooks")
+            .WithApiVersionSet(versions)
+            .MapToApiVersion(version)
             .RequireAuthorization();
 
-        group.MapCreateWebhookSubscriptionEndpoint();
-        group.MapDeleteWebhookSubscriptionEndpoint();
-        group.MapTestWebhookSubscriptionEndpoint();
-        group.MapGetWebhookSubscriptionsEndpoint();
-        group.MapGetWebhookDeliveriesEndpoint();
+        webhooks.MapCreateWebhookSubscriptionEndpoint();
+        webhooks.MapDeleteWebhookSubscriptionEndpoint();
+        webhooks.MapTestWebhookSubscriptionEndpoint();
+        webhooks.MapGetWebhookSubscriptionsEndpoint();
+        webhooks.MapGetWebhookDeliveriesEndpoint();
     }
+
+    private static SocketsHttpHandler CreateTransport() => new()
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        UseProxy = false,
+        ConnectCallback = WebhookUrlGuard.ConnectAsync,
+    };
 }
