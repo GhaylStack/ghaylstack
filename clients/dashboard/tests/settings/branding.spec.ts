@@ -1,122 +1,89 @@
-import { expect, test, type Page } from "@playwright/test";
-import { installShellMocks } from "../helpers/shell-mocks";
-import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
+import { THEME } from '../helpers/tenant-theme'
 
-import { THEME } from "../helpers/tenant-theme";
+const view = 'Permissions.Tenants.ViewTheme'
+const update = 'Permissions.Tenants.UpdateTheme'
+const endpoint = '**/api/v1/tenants/theme'
+const branding = '/settings/branding'
+const color = '#123ABC'
 
-/** Grant the branding permissions the tab + endpoints gate on. */
-async function grantBrandingPerms(page: Page) {
-  await mockJsonResponse(page, "**/api/v1/identity/permissions", [
-    "Permissions.Tenants.ViewTheme",
-    "Permissions.Tenants.UpdateTheme",
-  ]);
+function lightPrimary(page: Page) {
+  return page.getByRole('region', { name: 'Light palette' })
+    .getByRole('textbox', { name: 'Primary color', exact: true })
+}
+
+async function openEditor(page: Page, options: { denySave?: boolean } = {}) {
+  await installShellMocks(page, [view, update])
+  if (options.denySave) await mockProblemDetails(page, endpoint, 403, { title: 'Forbidden' })
+  await mockJsonResponse(page, endpoint, THEME, { method: 'GET' })
+  await page.goto(branding)
 }
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
-});
+  await seedAuthedSession(page, TEST_USER)
+})
 
-test.describe("settings/branding — tenant theme editor", () => {
-  test("renders the editor and saves an edited palette via PUT", async ({ page }) => {
-    await grantBrandingPerms(page);
-    await mockJsonResponse(page, "**/api/v1/tenants/theme", THEME);
+test('saving an edited light palette submits the new primary colour', async ({ page }) => {
+  await openEditor(page)
+  for (const name of ['Branding', 'Light palette', 'Dark palette']) {
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  }
+  const input = lightPrimary(page)
+  await expect(input).toHaveValue(THEME.lightPalette.primary)
+  await input.fill(color)
+  await expect(page.getByText(/unsaved/i)).toBeVisible()
 
-    // Capture the PUT body while answering it 204.
-    let putBody: unknown = null;
-    await page.route("**/api/v1/tenants/theme", async (route) => {
-      if (route.request().method() !== "PUT") return route.fallback();
-      putBody = route.request().postDataJSON();
-      await route.fulfill({ status: 204, body: "" });
-    });
+  const edited = { ...THEME, isDefault: false, lightPalette: { ...THEME.lightPalette, primary: color } }
+  await mockJsonResponse(page, endpoint, edited, { method: 'PUT' })
+  const submission = page.waitForRequest(request =>
+    request.method() === 'PUT' && new URL(request.url()).pathname === '/api/v1/tenants/theme',
+  )
+  await page.getByRole('button', { name: 'Save branding' }).click()
+  const payload: unknown = (await submission).postDataJSON()
+  expect(payload).not.toBeNull()
+  expect(payload).toMatchObject({ lightPalette: { primary: color } })
+  await expect(page.getByText(/branding saved/i)).toBeVisible()
+})
 
-    await page.goto("/settings/branding");
+test('resetting the tenant theme posts to the reset endpoint and confirms success', async ({ page }) => {
+  await openEditor(page)
+  await mockJsonResponse(page, endpoint + '/reset', THEME, { method: 'POST' })
+  const submitted = page.waitForRequest(endpoint + '/reset')
+  await page.getByRole('button', { name: 'Reset branding to defaults' }).click()
+  expect((await submitted).method()).toBe('POST')
+  await expect(page.getByText(/branding reset/i)).toBeVisible()
+})
 
-    // "Branding" appears in the header, the nav tab, and the section title —
-    // target the section's heading specifically to stay unambiguous.
-    await expect(page.getByRole("heading", { name: "Branding", exact: true })).toBeVisible();
-    await expect(page.getByText("Light palette")).toBeVisible();
-    await expect(page.getByText("Dark palette")).toBeVisible();
+test('a profile with view permission alone has no branding navigation', async ({ page }) => {
+  await installShellMocks(page, [view])
+  await mockJsonResponse(page, endpoint, THEME, { method: 'GET' })
+  await page.goto('/settings/profile')
+  await expect(page.getByRole('link', { name: 'Profile', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Branding', exact: true })).toHaveCount(0)
+})
 
-    // The hex text input sits next to the color chip; target it by its value.
-    // Editing it flips the section to "unsaved" and enables Save.
-    const primaryHex = page.locator('input[value="#2563EB"]').first();
-    await primaryHex.fill("#123ABC");
-    await expect(page.getByText("unsaved")).toBeVisible();
+test('denied edits retain the submitted colour in the visible field', async ({ page }) => {
+  await openEditor(page, { denySave: true })
+  const input = lightPrimary(page)
+  await input.fill(color)
+  const rejected = page.waitForResponse(endpoint)
+  await page.getByRole('button', { name: 'Save branding' }).click()
+  const response = await rejected
+  expect(response.request().method()).toBe('PUT')
+  expect(response.status()).toBe(403)
+  await expect(page.getByText(/failed to save|save failed/i)).toBeVisible()
+  await expect(input).toBeVisible()
+  await expect(input).toHaveValue(color)
+})
 
-    await page.getByRole("button", { name: "Save branding" }).click();
-
-    await expect(page.getByText("Branding saved")).toBeVisible();
-    expect(putBody).not.toBeNull();
-    expect((putBody as { lightPalette: { primary: string } }).lightPalette.primary).toBe("#123ABC");
-  });
-
-  test("reset posts to /theme/reset", async ({ page }) => {
-    await grantBrandingPerms(page);
-    await mockJsonResponse(page, "**/api/v1/tenants/theme", THEME);
-
-    let resetCalled = false;
-    await page.route("**/api/v1/tenants/theme/reset", async (route) => {
-      resetCalled = true;
-      await route.fulfill({ status: 204, body: "" });
-    });
-
-    await page.goto("/settings/branding");
-    await page.getByRole("button", { name: "Reset branding to defaults" }).click();
-
-    await expect(page.getByText("Branding reset to defaults")).toBeVisible();
-    expect(resetCalled).toBe(true);
-  });
-
-  test("hides the Branding tab for users without UpdateTheme", async ({ page }) => {
-    // Default permissions ([]) — no re-mock. Land on another settings tab.
-    await page.goto("/settings/profile");
-
-    await expect(page.getByRole("link", { name: /Profile/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Branding/ })).toHaveCount(0);
-  });
-
-  test("shows an error toast and keeps the draft when PUT is rejected 403", async ({ page }) => {
-    await grantBrandingPerms(page);
-    await mockJsonResponse(page, "**/api/v1/tenants/theme", THEME);
-    // 403 only on the PUT; GET must still succeed so the editor renders.
-    await page.route("**/api/v1/tenants/theme", async (route) => {
-      if (route.request().method() !== "PUT") return route.fallback();
-      await route.fulfill({
-        status: 403,
-        headers: { "Content-Type": "application/problem+json" },
-        body: JSON.stringify({
-          type: "https://httpstatuses.io/403",
-          title: "Forbidden",
-          status: 403,
-          detail: "You lack permission to update the theme.",
-        }),
-      });
-    });
-
-    await page.goto("/settings/branding");
-    const primaryHex = page.locator('input[value="#2563EB"]').first();
-    await primaryHex.fill("#123ABC");
-    await page.getByRole("button", { name: "Save branding" }).click();
-
-    await expect(page.getByText("Save failed")).toBeVisible();
-    // Draft preserved — the edited value is still in the input.
-    await expect(page.locator('input[value="#123ABC"]').first()).toBeVisible();
-  });
-
-  test("shows an error band when the theme fails to load", async ({ page }) => {
-    await grantBrandingPerms(page);
-    await mockProblemDetails(page, "**/api/v1/tenants/theme", 500, {
-      title: "Server error",
-      detail: "Could not load theme.",
-    });
-
-    await page.goto("/settings/branding");
-
-    // The GET retries twice (query-client retry policy) before the error state
-    // lands, so allow past the default 5s window.
-    await expect(page.getByText(/Failure/)).toBeVisible({ timeout: 12_000 });
-    await expect(page.getByText("Could not load theme.")).toBeVisible();
-  });
-});
+test('an unreadable theme surfaces a failure and an explanation', async ({ page }) => {
+  await installShellMocks(page, [view, update])
+  await mockProblemDetails(page, endpoint, 500, { title: 'Could not load theme' })
+  await page.goto(branding)
+  const alert = page.getByRole('main').getByRole('alert')
+  await expect(alert.getByText('Failure', { exact: true })).toBeVisible()
+  await expect(alert.getByText(/could not load theme/i)).toBeVisible()
+})
