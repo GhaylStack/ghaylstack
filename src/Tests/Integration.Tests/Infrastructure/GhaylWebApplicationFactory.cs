@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using System.Text;
 using GhaylStack.Modules.Multitenancy.Data;
 using GhaylStack.Modules.Auditing;
+using GhaylStack.Modules.Files.Services;
+using GhaylStack.Modules.Files.Services.Scanning;
 using Hangfire;
 using Hangfire.InMemory;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -19,6 +21,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -31,6 +34,7 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
     internal const string S3AccessKey = "rustfsadmin";
     internal const string S3SecretKey = "rustfsadmin";
     internal const string S3Bucket = "ghayl-integration-test-uploads";
+    internal ushort? ScannerPort { get; init; }
 
     /// <summary>The shared host's Hangfire storage; see <see cref="PrimaryHostStaticsRestorer"/>.</summary>
     internal static JobStorage? PrimaryJobStorage { get; private set; }
@@ -259,6 +263,26 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
 
             // The API chooses a provider before the test overlay. Exercise the production S3 registrations.
             RewireStorageForS3(services);
+            if (ScannerPort is { } port)
+            {
+                // Files also selects its scanner eagerly. Bind the scoped production
+                // scanner to this host's container, independent of machine settings.
+                var scanner = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Files:Scanner:Host"] = IPAddress.Loopback.ToString(),
+                    ["Files:Scanner:Port"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["Files:Scanner:MaxBytes"] = "52428800",
+                    ["Files:Scanner:TimeoutSeconds"] = "30",
+                    ["Files:Scanner:MaxConcurrentScans"] = "4",
+                }).Build();
+                services.RemoveAll<IFileScanner>();
+                services.Configure<HealthCheckServiceOptions>(options =>
+                {
+                    var previous = options.Registrations.SingleOrDefault(check => check.Name == "files-scanner");
+                    if (previous is not null) options.Registrations.Remove(previous);
+                });
+                services.AddFileScanning(scanner, environment: null);
+            }
         });
     }
 
