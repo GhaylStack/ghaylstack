@@ -1,327 +1,156 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-const PLANS = [
-  { id: "p-free", key: "free", name: "Free", currency: "USD", monthlyBasePrice: 0, overageRates: {}, isActive: true, interval: "Monthly", annualPrice: null },
-  { id: "p-pro", key: "pro", name: "Pro", currency: "USD", monthlyBasePrice: 29, overageRates: {}, isActive: true, interval: "Monthly", annualPrice: null },
-  { id: "p-pro-yr", key: "pro-annual", name: "Pro (Annual)", currency: "USD", monthlyBasePrice: 29, overageRates: {}, isActive: true, interval: "Yearly", annualPrice: 290 },
-];
+const registry = '/api/v1/tenants/'
+const catalog = '/api/v1/billing/plans'
+const id = 'acme-corp'
+const detail = registry + id
+const plans = [
+  { key: 'free', name: 'Free', isTrial: true, monthlyBasePrice: 0 },
+  { key: 'pro', name: 'Pro', isTrial: false, monthlyBasePrice: 50 },
+].map(plan => ({ ...plan, currency: 'OMR', interval: 'Monthly', isActive: true }))
 
-function mockPlans(page: import("@playwright/test").Page) {
-  return page.route("**/api/v1/billing/plans?*", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(PLANS),
-    }),
-  );
+function postedTo(request: Request, path: string) {
+  return request.method() === 'POST' && new URL(request.url()).pathname === path
+}
+
+async function submit(page: Page, button: Locator, path: string) {
+  const [request] = await Promise.all([
+    page.waitForRequest(request => postedTo(request, path)),
+    button.click(),
+  ])
+  return request.postDataJSON()
 }
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-  // Match only the list query (…/tenants/?PageNumber=…) so it doesn't shadow
-  // resource routes like …/tenants/acme-corp/status.
-  await page.route("**/api/v1/tenants/?Page*", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(paged([])),
-    }),
-  );
-});
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  const day = 86_400_000
+  const now = Date.now()
+  const status = {
+    id, name: 'Acme Corp', adminEmail: 'billing@acme.example',
+    plan: 'pro', isActive: true, expiryState: 'InGrace',
+    validUpto: new Date(now - day).toISOString(),
+    graceEndsUtc: new Date(now + 6 * day).toISOString(),
+    hasConnectionString: false, issuer: id,
+  }
+  await page.route(url => url.pathname === registry, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: paged([]) })
+    if (postedTo(route.request(), registry)) return route.fulfill({ status: 201, json: { id } })
+    return route.fallback()
+  })
+  await mockJsonResponse(page, `**${catalog}**`, plans, { method: 'GET' })
+  await mockJsonResponse(page, `**${catalog}`, { key: 'team-annual' }, { method: 'POST', status: 201 })
+  await mockJsonResponse(page, `**${detail}/status`, status, { method: 'GET' })
+  await mockJsonResponse(page, `**${detail}/provisioning`, {
+    tenantId: id, status: 'Completed', currentStep: 'CacheWarm', steps: [],
+  }, { method: 'GET' })
+  await mockJsonResponse(page, `**${detail}/renew`, { tenantId: id }, { method: 'POST' })
+  await mockJsonResponse(page, `**${detail}/adjust-validity`, { tenantId: id }, { method: 'POST' })
+  await mockJsonResponse(page, '**/api/v1/identity/impersonation/grants**', [])
+  await mockJsonResponse(page, '**/api/v1/tenants/theme', { isDefault: true })
+})
 
-test.describe("create tenant — plan selector", () => {
-  test("shows the plan select, preselects the trial plan, and posts planKey", async ({ page }) => {
-    await mockPlans(page);
-    await page.route("**/api/v1/tenants/", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: "acme-corp", status: "Queued" }),
-      });
-    });
-    // Detail loads after the success navigation.
-    await page.route("**/api/v1/tenants/*/status", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "acme-corp", name: "Acme Corp", adminEmail: "admin@acme.example",
-          isActive: true, validUpto: "2027-01-01T00:00:00Z", issuer: "acme-corp.issuer",
-          plan: "pro", expiryState: "Active", graceEndsUtc: "2027-01-08T00:00:00Z",
-        }),
-      }),
-    );
-    await page.route("**/api/v1/tenants/*/provisioning", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "Running", steps: [], correlationId: "x" }) }),
-    );
-    await page.route("**/api/v1/tenants/theme", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "{}" }),
-    );
-    await page.route("**/api/v1/identity/impersonation/grants**", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "[]" }),
-    );
+test('the operator can replace the free trial with Pro at creation', async ({ page }) => {
+  await page.goto('/tenants')
+  await page.getByRole('button', { name: 'New tenant' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New tenant' })
+  const selector = dialog.getByRole('button', { name: 'Billing plan' })
+  await expect(selector).toBeVisible()
+  await expect(selector).toHaveText('Free')
+  await selector.click()
+  await page.getByRole('menuitem', { name: 'Pro', exact: true }).click()
+  await expect(selector).toHaveText('Pro')
+  await dialog.getByLabel('Display name').fill('Acme Corp')
+  await expect(dialog.getByLabel('Identifier', { exact: true })).toHaveValue(id)
+  await dialog.getByLabel('Admin email').fill('billing@acme.example')
+  await dialog.getByRole('button', { name: 'Generate strong password' }).click()
+  const request = await submit(page, dialog.getByRole('button', { name: 'Create tenant' }), registry)
+  expect(request.id).toBe(id)
+  expect(request.planKey).toBe('pro')
+})
 
-    await page.goto("/tenants");
-    await page.getByRole("button", { name: "New tenant", exact: true }).click();
+test('renew the current Pro subscription during its grace period', async ({ page }) => {
+  await page.goto('/tenants/' + id)
+  const renew = page.getByRole('button', { name: 'Renew / change plan' })
+  await expect(renew).toBeVisible()
+  await expect(page.getByText('In grace', { exact: true })).toBeVisible()
+  await expect(page.getByRole('definition').filter({ hasText: /^pro$/ })).toBeVisible()
+  await renew.click()
+  const dialog = page.getByRole('dialog', { name: 'Renew subscription' })
+  await expect(dialog.getByRole('heading', { name: 'Renew subscription' })).toBeVisible()
+  const request = await submit(page, dialog.getByRole('button', { name: 'Renew' }), detail + '/renew')
+  expect(request).toMatchObject({ tenantId: id, planKey: 'pro' })
+})
 
-    const dialog = page.getByRole("dialog");
-    const planSelect = dialog.locator("#ct-plan");
-    await expect(planSelect).toBeVisible({ timeout: 10_000 });
-    // Trial plan ("free") is preselected once plans load.
-    await expect(planSelect).toContainText("Free");
+test('an explicit expiry date is sent as a timestamp for this tenant', async ({ page }) => {
+  await page.goto('/tenants/' + id)
+  const adjust = page.getByRole('button', { name: 'Adjust validity' })
+  await expect(adjust).toBeVisible()
+  await adjust.click()
+  const dialog = page.getByRole('dialog', { name: 'Adjust validity' })
+  await expect(dialog.getByRole('heading', { name: 'Adjust validity' })).toBeVisible()
+  await dialog.getByLabel('Valid until').fill('2026-09-15')
+  const confirm = dialog.getByRole('button', { name: 'Adjust validity' })
+  const request = await submit(page, confirm, detail + '/adjust-validity')
+  expect(request.tenantId).toBe(id)
+  expect(request.validUpto).toMatch(/^2026-09-15T/)
+  expect(Number.isFinite(Date.parse(request.validUpto))).toBe(true)
+})
 
-    // Operator switches to Pro: open the dropdown and pick the Pro item.
-    // "Free" doesn't match, and "Pro" precedes "Pro (Annual)" in the list.
-    await planSelect.click();
-    await page.getByRole("menuitem", { name: "Pro" }).first().click();
+async function newPlan(page: Page) {
+  await page.goto('/billing/plans')
+  await page.getByRole('button', { name: 'New plan' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New plan' })
+  await expect(dialog.getByRole('heading', { name: 'New plan' })).toBeVisible()
+  await expect(dialog.getByLabel('Annual price')).toBeHidden()
+  await dialog.getByLabel('Key', { exact: true }).fill('team-annual')
+  await dialog.getByLabel('Display name').fill('Team Annual')
+  return {
+    dialog,
+    monthly: dialog.getByLabel('Monthly base price'),
+    create: dialog.getByRole('button', { name: 'Create plan' }),
+  }
+}
 
-    // Identifier (and JWT issuer) auto-derive from the display name — no need to
-    // type the slug by hand.
-    await dialog.getByLabel(/^Display name/).fill("Acme Corp");
-    await expect(dialog.getByLabel(/^Identifier/)).toHaveValue("acme-corp");
-    await dialog.getByLabel(/^Admin email/).fill("admin@acme.example");
-    await dialog.getByLabel(/^Initial admin password/).fill("Sup3rSecret!");
+test('a yearly plan sends both the annual and monthly prices as numbers', async ({ page }) => {
+  const { dialog, monthly, create } = await newPlan(page)
+  const annual = dialog.getByLabel('Annual price')
+  await dialog.getByRole('button', { name: 'Billing interval' }).click()
+  await page.getByRole('menuitem', { name: 'Yearly' }).click()
+  await expect(annual).toBeVisible()
+  await monthly.fill('50')
+  await annual.fill('500')
+  const request = await submit(page, create, catalog)
+  expect(request).toMatchObject({
+    key: 'team-annual', interval: 'Yearly', annualPrice: 500, monthlyBasePrice: 50,
+  })
+})
 
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/tenants/") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: "Create tenant", exact: true }).click();
-    const req = await reqPromise;
+test('a negative monthly price blocks even a forced attempt to create a plan', async ({ page }) => {
+  let posts = 0
+  page.on('request', request => {
+    if (postedTo(request, catalog)) posts++
+  })
+  const { dialog, monthly, create } = await newPlan(page)
+  await monthly.fill('-1')
+  await monthly.blur()
+  const error = dialog.getByRole('alert')
+  await expect(error).toBeVisible()
+  await expect(error).toHaveText('Must be a non-negative number.')
+  await expect(create).toBeDisabled()
+  await create.click({ force: true })
+  await expect(create).toBeDisabled()
+  expect(posts).toBe(0)
+})
 
-    expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({ id: "acme-corp", planKey: "pro" });
-  });
-});
-
-test.describe("tenant detail — renew", () => {
-  test("shows plan + grace badge and renews via the dialog", async ({ page }) => {
-    await mockPlans(page);
-    await page.route("**/api/v1/tenants/acme-corp/status", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "acme-corp", name: "Acme Corp", adminEmail: "admin@acme.example",
-          isActive: true, validUpto: "2026-05-01T00:00:00Z", issuer: "acme-corp.issuer",
-          plan: "pro", expiryState: "InGrace", graceEndsUtc: "2026-05-08T00:00:00Z",
-        }),
-      }),
-    );
-    await page.route("**/api/v1/tenants/*/provisioning", (route) =>
-      route.fulfill({ status: 404, headers: { "Content-Type": "application/json" }, body: "{}" }),
-    );
-    // Theme must carry the palette keys; the branding card's ThemePreview reads
-    // palette.background, so an empty {} crashes the detail page (undefined.background).
-    await page.route("**/api/v1/tenants/theme", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lightPalette: {}, darkPalette: {}, brandAssets: {},
-          typography: { fontFamily: "Inter", headingFontFamily: "Inter", fontSizeBase: 14, lineHeightBase: 1.5 },
-          layout: { borderRadius: "4px", defaultElevation: 1 },
-          isDefault: true,
-        }),
-      }),
-    );
-    await page.route("**/api/v1/identity/impersonation/grants**", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "[]" }),
-    );
-
-    await page.goto("/tenants/acme-corp");
-
-    // Page + tenant loaded (the renew action is inside the tenant-loaded block).
-    const renewButton = page.getByRole("button", { name: /Renew \/ change plan/ });
-    await expect(renewButton).toBeVisible({ timeout: 10_000 });
-
-    // Plan + grace badges render in the hero.
-    await expect(page.getByText("In grace").first()).toBeVisible();
-    await expect(page.getByText("pro").first()).toBeVisible();
-
-    // Open the renew dialog.
-    await renewButton.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Renew subscription" })).toBeVisible();
-
-    // Renew the current plan.
-    const renewReq = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/tenants/acme-corp/renew") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await page.route("**/api/v1/tenants/acme-corp/renew", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantId: "acme-corp", validUpto: "2026-06-01T00:00:00Z", planKey: "pro", planChanged: false }),
-      }),
-    );
-    await dialog.getByRole("button", { name: /^Renew$/ }).click();
-    const req = await renewReq;
-    expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({ tenantId: "acme-corp", planKey: "pro" });
-  });
-});
-
-test.describe("tenant detail — adjust validity", () => {
-  test("posts the expected body to /adjust-validity", async ({ page }) => {
-    await mockPlans(page);
-    await page.route("**/api/v1/tenants/acme-corp/status", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "acme-corp", name: "Acme Corp", adminEmail: "admin@acme.example",
-          isActive: true, validUpto: "2026-05-01T00:00:00Z", issuer: "acme-corp.issuer",
-          plan: "pro", expiryState: "Active", graceEndsUtc: "2026-05-08T00:00:00Z",
-        }),
-      }),
-    );
-    await page.route("**/api/v1/tenants/*/provisioning", (route) =>
-      route.fulfill({ status: 404, headers: { "Content-Type": "application/json" }, body: "{}" }),
-    );
-    await page.route("**/api/v1/tenants/theme", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lightPalette: {}, darkPalette: {}, brandAssets: {},
-          typography: { fontFamily: "Inter", headingFontFamily: "Inter", fontSizeBase: 14, lineHeightBase: 1.5 },
-          layout: { borderRadius: "4px", defaultElevation: 1 },
-          isDefault: true,
-        }),
-      }),
-    );
-    await page.route("**/api/v1/identity/impersonation/grants**", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "[]" }),
-    );
-
-    await page.goto("/tenants/acme-corp");
-
-    // The adjust button is gated behind UpgradeSubscription (in ADMIN_PERMS).
-    const adjustButton = page.getByRole("main").getByRole("button", { name: /Adjust validity/ });
-    await expect(adjustButton).toBeVisible({ timeout: 10_000 });
-    await adjustButton.click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Adjust validity" })).toBeVisible();
-
-    await dialog.getByLabel(/^Valid until/).fill("2026-09-15");
-
-    const adjustReq = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/tenants/acme-corp/adjust-validity") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await page.route("**/api/v1/tenants/acme-corp/adjust-validity", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantId: "acme-corp", validUpto: "2026-09-15T00:00:00Z" }),
-      }),
-    );
-    await dialog.getByRole("button", { name: "Adjust validity", exact: true }).click();
-    const req = await adjustReq;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.tenantId).toBe("acme-corp");
-    // validUpto is sent as an ISO 8601 string for the picked date.
-    expect(body.validUpto).toMatch(/^2026-09-15T/);
-    expect(Number.isNaN(new Date(body.validUpto).getTime())).toBe(false);
-  });
-});
-
-test.describe("plan dialog — billing interval", () => {
-  test("yearly reveals the annual price field and posts interval + annualPrice", async ({ page }) => {
-    await mockPlans(page); // plans list query
-    await page.route("**/api/v1/billing/plans", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify("p-new") });
-    });
-
-    await page.goto("/billing/plans");
-    await page.getByRole("button", { name: "New plan", exact: true }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "New plan", exact: true })).toBeVisible({ timeout: 10_000 });
-    // Annual price is hidden for monthly plans.
-    await expect(dialog.getByLabel(/^Annual price/)).toBeHidden();
-
-    await dialog.getByRole("button", { name: "Billing interval" }).click();
-    await page.getByRole("menuitem", { name: "Yearly" }).click();
-    await expect(dialog.getByLabel(/^Annual price/)).toBeVisible();
-
-    await dialog.getByLabel(/^Key/).fill("team-annual");
-    await dialog.getByLabel(/^Display name/).fill("Team Annual");
-    await dialog.getByLabel(/^Currency/).fill("USD");
-    await dialog.getByLabel(/^Monthly base price/).fill("50");
-    await dialog.getByLabel(/^Annual price/).fill("500");
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/billing/plans") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: "Create plan", exact: true }).click();
-    const req = await reqPromise;
-
-    expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({
-      key: "team-annual", interval: "Yearly", annualPrice: 500, monthlyBasePrice: 50,
-    });
-  });
-
-  test("rejects a negative monthly price client-side with no network call", async ({ page }) => {
-    await mockPlans(page); // plans list query
-
-    // Fail the test if a create POST is ever attempted.
-    let posted = false;
-    await page.route("**/api/v1/billing/plans", async (route) => {
-      if (route.request().method() === "POST") {
-        posted = true;
-        await route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify("p-new") });
-        return;
-      }
-      await route.fallback();
-    });
-
-    await page.goto("/billing/plans");
-    await page.getByRole("button", { name: "New plan", exact: true }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "New plan", exact: true })).toBeVisible({ timeout: 10_000 });
-
-    await dialog.getByLabel(/^Key/).fill("cheap");
-    await dialog.getByLabel(/^Display name/).fill("Cheap");
-    await dialog.getByLabel(/^Currency/).fill("USD");
-    await dialog.getByLabel(/^Monthly base price/).fill("-5");
-
-    // The client-side zod refinement surfaces the error and disables submit.
-    await expect(dialog.getByText("Must be a non-negative number.")).toBeVisible();
-
-    const submit = dialog.getByRole("button", { name: "Create plan", exact: true });
-    await expect(submit).toBeDisabled();
-    // Force a click even while disabled to prove the guard holds — no request fires.
-    await submit.click({ force: true });
-    await page.waitForTimeout(300);
-    expect(posted).toBe(false);
-  });
-
-  test("editing a plan opens the dialog prefilled", async ({ page }) => {
-    await mockPlans(page);
-    await page.goto("/billing/plans");
-
-    // Edit the seeded Pro plan via its row action.
-    await page.getByRole("button", { name: "Edit Pro", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Edit plan", exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(dialog.getByLabel(/^Display name/)).toHaveValue("Pro");
-    // Key is immutable when editing.
-    await expect(dialog.getByLabel(/^Key/)).toBeDisabled();
-  });
-});
+test('editing Pro loads its display name and locks the existing key', async ({ page }) => {
+  await page.goto('/billing/plans')
+  await page.getByRole('button', { name: 'Edit Pro', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit plan' })
+  await expect(dialog.getByRole('heading', { name: 'Edit plan' })).toBeVisible()
+  await expect(dialog.getByLabel('Display name')).toHaveValue('Pro')
+  await expect(dialog.getByLabel('Key', { exact: true })).toBeDisabled()
+})
