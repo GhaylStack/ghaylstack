@@ -13,6 +13,7 @@ import time
 from evidence import Backup, RehearsalError, compare, digest, external_counts, migrations, read_snapshot, report, require
 from rotation import DB, KIT, rotation_only, transfer
 from native_schema import check_copy
+from dedicated import exercise as dedicated_rehearsal
 
 HERE = Path(__file__).resolve().parent
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
@@ -394,6 +395,7 @@ def main():
         rehearse(old, new, expected, operator)
         bootstrap(new)
         catalog_only(new)
+        dedicated_rehearsal(stack, old, new, workspace / "baseline", expected)
 
 
 if __name__ == "__main__":
