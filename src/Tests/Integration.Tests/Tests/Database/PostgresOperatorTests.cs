@@ -224,7 +224,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
         var forward = PostgresScript.Export(webhook);
         var reverse = PostgresScript.Export(webhook, reverse: true);
         await ExecuteAsync(db, forward);
-        var complete = await AssertHistoryAsync(db, Ids(Audit).Concat(Ids(Webhook)));
+        var complete = await AssertHistoryAsync(db, HistoryOf(Audit).Concat(HistoryOf(Webhook)));
         await ExecuteAsync(db, reverse);
         await ExecuteAsync(db, reverse);
         await InspectAsync(db);
@@ -249,7 +249,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
         await ExecuteAsync(db, PostgresScript.Export(webhook));
         await ExecuteAsync(db, InsertSubscription);
         await InspectAsync(db);
-        var before = await AssertHistoryAsync(db, Ids(Webhook));
+        var before = await AssertHistoryAsync(db, HistoryOf(Webhook));
         var subscription = await ScalarAsync<string>(db, Subscriptions);
 
         await AssertRefusedAsync(db, PostgresScript.Export(webhook, reverse: true), "Owner contains data");
@@ -273,7 +273,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
         await ExecuteAsync(db, """
             ALTER TABLE audit."AuditRecords" ADD COLUMN "Unmanaged" text NOT NULL DEFAULT 'keep-me';
             """);
-        var before = await AssertHistoryAsync(db, Ids(Audit));
+        var before = await AssertHistoryAsync(db, HistoryOf(Audit));
         var data = await ScalarAsync<string>(db, AuditRecords);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => InspectAsync(db));
@@ -293,7 +293,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
     {
         await using var db = await cluster.OpenDatabaseAsync(TestContext.Current.CancellationToken);
         await using var catalog = OpenModel(Catalog);
-        var prefix = Ids(Catalog)[..4];
+        var prefix = HistoryOf(Catalog)[..4];
         await ExecuteAsync(db, catalog.GetService<IMigrator>().GenerateScript("0", prefix[^1]));
         await InspectAsync(db);
         await ExecuteAsync(db, """
@@ -342,7 +342,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
         await ExecuteAsync(db, script);
         await ExecuteAsync(db, InsertAudit);
         await InspectAsync(db);
-        var before = await AssertHistoryAsync(db, Ids(Audit));
+        var before = await AssertHistoryAsync(db, HistoryOf(Audit));
         var data = await ScalarAsync<string>(db, AuditRecords);
         await ExecuteAsync(db, """
             ALTER TABLE public."__EFMigrationsHistory"
@@ -363,7 +363,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
         await using var audit = OpenModel(Audit);
         await ExecuteAsync(db, PostgresScript.Export(audit));
         await InspectAsync(db);
-        var before = await AssertHistoryAsync(db, Ids(Audit));
+        var before = await AssertHistoryAsync(db, HistoryOf(Audit));
         await ExecuteAsync(db, """
             CREATE SCHEMA alternate;
             CREATE TABLE alternate."__EFMigrationsHistory" (LIKE public."__EFMigrationsHistory" INCLUDING ALL);
@@ -378,7 +378,7 @@ public sealed class PostgresOperatorTests(PostgresOperatorCluster cluster) : ICl
             """));
     }
 
-    private static string[] Ids(string name) => Plan.Single(owner => owner.Name == name).Ids;
+    private static string[] HistoryOf(string name) => Plan.Single(owner => owner.Name == name).Ids;
 
     private static Task InspectAsync(NpgsqlConnection db, bool dedicated = false, bool catalogOnly = false,
         bool complete = false) =>
