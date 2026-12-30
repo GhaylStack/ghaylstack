@@ -43,8 +43,8 @@ var cache = builder.AddContainer("redis", "valkey/valkey", "9.2.1-alpine")
     .WithVolume(cacheVolume, "/data")
     .WithEndpoint(targetPort: 6379, scheme: "tcp", name: "tcp");
 
-var storageUser = builder.AddParameter("rustfs-user");
-var storagePassword = builder.AddParameter("rustfs-password", secret: true);
+var storageUser = DevelopmentSecret("rustfs-user", "Parameters:rustfs-user", accessKey: true);
+var storagePassword = DevelopmentSecret("rustfs-password", "Parameters:rustfs-password");
 var storage = builder.AddContainer("rustfs", "rustfs/rustfs", "1.0.7")
     .WithDockerfile(maintenance, stage: "rustfs")
     .WithLifetime(lifetime)
@@ -65,7 +65,7 @@ var initialize = builder.AddContainer("rustfs-init", "amazon/aws-cli", "2.43.2")
     .WithEnvironment("AWS_DEFAULT_REGION", region)
     .WaitFor(storage);
 
-var adminPassword = builder.AddParameterFromConfiguration("admin-password", "Seed:DefaultAdminPassword", secret: true);
+var adminPassword = DevelopmentSecret("admin-password", "Seed:DefaultAdminPassword");
 var migrate = DatabaseClient("db-migrator", migratorProject)
     .WithEnvironment("DatabaseOptions__ConnectionString", database.Resource.ConnectionStringExpression)
     .WithEnvironment("Seed__DefaultAdminPassword", adminPassword)
@@ -89,8 +89,8 @@ if (settings[dashboardPassword] is { Length: < 12 })
     throw new InvalidOperationException("HangfireOptions:Password requires at least 12 characters.");
 }
 
-var jobsUser = builder.AddParameterFromConfiguration("hangfire-user", "HangfireOptions:UserName");
-var jobsPassword = builder.AddParameterFromConfiguration("hangfire-password", dashboardPassword, secret: true);
+var jobsUser = DevelopmentSecret("hangfire-user", "HangfireOptions:UserName", accessKey: true);
+var jobsPassword = DevelopmentSecret("hangfire-password", dashboardPassword);
 var publicApi = api.GetEndpoint("https");
 api.WithEnvironment("HangfireOptions__UserName", jobsUser)
     .WithEnvironment("HangfireOptions__Password", jobsPassword)
@@ -109,7 +109,7 @@ api.WithEnvironment("HangfireOptions__UserName", jobsUser)
 IResourceBuilder<ParameterResource>? demoPassword = null;
 if (development)
 {
-    demoPassword = builder.AddParameterFromConfiguration("demo-password", "Seed:DemoPassword", secret: true);
+    demoPassword = DevelopmentSecret("demo-password", "Seed:DemoPassword");
     var demo = DatabaseClient("demo-seeder", migratorProject)
         .WithEnvironment("DatabaseOptions__ConnectionString", database.Resource.ConnectionStringExpression)
         .WithEnvironment("DOTNET_ENVIRONMENT", Environments.Development)
@@ -201,6 +201,31 @@ if (local)
 }
 
 await builder.Build().RunAsync().ConfigureAwait(false);
+
+IResourceBuilder<ParameterResource> DevelopmentSecret(string name, string key, bool accessKey = false)
+{
+    // Explicit configuration always wins. Never invent credentials for a deployed resource.
+    if (!development || settings[key] is not null)
+    {
+        return builder.AddParameterFromConfiguration(name, key, secret: true);
+    }
+
+    var policy = new GenerateParameterDefault
+    {
+        MinLength = accessKey ? 20 : 32,
+        Lower = true,
+        Upper = true,
+        Numeric = true,
+        Special = !accessKey,
+        MinLower = 2,
+        MinUpper = 2,
+        MinNumeric = 2,
+        MinSpecial = accessKey ? 0 : 2
+    };
+
+    // The local seed and the UI must keep the same value across restarts.
+    return builder.AddParameter(name, policy, secret: true, persist: true);
+}
 
 IResourceBuilder<DotnetProjectResource> DatabaseClient(string name, string path) =>
     builder.AddDotnetProject($"{prefix}-{name}", path)
