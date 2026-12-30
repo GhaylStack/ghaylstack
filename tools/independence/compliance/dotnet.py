@@ -7,15 +7,18 @@ import posixpath
 import re
 import xml.etree.ElementTree as ET
 
+from central import project_versions
 from graph import observe_dependencies
+from ledgers import has_current, historical_records, nuget_observations
 from model import LEGACY, check, encode, read_local, safe_relative, sha, sri, strict, table
 
 
-def xml(raw):
+def xml(raw, *, strip_namespaces=True):
     check(b"<!DOCTYPE" not in raw.upper(), "unsupported XML doctype")
     root = ET.fromstring(raw)
-    for e in root.iter():
-        e.tag = e.tag.rsplit("}", 1)[-1]
+    if strip_namespaces:
+        for e in root.iter():
+            e.tag = e.tag.rsplit("}", 1)[-1]
     return root
 
 
@@ -63,12 +66,15 @@ def project_path(project, relative):
 def declared(report):
     refs = defaultdict(dict)
     links = defaultdict(set)
-    versions = defaultdict(dict)
+    documents = {}
     files = report.t.files
     for p, raw in files.items():
         if not p.lower().endswith((".csproj", ".fsproj", ".vbproj", ".props", ".targets", ".nuspec")):
             continue
-        root = xml(raw)
+        central_file = posixpath.basename(p) == "Directory.Packages.props"
+        root = xml(raw, strip_namespaces=not central_file)
+        if central_file:
+            documents[p] = root
         if p.endswith(".nuspec"):
             for dep in root.iter("dependency"):
                 report.add("declarations", p, "nuspec-dependency", dep.get("id", ""), dep.get("version", ""))
@@ -86,9 +92,7 @@ def declared(report):
             report.add("declarations", p, kind, name, value)
             if LEGACY.search(name):
                 report.legacy("declaration", p, name)
-            if kind == "PackageVersion":
-                versions[p][name.lower()] = value
-            elif kind == "PackageReference":
+            if kind == "PackageReference":
                 refs[p][name] = value
             elif kind == "ProjectReference":
                 links[p].add(project_path(p, name))
@@ -101,11 +105,8 @@ def declared(report):
         if not p.endswith((".csproj", ".fsproj", ".vbproj")):
             continue
         props = nearest(p, "Directory.Packages.props")
-        if props and "$(SubjectRoot)/src/Directory.Packages.props" in report.t.text(props):
-            props = "src/Directory.Packages.props"
-        central[p] = versions.get(props, {})
         merged = {**refs.get(nearest(p, "Directory.Build.props"), {}), **refs.get(p, {})}
-        refs[p] = {key: version or central[p].get(key.lower(), "") for key, version in merged.items()}
+        refs[p], central[p] = project_versions(report, p, documents, props, merged)
     return refs, links, central
 
 
@@ -141,6 +142,7 @@ def verify_spec(recorded_root, path, entry, refs, links, central, expected):
     """Check each nested restore specification against its own tracked project and versions."""
     project = normalized_path(recorded_root, path)
     check(project in central, "untracked-input")
+    check(central[project] is not None, "unverified-central-packages")
     restore = entry["restore"]
     check(restore["projectPath"] == path, "nested-project-path-mismatch")
     check(entry["frameworks"] and set(entry["frameworks"]) == set(restore["frameworks"]),
@@ -336,17 +338,18 @@ def dotnet(report, restore_root=None, cache=None):
     for path in report.t.files:
         if posixpath.basename(path) == "packages.lock.json" and path not in lock_paths:
             report.gap("orphan-nuget-lock", path)
-    if not central and not any(path.endswith("dotnet-tools.json") for path in report.t.files):
+    current = has_current(report)
+    if not central and not current and not any(path.endswith("dotnet-tools.json") for path in report.t.files):
         return
     expected = expected_projects(report.t, central)
-    ledger = {(r["package"].lower(), r["version"]): r for r in report.t.records("licenses/nuget-licenses.csv")}
+    ledger = {(r["package"].lower(), r["version"]): r for r in historical_records(report, "nuget")}
     meta = Metadata(report, cache, ledger)
     matched = compare_inputs(report, restore_root)
     observed = defaultdict(lambda: [set(), set(), set()])
     artifacts = []
     project_refs = {}
     aliases = defaultdict(set)
-    source_complete = True
+    source_complete = not current or any(proj.startswith("src/") for proj in central)
     for proj in central:
         parsed = xml(report.t.files[proj])
         alias = parsed.findtext(".//PackageId") or parsed.findtext(".//AssemblyName") or PurePosixPath(proj).stem
@@ -359,7 +362,9 @@ def dotnet(report, restore_root=None, cache=None):
         lock = str(PurePosixPath(proj).with_name("packages.lock.json"))
         graphs = {}
         status = "no-restore-root" if restore_root is None else "input-drift"
-        if lock in report.t.files:
+        if central[proj] is None:
+            status = "unverified-central-packages"
+        elif lock in report.t.files:
             locked = strict(report.t.files[lock])
             check(locked["version"] in (1, 2), "unsupported NuGet lockfile")
             graphs = locked["dependencies"]
@@ -477,21 +482,13 @@ def dotnet(report, restore_root=None, cache=None):
             report.gap("finbuckle-binary-version-not-in-notice", "THIRD-PARTY-NOTICES.md", version)
     report.counts["srcPackageIdentities"] = len(observed)
     report.counts["nugetLedgerEntries"] = len(ledger)
-    if source_complete and ledger:
+    if (source_complete or current) and ledger:
         for name, version in observed.keys() - ledger.keys():
             report.add("ledger-diff", "nuget", "absent-from-ledger", "src", name, version, "")
         for name, version in ledger.keys() - observed.keys():
             report.add("ledger-diff", "nuget", "outside-observed-graph", "src", name, version, "")
     if observed:
-        details = {(r[0].lower(), r[1]): r[2:] for r in report.rows["metadata"]}
-        rows = []
-        for (_, version), (names, relations, projects) in observed.items():
-            name = sorted(names)[0]
-            values = details[name.lower(), version]
-            rows.append((name, version, *values, ",".join(sorted(relations)), ",".join(sorted(projects))))
-        report.extra["nuget-observed.csv"] = table(
-            "package version declaration license_or_path nuspec_sha256 license_sha256 hash_comparison relationship projects".split(),
-            rows)
+        nuget_observations(report, observed)
     for path, raw in report.t.files.items():
         if path.endswith("dotnet-tools.json"):
             for name, value in strict(raw)["tools"].items():
