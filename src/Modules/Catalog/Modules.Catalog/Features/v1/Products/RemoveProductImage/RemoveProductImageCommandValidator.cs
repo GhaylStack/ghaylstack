@@ -7,7 +7,7 @@ public sealed class RemoveProductImageCommandValidator : AbstractValidator<Remov
 {
     public RemoveProductImageCommandValidator()
     {
-        RuleFor(x => x.ProductId).NotEmpty();
-        RuleFor(x => x.ImageId).NotEmpty();
+        RuleFor(static command => command.ProductId).NotEmpty();
+        RuleFor(static command => command.ImageId).NotEmpty();
     }
 }

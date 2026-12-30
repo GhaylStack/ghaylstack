@@ -7,6 +7,6 @@ public sealed class ApproveTopupRequestCommandValidator : AbstractValidator<Appr
 {
     public ApproveTopupRequestCommandValidator()
     {
-        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(static command => command.Id).NotEmpty();
     }
 }

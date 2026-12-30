@@ -9,7 +9,11 @@ public sealed class AdjustProductStockCommandValidator : AbstractValidator<Adjus
 {
     public AdjustProductStockCommandValidator(IStringLocalizer<CatalogResources> localizer)
     {
-        RuleFor(x => x.ProductId).NotEmpty();
-        RuleFor(x => x.Delta).NotEqual(0).WithMessage(_ => localizer["Validation.DeltaNonZero"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.ProductId).NotEmpty();
+        RuleFor(static command => command.Delta)
+            .NotEqual(0)
+            .WithMessage(_ => localizer["Validation.DeltaNonZero"]);
     }
 }

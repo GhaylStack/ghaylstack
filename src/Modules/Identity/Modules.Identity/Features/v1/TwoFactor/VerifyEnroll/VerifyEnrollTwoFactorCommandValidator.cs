@@ -7,9 +7,8 @@ public sealed class VerifyEnrollTwoFactorCommandValidator : AbstractValidator<Ve
 {
     public VerifyEnrollTwoFactorCommandValidator()
     {
-        RuleFor(x => x.Code)
+        RuleFor(static command => command.Code)
             .NotEmpty()
-            .MinimumLength(6)
-            .MaximumLength(10); // allow spaces; handler strips them
+            .Length(6, 10);
     }
 }

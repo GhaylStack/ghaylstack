@@ -9,9 +9,10 @@ public sealed class ChangeFileVisibilityCommandValidator : AbstractValidator<Cha
 {
     public ChangeFileVisibilityCommandValidator(IStringLocalizer<FilesResources> localizer)
     {
-        RuleFor(x => x.FileAssetId).NotEmpty();
+        ArgumentNullException.ThrowIfNull(localizer);
 
-        RuleFor(x => x.Visibility)
+        RuleFor(static command => command.FileAssetId).NotEmpty();
+        RuleFor(static command => command.Visibility)
             .IsInEnum()
             .WithMessage(_ => localizer["Files.VisibilityInvalid"]);
     }

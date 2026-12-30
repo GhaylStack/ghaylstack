@@ -7,8 +7,10 @@ public sealed class CreateTicketCommandValidator : AbstractValidator<CreateTicke
 {
     public CreateTicketCommandValidator()
     {
-        RuleFor(x => x.Category).MaximumLength(80);
-        RuleFor(x => x.Title).NotEmpty().MaximumLength(160);
-        RuleFor(x => x.Description).MaximumLength(4096);
+        RuleFor(static command => command.Category).MaximumLength(80);
+        RuleFor(static command => command.Title)
+            .NotEmpty()
+            .MaximumLength(160);
+        RuleFor(static command => command.Description).MaximumLength(4096);
     }
 }

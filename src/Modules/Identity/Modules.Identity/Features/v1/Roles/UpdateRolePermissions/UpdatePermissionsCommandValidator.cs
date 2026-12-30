@@ -7,9 +7,7 @@ public sealed class UpdatePermissionsCommandValidator : AbstractValidator<Update
 {
     public UpdatePermissionsCommandValidator()
     {
-        RuleFor(r => r.RoleId)
-            .NotEmpty();
-        RuleFor(r => r.Permissions)
-            .NotNull();
+        RuleFor(static command => command.RoleId).NotEmpty();
+        RuleFor(static command => command.Permissions).NotNull();
     }
 }

@@ -7,6 +7,6 @@ public sealed class UnpinMessageCommandValidator : AbstractValidator<UnpinMessag
 {
     public UnpinMessageCommandValidator()
     {
-        RuleFor(x => x.MessageId).NotEmpty();
+        RuleFor(static command => command.MessageId).NotEmpty();
     }
 }

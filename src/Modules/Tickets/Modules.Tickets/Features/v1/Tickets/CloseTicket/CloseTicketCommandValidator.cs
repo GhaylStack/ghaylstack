@@ -7,6 +7,6 @@ public sealed class CloseTicketCommandValidator : AbstractValidator<CloseTicketC
 {
     public CloseTicketCommandValidator()
     {
-        RuleFor(x => x.TicketId).NotEmpty();
+        RuleFor(static command => command.TicketId).NotEmpty();
     }
 }

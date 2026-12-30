@@ -7,6 +7,6 @@ public sealed class FinalizeUploadCommandValidator : AbstractValidator<FinalizeU
 {
     public FinalizeUploadCommandValidator()
     {
-        RuleFor(x => x.FileAssetId).NotEmpty();
+        RuleFor(static command => command.FileAssetId).NotEmpty();
     }
 }

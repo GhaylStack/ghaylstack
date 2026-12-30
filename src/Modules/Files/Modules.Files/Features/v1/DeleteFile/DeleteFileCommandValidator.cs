@@ -7,6 +7,6 @@ public sealed class DeleteFileCommandValidator : AbstractValidator<DeleteFileCom
 {
     public DeleteFileCommandValidator()
     {
-        RuleFor(x => x.FileAssetId).NotEmpty();
+        RuleFor(static command => command.FileAssetId).NotEmpty();
     }
 }

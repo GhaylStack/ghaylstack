@@ -7,6 +7,6 @@ public sealed class DeleteTicketCommandValidator : AbstractValidator<DeleteTicke
 {
     public DeleteTicketCommandValidator()
     {
-        RuleFor(x => x.TicketId).NotEmpty();
+        RuleFor(static command => command.TicketId).NotEmpty();
     }
 }

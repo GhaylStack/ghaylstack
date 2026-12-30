@@ -7,6 +7,6 @@ public sealed class ArchiveChannelCommandValidator : AbstractValidator<ArchiveCh
 {
     public ArchiveChannelCommandValidator()
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
+        RuleFor(static command => command.ChannelId).NotEmpty();
     }
 }

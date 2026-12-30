@@ -9,7 +9,10 @@ public sealed class DeleteRoleCommandValidator : AbstractValidator<DeleteRoleCom
 {
     public DeleteRoleCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.Id)
-            .NotEmpty().WithMessage(_ => localizer["Validation.RoleIdRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.Id)
+            .NotEmpty()
+            .WithMessage(_ => localizer["Validation.RoleIdRequired"]);
     }
 }

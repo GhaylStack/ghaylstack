@@ -9,7 +9,10 @@ public sealed class RevokeSessionCommandValidator : AbstractValidator<RevokeSess
 {
     public RevokeSessionCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.SessionId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.SessionIdRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.SessionId)
+            .NotEmpty()
+            .WithMessage(_ => localizer["Validation.SessionIdRequired"]);
     }
 }

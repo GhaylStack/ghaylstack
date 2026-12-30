@@ -9,7 +9,10 @@ public sealed class AdminConfirmEmailCommandValidator : AbstractValidator<AdminC
 {
     public AdminConfirmEmailCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.UserId)
-            .NotEmpty().WithMessage(_ => localizer["Validation.UserIdRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.UserId)
+            .NotEmpty()
+            .WithMessage(_ => localizer["Validation.UserIdRequired"]);
     }
 }

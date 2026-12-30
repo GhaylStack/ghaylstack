@@ -5,7 +5,8 @@ namespace GhaylStack.Modules.Multitenancy.Features.v1.ChangeTenantActivation;
 
 internal sealed class ChangeTenantActivationCommandValidator : AbstractValidator<ChangeTenantActivationCommand>
 {
-    public ChangeTenantActivationCommandValidator() =>
-       RuleFor(t => t.TenantId)
-           .NotEmpty();
+    public ChangeTenantActivationCommandValidator()
+    {
+        RuleFor(static command => command.TenantId).NotEmpty();
+    }
 }
