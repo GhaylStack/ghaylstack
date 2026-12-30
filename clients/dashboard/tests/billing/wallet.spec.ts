@@ -1,157 +1,110 @@
-import { expect, test } from "@playwright/test";
-import type { Route } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { installShellMocks, paged } from "../helpers/shell-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks, paged } from '../helpers/shell-mocks'
 
-// ── Fixtures ─────────────────────────────────────────────────────────
+type Wallet = {
+  currency: 'OMR' | 'USD'
+  balance: number
+  supportsCurrencyAwareTopups?: boolean
+}
 
-/** WalletDto — the tenant's prepaid WhatsApp balance. */
-const WALLET = {
-  id: "w-1",
-  tenantId: "acme",
-  currency: "USD",
-  balance: 42.5,
-  status: "Active",
-  createdAtUtc: "2026-06-01T00:00:00Z",
-  recentTransactions: [],
-};
+const usd: Wallet = { currency: 'USD', balance: 42.5 }
+const omr: Wallet = { currency: 'OMR', balance: 1250.5 }
+const requestsPath = '/api/v1/billing/wallet/topup-requests'
 
-/** A TopupRequestDto already in flight (Pending) for the tenant. */
-const EXISTING_REQUEST = {
-  id: "tr-1",
-  tenantId: "acme",
-  amount: 250,
-  currency: "USD",
-  // Nullable on the wire — a top-up can be filed without a note, and the POST
-  // handler below echoes back whatever was (or wasn't) posted.
-  note: "June campaign budget" as string | null,
-  status: "Pending",
-  invoiceId: null,
-  requestedBy: "alice@acme.com",
-  decisionNote: null,
-  createdAtUtc: "2026-06-20T10:00:00Z",
-  decidedAtUtc: null,
-  completedAtUtc: null,
-};
+async function openWallet(page: Page, wallet: Wallet) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await mockJsonResponse(page, '**/api/v1/billing/wallet/me', wallet, { method: 'GET' })
 
-test.describe("wallet (/wallet)", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-  });
+  const requests = wallet.currency === 'USD'
+    ? [{ id: 'prior', currency: 'USD', amount: 250, note: 'April budget', status: 'Pending' }]
+    : []
 
-  test("OMR wallet uses the new symbol and blocks legacy USD-only top-up", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/billing/wallet/me", { ...WALLET, currency: "OMR", balance: 1250.5 });
-    await mockJsonResponse(page, "**/api/v1/billing/wallet/topup-requests/me**", paged([]));
-    await page.goto("/wallet?culture=ar-OM");
-    const amount = page.locator('[data-currency="OMR"]').first();
-    await expect(amount).toBeVisible();
-    await expect(amount).toContainText("1,250.500");
-    const code = amount.getByText("OMR", { exact: true });
-    await expect(code).toBeVisible();
-    await expect(amount).toHaveAttribute("dir", "ltr");
-    await expect(amount.locator("svg, img, [data-omr-symbol]")).toHaveCount(0);
-    expect(await code.evaluate(el => getComputedStyle(el).maskImage)).toBe("none");
-    await expect(page.locator("#topup-amount")).toHaveCount(0);
-  });
+  await page.route(`**${requestsPath}/me**`, route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    return route.fulfill({ json: paged(requests) })
+  })
+  await page.route(`**${requestsPath}`, route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const { currency, amount, note } = route.request().postDataJSON()
+    requests.unshift({ id: 'new', currency, amount, note, status: 'Pending' })
+    return route.fulfill({ json: 'new' })
+  })
+  await page.goto('/wallet')
+}
 
-  test("currency-aware server allows a three-decimal OMR top-up", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/billing/wallet/me", {
-      ...WALLET, currency: "OMR", balance: 1250.5, supportsCurrencyAwareTopups: true,
-    });
-    await mockJsonResponse(page, "**/api/v1/billing/wallet/topup-requests/me**", paged([]));
-    let body: unknown;
-    await page.route("**/api/v1/billing/wallet/topup-requests", async (route) => {
-      if (route.request().method() !== "POST") { await route.fallback(); return; }
-      body = route.request().postDataJSON();
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify("tr-omr") });
-    });
-    await page.goto("/wallet?culture=en-US");
-    await expect(page.locator("#topup-amount")).toHaveAttribute("step", "0.001");
-    await page.locator("#topup-amount").fill("1.005");
-    await page.getByRole("button", { name: /request top-up/i }).click();
-    await expect.poll(() => body).toMatchObject({ amount: 1.005, currency: "OMR" });
-  });
+async function submit(page: Page) {
+  const [request] = await Promise.all([
+    page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === requestsPath),
+    page.getByRole('button', { name: 'Request top-up', exact: true }).click(),
+  ])
+  const body: unknown = request.postDataJSON()
+  return body
+}
 
-  test("renders the balance and an existing pending top-up request", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/billing/wallet/me", WALLET);
-    await mockJsonResponse(
-      page,
-      "**/api/v1/billing/wallet/topup-requests/me**",
-      paged([EXISTING_REQUEST]),
-    );
+test.describe('Arabic wallet without currency-aware top-ups', () => {
+  test.use({ locale: 'ar-OM' })
 
-    await page.goto("/wallet");
+  test('the rial balance uses a visible LTR currency code and no top-up field', async ({ page }) => {
+    await openWallet(page, omr)
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    const balance = page.getByRole('region', { name: 'الرصيد الحالي' }).locator('[data-currency="OMR"]')
+    await expect(balance).toBeVisible()
+    await expect(balance).toContainText('1,250.500')
+    await expect(balance).toHaveAttribute('dir', 'ltr')
+    const code = balance.getByText('OMR', { exact: true })
+    await expect(code).toBeVisible()
+    await expect(code).toHaveCSS('direction', 'ltr')
+    await expect(code).toHaveCSS('mask-image', 'none')
+    await expect(balance.locator('svg, img, image, [data-omr-symbol]')).toHaveCount(0)
+    await expect(page.getByRole('alert')).toContainText('شحن الرصيد بهذه العملة غير متاح')
+    await expect(page.locator('#topup-amount')).toHaveCount(0)
+  })
+})
 
-    await expect(page.getByRole("heading", { name: /whatsapp wallet/i })).toBeVisible();
+test.describe('English wallet', () => {
+  test.use({ locale: 'en-US' })
 
-    // Balance card formats the WalletDto.balance as currency.
-    await expect(page.getByText("$42.50")).toBeVisible();
+  test('a currency-aware wallet submits three decimal places in OMR', async ({ page }) => {
+    await openWallet(page, { ...omr, supportsCurrencyAwareTopups: true })
+    const amount = page.getByRole('spinbutton', { name: /Amount.*OMR/ })
+    await expect(amount).toHaveAttribute('step', '0.001')
+    await amount.fill('1.005')
+    expect(await submit(page)).toMatchObject({ amount: 1.005, currency: 'OMR' })
+    await expect(page.getByRole('cell', { name: 'OMR 1.005', exact: true })).toBeVisible()
+  })
 
-    // The existing request shows in the list: amount + Pending status badge.
-    // The page renders both a mobile card list (md:hidden) and a desktop table;
-    // filter to the visible (desktop) copy at this viewport.
-    await expect(page.getByText("$250.00").filter({ visible: true })).toBeVisible();
-    await expect(page.getByText("Pending").filter({ visible: true }).first()).toBeVisible();
-  });
+  test('the dollar balance and a pending top-up appear separately', async ({ page }) => {
+    await openWallet(page, usd)
+    await expect(page.getByRole('heading', { name: 'WhatsApp wallet' })).toBeVisible()
+    const balance = page.getByRole('region', { name: 'Current balance' })
+    await expect(balance.getByText('$42.50', { exact: true })).toBeVisible()
+    const pending = page.getByRole('row').filter({ hasText: '$250.00' })
+    await expect(pending.getByRole('cell', { name: '$250.00', exact: true })).toBeVisible()
+    await expect(pending.getByText('Pending', { exact: true })).toBeVisible()
+  })
 
-  test("submitting the form POSTs the typed amount and the list refetch shows it", async ({
-    page,
-  }) => {
-    // A mutable server-side list: the GET reads it at request time, the POST
-    // appends to it — so the post-submit refetch surfaces the new request.
-    const requests: Array<typeof EXISTING_REQUEST> = [EXISTING_REQUEST];
+  test('a USD request keeps the note and appears after the history refresh', async ({ page }) => {
+    await openWallet(page, usd)
+    const history = page.getByRole('region', { name: 'My top-up requests' })
+    await expect(history.getByText('$250.00', { exact: true })).toBeVisible()
+    await expect(history.getByText('$100.00', { exact: true })).toHaveCount(0)
 
-    await mockJsonResponse(page, "**/api/v1/billing/wallet/me", WALLET);
-
-    // GET /topup-requests/me — returns the live list. Registered first so the
-    // more-specific POST handler (registered after) wins for POSTs.
-    await page.route("**/api/v1/billing/wallet/topup-requests/me**", async (route: Route) => {
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged(requests)),
-      });
-    });
-
-    // POST /topup-requests — capture the body, append the new request, return its id.
-    let postedBody: { amount?: number; note?: string } | null = null;
-    await page.route("**/api/v1/billing/wallet/topup-requests", async (route: Route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      const raw = route.request().postData();
-      postedBody = raw ? JSON.parse(raw) : null;
-      requests.unshift({
-        ...EXISTING_REQUEST,
-        id: "tr-new",
-        amount: postedBody?.amount ?? 0,
-        note: postedBody?.note ?? null,
-        createdAtUtc: new Date().toISOString(),
-      });
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("tr-new"),
-      });
-    });
-
-    await page.goto("/wallet");
-    await expect(page.getByRole("heading", { name: /whatsapp wallet/i })).toBeVisible();
-
-    await page.locator("#topup-amount").fill("100");
-    await page.locator("#topup-note").fill("Top up for July");
-    await page.getByRole("button", { name: /request top-up/i }).click();
-
-    // The POST fired with the typed amount + note.
-    await expect.poll(() => postedBody).toMatchObject({ amount: 100, currency: "USD", note: "Top up for July" });
-
-    // Success toast confirms the request landed.
-    await expect(page.getByText(/top-up requested/i)).toBeVisible();
-
-    // The invalidated query refetches and the new $100.00 request appears.
-    await expect(page.getByText("$100.00").filter({ visible: true })).toBeVisible();
-  });
-});
+    const note = 'Renew clinic appointment reminders'
+    await page.getByRole('spinbutton', { name: /Amount.*USD/ }).fill('100')
+    await page.getByRole('textbox', { name: 'Note' }).fill(note)
+    const [refresh, body] = await Promise.all([
+      page.waitForResponse(r =>
+        r.request().method() === 'GET' && new URL(r.url()).pathname === `${requestsPath}/me`,
+      ),
+      submit(page),
+    ])
+    expect(body).toMatchObject({ amount: 100, currency: 'USD', note })
+    expect(refresh.ok()).toBe(true)
+    await expect(page.getByText('Top-up requested', { exact: true })).toBeVisible()
+    const entry = history.getByRole('row').filter({ hasText: note })
+    await expect(entry.getByRole('cell', { name: '$100.00', exact: true })).toBeVisible()
+  })
+})
