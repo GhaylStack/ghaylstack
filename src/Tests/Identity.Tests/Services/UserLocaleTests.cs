@@ -22,7 +22,17 @@ public sealed class UserLocaleTests : IAsyncLifetime
 {
     private readonly ScopedAccountStore _accounts = new("root");
     public ValueTask InitializeAsync() => _accounts.InitializeAsync();
-    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            _userManager.Dispose();
+        }
+        finally
+        {
+            await _accounts.DisposeAsync();
+        }
+    }
 
     private readonly UserManager<GhaylUser> _userManager;
     private readonly SignInManager<GhaylUser> _signInManager;

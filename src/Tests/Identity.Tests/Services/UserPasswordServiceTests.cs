@@ -20,7 +20,17 @@ public sealed class UserPasswordServiceTests : IAsyncLifetime
 {
     private readonly ScopedAccountStore _accounts = new("acme");
     public ValueTask InitializeAsync() => _accounts.InitializeAsync();
-    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            _userManager.Dispose();
+        }
+        finally
+        {
+            await _accounts.DisposeAsync();
+        }
+    }
 
     private const string TenantId = "acme";
 

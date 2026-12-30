@@ -26,7 +26,17 @@ public sealed class ProfileImageStorageSafetyTests : IAsyncLifetime
 {
     private readonly ScopedAccountStore _accounts = new("root");
     public ValueTask InitializeAsync() => _accounts.InitializeAsync();
-    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            _userManager.Dispose();
+        }
+        finally
+        {
+            await _accounts.DisposeAsync();
+        }
+    }
 
     private const string OwnUpload = "uploads/fshuser/0123456789abcdef0123456789abcdef_me.png";
 
