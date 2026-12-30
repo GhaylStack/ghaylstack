@@ -1,131 +1,134 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text.Json;
 using GhaylStack.Framework.Core.Context;
+using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Auditing.Contracts;
 using GhaylStack.Modules.Identity.Contracts.Services;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.RefreshToken;
 using GhaylStack.Modules.Identity.Localization;
 using GhaylStack.Modules.Identity.Services;
 using Mediator;
 using Microsoft.Extensions.Logging;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
+using Microsoft.IdentityModel.Tokens;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Tokens.RefreshToken;
 
-public sealed class RefreshTokenCommandHandler
+public sealed class RefreshTokenCommandHandler(
+    IIdentityService identityService,
+    ITokenService tokenService,
+    ISecurityAudit securityAudit,
+    IRequestContext requestContext,
+    ISessionService sessionService,
+    ILogger<RefreshTokenCommandHandler> logger)
     : ICommandHandler<RefreshTokenCommand, RefreshTokenCommandResponse>
 {
-    private readonly IIdentityService _identityService;
-    private readonly ITokenService _tokenService;
-    private readonly ISecurityAudit _securityAudit;
-    private readonly IRequestContext _requestContext;
-    private readonly ISessionService _sessionService;
-    private readonly ILogger<RefreshTokenCommandHandler> _logger;
-
-    public RefreshTokenCommandHandler(
-        IIdentityService identityService,
-        ITokenService tokenService,
-        ISecurityAudit securityAudit,
-        IRequestContext requestContext,
-        ISessionService sessionService,
-        ILogger<RefreshTokenCommandHandler> logger)
-    {
-        _identityService = identityService;
-        _tokenService = tokenService;
-        _securityAudit = securityAudit;
-        _requestContext = requestContext;
-        _sessionService = sessionService;
-        _logger = logger;
-    }
+    private static readonly Action<ILogger, Exception?> UnreadableHint = LoggerMessage.Define(
+        LogLevel.Debug, new EventId(0, nameof(UnreadableHint)), "Ignored unreadable optional access token.");
 
     public async ValueTask<RefreshTokenCommandResponse> Handle(
         RefreshTokenCommand request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        var clientId = _requestContext.ClientId;
-
-        // Validate refresh token and rebuild subject + claims
-        var validated = await _identityService
-            .ValidateRefreshTokenAsync(request.RefreshToken, cancellationToken);
-
-        if (validated is null)
+        cancellationToken.ThrowIfCancellationRequested();
+        var client = requestContext.ClientId;
+        var verified = await identityService.ValidateRefreshTokenAsync(
+            request.RefreshToken, cancellationToken).ConfigureAwait(false);
+        if (verified is not { } principal || string.IsNullOrWhiteSpace(request.RefreshToken)
+            || string.IsNullOrWhiteSpace(principal.Item1) || principal.Item2 is null)
         {
-            await _securityAudit.TokenRevokedAsync("unknown", clientId, "InvalidRefreshToken", cancellationToken);
-            throw new UnauthorizedException("Invalid refresh token.")
-                .Localized<IdentityResources>("Identity.InvalidRefreshToken");
+            throw await DeniedAsync("unknown", "InvalidRefreshToken").ConfigureAwait(false);
         }
 
-        var (subject, claims) = validated.Value;
-
-        // Check if the session associated with this refresh token is still valid
-        var refreshTokenHash = Sha256Short(request.RefreshToken);
-        var (isSessionValid, trackedId) = await _sessionService.ResolveRotationAsync(subject, refreshTokenHash, cancellationToken);
-        // A missing row is eligible for migration only for an authenticated legacy
-        // credential. Losing a modern row must never recreate a revoked session.
-        if (!isSessionValid || (trackedId is null &&
-            request.RefreshToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
+        var (subject, verifiedClaims) = principal;
+        var claims = verifiedClaims.ToArray();
+        if (claims.Any(c => (c.Type is ClaimTypes.NameIdentifier or JwtRegisteredClaimNames.Sub)
+            && !string.Equals(c.Value, subject, StringComparison.Ordinal)))
         {
-            await _securityAudit.TokenRevokedAsync(subject, clientId, "SessionRevoked", cancellationToken);
-            throw new UnauthorizedException("Session has been revoked.")
-                .Localized<IdentityResources>("Identity.SessionRevoked");
+            throw await DeniedAsync("unknown", "InvalidRefreshToken").ConfigureAwait(false);
         }
 
-        // Optionally, cross-check the provided access token subject
-        var handler = new JwtSecurityTokenHandler();
-        JwtSecurityToken? parsedAccessToken = null;
-        try
-        {
-            parsedAccessToken = handler.ReadJwtToken(request.Token);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Failed to parse access token during refresh; relying on refresh-token validation only");
-        }
+        var fingerprint = BoundSession.Fingerprint(request.RefreshToken);
+        var (valid, tracked) = await sessionService.ResolveRotationAsync(
+            subject, fingerprint, cancellationToken).ConfigureAwait(false);
 
-        if (parsedAccessToken is not null)
+        // Only the session authority can approve migration of an older, untracked credential.
+        if (!valid || tracked == Guid.Empty
+            || (tracked is null && request.RefreshToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
         {
-            var accessTokenSubject = parsedAccessToken.Claims
-                .FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier)?.Value
-                ?? parsedAccessToken.Subject;
-
-            if (!string.IsNullOrEmpty(accessTokenSubject) &&
-                !string.Equals(accessTokenSubject, subject, StringComparison.Ordinal))
-            {
-                await _securityAudit.TokenRevokedAsync(subject, clientId, "RefreshTokenSubjectMismatch", cancellationToken);
-                throw new UnauthorizedException("Access token subject mismatch.")
-                    .Localized<IdentityResources>("Identity.AccessTokenSubjectMismatch");
-            }
+            throw await DeniedAsync(subject, "SessionRevoked").ConfigureAwait(false);
         }
 
-        // Derive the binding from server state, never the access token supplied for refresh.
-        var sessionId = trackedId ?? Guid.NewGuid();
-        var newToken = await _tokenService.IssueAsync(subject, BoundSession.Bind(claims, sessionId), null, cancellationToken);
-        await _sessionService.RotateAsync(subject, request.RefreshToken, newToken, sessionId, trackedId is null,
-            _requestContext.IpAddress ?? "unknown", _requestContext.UserAgent ?? "unknown", cancellationToken);
+        if (HasMismatchedSubject(request.Token, subject))
+        {
+            throw await DeniedAsync(subject, "RefreshTokenSubjectMismatch")
+                .ConfigureAwait(false);
+        }
 
-        await _securityAudit.TokenRevokedAsync(subject, clientId, "RefreshTokenRotated", cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var id = tracked ?? Guid.NewGuid();
+        var replacement = await tokenService.IssueAsync(
+            subject, BoundSession.Bind(claims, id), tenant: null, ct: cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // Audit the newly issued token with a fingerprint
-        var fingerprint = Sha256Short(newToken.AccessToken);
-        await _securityAudit.TokenIssuedAsync(
-            userId: subject,
-            userName: claims.FirstOrDefault(c => c.Type == ClaimTypes.Name)?.Value ?? string.Empty,
-            clientId: clientId,
-            tokenFingerprint: fingerprint,
-            expiresUtc: newToken.AccessTokenExpiresAt,
-            ct: cancellationToken);
+        // RotateAsync owns the single-use check and the durable swap. Never return a candidate on failure.
+        var ip = string.IsNullOrWhiteSpace(requestContext.IpAddress) ? "unknown" : requestContext.IpAddress;
+        var agent = string.IsNullOrWhiteSpace(requestContext.UserAgent) ? "unknown" : requestContext.UserAgent;
+        await sessionService.RotateAsync(
+            subject, request.RefreshToken, replacement, id, !tracked.HasValue, ip, agent, cancellationToken)
+            .ConfigureAwait(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
+        await securityAudit.TokenRevokedAsync(subject, client, "RefreshTokenRotated", cancellationToken)
+            .ConfigureAwait(false);
+        var name = claims.FirstOrDefault(c => c.Type == ClaimTypes.Name)?.Value ?? string.Empty;
+        await securityAudit.TokenIssuedAsync(
+            subject, name, client, BoundSession.Fingerprint(replacement.AccessToken),
+            replacement.AccessTokenExpiresAt, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return new RefreshTokenCommandResponse(
-            Token: newToken.AccessToken,
-            RefreshToken: newToken.RefreshToken,
-            RefreshTokenExpiryTime: newToken.RefreshTokenExpiresAt);
+            replacement.AccessToken, replacement.RefreshToken, replacement.RefreshTokenExpiresAt);
+
+        async ValueTask<CustomException> DeniedAsync(string owner, string reason)
+        {
+            await securityAudit.TokenRevokedAsync(owner, client, reason, cancellationToken).ConfigureAwait(false);
+            return reason switch
+            {
+                "SessionRevoked" => new UnauthorizedException("Session has been revoked.")
+                    .Localized<IdentityResources>("Identity.SessionRevoked"),
+                "RefreshTokenSubjectMismatch" => new UnauthorizedException("Access token subject mismatch.")
+                    .Localized<IdentityResources>("Identity.AccessTokenSubjectMismatch"),
+                _ => new UnauthorizedException("Invalid refresh token.")
+                    .Localized<IdentityResources>("Identity.InvalidRefreshToken")
+            };
+        }
     }
 
-    private static string Sha256Short(string value)
+    private bool HasMismatchedSubject(string? token, string subject)
     {
-        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
-        return Convert.ToHexString(hash.AsSpan(0, 8));
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        // Untrusted hints may veto a rotation. They never supply claims or credentials.
+        try
+        {
+            var reader = new JwtSecurityTokenHandler();
+            if (reader.CanReadToken(token))
+            {
+                return reader.ReadJwtToken(token).Claims.Any(c =>
+                    (c.Type is JwtRegisteredClaimNames.Sub or ClaimTypes.NameIdentifier)
+                    && !string.Equals(c.Value, subject, StringComparison.Ordinal));
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or SecurityTokenException or JsonException)
+        {
+            // Decoder exceptions may contain token data and must never be logged.
+        }
+
+        UnreadableHint(logger, null);
+        return false;
     }
 }

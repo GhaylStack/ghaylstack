@@ -1,56 +1,38 @@
+using System.Net;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Identity.Contracts.v1.TwoFactor;
 using GhaylStack.Modules.Identity.Domain;
+using GhaylStack.Modules.Identity.Features.v1.TwoFactor.Enroll;
 using GhaylStack.Modules.Identity.Localization;
 using Mediator;
 using Microsoft.AspNetCore.Identity;
 
 namespace GhaylStack.Modules.Identity.Features.v1.TwoFactor.VerifyEnroll;
 
-public sealed class VerifyEnrollTwoFactorCommandHandler
-    : ICommandHandler<VerifyEnrollTwoFactorCommand, bool>
+public sealed class VerifyEnrollTwoFactorCommandHandler(
+    UserManager<GhaylUser> userManager,
+    ICurrentUser currentUser) : ICommandHandler<VerifyEnrollTwoFactorCommand, bool>
 {
-    private readonly UserManager<GhaylUser> _userManager;
-    private readonly ICurrentUser _currentUser;
-
-    public VerifyEnrollTwoFactorCommandHandler(UserManager<GhaylUser> userManager, ICurrentUser currentUser)
-    {
-        _userManager = userManager;
-        _currentUser = currentUser;
-    }
-
     public async ValueTask<bool> Handle(
-        VerifyEnrollTwoFactorCommand command, CancellationToken cancellationToken)
+        VerifyEnrollTwoFactorCommand command,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        if (!_currentUser.IsAuthenticated())
+        var user = await TwoFactorAccount.LoadAsync(userManager, currentUser, cancellationToken).ConfigureAwait(false);
+        var provider = userManager.Options.Tokens.AuthenticatorTokenProvider;
+        var code = command.Code?.Replace(" ", string.Empty, StringComparison.Ordinal);
+        if (string.IsNullOrWhiteSpace(code)
+            || !await userManager.VerifyTwoFactorTokenAsync(user, provider, code).ConfigureAwait(false))
         {
-            throw new UnauthorizedException();
-        }
-
-        var userId = _currentUser.GetUserId().ToString();
-        var user = await _userManager.FindByIdAsync(userId)
-            ?? throw new NotFoundException($"User {userId} not found.")
-                .Localized<IdentityResources>("Identity.UserNotFoundById", userId);
-
-        var sanitized = command.Code.Replace(" ", string.Empty, StringComparison.Ordinal);
-        var valid = await _userManager.VerifyTwoFactorTokenAsync(
-            user,
-            _userManager.Options.Tokens.AuthenticatorTokenProvider,
-            sanitized);
-
-        if (!valid)
-        {
-            throw new CustomException(
-                "The authenticator code is invalid.",
-                errors: null,
-                System.Net.HttpStatusCode.BadRequest)
+            throw new CustomException("Identity.AuthenticatorCodeInvalid", errors: null, statusCode: HttpStatusCode.BadRequest)
                 .Localized<IdentityResources>("Identity.AuthenticatorCodeInvalid");
         }
 
-        await _userManager.SetTwoFactorEnabledAsync(user, true);
+        cancellationToken.ThrowIfCancellationRequested();
+        TwoFactorAccount.RequireSuccess(await userManager.SetTwoFactorEnabledAsync(user, true).ConfigureAwait(false));
+
+        cancellationToken.ThrowIfCancellationRequested();
         return true;
     }
 }

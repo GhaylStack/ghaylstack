@@ -5,17 +5,18 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Sessions.GetUserSessions;
 
-public sealed class GetUserSessionsQueryHandler : IQueryHandler<GetUserSessionsQuery, List<UserSessionDto>>
+public sealed class GetUserSessionsQueryHandler(
+    ISessionService sessionService) : IQueryHandler<GetUserSessionsQuery, List<UserSessionDto>>
 {
-    private readonly ISessionService _sessionService;
-
-    public GetUserSessionsQueryHandler(ISessionService sessionService)
+    public async ValueTask<List<UserSessionDto>> Handle(
+        GetUserSessionsQuery query,
+        CancellationToken cancellationToken)
     {
-        _sessionService = sessionService;
-    }
+        ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-    public async ValueTask<List<UserSessionDto>> Handle(GetUserSessionsQuery query, CancellationToken cancellationToken)
-    {
-        return await _sessionService.GetUserSessionsForAdminAsync(query.UserId.ToString(), cancellationToken);
+        var result = await sessionService.GetUserSessionsForAdminAsync(query.UserId.ToString("D"), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return result;
     }
 }

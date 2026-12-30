@@ -2828,6 +2828,7 @@ src/Tests/Identity.Tests/GlobalUsings.cs
 src/Tests/Identity.Tests/Handlers/ChangePasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ConfirmEmailCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/DeleteUserCommandHandlerTests.cs
+src/Tests/Identity.Tests/Handlers/DisableTwoFactorContractTests.cs
 src/Tests/Identity.Tests/Handlers/EnrollTwoFactorCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/ForgotPasswordCommandHandlerTests.cs
 src/Tests/Identity.Tests/Handlers/GenerateTokenCommandHandlerTests.cs

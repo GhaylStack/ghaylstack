@@ -4,21 +4,16 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Users.ResetPassword;
 
-public sealed class ResetPasswordCommandHandler : ICommandHandler<ResetPasswordCommand, string>
+public sealed class ResetPasswordCommandHandler(IUserService userService)
+    : ICommandHandler<ResetPasswordCommand, string>
 {
-    private readonly IUserService _userService;
-
-    public ResetPasswordCommandHandler(IUserService userService)
-    {
-        _userService = userService;
-    }
-
     public async ValueTask<string> Handle(ResetPasswordCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-
-        await _userService.ResetPasswordAsync(command.Email, command.Password, command.Token, cancellationToken).ConfigureAwait(false);
-
+        cancellationToken.ThrowIfCancellationRequested();
+        await userService.ResetPasswordAsync(
+            command.Email, command.Password, command.Token, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return "Password has been reset.";
     }
 }
