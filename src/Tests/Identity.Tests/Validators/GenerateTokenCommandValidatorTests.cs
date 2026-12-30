@@ -1,28 +1,22 @@
 using GhaylStack.Modules.Identity.Contracts.v1.Tokens.TokenGeneration;
 using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Validators;
 
-/// <summary>
-/// Tests for GenerateTokenCommandValidator - validates login credentials.
-/// </summary>
 public sealed class GenerateTokenCommandValidatorTests
 {
-    private readonly GenerateTokenCommandValidator _sut = new();
-
-    #region Email Validation
+    private const string ExampleEmail = "user@example.com";
+    private const string ExamplePassword = "password123";
+    private readonly GenerateTokenCommandValidator _validator = new();
 
     [Fact]
     public void Email_Should_Pass_When_Valid()
     {
-        // Arrange
-        var command = new GenerateTokenCommand("user@example.com", "password123");
+        var signIn = new GenerateTokenCommand(ExampleEmail, ExamplePassword);
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Email");
+        _validator.Validate(signIn).Errors.ShouldNotContain(error => error.PropertyName == "Email");
     }
 
     [Theory]
@@ -31,15 +25,10 @@ public sealed class GenerateTokenCommandValidatorTests
     [InlineData(null)]
     public void Email_Should_Fail_When_Empty(string? email)
     {
-        // Arrange
-        var command = new GenerateTokenCommand(email!, "password123");
+        var outcome = _validator.Validate(new GenerateTokenCommand(email!, ExamplePassword));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Email");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Email");
     }
 
     [Theory]
@@ -50,15 +39,10 @@ public sealed class GenerateTokenCommandValidatorTests
     [InlineData("user.example.com")]
     public void Email_Should_Fail_When_InvalidFormat(string email)
     {
-        // Arrange
-        var command = new GenerateTokenCommand(email, "password123");
+        var outcome = _validator.Validate(new GenerateTokenCommand(email, ExamplePassword));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Email");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Email");
     }
 
     [Theory]
@@ -68,31 +52,17 @@ public sealed class GenerateTokenCommandValidatorTests
     [InlineData("user@subdomain.example.com")]
     public void Email_Should_Pass_When_ValidFormat(string email)
     {
-        // Arrange
-        var command = new GenerateTokenCommand(email, "password123");
+        var signIn = new GenerateTokenCommand(email, ExamplePassword);
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Email");
+        _validator.Validate(signIn).Errors.ShouldNotContain(error => error.PropertyName == "Email");
     }
-
-    #endregion
-
-    #region Password Validation
 
     [Fact]
     public void Password_Should_Pass_When_Valid()
     {
-        // Arrange
-        var command = new GenerateTokenCommand("user@example.com", "password123");
+        var signIn = new GenerateTokenCommand(ExampleEmail, ExamplePassword);
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Password");
+        _validator.Validate(signIn).Errors.ShouldNotContain(error => error.PropertyName == "Password");
     }
 
     [Theory]
@@ -101,48 +71,27 @@ public sealed class GenerateTokenCommandValidatorTests
     [InlineData(null)]
     public void Password_Should_Fail_When_Empty(string? password)
     {
-        // Arrange
-        var command = new GenerateTokenCommand("user@example.com", password!);
+        var outcome = _validator.Validate(new GenerateTokenCommand(ExampleEmail, password!));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Password");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Password");
     }
-
-    #endregion
-
-    #region Combined Validation
 
     [Fact]
     public void Validate_Should_Pass_When_AllFieldsValid()
     {
-        // Arrange
-        var command = new GenerateTokenCommand("user@example.com", "SecureP@ssw0rd!");
+        var outcome = _validator.Validate(new GenerateTokenCommand(ExampleEmail, "SecureP@ssw0rd!"));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeTrue();
-        result.Errors.ShouldBeEmpty();
+        outcome.IsValid.ShouldBeTrue();
+        outcome.Errors.ShouldBeEmpty();
     }
 
     [Fact]
     public void Validate_Should_Fail_When_AllFieldsInvalid()
     {
-        // Arrange
-        var command = new GenerateTokenCommand("", "");
+        var outcome = _validator.Validate(new GenerateTokenCommand("", ""));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.Count.ShouldBeGreaterThanOrEqualTo(2);
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.Count.ShouldBeGreaterThanOrEqualTo(2);
     }
-
-    #endregion
 }
