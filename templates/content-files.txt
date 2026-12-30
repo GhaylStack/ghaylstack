@@ -3162,6 +3162,7 @@ src/Tests/Integration.Tests/Tests/Health/HangfireDashboardAuthTests.cs
 src/Tests/Integration.Tests/Tests/Health/HealthCheckTests.cs
 src/Tests/Integration.Tests/Tests/Health/HealthProbesTests.cs
 src/Tests/Integration.Tests/Tests/Health/TenantMigrationsHealthCheckTests.cs
+src/Tests/Integration.Tests/Tests/HttpTestTenant.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyCancellationBindingTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyFilterTests.cs
 src/Tests/Integration.Tests/Tests/Idempotency/IdempotencyWiringTests.cs
@@ -3207,6 +3208,7 @@ src/Tests/Integration.Tests/Tests/Roles/RolePrivilegeEscalationTests.cs
 src/Tests/Integration.Tests/Tests/Roles/RoleTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Roles/SystemRoleProtectionTests.cs
 src/Tests/Integration.Tests/Tests/Security/ForwardedHeadersIpTests.cs
+src/Tests/Integration.Tests/Tests/Sessions/AdminRevokeAllHttpTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/AdminSessionContentionTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/AdminSessionManagementTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/IdentityUserSeeder.cs
@@ -3216,6 +3218,7 @@ src/Tests/Integration.Tests/Tests/Sessions/SessionTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketCommentsEndpointTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketCrudAndCloseTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketSearchAndLifecycleTests.cs
+src/Tests/Integration.Tests/Tests/Tickets/TicketSearchHttpTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketServiceLevelTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketsEndpointTests.cs
