@@ -27,7 +27,7 @@ public sealed class WebhookRemovalRelationalTests(PostgresOperatorCluster cluste
     [Fact(Timeout = 120_000)]
     public async Task NoTrackingDefaultRemovesAnAlreadyTrackedSubscriptionAndRetainsHistory()
     {
-        await using var connection = await cluster.OpenDatabaseAsync(Token);
+        await using var connection = await cluster.OpenDatabaseAsync(TestContext.Current.CancellationToken);
         var seed = await SeedAsync(connection);
         await using var db = Open(connection, Owner);
         Assert.Equal(QueryTrackingBehavior.NoTracking, db.ChangeTracker.QueryTrackingBehavior);
@@ -50,7 +50,7 @@ public sealed class WebhookRemovalRelationalTests(PostgresOperatorCluster cluste
     [InlineData(QueryTrackingBehavior.NoTracking)]
     public async Task CancellationAtMaterializationLeavesBothTenantsIntactAndAllowsRetry(QueryTrackingBehavior tracking)
     {
-        await using var connection = await cluster.OpenDatabaseAsync(Token);
+        await using var connection = await cluster.OpenDatabaseAsync(TestContext.Current.CancellationToken);
         var seed = await SeedAsync(connection);
         var command = new DeleteWebhookSubscriptionCommand(seed.Target);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -78,7 +78,7 @@ public sealed class WebhookRemovalRelationalTests(PostgresOperatorCluster cluste
     [Fact(Timeout = 120_000)]
     public async Task ForeignAndAbsentSubscriptionsReturnNotFoundWithoutASave()
     {
-        await using var connection = await cluster.OpenDatabaseAsync(Token);
+        await using var connection = await cluster.OpenDatabaseAsync(TestContext.Current.CancellationToken);
         var seed = await SeedAsync(connection);
         await using var db = Open(connection, Owner);
         var attempts = 0;
