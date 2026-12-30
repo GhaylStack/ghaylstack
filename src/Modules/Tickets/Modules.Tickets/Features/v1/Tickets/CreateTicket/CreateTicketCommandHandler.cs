@@ -26,7 +26,7 @@ public sealed class CreateTicketCommandHandler(
         if (reporter == Guid.Empty)
         {
             const string key = "Tickets.ReporterRequired";
-            throw new UnauthorizedException(key).Localized<TicketsResources>(key);
+            throw new UnauthorizedException(key).Localized<TicketsResources>("Tickets.ReporterRequired");
         }
 
         var transaction = await sla.LockAsync(cancellationToken).ConfigureAwait(false);

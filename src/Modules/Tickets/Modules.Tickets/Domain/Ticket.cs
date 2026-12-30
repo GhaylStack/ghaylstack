@@ -111,7 +111,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status is TicketStatus.Closed or TicketStatus.Resolved)
         {
-            throw Conflict("Tickets.CannotAssignInStatus", Status);
+            throw Conflict("Tickets.CannotAssignInStatus").Localized<TicketsResources>("Tickets.CannotAssignInStatus", Status);
         }
 
         if (assigneeUserId == AssignedToUserId)
@@ -131,7 +131,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotResolve");
+            throw Conflict("Tickets.ClosedCannotResolve").Localized<TicketsResources>("Tickets.ClosedCannotResolve");
         }
 
         if (Status == TicketStatus.Resolved)
@@ -154,7 +154,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 
         if (Status != TicketStatus.Resolved)
         {
-            throw Conflict("Tickets.OnlyResolvedCanClose");
+            throw Conflict("Tickets.OnlyResolvedCanClose").Localized<TicketsResources>("Tickets.OnlyResolvedCanClose");
         }
 
         var now = DateTime.UtcNow;
@@ -179,7 +179,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotEdit");
+            throw Conflict("Tickets.ClosedCannotEdit").Localized<TicketsResources>("Tickets.ClosedCannotEdit");
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
@@ -196,7 +196,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotComment");
+            throw Conflict("Tickets.ClosedCannotComment").Localized<TicketsResources>("Tickets.ClosedCannotComment");
         }
 
         var comment = TicketComment.Create(Id, authorUserId, body, atUtc);
@@ -243,7 +243,6 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     private static DateTimeOffset UtcInstant(DateTime utc) =>
         new(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
 
-    private static CustomException Conflict(string key, params object[] args) =>
-        new CustomException(key, errors: [], statusCode: HttpStatusCode.Conflict)
-            .Localized<TicketsResources>(key, args);
+    private static CustomException Conflict(string message) =>
+        new(message, errors: [], statusCode: HttpStatusCode.Conflict);
 }

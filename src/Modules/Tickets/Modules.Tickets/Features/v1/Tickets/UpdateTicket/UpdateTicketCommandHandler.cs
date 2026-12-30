@@ -26,7 +26,7 @@ public sealed class UpdateTicketCommandHandler(
         if (ticket is null)
         {
             const string key = "Tickets.TicketNotFound";
-            throw new NotFoundException(key).Localized<TicketsResources>(key, command.TicketId);
+            throw new NotFoundException(key).Localized<TicketsResources>("Tickets.TicketNotFound", command.TicketId);
         }
 
         ticket.UpdateDetails(command.Title, command.Description, command.Priority);

@@ -25,7 +25,7 @@ public sealed class GetTicketByIdQueryHandler(
         if (ticket is null)
         {
             const string key = "Tickets.TicketNotFound";
-            throw new NotFoundException(key).Localized<TicketsResources>(key, query.TicketId);
+            throw new NotFoundException(key).Localized<TicketsResources>("Tickets.TicketNotFound", query.TicketId);
         }
 
         var count = await dbContext.TicketComments
