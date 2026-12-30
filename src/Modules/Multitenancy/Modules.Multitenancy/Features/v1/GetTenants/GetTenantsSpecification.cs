@@ -20,24 +20,27 @@ internal sealed class GetTenantsSpecification : Specification<AppTenantInfo, Ten
             [nameof(TenantDto.IsActive)] = tenant => tenant.IsActive
         };
 
+    private static readonly Expression<Func<AppTenantInfo, TenantDto>> CatalogProjection =
+        static tenant => new TenantDto
+        {
+            Id = tenant.Id,
+            // An unnamed tenant retains its null name in the catalog.
+            Name = tenant.Name!,
+            AdminEmail = tenant.AdminEmail,
+            IsActive = tenant.IsActive,
+            ValidUpto = tenant.ValidUpto,
+            Issuer = tenant.Issuer,
+            // TenantService removes connection data before materializing a public page.
+            ConnectionString = tenant.ConnectionString
+        };
+
     public GetTenantsSpecification(GetTenantsQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
 
         AsNoTrackingQuery();
         ApplySortingOverride(query.Sort, OrderByNameAndId, SortColumns);
-
-        // This is the internal catalog row. TenantService redacts credentials before paging its response.
-        Select(tenant => new TenantDto
-        {
-            Id = tenant.Id,
-            Name = tenant.Name!,
-            AdminEmail = tenant.AdminEmail,
-            ConnectionString = tenant.ConnectionString,
-            Issuer = tenant.Issuer,
-            ValidUpto = tenant.ValidUpto,
-            IsActive = tenant.IsActive
-        });
+        Select(CatalogProjection);
     }
 
     private void OrderByNameAndId()
