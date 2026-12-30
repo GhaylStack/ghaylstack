@@ -1,88 +1,86 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Modules.Identity.Domain.Events;
 using Microsoft.AspNetCore.Identity;
 
 namespace GhaylStack.Modules.Identity.Domain;
 
+/// <summary>Persistence model. Project to an authorized response before leaving the service.</summary>
 [GhaylStack.Framework.Core.StoredName("FshUser")]
 public class GhaylUser : IdentityUser, IHasDomainEvents
 {
-    private readonly List<IDomainEvent> _domainEvents = [];
+    private readonly List<IDomainEvent> _pending = [];
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
     public string? FirstName { get; set; }
-    public string? LastName { get; set; }
-    public Uri? ImageUrl { get; set; }
-    public bool IsActive { get; set; }
-    public string? RefreshToken { get; set; }
-    public DateTime RefreshTokenExpiryTime { get; set; }
 
-    /// <summary>BCP 47 UI language tag (e.g. "pt-BR"); null resolves to the default culture.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public string? LastName { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public Uri? ImageUrl { get; set; }
+
+    public bool IsActive { get; set; }
     public string? Locale { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
     public string? ObjectId { get; set; }
 
-    /// <summary>Timestamp when the user last changed their password</summary>
-    public DateTime LastPasswordChangeDate { get; set; } = TimeProvider.System.GetUtcNow().UtcDateTime;
+    // Historical columns only. Session ownership and rotation are enforced by the session service.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public string? RefreshToken { get; set; }
 
-    // Navigation property for password history
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public DateTime RefreshTokenExpiryTime { get; set; }
+
+    public DateTime LastPasswordChangeDate { get; set; } = DateTime.UtcNow;
+
+    [JsonIgnore]
+    [SuppressMessage("Usage", "CA2227", Justification = "The public account contract allows callers to replace the history collection.")]
     public virtual ICollection<PasswordHistory> PasswordHistories { get; set; } = new List<PasswordHistory>();
 
-    // IHasDomainEvents implementation
-    public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
-    public void ClearDomainEvents() => _domainEvents.Clear();
-    private void AddDomainEvent(IDomainEvent domainEvent) => _domainEvents.Add(domainEvent);
+    [NotMapped, JsonIgnore]
+    public IReadOnlyCollection<IDomainEvent> DomainEvents => _pending.AsReadOnly();
 
-    /// <summary>Records UserRegisteredEvent. Call after user creation.</summary>
-    public void RecordRegistered(string? tenantId = null)
-    {
-        AddDomainEvent(UserRegisteredEvent.Create(
-            userId: Id,
-            email: Email ?? string.Empty,
-            firstName: FirstName,
-            lastName: LastName,
-            tenantId: tenantId));
-    }
+    public void ClearDomainEvents() => _pending.Clear();
 
-    /// <summary>Records PasswordChangedEvent. Call after password change.</summary>
-    public void RecordPasswordChanged(bool wasReset = false, string? tenantId = null)
-    {
-        AddDomainEvent(PasswordChangedEvent.Create(
-            userId: Id,
-            wasReset: wasReset,
-            tenantId: tenantId));
-    }
+    public void RecordRegistered(string? tenantId = null) =>
+        _pending.Add(UserRegisteredEvent.Create(Id, Email ?? string.Empty, FirstName, LastName, tenantId: tenantId));
 
-    /// <summary>Sets user to active and records UserActivatedEvent.</summary>
+    public void RecordPasswordChanged(bool wasReset = false, string? tenantId = null) =>
+        _pending.Add(PasswordChangedEvent.Create(Id, wasReset, tenantId: tenantId));
+
     public void Activate(string? activatedBy = null, string? tenantId = null)
     {
-        if (IsActive) return;
+        if (IsActive)
+        {
+            return;
+        }
+
+        _pending.Add(UserActivatedEvent.Create(Id, activatedBy, tenantId: tenantId));
         IsActive = true;
-        AddDomainEvent(UserActivatedEvent.Create(
-            userId: Id,
-            activatedBy: activatedBy,
-            tenantId: tenantId));
     }
 
-    /// <summary>Sets user to inactive and records UserDeactivatedEvent.</summary>
     public void Deactivate(string? deactivatedBy = null, string? reason = null, string? tenantId = null)
     {
-        if (!IsActive) return;
+        if (!IsActive)
+        {
+            return;
+        }
+
+        _pending.Add(UserDeactivatedEvent.Create(Id, deactivatedBy, reason, tenantId: tenantId));
         IsActive = false;
-        AddDomainEvent(UserDeactivatedEvent.Create(
-            userId: Id,
-            deactivatedBy: deactivatedBy,
-            reason: reason,
-            tenantId: tenantId));
     }
 
-    /// <summary>Records UserRoleAssignedEvent. Call after roles are assigned.</summary>
     public void RecordRolesAssigned(IEnumerable<string> assignedRoles, string? tenantId = null)
     {
-        var rolesList = assignedRoles.ToList();
-        if (rolesList.Count == 0) return;
-        AddDomainEvent(UserRoleAssignedEvent.Create(
-            userId: Id,
-            assignedRoles: rolesList,
-            tenantId: tenantId));
+        ArgumentNullException.ThrowIfNull(assignedRoles);
+        var selection = assignedRoles.ToArray();
+        if (selection.Length > 0)
+        {
+            _pending.Add(UserRoleAssignedEvent.Create(Id, Array.AsReadOnly(selection), tenantId: tenantId));
+        }
     }
 }
