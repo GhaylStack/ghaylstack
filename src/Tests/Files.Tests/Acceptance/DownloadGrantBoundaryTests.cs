@@ -28,6 +28,15 @@ public sealed class DownloadGrantBoundaryTests
     }
 
     [Fact]
+    public void NoConfiguredProviderMeansNoGrantEvenForAnOtherwiseValidRequest()
+    {
+        var request = RequestFor(Issue(Example()));
+
+        Assert.Null(Reader(null).Redeem(request));
+        AssertScrubbed(request);
+    }
+
+    [Fact]
     public void AReaderWithItsOwnKeyRingDeniesTheRequestAndClearsItsTarget()
     {
         var request = RequestFor(Issue(Example()));
