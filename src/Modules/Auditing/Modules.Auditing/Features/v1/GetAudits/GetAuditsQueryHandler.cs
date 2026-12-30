@@ -112,21 +112,22 @@ public sealed class GetAuditsQueryHandler(
 internal sealed class AuditRead(
     AuditDbContext database, ICurrentUser actor, IUserPermissionService permissions, TimeProvider clock)
 {
-    internal static readonly Expression<Func<AuditRecord, AuditSummaryDto>> Summary = row => new AuditSummaryDto
-    {
-        Id = row.Id,
-        OccurredAtUtc = row.OccurredAtUtc,
-        EventType = (AuditEventType)row.EventType,
-        Severity = (AuditSeverity)row.Severity,
-        TenantId = row.TenantId,
-        UserId = row.UserId,
-        UserName = row.UserName,
-        TraceId = row.TraceId,
-        CorrelationId = row.CorrelationId,
-        RequestId = row.RequestId,
-        Source = row.Source,
-        Tags = (AuditTag)row.Tags
-    };
+    internal static readonly Expression<Func<AuditRecord, AuditSummaryDto>> Summary =
+        static entry => new AuditSummaryDto
+        {
+            Id = entry.Id,
+            OccurredAtUtc = entry.OccurredAtUtc,
+            Source = entry.Source,
+            EventType = (AuditEventType)entry.EventType,
+            Severity = (AuditSeverity)entry.Severity,
+            Tags = unchecked((AuditTag)entry.Tags),
+            TenantId = entry.TenantId,
+            UserId = entry.UserId,
+            UserName = entry.UserName,
+            RequestId = entry.RequestId,
+            CorrelationId = entry.CorrelationId,
+            TraceId = entry.TraceId
+        };
 
     internal async ValueTask<IQueryable<AuditRecord>> WindowAsync(
         string? tenantId, DateTime? from, DateTime? to, bool summary, CancellationToken ct)
