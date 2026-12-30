@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using GhaylStack.DbMigrator.DemoSeed;
@@ -80,6 +81,10 @@ internal static class Program
             using var output = LoggerFactory.Create(logs => logs.AddSimpleConsole());
             using var host = builder.Build();
             await RunAsync(host, command, target, output.CreateLogger("GhaylStack.DbMigrator")).ConfigureAwait(false);
+            if (command.Command != "list-pending")
+            {
+                Console.WriteLine(MigratorText.Select("Migration completed.", "اكتمل الترحيل."));
+            }
             return 0;
         }
         catch (OperationCanceledException)
@@ -219,7 +224,7 @@ internal static class Program
             await using var created = absent
                 ? await ProvisionAsync(catalog, target, logger, cancellationToken).ConfigureAwait(false)
                 : null;
-            await ReportIdentityAsync(target, logger, cancellationToken).ConfigureAwait(false);
+            await CheckIdentityAsync(target, logger, cancellationToken).ConfigureAwait(false);
             await ApplyAsync(scope.ServiceProvider, catalog, command, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -265,24 +270,23 @@ internal static class Program
         throw new MigrationRefusedException("The new catalog is unavailable.", "تعذّر الوصول إلى السجل الجديد.");
     }
 
-    private static async Task ReportIdentityAsync(
+    private static async Task CheckIdentityAsync(
         NpgsqlConnectionStringBuilder target, ILogger logger, CancellationToken cancellationToken)
     {
-        try
+        await using var connection = new NpgsqlConnection(target.ConnectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var check = new NpgsqlCommand("SELECT current_database(), session_user", connection);
+        check.CommandTimeout = 5;
+        await using var result = await check.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await result.ReadAsync(cancellationToken).ConfigureAwait(false)
+            || !string.Equals(result.GetString(0), target.Database, StringComparison.Ordinal)
+            || (!string.IsNullOrWhiteSpace(target.Username)
+                && !string.Equals(result.GetString(1), target.Username, StringComparison.Ordinal)))
         {
-            await using var connection = new NpgsqlConnection(target.ConnectionString);
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            await using var check = new NpgsqlCommand("SELECT current_database()", connection);
-            check.CommandTimeout = 5;
-            if (await check.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is string database && database == target.Database)
-            {
-                MigratorText.Report(logger, "Connected to the configured catalog.", "تم الاتصال بالسجل المحدد.");
-            }
+            throw new MigrationRefusedException("Catalog identity mismatch.", "هوية قاعدة البيانات لا تطابق الإعدادات.");
         }
-        catch (Exception error) when (error is NpgsqlException or InvalidOperationException or TimeoutException)
-        {
-            MigratorText.Report(logger, "Catalog identity check unavailable.", "تعذّر التحقق من هوية السجل.");
-        }
+
+        MigratorText.Report(logger, "Verified the configured catalog identity.", "تم التحقق من هوية قاعدة البيانات المحددة.");
     }
 
     private static async Task ListAsync(
@@ -377,6 +381,12 @@ internal static class Program
             if (command.Command == "apply")
             {
                 await operations.MigrateTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
+                // Opt-in receipts are operator data. They deliberately omit names, addresses and connection details.
+                if (services.GetRequiredService<IConfiguration>().GetValue<bool>("Migration:TenantReceipts"))
+                {
+                    string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(tenant.Id)));
+                    Console.WriteLine($"tenant-applied sha256={digest}");
+                }
             }
 
             if (command.Command == "seed" || command.SeedAfter)
