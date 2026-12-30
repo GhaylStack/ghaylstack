@@ -33,9 +33,10 @@ public sealed class GetPermissionCatalogQueryHandler(IMultiTenantContextAccessor
         foreach (GhaylPermission permission in permissions)
         {
             List<PermissionCatalogEntryDto> audience = permission.IsRoot ? rootOnly : ordinary;
+            string name = permission.Name;
             audience.Add(new PermissionCatalogEntryDto(
-                permission.Name,
-                permission.Description,
+                name,
+                V1PermissionLabels.Resolve(name, permission.Description),
                 permission.Resource,
                 permission.Action,
                 permission.IsBasic,
