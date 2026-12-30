@@ -2788,6 +2788,7 @@ src/Tests/Chat.Tests/Domain/MessageTests.cs
 src/Tests/Chat.Tests/GlobalUsings.cs
 src/Tests/Chat.Tests/Localization/ChatResourcesTests.cs
 src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
+src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
 src/Tests/Files.Tests/DownloadOriginTests.cs
@@ -3186,6 +3187,7 @@ src/Tests/Integration.Tests/Tests/Webhooks/WebhookSubscriptionTests.cs
 src/Tests/Integration.Tests/Tests/Webhooks/WebhookTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Workflows/WorkflowParticipantTests.cs
 src/Tests/Integration.Tests/Tests/Workflows/WorkflowTests.cs
+src/Tests/Multitenancy.Tests/Acceptance/TenantPageContractTests.cs
 src/Tests/Multitenancy.Tests/Domain/TenantThemeTests.cs
 src/Tests/Multitenancy.Tests/GlobalUsings.cs
 src/Tests/Multitenancy.Tests/Handlers/ChangeTenantActivationCommandHandlerTests.cs
@@ -3221,6 +3223,7 @@ src/Tests/Tickets.Tests/Localization/TicketsResourcesTests.cs
 src/Tests/Tickets.Tests/TicketLifecycleContractTests.cs
 src/Tests/Tickets.Tests/TicketMaterializationTests.cs
 src/Tests/Tickets.Tests/Tickets.Tests.csproj
+src/Tests/Webhooks.Tests/Acceptance/DeliveryPageContractTests.cs
 src/Tests/Webhooks.Tests/Acceptance/WebhookRequestContractTests.cs
 src/Tests/Webhooks.Tests/CreateWebhookSubscriptionSsrfValidatorTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookDeliveryTests.cs
