@@ -49,10 +49,13 @@ def b64(value):
     return base64.b64decode(value, validate=True)
 
 
-def signed(envelope, trust, require_owner):
-    """Enforce distinct reviewers. Keys are supplied externally and never taken from the bundle."""
-    roles = ROLES + (("owner",) if require_owner else ())
+def signed(envelope, trust):
+    """Every favorable decision needs all four reviewers and a distinct owner signature."""
     raw = b64(envelope["payload"])
+    record = strict_json(raw)
+    # An unauthenticated declaration may only add a required signer. No decision is
+    # returned until every required key has verified the exact same bytes.
+    roles = (*ROLES, "owner") if record["decision"] == VERIFIED else ROLES
     signatures = envelope["signatures"]
     require(isinstance(trust, dict) and isinstance(signatures, dict), "reviewer keys")
     openssl = shutil.which("openssl")
@@ -74,7 +77,23 @@ def signed(envelope, trust, require_owner):
                                     "-keyform", "DER", "-rawin", "-in", str(body), "-sigfile", str(sig)],
                                    capture_output=True, timeout=10, check=False)
             require(check.returncode == 0, "unverified signature for role " + role)
-    return strict_json(raw)
+    return record
+
+
+def approved_release(doc, requested):
+    """Bind review to the artifacts even when no publisher supplied independent inputs."""
+    approval = doc.get("ownerApproval")
+    require(isinstance(approval, dict) and set(approval) == {"commit", "version", "sha256", "api", "migrator"},
+            "complete owner approval")
+    require(approval["commit"] == doc["commit"] and label(approval["version"]) and digest(approval["sha256"]),
+            "owner approval for the reviewed commit and manifest")
+    for image in ("api", "migrator"):
+        value = approval[image]
+        require(isinstance(value, str) and (value == "" or (value.startswith("sha256:") and digest(value[7:]))),
+                "invalid image digest in owner approval")
+    if requested is not None:
+        passed(approval == requested, "owner release approval or artifact digest mismatch")
+    return approval
 
 
 def review(doc, local, files, release=None):
@@ -90,9 +109,7 @@ def review(doc, local, files, release=None):
     require(doc["decision"] in (VERIFIED, REJECTED, UNKNOWN), "decision")
     require(doc["decision"] != UNKNOWN, "incomplete committee review")
     passed(doc["decision"] == VERIFIED, "negative committee decision")
-    if release is not None:
-        require(release["version"] and digest(release["sha256"]), "approved release manifest")
-        passed(doc["ownerApproval"] == release, "owner release approval or artifact digest mismatch")
+    release = approved_release(doc, release)
     people = doc["reviewers"]
     require(isinstance(people, dict) and all(isinstance(people[r], str) and people[r].strip() for r in ROLES), "reviewers")
     reviewers = {people[r].strip().casefold() for r in ROLES}
@@ -170,7 +187,7 @@ def decide(local, files, bundle, trust, release=None):
     if not bundle or not trust:
         return UNKNOWN, "independent evidence or external reviewer trust is unavailable"
     try:
-        doc = signed(bundle, trust, release is not None)
+        doc = signed(bundle, trust)
         return review(doc, local, files, release), "independent evidence and source inventory verified"
     except Failed as e:
         return REJECTED, str(e)

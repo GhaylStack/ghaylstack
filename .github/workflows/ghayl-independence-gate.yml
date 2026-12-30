@@ -57,13 +57,13 @@ jobs:
           else
             echo 'No detached review was retrieved. The gate will stay closed.'
           fi
-      - name: Require independent evidence and release-specific owner approval for publication
+      - name: Require independent evidence and signed owner approval for a positive decision
         if: always() && !cancelled()
         env:
           GHAYL_REVIEW_POLICY_SHA256: ${{ vars.GHAYL_REVIEW_POLICY_SHA256 }}
           GHAYL_REVIEW_KEYS: ${{ vars.GHAYL_REVIEW_KEYS }}
           GHAYL_REPOSITORY_SET_SHA256: ${{ vars.GHAYL_REPOSITORY_SET_SHA256 }}
-          REQUIRE_OWNER: ${{ inputs.publish || false }}
+          VERIFY_PUBLISH_INPUTS: ${{ inputs.publish || false }}
           GHAYL_VERSION: ${{ inputs.version }}
           GHAYL_SHA256: ${{ inputs.manifest }}
           GHAYL_API: ${{ inputs.api }}
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
-          if [[ "$REQUIRE_OWNER" == "true" ]]; then
+          if [[ "$VERIFY_PUBLISH_INPUTS" == "true" ]]; then
             args+=(--publish)
           fi
           python3 -B tools/independence/gate/decision.py "${args[@]}" \

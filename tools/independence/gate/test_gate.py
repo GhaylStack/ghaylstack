@@ -448,13 +448,39 @@ class EvidenceTests(PilotFixture):
 
     def test_signatures_and_release_binding(self):
         bundle=self.envelope()
+        self.assertEqual(self.check(bundle),d.VERIFIED)
         self.assertEqual(self.check(bundle,self.release),d.VERIFIED)
         self.assertEqual(self.check(bundle,dict(self.release,version="2.1.0")),d.REJECTED)
         del bundle["signatures"]["owner"]
         self.assertEqual(self.check(bundle,self.release),d.UNKNOWN)
-        self.assertEqual(self.check(bundle),d.VERIFIED)
+        self.assertEqual(self.check(bundle),d.UNKNOWN)
         del bundle["signatures"]["04"]
         self.assertEqual(self.check(bundle),d.UNKNOWN)
+
+    def test_owner_cannot_replace_or_duplicate_a_panel_member(self):
+        bundle = self.envelope()
+        keys = dict(self.trust, owner=self.trust["30"])
+        bundle["signatures"]["owner"] = bundle["signatures"]["30"]
+        for intent in (None, self.release):
+            status, _ = d.decide(self.local, self.files, bundle, keys, intent)
+            self.assertEqual(status, d.UNKNOWN)
+
+    def test_review_mode_requires_owner_approval_for_this_artifact_set(self):
+        for field, value in (("commit", "c"*40), ("version", "2.9.0"), ("sha256", "1"*64),
+                             ("api", "sha256:"+"a"*64), ("migrator", False), ("extra", "ignored")):
+            with self.subTest(field=field):
+                self.doc["ownerApproval"] = {**self.release, field:value}
+                self.assertNotEqual(self.check(self.envelope()), d.VERIFIED)
+        del self.doc["ownerApproval"]
+        self.assertEqual(self.check(self.envelope()), d.UNKNOWN)
+
+    def test_committee_rejection_needs_no_owner_countersignature(self):
+        self.doc["decision"] = d.REJECTED
+        del self.doc["ownerApproval"]
+        bundle = self.envelope()
+        del bundle["signatures"]["owner"]
+        for intent in (None, self.release):
+            self.assertEqual(self.check(bundle, intent), d.REJECTED)
 
     def test_no_self_attestation_or_repeated_key(self):
         bundle=self.envelope()
