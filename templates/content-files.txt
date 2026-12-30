@@ -2975,8 +2975,10 @@ src/Tests/Identity.Tests/Services/SessionLifecycleTests.cs
 src/Tests/Identity.Tests/Services/StaleProfileLocalizationTests.cs
 src/Tests/Identity.Tests/Services/TenantPermissionFlowTests.cs
 src/Tests/Identity.Tests/Services/TokenServiceTests.cs
+src/Tests/Identity.Tests/Services/UserConfirmationBoundaryTests.cs
 src/Tests/Identity.Tests/Services/UserLocaleTests.cs
 src/Tests/Identity.Tests/Services/UserPasswordServiceTests.cs
+src/Tests/Identity.Tests/Services/UserRegistrationBoundaryTests.cs
 src/Tests/Identity.Tests/StoredNameTests.cs
 src/Tests/Identity.Tests/Support/IdentityAcceptanceStore.cs
 src/Tests/Identity.Tests/Support/ScopedAccountStore.cs
