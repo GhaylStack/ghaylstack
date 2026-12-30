@@ -14,11 +14,11 @@ public sealed class AuditWireContractTests(GhaylWebApplicationFactory factory)
     [Fact]
     public async Task ActivityDetailExposesTheOriginalV1Tokens()
     {
-        using var client = await new AuthHelper(factory).CreateRootAdminClientAsync().ConfigureAwait(false);
-        var record = await AuditTestHelper.GenerateActivityAuditAsync(client).ConfigureAwait(false);
-        using var response = await client.GetAsync($"{TestConstants.AuditsBasePath}/{record.Id}").ConfigureAwait(false);
+        using var client = await new AuthHelper(factory).CreateRootAdminClientAsync();
+        var record = await AuditTestHelper.GenerateActivityAuditAsync(client);
+        using var response = await client.GetAsync($"{TestConstants.AuditsBasePath}/{record.Id}");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var detail = body.RootElement;
         detail.GetProperty("id").GetGuid().ShouldBe(record.Id);
         detail.GetProperty("eventType").GetString().ShouldBe("Activity");
