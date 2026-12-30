@@ -50,6 +50,11 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly)
+        {
+            return Fail("Migration is unavailable in the isolated experiment.", "الترحيل غير متاح في التجربة المعزولة.");
+        }
+
         try
         {
             var (command, settings) = MigratorCommand.Read(args);

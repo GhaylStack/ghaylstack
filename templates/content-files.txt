@@ -1227,6 +1227,7 @@ src/BuildingBlocks/Web/Web.csproj
 src/Directory.Build.props
 src/Directory.Packages.props
 src/GhaylStack.slnx
+src/Host/Directory.Build.targets
 src/Host/GhaylStack.Api/DevelopmentSettings.cs
 src/Host/GhaylStack.Api/Dockerfile
 src/Host/GhaylStack.Api/GhaylStack.Api.csproj

@@ -202,6 +202,10 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
                 delivery.PathPrefix = S3Bucket;
             });
 
+            // Only this in-process fixture can authorize the disposable database it just started.
+            services.AddKeyedSingleton<Func<string?, bool>>("FreshInstallationDatabase",
+                (string? value) => string.Equals(value, _postgres.GetConnectionString(), StringComparison.Ordinal));
+
             // Stamp the connection IP from a test header so forwarded-headers trust checks are testable.
             services.AddSingleton<IStartupFilter, TestRemoteIpStartupFilter>();
             services.AddSingleton<IStartupFilter, TestPermissionEndpointStartupFilter>();

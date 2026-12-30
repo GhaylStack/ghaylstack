@@ -67,12 +67,19 @@ public sealed class TwoFactorAuthTests
     [InlineData(null)]
     [InlineData("X-FSH-App")]
     [InlineData("X-Ghayl-App")]
-    public async Task Login_Should_Return401_When_TwoFactorEnabled_And_NoCodeProvided(string? appHeader)
+    public async Task Login_RequiresCanonicalClientHintBeforeTwoFactorChallenge(string? appHeader)
     {
         var (email, password) = await CreateConfirmedUserAsync();
         await EnableTwoFactorAsync(email);
 
         using var response = await LoginAsync(email, password, appHeader: appHeader);
+        if (appHeader is not (null or "X-Ghayl-App"))
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+            return;
+        }
+
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         // Both React login pages branch on this code to show the authenticator step,

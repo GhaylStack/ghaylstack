@@ -28,15 +28,15 @@ public sealed class TokenGenerationTests
     }
 
     [Theory]
-    [InlineData(null, "admin", HttpStatusCode.OK)]
+    [InlineData(null, "admin", HttpStatusCode.BadRequest)]
     [InlineData("admin", null, HttpStatusCode.OK)]
-    [InlineData("ADMIN", "admin", HttpStatusCode.OK)]
-    [InlineData(null, "dashboard", HttpStatusCode.Forbidden)]
+    [InlineData("ADMIN", "admin", HttpStatusCode.BadRequest)]
+    [InlineData(null, "dashboard", HttpStatusCode.BadRequest)]
     [InlineData("dashboard", null, HttpStatusCode.Forbidden)]
-    [InlineData("DASHBOARD", "dashboard", HttpStatusCode.Forbidden)]
+    [InlineData("DASHBOARD", "dashboard", HttpStatusCode.BadRequest)]
     [InlineData("dashboard", "admin", HttpStatusCode.BadRequest)]
     [InlineData("admin", "dashboard", HttpStatusCode.BadRequest)]
-    public async Task RootLogin_HonorsBothAppHeaders(string? modern, string? legacy, HttpStatusCode expected)
+    public async Task RootLogin_RejectsAlternateApplicationHeaders(string? modern, string? legacy, HttpStatusCode expected)
     {
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("tenant", TestConstants.RootTenantId);

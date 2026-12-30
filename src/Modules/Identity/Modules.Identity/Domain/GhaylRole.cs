@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace GhaylStack.Modules.Identity.Domain;
 
-[GhaylStack.Framework.Core.StoredName("FshRole")]
+[GhaylStack.Framework.Core.StoredName("GhaylRole")]
 public class GhaylRole : IdentityRole
 {
     public GhaylRole(string name, string? description = null)
