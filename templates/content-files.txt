@@ -916,6 +916,9 @@ docs/en/roadmap.md
 global.json
 licenses/Tajawal-OFL.txt
 licenses/admin-web/lucide-react-LICENSE
+licenses/current/README.md
+licenses/current/npm-licenses.csv
+licenses/current/nuget-licenses.csv
 licenses/dashboard-web/lucide-react-LICENSE
 licenses/legacy-licenses.json
 licenses/mobile-navigation-LICENSE

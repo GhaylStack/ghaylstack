@@ -4,6 +4,10 @@ Keep this supplement together with the complete original notices below. The vers
 
 ## Dependency versions
 
+### Reading the inventories
+
+The [current dependency records](licenses/current/README.md) describe the full source tree, including development and test packages. The root CSVs under `licenses/` retain the earlier records and their original evidence links. Check the selected template options, resolved dependencies and actual distribution contents before relying on either set. Unresolved license and archive checks remain open.
+
 ### Optional RedisInsight image
 
 The [maintenance image build](deploy/docker/maintenance/Dockerfile) pins the following versions. The original notice records older versions of minimatch, @isaacs/nonrecursive-glob-match and brace-expansion.
