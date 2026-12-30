@@ -1,8 +1,8 @@
-name: GhaylStack full source line evidence
+name: GhaylStack membership recovery evidence
 
 on:
   push:
-    branches: [codex/qa-source-lines]
+    branches: [codex/qa-membership-evidence]
     paths: ['.github/workflows/ghayl-unit-proof.yml']
 
 permissions:
@@ -10,12 +10,12 @@ permissions:
 
 jobs:
   measure:
-    name: Linux / full test matrix and source coverage
+    name: Linux / two isolated membership recoveries
     if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 30
     env:
-      CANDIDATE_SHA: 'cb77c378cb362981bd788fbf910b614226a621fb'
+      CANDIDATE_SHA: 'e8ab5a09f55af178fec025b1871a31202ef82cd6'
       VALKEY_IMAGE: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
       TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED: 'false'
       TESTCONTAINERS_RYUK_CONTAINER_IMAGE: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
@@ -43,14 +43,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: subject/global.json
-      - name: Verify revision and build all components
+      - name: Verify revision and build the integration fixture
         working-directory: subject
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(dotnet --version)" = 11.0.101
-          dotnet restore src/GhaylStack.slnx --source https://api.nuget.org/v3/index.json \
+          dotnet restore src/Tests/Integration.Tests/Integration.Tests.csproj --source https://api.nuget.org/v3/index.json \
             -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror
-          dotnet build src/GhaylStack.slnx -c Release --no-restore -warnaserror
+          dotnet build src/Tests/Integration.Tests/Integration.Tests.csproj -c Release --no-restore -warnaserror
           git diff --exit-code --quiet HEAD
       - name: Bind the fixture tags on the disposable Linux host
         shell: bash
@@ -64,16 +64,11 @@ jobs:
             docker image tag "$image" "$tag"
             test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$(docker image inspect --format '{{.Id}}' "$image")"
           done
-      - name: Prepare the PDF browser on this disposable runner
-        working-directory: subject
-        run: |
-          pwsh src/Tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
-          bash .github/scripts/pdf-browser.sh
-      - name: Collect TRX counters and deduplicate coverage attachments by content
+      - name: Report only allowlisted failure classes and public fixture line numbers
         working-directory: subject
         run: |
           set -euo pipefail
-          python3 -I -B ../driver/.github/scripts/ghayl_test_proof.py
+          python3 -I -B ../driver/.github/scripts/membership_check.py
           git diff --exit-code --quiet HEAD
           for image in "$RUSTFS_IMAGE" "$VALKEY_IMAGE"; do
             tag="${image%@*}"
