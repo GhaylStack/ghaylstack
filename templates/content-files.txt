@@ -3078,6 +3078,7 @@ src/Tests/Multitenancy.Tests/OperatorScopeIsolationTests.cs
 src/Tests/Multitenancy.Tests/Provisioning/TenantProvisioningStatusTests.cs
 src/Tests/Multitenancy.Tests/Provisioning/TenantProvisioningStepTests.cs
 src/Tests/Multitenancy.Tests/Provisioning/TenantProvisioningTests.cs
+src/Tests/Multitenancy.Tests/RootCatalogCreationTests.cs
 src/Tests/Multitenancy.Tests/Services/FinbuckleEventTenantScopeTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceRenewClockTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceStatusBoundaryTests.cs
