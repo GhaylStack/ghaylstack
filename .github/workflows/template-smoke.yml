@@ -175,6 +175,11 @@ jobs:
       - name: Build backend (warnings as errors)
         run: dotnet build "$RUNNER_TEMP/smoke/src/Smoke.App.slnx" -c Release -warnaserror
 
+      - name: Compile file grant tests under a namespace that shadows a fixture member
+        run: >-
+          dotnet build "$RUNNER_TEMP/other/src/Tests/Identity.Tests/Identity.Tests.csproj"
+          -c Release -warnaserror -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low
+
       - name: Build admin app
         working-directory: ${{ runner.temp }}/smoke/clients/admin
         run: npm ci && npm run build
