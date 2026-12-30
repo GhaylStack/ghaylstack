@@ -101,14 +101,45 @@ def wait_for(container, command, label):
     raise RehearsalError(label + " readiness timeout")
 
 
+def verify_receipt(product, result, args, *, empty=False):
+    """Require the evidence produced by the actual pinned binary for this operation."""
+    if product.name == "baseline":
+        require(f"[migrator] connected as role=postgres database={DB}".encode() in result
+                and b"[migrator] finished successfully." in result, "Missing baseline completion proof")
+        if args == ("apply",):
+            for name in ("acme", "globex", "root"):
+                require(f"[{name}] migrating".encode() in result, "Missing baseline tenant pass")
+        return
+    require(product.name == "candidate", "Unknown migration product")
+    lines = [line.strip() for line in result.splitlines()]
+    receipts = sorted(line for line in lines if line.startswith(b"tenant-applied"))
+    if args == ("list-pending",):
+        counts = [line for line in lines if line.startswith(b"Pending catalog migrations:")]
+        require(len(counts) == 1 and not receipts, "Unexpected inspection receipt")
+        if empty:
+            require(re.fullmatch(rb"Pending catalog migrations: [1-9][0-9]*", counts[0]), "No pending migrations")
+        else:
+            require(counts[0] == b"Pending catalog migrations: 0", "Unexpected pending migrations")
+        return
+    require(not empty and b"Verified the configured catalog identity." in result
+            and lines.count(b"Migration completed.") == 1, "Missing candidate completion proof")
+    names = {("apply", "--seed"): ("root",), ("seed-demo",): (),
+             ("apply",): ("acme", "globex", "root"), ("apply", "--tenant", "root"): ("root",)}
+    require(args in names, "Unexpected operation")
+    expected = sorted(("tenant-applied sha256=" + digest(name.encode())).encode() for name in names[args])
+    require(receipts == expected, "Unexpected tenant receipt set")
+    require(not receipts or lines.index(b"Migration completed.") > max(lines.index(row) for row in receipts),
+            "Completion preceded a tenant application")
+
+
 @contextmanager
-def stack():
+def stack(*, empty=False):
     # A distinct PostgreSQL cluster, Valkey store, RustFS bucket and loopback
     # namespace for *each* restore. Never reuse ports, volumes or external services.
     password = secrets.token_hex(24)
     storage = {"RUSTFS_ACCESS_KEY": secrets.token_hex(10), "RUSTFS_SECRET_KEY": secrets.token_hex(20)}
     pg = {
-        "POSTGRES_PASSWORD": password, "POSTGRES_DB": DB,
+        "POSTGRES_PASSWORD": password, "POSTGRES_DB": "postgres" if empty else DB,
         "POSTGRES_INITDB_ARGS": "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted"
     }
     ids = []
@@ -126,7 +157,7 @@ def stack():
         network = "container:" + server
         cache = start(VALKEY, network, {})
         start(RUSTFS, network, storage)
-        wait_for(server, ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DB], "Postgres")
+        wait_for(server, ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", pg["POSTGRES_DB"]], "Postgres")
         wait_for(cache, ["valkey-cli", "ping"], "Valkey")
         wait_for(server, ["busybox", "wget", "-q", "-O", "-", "http://127.0.0.1:9000/health"], "RustFS")
         yield Cluster(server, password, storage)
@@ -170,7 +201,13 @@ class Cluster:
                       *image_args(variables), RUNTIME, "dotnet", *args,
                       variables=variables, stdin=stdin, label=label, timeout=300)
 
-    def migrate(self, product, credentials, *args):
+    def assert_absent(self):
+        require(re.fullmatch("[a-z_]+", DB), "Unexpected rehearsal name")
+        present = self.pg("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres",
+                          stdin=f"SELECT count(*) FROM pg_database WHERE datname='{DB}';".encode())
+        require(present.strip() == b"0", "Catalog exists before provisioning")
+
+    def migrate(self, product, credentials, *args, empty=False):
         print(product.name, MIGRATOR, *args, flush=True)
         connection = f"Host=127.0.0.1;Port=5432;Database={DB};Username=postgres;Password={self.password}"
         variables = {
@@ -181,12 +218,11 @@ class Cluster:
             "Seed__DemoPassword": credentials["Seed__DemoPassword"],
             "Seed__DefaultAdminPassword": credentials["Seed__DemoPassword"],
         }
+        require(product.name in ("baseline", "candidate"), "Unrecognized executable")
+        if product.name == "candidate":
+            variables["Migration__TenantReceipts"] = "true"
         result = self.invoke(product, [MIGRATOR + ".dll", *args], variables, "DbMigrator " + args[0])
-        require(f"[migrator] connected as role=postgres database={DB}".encode() in result
-                and b"[migrator] finished successfully." in result, "Missing DbMigrator completion proof")
-        if args == ("apply",):
-            for name in ("acme", "globex", "root"):
-                require(f"[{name}] migrating".encode() in result, "Missing per-tenant migration pass")
+        verify_receipt(product, result, args, empty=empty)
 
     def probe(self, product, credentials, action, data=b""):
         args = ["exec", "--depsfile", MIGRATOR + ".deps.json",
@@ -264,6 +300,22 @@ def rehearse(old, new, expected, operator):
     print("Shared-database rehearsal complete. No writes were admitted after the baseline freeze.", flush=True)
 
 
+def bootstrap(product):
+    credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!"}
+    with stack(empty=True) as clean:
+        clean.assert_absent()
+        clean.migrate(product, credentials, "list-pending", empty=True)
+        clean.assert_absent()
+        clean.migrate(product, credentials, "apply", "--seed")
+        clean.migrate(product, credentials, "seed-demo")
+        clean.check_catalog()
+        clean.migrate(product, credentials, "apply", "--tenant", "root")
+        clean.migrate(product, credentials, "apply")
+        clean.migrate(product, credentials, "list-pending")
+        clean.check_catalog()
+    print("Fresh catalog inspection, bootstrap and scoped apply completed.", flush=True)
+
+
 def main():
     candidate = guard(os.environ, sys.argv[1:])
     workspace = Path(os.environ["GITHUB_WORKSPACE"])
@@ -289,6 +341,7 @@ def main():
             print("Pulling", image, flush=True)
             docker("pull", image, label="Fetch pinned image", timeout=300)
         rehearse(old, new, expected, operator)
+        bootstrap(new)
 
 
 if __name__ == "__main__":

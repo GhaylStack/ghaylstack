@@ -10,7 +10,7 @@ import sys
 import unittest
 
 from evidence import Backup, RehearsalError, canonical, compare, digest, external_counts, migrations, read_snapshot, report
-from run import BASE, POSTGRES, RUNTIME, RUSTFS, VALKEY, call, guard, image_args
+from run import BASE, DB, POSTGRES, RUNTIME, RUSTFS, VALKEY, bootstrap, call, guard, image_args, verify_receipt
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/ghayl-data-rehearsal.yml"
@@ -24,6 +24,64 @@ SIDECAR = {
     "Assets": [{"Key": name, "Type": "application/octet-stream", "Bytes": "file-marker"}
                for name in ("one", "two", "three")],
 }
+
+
+class MigrationReceiptTests(unittest.TestCase):
+    old = Path("baseline")
+    new = Path("candidate")
+    identity = b"info: Verified the configured catalog identity.\n"
+    done = b"Migration completed.\n"
+
+    @staticmethod
+    def record(name):
+        return f"tenant-applied sha256={digest(name.encode())}\n".encode()
+
+    def test_strict_issuer(self):
+        receipt = f"[migrator] connected as role=postgres database={DB}\n[migrator] finished successfully.".encode()
+        verify_receipt(self.old, receipt, ("seed-demo",))
+        verify_receipt(self.new, self.identity + self.done, ("seed-demo",))
+        for product, log in [(self.old, self.identity + self.done), (self.new, receipt), (Path("other"), receipt)]:
+            with self.assertRaises(RehearsalError):
+                verify_receipt(product, log, ("seed-demo",))
+
+    def test_each_tenant_exactly_once(self):
+        rows = [self.record(name) for name in ("globex", "root", "acme")]
+        def check(items):
+            verify_receipt(self.new, self.identity + b"".join(items) + self.done, ("apply",))
+        check(rows)
+        for bad in (rows[:-1], rows + rows[:1], rows[:2] + rows[:1], rows[:2] + [self.record("foreign")],
+                    rows + [b"tenant-applied sha256=\n"]):
+            with self.assertRaises(RehearsalError):
+                check(bad)
+
+    def test_single_tenant_completion_order(self):
+        row = self.record("root")
+        for args in (("apply", "--seed"), ("apply", "--tenant", "root")):
+            verify_receipt(self.new, self.identity + row + self.done, args)
+            for bad in (row + self.done, self.identity + row, self.identity + self.done + row,
+                        self.identity + row + self.done * 2, self.identity + self.record("acme") + self.done):
+                with self.assertRaises(RehearsalError):
+                    verify_receipt(self.new, bad, args)
+
+    def test_pending_counts(self):
+        for number, empty in [(0, False), (13, True)]:
+            line = f"Pending catalog migrations: {number}\n".encode()
+            verify_receipt(self.new, line, ("list-pending",), empty=empty)
+            for invalid, flag in ((line, not empty), (line * 2, empty), (line + self.record("root"), empty)):
+                with self.assertRaises(RehearsalError):
+                    verify_receipt(self.new, invalid, ("list-pending",), empty=flag)
+
+    def test_inspection_cannot_provision_catalog(self):
+        from unittest.mock import Mock, patch
+        from run import Cluster
+        with patch("run.stack") as launch:
+            clean = launch.return_value.__enter__.return_value = Mock(spec=Cluster)
+            clean.assert_absent.side_effect = [None, RehearsalError("created too early")]
+            with self.assertRaisesRegex(RehearsalError, "too early"):
+                bootstrap(self.new)
+            launch.assert_called_once_with(empty=True)
+            self.assertEqual([c[0] for c in clean.method_calls], ["assert_absent", "migrate", "assert_absent"])
+            self.assertEqual(clean.migrate.call_args.args[2:], ("list-pending",))
 
 
 class RunnerTests(unittest.TestCase):
