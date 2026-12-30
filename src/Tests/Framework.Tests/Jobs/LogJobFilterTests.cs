@@ -119,6 +119,19 @@ public sealed class LogJobFilterTests
     }
 
     [Fact]
+    public void Canceled_execution_is_not_reported_as_successful()
+    {
+        using var log = new Capture();
+        var run = JobContexts.Performing();
+
+        new LogJobFilter().OnPerformed(new PerformedContext(run, null, canceled: true, exception: null));
+
+        var entry = log.Entries.ShouldHaveSingleItem();
+        entry.Message.ShouldContain("id=report-42");
+        entry.Message.ShouldNotContain("success=True");
+    }
+
+    [Fact]
     public void Redaction_does_not_call_the_payload_formatter()
     {
         using var log = new Capture();
