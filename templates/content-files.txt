@@ -3261,6 +3261,7 @@ src/Tests/Integration.Tests/Tests/Webhooks/WebhookSubscriptionTests.cs
 src/Tests/Integration.Tests/Tests/Webhooks/WebhookTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Workflows/WorkflowParticipantTests.cs
 src/Tests/Integration.Tests/Tests/Workflows/WorkflowTests.cs
+src/Tests/Multitenancy.Tests/Acceptance/TenantMissingBindingCleanupTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantPageContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantRequestBindingContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantSelectionContractTests.cs
