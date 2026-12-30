@@ -64,13 +64,13 @@ internal sealed class UserStatusService(
         {
             if (target.Id == actor.Id)
             {
-                await DenyAsync("SelfDeactivationBlocked", AccountScope.BadRequest("Identity.CannotDeactivateSelf"))
+                await DenyAsync("SelfDeactivationBlocked", AccountScope.CannotDeactivateSelf())
                     .ConfigureAwait(false);
             }
 
             if (await userManager.IsInRoleAsync(target, RoleConstants.Admin).ConfigureAwait(false))
             {
-                await DenyAsync("AdminDeactivationBlocked", AccountScope.BadRequest("Identity.AdminsCannotBeDeactivated"))
+                await DenyAsync("AdminDeactivationBlocked", AccountScope.AdminsCannotBeDeactivated())
                     .ConfigureAwait(false);
             }
 
@@ -78,7 +78,7 @@ internal sealed class UserStatusService(
             var administrators = await userManager.GetUsersInRoleAsync(RoleConstants.Admin).ConfigureAwait(false);
             if (!administrators.Any(admin => admin.Id == actorId && admin.IsActive))
             {
-                await DenyAsync("NoActiveAdmins", AccountScope.BadRequest("Identity.TenantMustHaveActiveAdmin"))
+                await DenyAsync("NoActiveAdmins", AccountScope.TenantMustHaveActiveAdmin())
                     .ConfigureAwait(false);
             }
         }
@@ -109,7 +109,7 @@ internal sealed class UserStatusService(
                 target.ClearDomainEvents();
             }
 
-            throw AccountScope.BadRequest("Identity.ToggleStatusFailed");
+            throw AccountScope.ToggleStatusFailed();
         }
 
         try
@@ -160,6 +160,63 @@ internal static class AccountScope
     internal static CustomException UserNotFound() =>
         new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
 
-    internal static CustomException BadRequest(string key, params object[] args) =>
-        new CustomException(key, errors: null, HttpStatusCode.BadRequest).Localized<IdentityResources>(key, args);
+    private static CustomException Rejected(string key) =>
+        new(key, errors: null, HttpStatusCode.BadRequest);
+
+    internal static CustomException AdminsCannotBeDeactivated() =>
+        Rejected("Identity.AdminsCannotBeDeactivated").Localized<IdentityResources>("Identity.AdminsCannotBeDeactivated");
+
+    internal static CustomException CannotDeactivateSelf() =>
+        Rejected("Identity.CannotDeactivateSelf").Localized<IdentityResources>("Identity.CannotDeactivateSelf");
+
+    internal static CustomException EmailAlreadyConfirmed(string address) =>
+        Rejected("Identity.EmailAlreadyConfirmed").Localized<IdentityResources>("Identity.EmailAlreadyConfirmed", address);
+
+    internal static CustomException EmailClaimRequired() =>
+        Rejected("Identity.EmailClaimRequired").Localized<IdentityResources>("Identity.EmailClaimRequired");
+
+    internal static CustomException EmailConfirmationError() =>
+        Rejected("Identity.EmailConfirmationError").Localized<IdentityResources>("Identity.EmailConfirmationError");
+
+    internal static CustomException EmailConfirmationFailedFor(string address) =>
+        Rejected("Identity.EmailConfirmationFailedFor").Localized<IdentityResources>("Identity.EmailConfirmationFailedFor", address);
+
+    internal static CustomException EmailConfirmationFailedWithErrors(string address, string details) =>
+        Rejected("Identity.EmailConfirmationFailedWithErrors").Localized<IdentityResources>("Identity.EmailConfirmationFailedWithErrors", address, details);
+
+    internal static CustomException ErrorResettingPassword() =>
+        Rejected("Identity.ErrorResettingPassword").Localized<IdentityResources>("Identity.ErrorResettingPassword");
+
+    internal static CustomException FailedToChangePassword() =>
+        Rejected("Identity.FailedToChangePassword").Localized<IdentityResources>("Identity.FailedToChangePassword");
+
+    internal static CustomException FailedToCreateUserFromPrincipal() =>
+        Rejected("Identity.FailedToCreateUserFromPrincipal").Localized<IdentityResources>("Identity.FailedToCreateUserFromPrincipal");
+
+    internal static CustomException PasswordsDoNotMatch() =>
+        Rejected("Identity.PasswordsDoNotMatch").Localized<IdentityResources>("Identity.PasswordsDoNotMatch");
+
+    internal static CustomException PhoneConfirmationError() =>
+        Rejected("Identity.PhoneConfirmationError").Localized<IdentityResources>("Identity.PhoneConfirmationError");
+
+    internal static CustomException PhoneConfirmationFailedFor(string phone) =>
+        Rejected("Identity.PhoneConfirmationFailedFor").Localized<IdentityResources>("Identity.PhoneConfirmationFailedFor", phone);
+
+    internal static CustomException ProfileImageUrlNotAllowed() =>
+        Rejected("Identity.ProfileImageUrlNotAllowed").Localized<IdentityResources>("Identity.ProfileImageUrlNotAllowed");
+
+    internal static CustomException TenantMustHaveActiveAdmin() =>
+        Rejected("Identity.TenantMustHaveActiveAdmin").Localized<IdentityResources>("Identity.TenantMustHaveActiveAdmin");
+
+    internal static CustomException ToggleStatusFailed() =>
+        Rejected("Identity.ToggleStatusFailed").Localized<IdentityResources>("Identity.ToggleStatusFailed");
+
+    internal static CustomException UnableToRegisterUser() =>
+        Rejected("Identity.UnableToRegisterUser").Localized<IdentityResources>("Identity.UnableToRegisterUser");
+
+    internal static CustomException UpdateProfileFailed() =>
+        Rejected("Identity.UpdateProfileFailed").Localized<IdentityResources>("Identity.UpdateProfileFailed");
+
+    internal static CustomException UpdateProfileImageFailed() =>
+        Rejected("Identity.UpdateProfileImageFailed").Localized<IdentityResources>("Identity.UpdateProfileImageFailed");
 }

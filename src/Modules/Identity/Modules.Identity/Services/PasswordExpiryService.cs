@@ -3,7 +3,6 @@ using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Identity.Services;
@@ -29,12 +28,11 @@ internal sealed class PasswordExpiryService(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var policy = passwordPolicyOptions.Value;
-        var changed = policy.EnforcePasswordExpiry
-            ? await userManager.Users
-                .Where(user => user.Id == userId)
-                .Select(user => (DateTime?)user.LastPasswordChangeDate)
-                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+        var account = policy.EnforcePasswordExpiry
+            ? await userManager.FindByIdAsync(userId).ConfigureAwait(false)
             : null;
+        cancellationToken.ThrowIfCancellationRequested();
+        DateTime? changed = account?.LastPasswordChangeDate;
 
         if (changed is null)
         {
@@ -57,8 +55,8 @@ internal sealed class PasswordExpiryService(
         string userId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var account = await userManager.Users.SingleOrDefaultAsync(
-            user => user.Id == userId, cancellationToken).ConfigureAwait(false);
+        var account = await userManager.FindByIdAsync(userId).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (account is null)
         {
             return;
@@ -71,7 +69,7 @@ internal sealed class PasswordExpiryService(
         if (!updated.Succeeded)
         {
             account.LastPasswordChangeDate = previous;
-            throw AccountScope.BadRequest("Identity.FailedToChangePassword");
+            throw AccountScope.FailedToChangePassword();
         }
     }
 }

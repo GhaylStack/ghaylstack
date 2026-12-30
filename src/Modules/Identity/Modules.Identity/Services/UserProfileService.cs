@@ -98,7 +98,7 @@ internal sealed class UserProfileService(
                 .ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(uploaded) || !Uri.TryCreate(uploaded, UriKind.RelativeOrAbsolute, out next))
             {
-                throw AccountScope.BadRequest("Identity.UpdateProfileImageFailed");
+                throw AccountScope.UpdateProfileImageFailed();
             }
 
             if (cancellationToken.IsCancellationRequested && uploaded != before?.OriginalString)
@@ -139,7 +139,7 @@ internal sealed class UserProfileService(
                 await RemoveManagedAsync(uploaded, CancellationToken.None).ConfigureAwait(false);
             }
 
-            throw Failure(result, "Identity.UpdateProfileFailed");
+            throw Failure(result, imageOnly: false);
         }
 
         await signInManager.RefreshSignInAsync(user).ConfigureAwait(false);
@@ -165,7 +165,7 @@ internal sealed class UserProfileService(
                 !Uri.TryCreate(imageUrl, UriKind.RelativeOrAbsolute, out next) ||
                 IsManagedReference(next))
             {
-                throw AccountScope.BadRequest("Identity.ProfileImageUrlNotAllowed");
+                throw AccountScope.ProfileImageUrlNotAllowed();
             }
         }
 
@@ -175,7 +175,7 @@ internal sealed class UserProfileService(
         if (!result.Succeeded)
         {
             user.ImageUrl = previous;
-            throw Failure(result, "Identity.UpdateProfileImageFailed");
+            throw Failure(result, imageOnly: true);
         }
 
         await signInManager.RefreshSignInAsync(user).ConfigureAwait(false);
@@ -285,10 +285,15 @@ internal sealed class UserProfileService(
         }
     }
 
-    private CustomException Failure(IdentityResult result, string key)
+    private CustomException Failure(IdentityResult result, bool imageOnly)
     {
         string conflict = errorDescriber.ConcurrencyFailure().Code;
-        return result.Errors.Any(error => error.Code == conflict) ? Changed() : AccountScope.BadRequest(key);
+        if (result.Errors.Any(error => error.Code == conflict))
+        {
+            return Changed();
+        }
+
+        return imageOnly ? AccountScope.UpdateProfileImageFailed() : AccountScope.UpdateProfileFailed();
     }
 
     private static CustomException Changed() =>

@@ -36,12 +36,12 @@ internal sealed class UserRegistrationService(
         var tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
         if (password is null || !string.Equals(password, confirmPassword, StringComparison.Ordinal))
         {
-            throw AccountScope.BadRequest("Identity.PasswordsDoNotMatch");
+            throw AccountScope.PasswordsDoNotMatch();
         }
 
         if (string.IsNullOrWhiteSpace(email))
         {
-            throw AccountScope.BadRequest("Identity.UnableToRegisterUser");
+            throw AccountScope.UnableToRegisterUser();
         }
 
         var frontend = AccountLinks.Origin(origin);
@@ -84,7 +84,7 @@ internal sealed class UserRegistrationService(
         string email = Read(ClaimTypes.Email, "email");
         if (string.IsNullOrWhiteSpace(email))
         {
-            throw AccountScope.BadRequest("Identity.EmailClaimRequired");
+            throw AccountScope.EmailClaimRequired();
         }
 
         var users = AccountScope.Users(userManager, tenant);
@@ -136,21 +136,22 @@ internal sealed class UserRegistrationService(
     private async Task CreateAsync(GhaylUser user, string tenant, string? password, CancellationToken cancellationToken)
     {
         bool external = password is null;
-        string failure = external ? "Identity.FailedToCreateUserFromPrincipal" : "Identity.UnableToRegisterUser";
+        static CustomException Failure(bool externalAccount) =>
+            externalAccount ? AccountScope.FailedToCreateUserFromPrincipal() : AccountScope.UnableToRegisterUser();
         cancellationToken.ThrowIfCancellationRequested();
         var created = password is null
             ? await userManager.CreateAsync(user).ConfigureAwait(false)
             : await userManager.CreateAsync(user, password).ConfigureAwait(false);
         if (!created.Succeeded)
         {
-            throw AccountScope.BadRequest(failure);
+            throw Failure(external);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         var role = await userManager.AddToRoleAsync(user, RoleConstants.Basic).ConfigureAwait(false);
         if (!role.Succeeded)
         {
-            throw AccountScope.BadRequest(failure);
+            throw Failure(external);
         }
 
         var groups = await db.Groups
@@ -192,14 +193,14 @@ internal sealed class UserRegistrationService(
             .ConfigureAwait(false);
         if (user is null || string.IsNullOrWhiteSpace(user.Email))
         {
-            throw AccountScope.BadRequest("Identity.EmailConfirmationError");
+            throw AccountScope.EmailConfirmationError();
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         if (!AccountLinks.TryDecode(code, out var token) ||
             !(await userManager.ConfirmEmailAsync(user, token).ConfigureAwait(false)).Succeeded)
         {
-            throw AccountScope.BadRequest("Identity.EmailConfirmationFailedFor", user.Email);
+            throw AccountScope.EmailConfirmationFailedFor(user.Email);
         }
 
         return localizer["Identity.EmailConfirmed", user.Email];
@@ -217,7 +218,7 @@ internal sealed class UserRegistrationService(
 
         if (string.IsNullOrWhiteSpace(user.Email))
         {
-            throw AccountScope.BadRequest("Identity.EmailConfirmationError");
+            throw AccountScope.EmailConfirmationError();
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -226,7 +227,7 @@ internal sealed class UserRegistrationService(
         if (!result.Succeeded)
         {
             user.EmailConfirmed = false;
-            throw AccountScope.BadRequest("Identity.EmailConfirmationFailedWithErrors", user.Email,
+            throw AccountScope.EmailConfirmationFailedWithErrors(user.Email,
                 string.Join("; ", result.Errors.Select(error => error.Description)));
         }
     }
@@ -239,7 +240,7 @@ internal sealed class UserRegistrationService(
         var user = await FindAsync(userId, tenant, cancellationToken).ConfigureAwait(false);
         if (user.EmailConfirmed)
         {
-            throw AccountScope.BadRequest("Identity.EmailAlreadyConfirmed", user.Email ?? string.Empty);
+            throw AccountScope.EmailAlreadyConfirmed(user.Email ?? string.Empty);
         }
 
         await QueueConfirmationAsync(user, tenant, AccountLinks.Origin(origin), cancellationToken).ConfigureAwait(false);
@@ -255,7 +256,7 @@ internal sealed class UserRegistrationService(
     {
         if (string.IsNullOrWhiteSpace(user.Email))
         {
-            throw AccountScope.BadRequest("Identity.EmailConfirmationError");
+            throw AccountScope.EmailConfirmationError();
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -283,7 +284,7 @@ internal sealed class UserRegistrationService(
                 cancellationToken).ConfigureAwait(false);
         if (user is null || string.IsNullOrWhiteSpace(user.PhoneNumber))
         {
-            throw AccountScope.BadRequest("Identity.PhoneConfirmationError");
+            throw AccountScope.PhoneConfirmationError();
         }
 
         string phone = user.PhoneNumber;
@@ -291,7 +292,7 @@ internal sealed class UserRegistrationService(
         if (!AccountLinks.TryDecode(code, out var token) ||
             !(await userManager.ChangePhoneNumberAsync(user, phone, token).ConfigureAwait(false)).Succeeded)
         {
-            throw AccountScope.BadRequest("Identity.PhoneConfirmationFailedFor", phone);
+            throw AccountScope.PhoneConfirmationFailedFor(phone);
         }
 
         return localizer["Phone number {0} confirmed successfully.", phone];

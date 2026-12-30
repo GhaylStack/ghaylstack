@@ -65,7 +65,7 @@ internal sealed class UserPasswordService(
             ?? throw AccountScope.UserNotFound();
         if (string.IsNullOrWhiteSpace(user.Email) || !AccountLinks.TryDecode(token, out var decoded))
         {
-            throw AccountScope.BadRequest("Identity.ErrorResettingPassword");
+            throw AccountScope.ErrorResettingPassword();
         }
 
         await ReplaceAsync(user, tenant, password, decoded, wasReset: true, cancellationToken).ConfigureAwait(false);
@@ -79,7 +79,7 @@ internal sealed class UserPasswordService(
         string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
         if (!string.Equals(newPassword, confirmNewPassword, StringComparison.Ordinal))
         {
-            throw AccountScope.BadRequest("Identity.PasswordsDoNotMatch");
+            throw AccountScope.PasswordsDoNotMatch();
         }
 
         // The authenticated command supplies its subject. Identity still verifies the current password.
@@ -106,11 +106,12 @@ internal sealed class UserPasswordService(
         GhaylUser user, string tenant, string newPassword, string proof, bool wasReset,
         CancellationToken cancellationToken)
     {
-        string failure = wasReset ? "Identity.ErrorResettingPassword" : "Identity.FailedToChangePassword";
+        static GhaylStack.Framework.Core.Exceptions.CustomException Failure(bool reset) =>
+            reset ? AccountScope.ErrorResettingPassword() : AccountScope.FailedToChangePassword();
         if (await passwordHistoryService.IsPasswordInHistoryAsync(user.Id, newPassword, cancellationToken)
             .ConfigureAwait(false))
         {
-            throw AccountScope.BadRequest(failure);
+            throw Failure(wasReset);
         }
 
         await AccountWrites.ExecuteAsync(db, async token =>
@@ -121,7 +122,7 @@ internal sealed class UserPasswordService(
                 : await userManager.ChangePasswordAsync(user, proof, newPassword).ConfigureAwait(false);
             if (!change.Succeeded)
             {
-                throw AccountScope.BadRequest(failure);
+                throw Failure(wasReset);
             }
 
             user.RecordPasswordChanged(wasReset, tenant);
