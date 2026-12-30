@@ -1,99 +1,63 @@
-import { expect, test } from "@playwright/test";
-import type { Route } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-// A TopupRequestDto matching src/api/wallet.ts, awaiting an operator decision.
-const PENDING_REQUEST = {
-  id: "tr-9",
-  tenantId: "acme",
+const requests = '**/api/v1/billing/wallet/topup-requests'
+const pending = {
+  id: 'da2f3bad-ddba-4917-81f0-94364fcee31f',
+  tenantId: 'acme',
+  currency: 'USD',
   amount: 500,
-  currency: "USD",
-  note: "campaign budget",
-  status: "Pending",
-  invoiceId: null,
-  requestedBy: "alice@acme.com",
-  decisionNote: null,
-  createdAtUtc: "2026-06-20T10:00:00Z",
-  decidedAtUtc: null,
-  completedAtUtc: null,
-};
+  status: 'Pending',
+  createdAtUtc: '2026-09-11T11:03:00Z',
+}
 
-test.beforeEach(async ({ page }) => {
-  // ADMIN_PERMS carries Permissions.Billing.View + Permissions.Billing.Manage,
-  // so the Approve/Reject row actions render.
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+async function openRequests(page: Page, items = [pending]) {
+  const permissions = ['Permissions.Billing.View', 'Permissions.Billing.Manage']
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  await mockJsonResponse(page, `${requests}?**`, paged(items), { method: 'GET' })
+  await page.goto('/billing/topups')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Top-up requests', exact: true })).toBeVisible()
+  const row = main.getByRole('row').filter({
+    has: page.getByRole('cell', { name: '$500.00', exact: true }),
+  })
+  await expect(row.getByText('$500.00', { exact: true })).toBeVisible()
+  return row
+}
 
-test.describe("billing top-ups list", () => {
-  test("renders a pending request with an Approve action", async ({ page }) => {
-    await page.route("**/api/v1/billing/wallet/topup-requests?*", async (route: Route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged([PENDING_REQUEST])),
-      });
-    });
+test('the pending USD request shows the tenant and an approval action', async ({ page }) => {
+  const row = await openRequests(page)
+  await expect(row.getByRole('cell', { name: 'tenant acme', exact: true })).toBeVisible()
+  await expect(row.getByRole('cell', { name: 'Pending', exact: true })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
+})
 
-    await page.goto("/billing/topups");
+test('approval generates an invoice for the selected request', async ({ page }) => {
+  const other = { ...pending, id: 'e2037bbb-0160-4356-8b48-5786ef9d71d0', amount: 60 }
+  const row = await openRequests(page, [other, pending])
+  const approval = `${requests}/${pending.id}/approve`
+  const invoiceId = '4bf25208-4ab5-4276-bba9-b1a35e1f91ec'
+  await page.route(approval, async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const invoiced = { ...pending, status: 'Invoiced', invoiceId }
+    await mockJsonResponse(page, `${requests}?**`, paged([other, invoiced]), { method: 'GET' })
+    await route.fulfill({ json: { invoiceId } })
+  })
 
-    // The list card + the request row (amount + tenant + Approve button).
-    await expect(page.getByText("Top-up requests", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("$500.00").first()).toBeVisible();
-    await expect(page.getByText(/tenant\s+acme/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
-  });
+  await row.getByRole('button', { name: 'Approve', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Approve top-up request' })
+  await expect(dialog).toContainText('Approve the $500.00 top-up for tenant acme?')
+  const [request] = await Promise.all([
+    page.waitForRequest(approval),
+    dialog.getByRole('button', { name: 'Approve & generate invoice', exact: true }).click(),
+  ])
 
-  test("approving a request POSTs to /approve and shows the invoice toast", async ({ page }) => {
-    await page.route("**/api/v1/billing/wallet/topup-requests?*", async (route: Route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged([PENDING_REQUEST])),
-      });
-    });
-
-    // POST /topup-requests/{id}/approve → returns the generated invoice id.
-    let approvedId: string | null = null;
-    await page.route(
-      "**/api/v1/billing/wallet/topup-requests/*/approve",
-      async (route: Route) => {
-        if (route.request().method() !== "POST") {
-          await route.fallback();
-          return;
-        }
-        approvedId = route.request().url();
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify("inv-new-1"),
-        });
-      },
-    );
-
-    await page.goto("/billing/topups");
-    await expect(page.getByText("$500.00").first()).toBeVisible({ timeout: 10_000 });
-
-    // Open the confirm dialog from the row action, then confirm.
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await page
-      .getByRole("button", { name: /approve & generate invoice/i })
-      .click();
-
-    // The approve endpoint fired for the right request.
-    await expect.poll(() => approvedId).toContain("/topup-requests/tr-9/approve");
-
-    // Success toast + the "View invoice" action linking to the new invoice.
-    await expect(page.getByText(/invoice generated/i)).toBeVisible();
-    await expect(page.getByText(/view invoice/i)).toBeVisible();
-  });
-});
+  expect(request.method()).toBe('POST')
+  const notice = page.getByRole('listitem').filter({ hasText: 'Invoice generated' })
+  await expect(notice.getByText('Invoice generated', { exact: true })).toBeVisible()
+  await expect(notice.getByRole('button', { name: 'View invoice', exact: true })).toBeVisible()
+  await expect(row.getByRole('cell', { name: 'Invoiced', exact: true })).toBeVisible()
+})
