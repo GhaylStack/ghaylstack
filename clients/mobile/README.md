@@ -47,6 +47,6 @@ For the Android UI smoke test, put the SDK platform tools on PATH, set `ANDROID_
 
 ## Expo fingerprint dependency
 
-Expo SDK 58.1.2 uses `@expo/fingerprint` 0.22.0, which declares a dependency on minimatch 10. The mobile manifest pins minimatch 11.0.12 for that specific dependency. The resolved graph passed npm audit with zero findings on 10 December 2026. This replaces the earlier temporary acceptance of the two moderate advisories. [Expo SDK 58 discussion](https://github.com/expo/expo/issues/52735), [globparts advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249), [escape advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+Expo SDK 58.1.2 uses `@expo/fingerprint` 0.22.0, which declares a dependency on minimatch 10. The mobile manifest pins minimatch 11.0.31 for that dependency. Check the resolved tree with `npm ls minimatch --all` after every lockfile update. Review the [current advisory](https://github.com/advisories/GHSA-p9q2-3w37-w9wr) alongside the [Expo SDK 58 discussion](https://github.com/expo/expo/issues/52735), [globparts advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [escape advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4).
 
 Keep audit output visible. When an Expo update provides a fixed supported dependency, verify a clean install, fingerprint compatibility, native prebuild and both Hermes exports before removing the pin. Use an isolated builder for approved releases and keep release credentials outside workspaces that build unreviewed contributions.
