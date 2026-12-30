@@ -1954,6 +1954,7 @@ src/Modules/Files/Modules.Files/Features/v1/ChangeVisibility/ChangeFileVisibilit
 src/Modules/Files/Modules.Files/Features/v1/ChangeVisibility/ChangeFileVisibilityCommandValidator.cs
 src/Modules/Files/Modules.Files/Features/v1/DeleteFile/DeleteFileCommandHandler.cs
 src/Modules/Files/Modules.Files/Features/v1/DeleteFile/DeleteFileCommandValidator.cs
+src/Modules/Files/Modules.Files/Features/v1/FileListPaging.cs
 src/Modules/Files/Modules.Files/Features/v1/FilesOperations.cs
 src/Modules/Files/Modules.Files/Features/v1/FinalizeUpload/FinalizeUploadCommandHandler.cs
 src/Modules/Files/Modules.Files/Features/v1/FinalizeUpload/FinalizeUploadCommandValidator.cs

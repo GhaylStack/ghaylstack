@@ -8,6 +8,8 @@ public sealed class UpdatePermissionsCommandValidator : AbstractValidator<Update
     public UpdatePermissionsCommandValidator()
     {
         RuleFor(static command => command.RoleId).NotEmpty();
+
+        // An empty permission list is a valid replacement.
         RuleFor(static command => command.Permissions).NotNull();
     }
 }

@@ -7,7 +7,8 @@ public sealed class ListTrashedFilesQueryValidator : AbstractValidator<ListTrash
 {
     public ListTrashedFilesQueryValidator()
     {
-        RuleFor(static query => query.PageNumber).GreaterThanOrEqualTo(1);
-        RuleFor(static query => query.PageSize).InclusiveBetween(1, 200);
+        FileListPaging.Trash.Apply(
+            RuleFor(static query => query.PageNumber),
+            RuleFor(static query => query.PageSize));
     }
 }
