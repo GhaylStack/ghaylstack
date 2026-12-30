@@ -14,7 +14,7 @@ using Modules = GhaylStack.Modules;
 
 if (System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly)
 {
-    Console.Error.WriteLine("This experiment runs only through the isolated integration test fixture.");
+    await Console.Error.WriteLineAsync("This experiment runs only through the isolated integration test fixture.").ConfigureAwait(false);
     Environment.ExitCode = 1;
     return;
 }
