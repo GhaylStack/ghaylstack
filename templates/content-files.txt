@@ -2501,6 +2501,7 @@ src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/SaveSlaPolicy/SaveSlaPol
 src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/SaveSlaPolicy/SaveSlaPolicyCommandValidator.cs
 src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/SearchTickets/SearchTicketsEndpoint.cs
 src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/SearchTickets/SearchTicketsQueryHandler.cs
+src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/TicketMutation.cs
 src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/UpdateTicket/UpdateTicketCommandHandler.cs
 src/Modules/Tickets/Modules.Tickets/Features/v1/Tickets/UpdateTicket/UpdateTicketCommandValidator.cs
 src/Modules/Tickets/Modules.Tickets/Features/v1/TicketsOperations.cs
