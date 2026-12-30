@@ -3229,6 +3229,7 @@ src/Tests/Multitenancy.Tests/TenantRenewalTransactionTests.cs
 src/Tests/Multitenancy.Tests/TenantStoreDrainTargetProviderTests.cs
 src/Tests/Multitenancy.Tests/Validators/BrandAssetUrlValidatorTests.cs
 src/Tests/Multitenancy.Tests/Validators/ThemeBoundaryTests.cs
+src/Tests/Notifications.Tests/Acceptance/InboxContractTests.cs
 src/Tests/Notifications.Tests/GlobalUsings.cs
 src/Tests/Notifications.Tests/IntegrationEventHandlers/BillingEmailBodiesTests.cs
 src/Tests/Notifications.Tests/IntegrationEventHandlers/BillingEmailSenderTests.cs
