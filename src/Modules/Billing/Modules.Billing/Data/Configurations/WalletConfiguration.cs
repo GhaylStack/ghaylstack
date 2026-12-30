@@ -1,3 +1,4 @@
+using System;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,29 +11,14 @@ public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("Wallets", "billing");
-        builder.HasKey(row => row.Id);
-        builder.Ignore(row => row.Currency);
-        builder.Ignore(row => row.DomainEvents);
+        builder.ToTable("Wallets", "billing").HasKey(wallet => wallet.Id);
+        builder.Ignore(wallet => wallet.DomainEvents);
+        builder.Property(wallet => wallet.TenantId).HasMaxLength(64).IsRequired();
+        builder.HasIndex(wallet => wallet.TenantId).HasDatabaseName("ux_wallets_tenantid").IsUnique();
 
-        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
-        builder.Property(row => row.Status).HasConversion<int>();
-
-        builder.OwnsOne(row => row.Balance, money =>
-        {
-            money.Property(row => row.Amount).HasColumnName("Balance").HasPrecision(18, 4).IsRequired();
-            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
-        });
-        builder.Navigation(row => row.Balance).IsRequired();
-
-        builder.HasMany(row => row.Transactions)
-            .WithOne()
-            .HasForeignKey(entry => entry.WalletId)
-            .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(row => row.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
-
-        builder.HasIndex(row => row.TenantId)
-            .IsUnique()
-            .HasDatabaseName("ux_wallets_tenantid");
+        builder.Property(wallet => wallet.Status).HasConversion<int>();
+        builder.Ignore(wallet => wallet.Currency);
+        builder.OwnsMoney(wallet => wallet.Balance, "Balance");
+        builder.HasEntryCollection(wallet => wallet.Transactions, entry => entry.WalletId);
     }
 }

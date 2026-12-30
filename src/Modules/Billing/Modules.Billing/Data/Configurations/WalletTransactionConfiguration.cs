@@ -1,3 +1,4 @@
+using System;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,27 +11,21 @@ public sealed class WalletTransactionConfiguration : IEntityTypeConfiguration<Wa
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("WalletTransactions", "billing");
-        builder.HasKey(row => row.Id);
+        builder.ToTable("WalletTransactions", "billing").HasKey(entry => entry.Id);
+        builder.Property(entry => entry.Id).ValueGeneratedNever();
+        builder.Property(entry => entry.TenantId).HasMaxLength(64).IsRequired();
+        builder.HasIndex(entry => entry.TenantId);
+        builder.HasIndex(entry => new { entry.WalletId, entry.CreatedAtUtc });
 
-        builder.Property(row => row.Id).ValueGeneratedNever();
-        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
-        builder.Property(row => row.Kind).HasConversion<int>();
-        builder.Property(row => row.Description).HasMaxLength(256).IsRequired();
-        builder.Property(row => row.ReferenceId).HasMaxLength(128);
+        builder.OwnsMoney(entry => entry.Amount, "Amount");
+        builder.Property(entry => entry.Description).HasMaxLength(256).IsRequired();
+        builder.Property(entry => entry.Kind).HasConversion<int>();
+        builder.Property(entry => entry.ReferenceId).HasMaxLength(128).IsRequired(false);
 
-        builder.OwnsOne(row => row.Amount, money =>
-        {
-            money.Property(row => row.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
-            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
-        });
-        builder.Navigation(row => row.Amount).IsRequired();
-
-        builder.HasIndex(row => new { row.WalletId, row.CreatedAtUtc });
-        builder.HasIndex(row => row.TenantId);
-        builder.HasIndex(row => row.ReferenceId)
-            .IsUnique()
+        // A topup reference identifies one credit across the entire ledger.
+        builder.HasIndex(entry => entry.ReferenceId)
+            .HasDatabaseName("ux_wallet_transactions_topup_reference")
             .HasFilter("\"Kind\" = 0")
-            .HasDatabaseName("ux_wallet_transactions_topup_reference");
+            .IsUnique();
     }
 }
