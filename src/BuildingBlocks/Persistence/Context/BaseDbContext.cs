@@ -56,7 +56,11 @@ public class BaseDbContext : MultiTenantDbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
-        modelBuilder.AppendGlobalQueryFilter<ISoftDeletable>(QueryFilters.SoftDelete, row => !row.IsDeleted);
+
+        modelBuilder.AppendGlobalQueryFilter(
+            QueryFilters.SoftDelete,
+            static (ISoftDeletable row) => !row.IsDeleted);
+
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyTenantIsolationByDefault();
     }
