@@ -13,8 +13,9 @@ Either tracked snapshot activates comparison of both. Review ledger-diff.csv for
 changes and historical-ledger-diff.csv for the original comparison. With neither snapshot,
 ledger-diff.csv retains the historical comparison.
 
-Collection and replay exit 2 for incomplete graphs. With snapshots, any current difference
-or package collection gap also returns 2. Exact copies may still lack evidence.
+Collection and replay exit 2 for any gap in gaps.csv, an incomplete graph or a current
+snapshot difference. See gap-stages.csv for the stage that produced each gap.
+Exact copies may still lack evidence.
 This report grants no license or release approval.
 """
 from __future__ import annotations
@@ -30,12 +31,14 @@ import sys
 
 from build_inputs import build_inputs
 from dotnet import dotnet
-from graph import Inventory, compile_graph, label, reachable
+from graph import Inventory, compile_graph, label
 from javascript import npm
 from ledgers import compare_current, diff_counts, verify_ledger_summary
 from model import BASE, LEGACY, MAIN, SHA, Tree, check, encode, git, read_pins, sha, strict, table
 from provenance import provenance
 from packages import packages
+
+STAGES = ("throughLedgerComparison", "provenance", "buildInputs", "localPackages", "graphFinalization")
 
 LIMITS = [
     "Source inventory, plus any explicitly listed local package pair. Build reproducibility and public releases are unverified.",
@@ -50,15 +53,22 @@ LIMITS = [
 ]
 
 
+def stage_counts(rows):
+    counts = dict.fromkeys(STAGES, 0)
+    for *_, stage in rows:
+        check(stage in counts, "invalid gap stage")
+        counts[stage] += 1
+    return counts
+
+
 def evidence(report):
     report.finalize()
+    report.close_stage("graphFinalization")
     counts = report.coverage()
-    seen = reachable(report.root, report.depends)
-    counts["reachableComponents"] = len(seen) - 1
-    for missing in sorted(report.components.keys() - seen):
-        report.gap("disconnected-component", missing, report.components[missing]["name"])
-    if len(seen) - 1 != len(report.components):
-        counts.update(report.coverage())
+    counts["gapStages"] = stage_counts(report.rows["gap-stages"])
+    counts["reachableComponents"] = counts["checks"]["dependencyGraph"]["observedReachableComponents"]
+    if "currentLedgers" in counts["checks"]:
+        counts["checks"]["currentLedgers"]["collectionGaps"] = counts["tables"]["gaps"]
     counts["ledgerDiff"] = diff_counts(report.rows["ledger-diff"])
     evidence = report.rows["licenses"]
     counts["packageOccurrences"] = dict(Counter(row[1] + "/" + row[6] for row in evidence
@@ -72,12 +82,33 @@ def evidence(report):
     return counts
 
 
-def opinion(t, counts):
+def gap_summary(counts):
+    stages = counts["gapStages"]
+    return (f"gaps.csv contains {counts['tables']['gaps']} gap rows. "
+            f"The checkpoint through ledger comparison accounts for {stages['throughLedgerComparison']}, "
+            f"provenance for {stages['provenance']}, build inputs for {stages['buildInputs']}, "
+            f"local package inspection for {stages['localPackages']} and graph finalization for "
+            f"{stages['graphFinalization']}. See gap-stages.csv for the individual rows.")
+
+
+def graph_summary(graph):
+    states = graph["states"]
+    peers = graph["unresolvedByRelation"].get("peerDependencies-optional", {})
+    return (f"Missing dependency sets total {graph['missingAdjacencies']} "
+            f"({states.get('unresolved', 0)} unresolved, {states.get('unverified', 0)} unverified, "
+            f"{states.get('missing-version', 0)} missing a version). "
+            f"Separately, edges.csv has {graph['unresolvedRequests']} requests with no target across "
+            f"{graph['unresolvedParents']} distinct parents, including {peers.get('requests', 0)} optional "
+            f"npm peer requests across {peers.get('parents', 0)} distinct parents.")
+
+
+def opinion(repository, commit, tree, counts):
     obs = counts["observations"]
     graph = counts["checks"]["dependencyGraph"]
     names = sum(counts["legacyPackageNames"].values())
     markers = counts["legacyMarkers"].get("source-review", 0)
     ledger_note = (
+        f"Current snapshot differences total {counts['checks']['currentLedgers']['differences']}. "
         "Compare ledger-diff.csv with the current snapshots and historical-ledger-diff.csv with the root ledgers. "
         "An empty diff can reproduce incomplete evidence. Check gaps.csv for missing observations and metadata. "
         if "historicalLedgerDiff" in counts else
@@ -90,17 +121,18 @@ def opinion(t, counts):
                       "No binary distribution package was supplied for this source-only observation.")
     text = [
         "# License and composition review", "",
-        f"Subject {t.name} at {t.commit}  ", f"Git tree {t.tree}  ",
+        f"Subject {repository} at {commit}  ", f"Git tree {tree}  ",
         "Role 29 · unsigned evidence · verification incomplete", "",
         "Hold the license gate pending independent review. This record grants no release approval.", "",
+        gap_summary(counts), "",
         f"The census covers {counts['files']} tracked file paths. The ledger contains "
         f"{counts['components']} occurrence-specific components and {counts['uniqueGraphEdges']} distinct edges. "
         f"Traversal of observed edges reached {counts['reachableComponents']} components.",
         "",
         f"The CycloneDX graph has {graph['adjacencies']} evidenced dependency sets for {graph['ids']} IDs, "
         f"including the root. Its {graph['serializedEdges']} edges reach {graph['reachableComponents']} components. "
-        f"The ledger retains {graph['unresolvedRequests']} unresolved requests. "
-        "Inspect adjacency.csv for incomplete sets and edges.csv for individual observations.",
+        f"{graph_summary(graph)} Inspect adjacency.csv for incomplete sets. "
+        "A missing target reflects the collector's search. Runtime presence and version compatibility remain unverified.",
         "",
         f"Name checks found {names} legacy markers in inventoried NuGet, npm and Python package names. "
         f"Separate source and configuration screening flagged {markers} paths including any test matches. "
@@ -141,16 +173,20 @@ def generate(tree, baseline, restores, cache, package_dir=None):
     npm(report)
     dotnet(report, restores, cache)
     historical = compare_current(report)
+    report.close_stage("throughLedgerComparison")
     provenance(report, baseline)
+    report.close_stage("provenance")
     build_inputs(report)
+    report.close_stage("buildInputs")
     if package_dir:
         packages(report, package_dir, cache)
+    report.close_stage("localPackages")
     compare_annex(report)
     counts = evidence(report)
     if historical is not None:
         counts["historicalLedgerDiff"] = historical
     files = report.content()
-    files["opinion.md"] = opinion(tree, counts)
+    files["opinion.md"] = opinion(tree.name, tree.commit, tree.tree, counts)
     program = Path(__file__).resolve().parent
     summary = {
         "schema": "ghayl.compliance.observation.v2", "repository": tree.name, "commit": tree.commit,
@@ -170,6 +206,44 @@ def generate(tree, baseline, restores, cache, package_dir=None):
 
 def records(files, key):
     return csv.DictReader(io.StringIO(files[key + ".csv"].decode()))
+
+
+def source_rows(files, key):
+    """Keep empty fields distinct from missing columns, including in empty inventories."""
+    path = key + ".csv"
+    check(path in files, "missing " + path)
+    columns = Inventory.COLUMNS[key].split()
+    try:
+        reader = csv.reader(io.StringIO(files[path].decode(), newline=""), strict=True)
+        check(next(reader, None) == columns, "incorrect columns in " + path)
+        rows = [tuple(row) for row in reader]
+    except csv.Error as exc:
+        raise ValueError("malformed CSV in " + path) from exc
+    check(all(len(row) == len(columns) for row in rows), "incorrect field count in " + path)
+    return rows
+
+
+def verify_accounting(files, coverage, edges, gaps, stats, findings):
+    staged = source_rows(files, "gap-stages")
+    check(Counter(row[:3] for row in staged) == Counter(gaps), "gap stages differ from source rows")
+    check(encode(coverage.get("gapStages")) == encode(stage_counts(staged)), "incorrect gap stage counts")
+    check(all(label(code) for code, _, _ in gaps) and
+          encode(coverage.get("gaps")) == encode(Counter(row[0] for row in gaps)), "incorrect gap coverage")
+    graph_rows = [row[:3] for row in staged if row[3] == "graphFinalization"]
+    columns = Inventory.COLUMNS["gaps"].split()
+    check(table(columns, graph_rows) == table(columns, findings), "graph gaps differ from evidence")
+    for key, size in (("edges", len(edges)), ("adjacency", stats["ids"]), ("gaps", len(gaps)),
+                      ("gap-stages", len(staged)), ("licenses", stats["ids"] - 1)):
+        actual = coverage["tables"].get(key)
+        check(type(actual) is int and actual == size, "incorrect table count for " + key)
+    optional = sum(stats["unresolvedByRelation"].get(rel, {}).get("requests", 0)
+                   for rel in ("peerDependencies-optional", "optionalDependencies-optional"))
+    check(encode(coverage["observations"].get("absentOptionalNpmEdges", 0)) == encode(optional),
+          "incorrect absent optional npm request count")
+    check(encode(coverage["checks"].get("dependencyGraph")) == encode(stats), "incorrect graph coverage")
+    check(coverage["components"] == stats["ids"] - 1 and
+          coverage["reachableComponents"] == stats["observedReachableComponents"] and
+          coverage["uniqueGraphEdges"] == stats["observedEdges"], "incorrect observed graph counts")
 
 
 def verify_revisions(files, summary, components):
@@ -246,16 +320,15 @@ def validate(files):
               "invalid dependency")
         graph[ref] = children
     verify_revisions(files, summary, components)
-    ledger = records(files, "edges")
-    gaps = records(files, "gaps")
-    expected, rows, stats = compile_graph(top["bom-ref"], components,
-                                          ((r["parent"], r["child"]) for r in ledger),
-                                          (r["code"] for r in gaps))
+    ledger = source_rows(files, "edges")
+    gaps = source_rows(files, "gaps")
+    expected, rows, stats, findings = compile_graph(top["bom-ref"], components, ledger, (r[0] for r in gaps))
     check(graph == expected, "dependency adjacency differs from evidence")
     check(files["adjacency.csv"] == table(Inventory.COLUMNS["adjacency"].split(), rows),
           "dependency status differs from evidence")
-    check(summary["coverage"]["checks"]["dependencyGraph"] == stats, "incorrect graph coverage")
-    check(summary["coverage"]["uniqueGraphEdges"] == stats["observedEdges"], "incorrect edge count")
+    verify_accounting(files, summary["coverage"], ledger, gaps, stats, findings)
+    check(files.get("opinion.md") == opinion(summary["repository"], summary["commit"], summary["tree"],
+                                            summary["coverage"]), "opinion differs from evidence")
     check(all(not re.search(rb'(?i)([a-z]:[\\/]+(?:users|windows)[\\/]|[",]/(?:home|users)/[^/]+/)', data)
               for data in files.values()), "local path in exported reports")
 
@@ -309,19 +382,21 @@ def main():
         summary = strict(files["summary.json"])
         print("replayed" if args.check else "recorded", name, commit, summary["coverage"]["components"],
               sha(files["summary.json"]), flush=True)
-        graph = summary["coverage"]["checks"]["dependencyGraph"]
-        current = summary["coverage"]["checks"].get("currentLedgers")
-        if current and (current["differences"] or current["collectionGaps"]):
+        counts = summary["coverage"]
+        graph = counts["checks"]["dependencyGraph"]
+        current = counts["checks"].get("currentLedgers")
+        if counts["tables"]["gaps"] or (current and current["differences"]):
             incomplete = True
+            review = (f"Current differences {current['differences']}. Review ledger-diff.csv and "
+                      "historical-ledger-diff.csv." if current else "Review ledger-diff.csv.")
             print(f"License ledger review incomplete for {name} at {commit}. "
-                  f"Current differences {current['differences']}, collection gaps {current['collectionGaps']}. "
-                  "Review ledger-diff.csv, historical-ledger-diff.csv and gaps.csv.", file=sys.stderr)
+                  f"{gap_summary(counts)} {review}", file=sys.stderr)
         if not graph["complete"]:
             incomplete = True
             print(f"Dependency graph incomplete for {name} at {commit}. "
                   f"Evidenced {graph['adjacencies']} of {graph['ids']} dependency sets. "
                   f"Reached {graph['reachableComponents']} of {graph['ids'] - 1} components. "
-                  "Review adjacency.csv, edges.csv and gaps.csv.", file=sys.stderr)
+                  f"{graph_summary(graph)} Review adjacency.csv and gaps.csv.", file=sys.stderr)
     if incomplete:
         sys.exit(2)
 

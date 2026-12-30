@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections import Counter
 import csv
 import io
 from pathlib import Path
@@ -91,6 +92,83 @@ class GraphTests(unittest.TestCase):
         bom["dependencies"].append({"ref": unresolved["ref"], "dependsOn": []})
         with self.assertRaisesRegex(ValueError, "adjacency"):
             validate(replacement(files, "sbom.cdx.json", encode(bom)))
+
+    def test_requests_parents_and_omitted_sets_have_distinct_populations(self):
+        tree = sample_npm()
+        path = "clients/demo/package-lock.json"
+        lock = strict(tree.files[path])
+        app = lock["packages"]["node_modules/@scope/app"]
+        app["peerDependencies"].update({"a": "*", "b": "*", "c": "*", "required": "*"})
+        app["peerDependenciesMeta"] = {name: {"optional": True} for name in ("a", "b", "c")}
+        tool = lock["packages"]["node_modules/tool"]
+        tool["peerDependencies"] = {"a": "*"}
+        tool["peerDependenciesMeta"] = {"a": {"optional": True}}
+        del tool["version"]  # Version takes precedence over requests in the adjacency status.
+        files = inventory(mock_tree({**tree.files, path: encode(lock), "Dockerfile": "FROM example:1.0"}))
+        graph = stats(files)
+        self.assertEqual(graph["unresolvedRequests"], 6)
+        self.assertEqual(graph["unresolvedParents"], 2)
+        self.assertEqual(graph["unresolvedByRelation"], {
+            "peerDependencies-optional": {"requests": 4, "parents": 2},
+            "optionalDependencies-optional": {"requests": 1, "parents": 1},
+            "peerDependencies": {"requests": 1, "parents": 1}})
+        self.assertEqual(graph["missingAdjacencies"], 3)
+        self.assertEqual(graph["ids"] - graph["adjacencies"], 3)
+        self.assertIn(b"3 (1 unresolved, 1 unverified, 1 missing a version)", files["opinion.md"])
+        self.assertIn(b"4 optional npm peer requests across 2 distinct parents", files["opinion.md"])
+        self.assertEqual(strict(files["summary.json"])["coverage"]["observations"]["absentOptionalNpmEdges"], 5)
+
+    def test_stage_accounting_preserves_repeated_rows_and_late_findings(self):
+        tree = mock_tree({**sample_npm().files, "clients/demo/app.config.ts": "export default {}",
+                          "Dockerfile": "FROM sample:1.0\nRUN go get example.org/unknown@$VERSION\n"})
+
+        def package_findings(report, *_):
+            for _ in range(2):
+                report.gap("cli-notice-review", "example", "separate-notice-missing")
+
+        with patch("audit.packages", side_effect=package_findings):
+            files = generate(tree, None, None, None, Path("synthetic"))
+        counts = strict(files["summary.json"])["coverage"]
+        self.assertEqual(counts["gapStages"], {"throughLedgerComparison": 1, "provenance": 3,
+                         "buildInputs": 1, "localPackages": 2, "graphFinalization": 3})
+        self.assertEqual(counts["tables"]["gaps"], 10)
+        self.assertEqual(counts["gaps"]["cli-notice-review"], 2)
+        staged = rows(files, "gap-stages")
+        self.assertEqual(Counter(row.pop("stage") for row in staged), counts["gapStages"])
+        self.assertEqual(staged, rows(files, "gaps"))
+        self.assertIn(b"10 gap rows", files["opinion.md"])
+
+    def test_missing_rehashed_or_reassigned_source_rows_fail_validation(self):
+        files = inventory(sample_npm())
+        staged, gaps, edges = (files[key + ".csv"] for key in ("gap-stages", "gaps", "edges"))
+        for key, raw, message in (
+                ("gap-stages.csv", b"", "incorrect columns"),
+                ("gaps.csv", gaps + b"invalid,short\n", "field count"),
+                ("gaps.csv", gaps + gaps.split(b"\n", 1)[1], "differ from source"),
+                ("gap-stages.csv", staged.replace(b"provenance", b"unknown"), "invalid gap stage"),
+                ("gap-stages.csv", staged.replace(b"provenance", b"buildInputs"), "stage counts"),
+                ("edges.csv", edges.replace(b"optionalDependencies-optional", b"dependencies"), "absent optional"),
+                ("opinion.md", b"all clear", "opinion differs")):
+            with self.subTest(key=key, message=message), self.assertRaisesRegex(ValueError, message):
+                validate(replacement(files, key, raw))
+        # Rehash both gap tables while keeping every counter unchanged.
+        ref = next(r["ref"] for r in rows(files, "adjacency") if r["status"] == "unresolved").encode()
+        edited = replacement(files, "gaps.csv", gaps.replace(ref, b"wrong-id"))
+        with self.assertRaisesRegex(ValueError, "graph gaps"):
+            validate(replacement(edited, "gap-stages.csv", staged.replace(ref, b"wrong-id")))
+
+    def test_summary_fields_are_bound_to_source_rows(self):
+        files = inventory(sample_npm())
+        for section, field in (("tables", "edges"), ("tables", "gaps"), ("gapStages", "provenance"),
+                               ("gaps", "dependency-unresolved"), ("observations", "absentOptionalNpmEdges"),
+                               ("dependencyGraph", "missingAdjacencies"), ("dependencyGraph", "unresolvedParents"),
+                               ("dependencyGraph", "unresolvedByRelation")):
+            summary = strict(files["summary.json"])
+            counts = summary["coverage"]
+            target = counts["checks"] if section == "dependencyGraph" else counts
+            target[section][field] = 0
+            with self.subTest(section=section, field=field), self.assertRaises(ValueError):
+                validate({**files, "summary.json": encode(summary)})
 
     def test_optional_only_and_missing_external_versions_cannot_be_declared_empty(self):
         for missing_version in (True, False):
@@ -243,6 +321,9 @@ class GraphTests(unittest.TestCase):
                     main()
                 self.assertEqual(failure.exception.code, 2)
                 self.assertIn("Dependency graph incomplete", errors.getvalue())
+                self.assertIn("Missing dependency sets total 1", errors.getvalue())
+                self.assertIn("0 optional npm peer requests", errors.getvalue())
+                self.assertIn("graph finalization for 1", errors.getvalue())
                 self.assertTrue((Path(tmp) / tree.commit / "adjacency.csv").is_file())
 
 
