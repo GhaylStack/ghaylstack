@@ -2832,6 +2832,7 @@ src/Tests/Files.Tests/Services/RelocationFixture.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Acceptance/EventValueContractTests.cs
+src/Tests/Framework.Tests/Acceptance/FeatureFilterContractTests.cs
 src/Tests/Framework.Tests/Acceptance/MoneyValueContractTests.cs
 src/Tests/Framework.Tests/Acceptance/OccurrenceMetadataContractTests.cs
 src/Tests/Framework.Tests/Acceptance/PlatformServicesContractTests.cs
@@ -3274,6 +3275,7 @@ src/Tests/Tickets.Tests/TicketLifecycleContractTests.cs
 src/Tests/Tickets.Tests/TicketMaterializationTests.cs
 src/Tests/Tickets.Tests/Tickets.Tests.csproj
 src/Tests/Webhooks.Tests/Acceptance/DeliveryPageContractTests.cs
+src/Tests/Webhooks.Tests/Acceptance/WebhookRemovalContractTests.cs
 src/Tests/Webhooks.Tests/Acceptance/WebhookRequestContractTests.cs
 src/Tests/Webhooks.Tests/CreateWebhookSubscriptionSsrfValidatorTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookDeliveryTests.cs
