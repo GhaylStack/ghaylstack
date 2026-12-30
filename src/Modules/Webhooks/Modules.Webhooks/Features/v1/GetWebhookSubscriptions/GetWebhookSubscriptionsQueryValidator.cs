@@ -1,13 +1,31 @@
+using System;
 using FluentValidation;
 using GhaylStack.Modules.Webhooks.Contracts.v1.GetWebhookSubscriptions;
 
-namespace GhaylStack.Modules.Webhooks.Features.v1.GetWebhookSubscriptions;
-
-public sealed class GetWebhookSubscriptionsQueryValidator : AbstractValidator<GetWebhookSubscriptionsQuery>
+namespace GhaylStack.Modules.Webhooks.Features.v1.GetWebhookSubscriptions
 {
-    public GetWebhookSubscriptionsQueryValidator()
+    public sealed class GetWebhookSubscriptionsQueryValidator : AbstractValidator<GetWebhookSubscriptionsQuery>
     {
-        RuleFor(query => query.PageNumber).GreaterThan(0);
-        RuleFor(query => query.PageSize).InclusiveBetween(1, 100);
+        public GetWebhookSubscriptionsQueryValidator() =>
+            WebhookRequestRules.LimitPage(
+                RuleFor(query => query.PageNumber),
+                RuleFor(query => query.PageSize));
+    }
+}
+
+namespace GhaylStack.Modules.Webhooks.Features.v1
+{
+    internal static class WebhookRequestRules
+    {
+        internal static void RequireSubscription<TRequest>(IRuleBuilder<TRequest, Guid> identifier) =>
+            identifier.NotEmpty();
+
+        internal static void LimitPage<TQuery>(
+            IRuleBuilder<TQuery, int> pageNumber,
+            IRuleBuilder<TQuery, int> pageSize)
+        {
+            pageNumber.GreaterThan(0);
+            pageSize.InclusiveBetween(1, 100);
+        }
     }
 }
