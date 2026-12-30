@@ -1,146 +1,161 @@
-﻿import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import path from "node:path";
-import { expect, test } from "@playwright/test";
-import { catalogNames, entries, staticModules } from "./route-inspection";
+import { expect, test } from '@playwright/test'
+import { readFileSync, statSync } from 'node:fs'
+import { extname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+import { catalogNames, entries, staticModules } from './route-inspection'
 
-// Route-only translation catalogs are not in the main bundle: src/i18n.ts loads them when a route
-// that lists them in the route descriptor is opened. A page, or a
-// component it imports, that uses a namespace its route doesn't list renders guessed labels.
-// This walks each lazy target's static import graph and fails on any namespace it uses that
-// isn't loaded by the time it renders.
-const src = path.resolve(process.cwd(), "src");
+const root = fileURLToPath(new URL('../../src/', import.meta.url))
+const i18n = readFileSync(join(root, 'i18n.ts'), 'utf8')
+const eager = catalogNames(i18n, 'base')
+const known = catalogNames(i18n, 'bundles')
+const router = join(root, 'routes.tsx')
+const routes = entries(readFileSync(router, 'utf8'))
+const requiredPages = [
+  'audits/list', 'auth/confirm-email', 'auth/forgot-password', 'auth/reset-password',
+  'billing/invoice-detail', 'billing/invoices-list', 'billing/layout', 'billing/plans-list',
+  'billing/topups-list', 'health/page', 'impersonation/list', 'notifications/inbox',
+  'roles/detail', 'roles/list', 'settings/appearance', 'settings/layout', 'settings/profile',
+  'settings/security', 'settings/sessions', 'tenants/detail', 'tenants/list', 'users/detail',
+  'users/list', 'webhooks/detail', 'webhooks/list',
+]
 
-const read = (file: string) => readFileSync(file, "utf8");
-
-const files = new Map<string, string>();
-(function walk(dir: string) {
-  for (const name of readdirSync(dir)) {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) walk(full);
-    else if (/\.tsx?$/.test(name) && !/\.(test|spec)\./.test(name)) files.set(full, read(full));
+function localModule(importer: string, spec: string) {
+  if (!spec.startsWith('.') && !spec.startsWith('@/')) return
+  const { resolvedModule } = ts.resolveModuleName(spec, importer, {
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    paths: { '@/*': [join(root, '*')] },
+  }, ts.sys)
+  const file = resolvedModule?.resolvedFileName
+  if (!file) {
+    if (['', '.ts', '.tsx'].includes(extname(spec))) {
+      throw new Error(`Cannot resolve ${spec} imported from ${relative(root, importer)}`)
+    }
+    return
   }
-})(src);
-
-function resolve(spec: string, from: string): string | undefined {
-  let base: string;
-  if (spec.startsWith("@/")) base = path.join(src, spec.slice(2));
-  else if (spec.startsWith(".")) base = path.join(path.dirname(from), spec);
-  else return undefined;
-  for (const ext of [".tsx", ".ts", "/index.tsx", "/index.ts", ""]) {
-    const candidate = path.normalize(base + ext);
-    if (files.has(candidate)) return candidate;
-  }
-  return undefined;
+  if (!/\.tsx?$/.test(file) || /\.(test|spec|d)\.tsx?$/.test(file)) return
+  if (!/(^|[\\/])(__tests__|tests?)[\\/]/.test(relative(root, file))) return file
 }
 
-const NAMESPACE_USE = [
-  /useTranslation\(\s*["']([A-Za-z]+)["']/g,
-  /useTranslation\(\s*\[([^\]]*)\]/g,
-  /\bns:\s*["']([A-Za-z]+)["']/g,
-  /\bt\(\s*["'`]([A-Za-z]+):/g,
-];
-
-function staticImports(file: string): string[] {
-  const targets = staticModules(file, files.get(file)!).map((entry) => resolve(entry, file));
-  return targets.filter((value): value is string => Boolean(value));
-}
-
-function closure(start: string): Set<string> {
-  const seen = new Set<string>();
-  const stack = [start];
-  while (stack.length) {
-    const next = stack.pop()!;
-    if (seen.has(next)) continue;
-    seen.add(next);
-    stack.push(...staticImports(next));
+// Collect literal namespaces without counting comments or string examples as calls.
+function usedNamespaces(file: string, source: string) {
+  const names = new Set<string>()
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest)
+  const translators = new Set(['t'])
+  const hooks = new Set(['useTranslation'])
+  // Handle imports and destructuring such as const { t: translate } = useTranslation().
+  function aliases(node: ts.Node) {
+    if (ts.isImportSpecifier(node) && node.propertyName?.text === 'useTranslation') {
+      hooks.add(node.name.text)
+    }
+    if ((ts.isBindingElement(node) || ts.isImportSpecifier(node)) && node.propertyName &&
+        ts.isIdentifier(node.propertyName) && node.propertyName.text === 't' &&
+        ts.isIdentifier(node.name)) {
+      translators.add(node.name.text)
+    }
+    ts.forEachChild(node, aliases)
   }
-  return seen;
-}
+  aliases(tree)
 
-function namespacesUsed(modules: Iterable<string>): Map<string, string> {
-  const used = new Map<string, string>(); // namespace -> first module using it
-  for (const file of modules) {
-    for (const rx of NAMESPACE_USE) {
-      for (const m of files.get(file)!.matchAll(rx)) {
-        for (const ns of m[1].match(/[A-Za-z]+/g) ?? []) {
-          if (!used.has(ns)) used.set(ns, path.relative(src, file));
-        }
+  function literals(value: ts.Expression | undefined, key = false) {
+    if (!value) return
+    if (ts.isArrayLiteralExpression(value)) {
+      value.elements.forEach(element => literals(element, key))
+    } else if (ts.isAsExpression(value) || ts.isParenthesizedExpression(value) ||
+               ts.isSatisfiesExpression(value)) {
+      literals(value.expression, key)
+    } else if (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value)) {
+      const text = ts.isTemplateExpression(value) ? value.head.text : value.text
+      if (!key) names.add(text)
+      else if (text.indexOf(':') > 0) names.add(text.slice(0, text.indexOf(':')))
+    }
+  }
+
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const target = ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name : node.expression
+      if (ts.isIdentifier(target)) {
+        if (hooks.has(target.text)) literals(node.arguments[0])
+        if (translators.has(target.text)) literals(node.arguments[0], true)
       }
     }
+    if (ts.isPropertyAssignment(node) &&
+        (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text === 'ns') {
+      literals(node.initializer)
+    }
+    if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) &&
+        ['ns', 'i18nKey'].includes(node.name.text)) {
+      const value = node.initializer
+      const key = node.name.text === 'i18nKey'
+      if (value && ts.isStringLiteral(value)) literals(value, key)
+      if (value && ts.isJsxExpression(value)) literals(value.expression, key)
+    }
+    ts.forEachChild(node, visit)
   }
-  return used;
+  visit(tree)
+  return names
 }
 
-const i18nSource = read(path.join(src, "i18n.ts"));
-const EAGER = new Set(catalogNames(i18nSource, "base"));
-const known = catalogNames(i18nSource, "bundles");
-const routes = entries(read(path.join(src, "routes.tsx")));
-const baselinePages = [
-  "@/pages/audits/list",
-  "@/pages/auth/confirm-email",
-  "@/pages/auth/forgot-password",
-  "@/pages/auth/reset-password",
-  "@/pages/billing/invoice-detail",
-  "@/pages/billing/invoices-list",
-  "@/pages/billing/layout",
-  "@/pages/billing/plans-list",
-  "@/pages/billing/topups-list",
-  "@/pages/health/page",
-  "@/pages/impersonation/list",
-  "@/pages/notifications/inbox",
-  "@/pages/roles/detail",
-  "@/pages/roles/list",
-  "@/pages/settings/appearance",
-  "@/pages/settings/layout",
-  "@/pages/settings/profile",
-  "@/pages/settings/security",
-  "@/pages/settings/sessions",
-  "@/pages/tenants/detail",
-  "@/pages/tenants/list",
-  "@/pages/users/detail",
-  "@/pages/users/list",
-  "@/pages/webhooks/detail",
-  "@/pages/webhooks/list",
-];
-const initial = closure(path.join(src, "main.tsx"));
+const modules = new Map<string, { dependencies: string[], names: Set<string> }>()
 
-test.describe("route translation namespaces", () => {
-  test("the eager namespace list was found", () => {
-    expect([...EAGER].sort()).toEqual(["auth", "common", "dashboard", "nav", "notifications"]);
-  });
+function inspect(file: string) {
+  const cached = modules.get(file)
+  if (cached) return cached
+  const text = readFileSync(file, 'utf8')
+  const dependencies = staticModules(file, text)
+    .map(spec => localModule(file, spec))
+    .filter((path): path is string => path !== undefined)
+  const result = { dependencies, names: usedNamespaces(file, text) }
+  modules.set(file, result)
+  return result
+}
 
-  test("the app shell only uses eager namespaces", () => {
-    const lazyInShell = [...namespacesUsed(initial)].filter(([ns]) => !EAGER.has(ns));
-    expect(lazyInShell).toEqual([]);
-  });
-
-  test("all baseline pages remain discoverable in the router", () => {
-    const discovered = new Set(routes.map(({ spec }) => spec));
-    expect(baselinePages.filter((name) => !discovered.has(name))).toEqual([]);
-    expect(discovered.size).toBeGreaterThanOrEqual(baselinePages.length);
-    expect(new Set(routes.map(({ route, spec }) => route + "|" + spec)).size).toBe(routes.length);
-  });
-
-  const seen = new Set<string>();
-  for (const { spec, route, labels } of routes) {
-    const suffix = seen.has(spec) ? " for " + route : "";
-    seen.add(spec);
-    test(spec + " lists every namespace it uses" + suffix, () => {
-      const page = resolve(spec, path.join(src, "routes.tsx"));
-      expect(page, `cannot resolve ${spec}`).toBeTruthy();
-      const declared = new Set(labels);
-      expect(labels.filter((ns) => !known.includes(ns))).toEqual([]);
-      const missing = [...namespacesUsed(closure(page!))]
-        .filter(([ns]) => !EAGER.has(ns) && !declared.has(ns))
-        .map(([ns, file]) => `${ns} (used in ${file})`);
-      expect(missing).toEqual([]);
-    });
-  }
-
-  test("every lazy catalog file exists", () => {
-    expect(known.length).toBeGreaterThan(0);
-    for (const ns of new Set([...EAGER, ...known])) {
-      expect(existsSync(path.join(src, "locales", "en-US", ns + ".json")), ns).toBe(true);
+function missingFrom(entry: string, available: string[]) {
+  const provided = new Set(available)
+  const missing = []
+  // Each route needs its own traversal, including modules cached by earlier routes.
+  const reachable = new Set([entry])
+  for (const file of reachable) {
+    const { dependencies, names } = inspect(file)
+    for (const child of dependencies) reachable.add(child)
+    for (const name of names) {
+      if (!provided.has(name)) missing.push({ file: relative(root, file), name })
     }
-  });
-});
+  }
+  return missing
+}
+
+test('startup includes exactly the five shell catalogs', () => {
+  expect([...eager].sort()).toEqual(['auth', 'common', 'dashboard', 'nav', 'notifications'])
+})
+
+test('the static entry graph can render with just the startup catalogs', () => {
+  expect(missingFrom(join(root, 'main.tsx'), eager)).toEqual([])
+})
+
+test('every required page is reachable and no page is registered twice on one route', () => {
+  const pages = new Set(routes.map(({ spec }) => spec.replace(/^@\/pages\//, '')))
+  expect(routes.length).toBeGreaterThanOrEqual(28)
+  expect(pages.size).toBeGreaterThanOrEqual(requiredPages.length)
+  expect(requiredPages.filter(page => !pages.has(page))).toEqual([])
+  const pairs = routes.map(({ route, spec }) => JSON.stringify([route, spec]))
+  expect(new Set(pairs).size).toBe(routes.length)
+})
+
+for (const [index, { route, spec, labels }] of routes.entries()) {
+  test(`route ${index + 1} ${route} loads all translations for ${spec}`, () => {
+    const file = localModule(router, spec)
+    if (!file) throw new Error(`Unresolved page module ${spec} for ${route}`)
+    expect(labels.filter(label => !known.includes(label))).toEqual([])
+    expect(missingFrom(file, [...eager, ...labels])).toEqual([])
+  })
+}
+
+test('the catalog registry is populated and every declared bundle has an English file', () => {
+  expect(known.length).toBeGreaterThan(0)
+  for (const name of new Set([...known, ...eager])) {
+    const file = join(root, 'locales', 'en-US', name + '.json')
+    expect(statSync(file).isFile(), name).toBe(true)
+  }
+})

@@ -1,43 +1,37 @@
-import { createInstance } from "i18next";
-import { expect, test } from "@playwright/test";
-import { fallbackChain, missingKeyFallback } from "../../src/lib/i18n-fallback";
+import { expect, test } from '@playwright/test'
+import { createInstance } from 'i18next'
+import { fallbackChain, missingKeyFallback } from '../../src/lib/i18n-fallback'
 
-// A pt-BR translation is allowed to lag behind en-US, so a key pt-BR lacks must render the English
-// string. The trap is a deployment whose default is pt-BR: a fallback chain of just the deployment
-// default falls back from pt-BR to pt-BR, misses again, and the missing-key handler renders a
-// capitalized key segment instead. Runs against the real i18next with the app's own handler.
-const SUPPORTED = ["en-US", "pt-BR"] as const;
+// The synthetic deployment supports a locale outside the operator UI.
+const supported = ['en-US', 'pt-BR'] as const
 
-const instance = createInstance({
-  lng: "pt-BR",
-  fallbackLng: fallbackChain("pt-BR", SUPPORTED),
-  supportedLngs: [...SUPPORTED],
-  ns: ["users"],
-  defaultNS: "users",
-  resources: {
-    "en-US": { users: { title: "Users", greeting: "Hello" } },
-    "pt-BR": { users: { title: "Usuários" } },
-  },
-  interpolation: { escapeValue: false },
-  parseMissingKeyHandler: missingKeyFallback,
-});
+async function portugueseSession() {
+  const session = createInstance()
+  await session.init({
+    lng: 'pt-BR',
+    supportedLngs: [...supported],
+    fallbackLng: fallbackChain('pt-BR', supported),
+    parseMissingKeyHandler: missingKeyFallback,
+    resources: {
+      'en-US': { translation: { saved: 'Report saved', empty: 'No reports yet' } },
+      'pt-BR': { translation: { saved: 'Relatório salvo' } },
+    },
+  })
+  return session
+}
 
-test.beforeAll(async () => {
-  await instance.init();
-});
+test('a missing deployment string resolves from the English catalog', async () => {
+  const session = await portugueseSession()
+  expect(session.t('empty')).toBe('No reports yet')
+})
 
-test.describe("fallback chain", () => {
-  test("a key pt-BR lacks renders in English on a pt-BR deployment", () => {
-    expect(instance.t("greeting")).toBe("Hello");
-  });
+test('a supplied local string takes precedence over English', async () => {
+  const session = await portugueseSession()
+  expect(session.t('saved')).toBe('Relatório salvo')
+})
 
-  test("a translated key still renders in pt-BR", () => {
-    expect(instance.t("title")).toBe("Usuários");
-  });
-
-  test("the chain always ends in en-US, without repeating it", () => {
-    expect(fallbackChain("pt-BR", SUPPORTED)).toEqual(["pt-BR", "en-US"]);
-    expect(fallbackChain("en-US", SUPPORTED)).toBe("en-US");
-    expect(fallbackChain("fr-FR", SUPPORTED)).toBe("en-US");
-  });
-});
+test('only a supported non-English default adds a step before English', () => {
+  expect(fallbackChain('pt-BR', supported)).toEqual(['pt-BR', 'en-US'])
+  expect(fallbackChain('en-US', supported)).toBe('en-US')
+  expect(fallbackChain('fr-FR', supported)).toBe('en-US')
+})
