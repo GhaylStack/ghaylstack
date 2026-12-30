@@ -2913,6 +2913,7 @@ src/Tests/Generic.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
+src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
@@ -3215,6 +3216,7 @@ src/Tests/Tickets.Tests/Localization/TicketsResourcesTests.cs
 src/Tests/Tickets.Tests/TicketLifecycleContractTests.cs
 src/Tests/Tickets.Tests/TicketMaterializationTests.cs
 src/Tests/Tickets.Tests/Tickets.Tests.csproj
+src/Tests/Webhooks.Tests/Acceptance/WebhookRequestContractTests.cs
 src/Tests/Webhooks.Tests/CreateWebhookSubscriptionSsrfValidatorTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookDeliveryTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookSubscriptionTests.cs
