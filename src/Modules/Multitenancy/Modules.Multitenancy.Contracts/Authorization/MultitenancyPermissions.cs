@@ -6,22 +6,24 @@ public static class MultitenancyPermissions
 {
     public static class Tenants
     {
-        public const string Resource = nameof(Tenants);
-        public const string View                = $"Permissions.{Resource}.View";
-        public const string Create              = $"Permissions.{Resource}.Create";
-        public const string Update              = $"Permissions.{Resource}.Update";
-        public const string UpgradeSubscription = $"Permissions.{Resource}.UpgradeSubscription";
-        public const string ViewTheme           = $"Permissions.{Resource}.ViewTheme";
-        public const string UpdateTheme         = $"Permissions.{Resource}.UpdateTheme";
+        public const string Resource = ResourceConstants.Tenants;
+        private const string Prefix = "Permissions." + Resource + ".";
+
+        public const string View = Prefix + ActionConstants.View;
+        public const string Create = Prefix + ActionConstants.Create;
+        public const string Update = Prefix + ActionConstants.Update;
+        public const string UpgradeSubscription = Prefix + ActionConstants.UpgradeSubscription;
+        public const string ViewTheme = Prefix + nameof(ViewTheme);
+        public const string UpdateTheme = Prefix + nameof(UpdateTheme);
     }
 
     public static IReadOnlyList<GhaylPermission> All { get; } =
     [
-        new("View Tenants",               ActionConstants.View,                Tenants.Resource, IsRoot: true),
-        new("Create Tenants",             ActionConstants.Create,              Tenants.Resource, IsRoot: true),
-        new("Update Tenants",             ActionConstants.Update,              Tenants.Resource, IsRoot: true),
-        new("Upgrade Tenant Subscription",ActionConstants.UpgradeSubscription, Tenants.Resource, IsRoot: true),
-        new("View Tenant Theme",          "ViewTheme",                         Tenants.Resource, IsBasic: true),
-        new("Update Tenant Theme",        "UpdateTheme",                       Tenants.Resource),
+        new("View the tenant directory", nameof(Tenants.View), Tenants.Resource, IsRoot: true),
+        new("Create tenants", nameof(Tenants.Create), Tenants.Resource, IsRoot: true),
+        new("Edit tenant records", nameof(Tenants.Update), Tenants.Resource, IsRoot: true),
+        new("Upgrade tenant subscriptions", nameof(Tenants.UpgradeSubscription), Tenants.Resource, IsRoot: true),
+        new("View the tenant theme", nameof(Tenants.ViewTheme), Tenants.Resource, IsBasic: true),
+        new("Change the tenant theme", nameof(Tenants.UpdateTheme), Tenants.Resource),
     ];
 }

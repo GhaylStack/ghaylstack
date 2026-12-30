@@ -1,23 +1,12 @@
-using System.Collections.ObjectModel;
-
 namespace GhaylStack.Framework.Shared.Constants;
 
 public static class RoleConstants
 {
-    public const string Admin = nameof(Admin);
-    public const string Basic = nameof(Basic);
+    public const string Admin = "Admin";
+    public const string Basic = "Basic";
 
-    /// <summary>
-    /// The base roles provided by the framework.
-    /// </summary>
-    public static IReadOnlyList<string> DefaultRoles { get; } = new ReadOnlyCollection<string>(new[]
-    {
-        Admin,
-        Basic
-    });
+    public static IReadOnlyList<string> DefaultRoles { get; } = [Admin, Basic];
 
-    /// <summary>
-    /// Determines whether the role is a framework-defined default.
-    /// </summary>
-    public static bool IsDefault(string roleName) => DefaultRoles.Contains(roleName);
+    /// <summary>Checks the exact stored label. Role membership is evaluated separately.</summary>
+    public static bool IsDefault(string roleName) => roleName is Admin or Basic;
 }

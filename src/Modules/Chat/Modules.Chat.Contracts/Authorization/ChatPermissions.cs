@@ -2,37 +2,38 @@ using GhaylStack.Framework.Shared.Constants;
 
 namespace GhaylStack.Modules.Chat.Contracts.Authorization;
 
-/// <summary>
-/// Permission constants for the Chat module. Permission names follow the
-/// <c>Permissions.{Resource}.{Action}</c> shape per the framework convention.
-/// </summary>
 public static class ChatPermissions
 {
     public static class Channels
     {
-        public const string Resource  = "Chat.Channels";
-        public const string View      = $"Permissions.{Resource}.View";
-        public const string Create    = $"Permissions.{Resource}.Create";
-        public const string ManageAll = $"Permissions.{Resource}.ManageAll";
+        public const string Resource = "Chat.Channels";
+        private const string Prefix = "Permissions." + Resource + ".";
+
+        public const string View = Prefix + ActionConstants.View;
+        public const string Create = Prefix + ActionConstants.Create;
+        public const string ManageAll = Prefix + nameof(ManageAll);
     }
 
     public static class Messages
     {
-        public const string Resource  = "Chat.Messages";
-        public const string Send      = $"Permissions.{Resource}.Send";
-        public const string EditOwn   = $"Permissions.{Resource}.EditOwn";
-        public const string DeleteOwn = $"Permissions.{Resource}.DeleteOwn";
-        public const string DeleteAny = $"Permissions.{Resource}.DeleteAny";
+        public const string Resource = "Chat.Messages";
+        private const string Prefix = "Permissions." + Resource + ".";
+
+        public const string Send = Prefix + nameof(Send);
+        public const string EditOwn = Prefix + nameof(EditOwn);
+        public const string DeleteOwn = Prefix + nameof(DeleteOwn);
+        public const string DeleteAny = Prefix + nameof(DeleteAny);
     }
 
     public static IReadOnlyList<GhaylPermission> All { get; } =
     [
-        new("View Chat Channels",   ActionConstants.View,   Channels.Resource, IsBasic: true),
-        new("Create Chat Channels", ActionConstants.Create, Channels.Resource, IsBasic: true),
-        new("Manage All Channels",  "ManageAll",            Channels.Resource),
-        new("Send Messages",        "Send",                 Messages.Resource, IsBasic: true),
-        new("Edit Own Messages",    "EditOwn",              Messages.Resource, IsBasic: true),
-        new("Delete Own Messages",  "DeleteOwn",            Messages.Resource, IsBasic: true),
-        new("Delete Any Message",   "DeleteAny",            Messages.Resource),
+        new("View chat channels", nameof(Channels.View), Channels.Resource, IsBasic: true),
+        new("Create chat channels", nameof(Channels.Create), Channels.Resource, IsBasic: true),
+        new("Manage all chat channels", nameof(Channels.ManageAll), Channels.Resource),
+
+        new("Send messages", nameof(Messages.Send), Messages.Resource, IsBasic: true),
+        new("Edit your own messages", nameof(Messages.EditOwn), Messages.Resource, IsBasic: true),
+        new("Delete your own messages", nameof(Messages.DeleteOwn), Messages.Resource, IsBasic: true),
+        new("Delete any message", nameof(Messages.DeleteAny), Messages.Resource),
     ];
 }

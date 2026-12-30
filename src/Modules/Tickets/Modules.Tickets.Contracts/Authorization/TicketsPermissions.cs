@@ -6,34 +6,36 @@ public static class TicketsPermissions
 {
     public static class Tickets
     {
-        public const string ManageSla = "Permissions.Tickets.ManageSla";
-        public const string Respond = "Permissions.Tickets.Respond";
         public const string Resource = "Tickets";
-        public const string View     = $"Permissions.{Resource}.View";
-        public const string Create   = $"Permissions.{Resource}.Create";
-        public const string Update   = $"Permissions.{Resource}.Update";
-        public const string Delete   = $"Permissions.{Resource}.Delete";
-        public const string Restore  = $"Permissions.{Resource}.Restore";
-        public const string Assign   = $"Permissions.{Resource}.Assign";
-        public const string Resolve  = $"Permissions.{Resource}.Resolve";
-        public const string Reopen   = $"Permissions.{Resource}.Reopen";
-        public const string Close    = $"Permissions.{Resource}.Close";
-        public const string Comment  = $"Permissions.{Resource}.Comment";
+        private const string Prefix = "Permissions." + Resource + ".";
+
+        public const string ManageSla = Prefix + nameof(ManageSla);
+        public const string Respond = Prefix + nameof(Respond);
+        public const string View = Prefix + ActionConstants.View;
+        public const string Create = Prefix + ActionConstants.Create;
+        public const string Update = Prefix + ActionConstants.Update;
+        public const string Delete = Prefix + ActionConstants.Delete;
+        public const string Restore = Prefix + nameof(Restore);
+        public const string Assign = Prefix + nameof(Assign);
+        public const string Resolve = Prefix + nameof(Resolve);
+        public const string Reopen = Prefix + nameof(Reopen);
+        public const string Close = Prefix + nameof(Close);
+        public const string Comment = Prefix + nameof(Comment);
     }
 
     public static IReadOnlyList<GhaylPermission> All { get; } =
     [
-        new("Manage ticket SLA policies", "ManageSla", Tickets.Resource),
-        new("Respond to scoped SLA tickets", "Respond", Tickets.Resource),
-        new("View Tickets",    ActionConstants.View,   Tickets.Resource, IsBasic: true),
-        new("Create Tickets",  ActionConstants.Create, Tickets.Resource),
-        new("Update Tickets",  ActionConstants.Update, Tickets.Resource),
-        new("Delete Tickets",  ActionConstants.Delete, Tickets.Resource),
-        new("Restore Tickets", "Restore", Tickets.Resource),
-        new("Assign Tickets",  "Assign",  Tickets.Resource),
-        new("Resolve Tickets", "Resolve", Tickets.Resource),
-        new("Reopen Tickets",  "Reopen",  Tickets.Resource),
-        new("Close Tickets",   "Close",   Tickets.Resource),
-        new("Comment on Tickets", "Comment", Tickets.Resource),
+        new("Manage ticket service level agreements", nameof(Tickets.ManageSla), Tickets.Resource),
+        new("Respond to tickets", nameof(Tickets.Respond), Tickets.Resource),
+        new("View tickets", nameof(Tickets.View), Tickets.Resource, IsBasic: true),
+        new("Create tickets", nameof(Tickets.Create), Tickets.Resource),
+        new("Edit tickets", nameof(Tickets.Update), Tickets.Resource),
+        new("Delete tickets", nameof(Tickets.Delete), Tickets.Resource),
+        new("Restore deleted tickets", nameof(Tickets.Restore), Tickets.Resource),
+        new("Assign tickets", nameof(Tickets.Assign), Tickets.Resource),
+        new("Resolve tickets", nameof(Tickets.Resolve), Tickets.Resource),
+        new("Reopen tickets", nameof(Tickets.Reopen), Tickets.Resource),
+        new("Close tickets", nameof(Tickets.Close), Tickets.Resource),
+        new("Comment on tickets", nameof(Tickets.Comment), Tickets.Resource),
     ];
 }
