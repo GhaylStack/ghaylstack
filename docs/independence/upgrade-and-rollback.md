@@ -9,7 +9,9 @@ Use the [dedicated workflow](../../.github/workflows/ghayl-data-rehearsal.yml) t
 3. After review, push the driver and the workflow change together on `codex/qa-rehearsal`. Only pushes touching that workflow on that branch trigger the job in the public upstream repository. Use the existing run's rerun control for the same commits. A driver-only edit requires a new reviewed workflow change to test that edit.
 4. Check the run URL, driver SHA, actual baseline and candidate SHAs, build output, phase summaries and final job result. Save this non-sensitive evidence with the change review. A skipped, cancelled, stale or failed run cannot establish recovery.
 
-The job uses the SDK in `global.json`. Only the unmodified baseline can retry after NU1903 with `-p:WarningsNotAsErrors=NU1903`. Candidate warning policy stays intact. The upstream PostgreSQL 18.7 Alpine, Valkey 9.2.1 and RustFS 1.0.7 digests match the repository's base images. The workflow tests the integration stack and ICU settings, without rebuilding the production images' maintenance layers.
+The job uses the SDK in `global.json`. Both releases, the probe and the webhook operator audit direct and transitive packages at low severity and above. Warnings and unavailable audit data stop the build before the job creates test credentials or starts a container. Keep the failure evidence if the frozen release cannot be restored. Resolve it in a separate reviewed change and repeat the comparison. Previous runs that allowed a warning on the historic build establish no package assurance.
+
+The upstream PostgreSQL 18.7 Alpine, Valkey 9.2.1 and RustFS 1.0.7 digests match the repository's base images. The workflow tests the integration stack and ICU settings, without rebuilding the production images' maintenance layers.
 
 ## What the job measures
 
