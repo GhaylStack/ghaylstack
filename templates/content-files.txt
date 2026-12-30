@@ -2954,6 +2954,7 @@ src/Tests/Identity.Tests/Acceptance/IdentityValidationContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
 src/Tests/Identity.Tests/Acceptance/RoleSelectionContractTests.cs
+src/Tests/Identity.Tests/Acceptance/UserCountQuotaGaugeProviderTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/FileGrantIdentityFixture.cs
 src/Tests/Identity.Tests/Authorization/FileGrantIdentityTests.cs
@@ -3182,6 +3183,7 @@ src/Tests/Integration.Tests/Tests/Multitenancy/TenantThemeTests.cs
 src/Tests/Integration.Tests/Tests/Notifications/NotificationsEndpointTests.cs
 src/Tests/Integration.Tests/Tests/Observability/RedisCommandTracingTests.cs
 src/Tests/Integration.Tests/Tests/Organizations/OrganizationsTests.cs
+src/Tests/Integration.Tests/Tests/Quota/PostgreSqlUserCountQuotaGaugeProviderTests.cs
 src/Tests/Integration.Tests/Tests/Quota/ValkeyQuotaTests.cs
 src/Tests/Integration.Tests/Tests/Reporting/ReportAccessTests.cs
 src/Tests/Integration.Tests/Tests/Reporting/ReportBrandTests.cs
