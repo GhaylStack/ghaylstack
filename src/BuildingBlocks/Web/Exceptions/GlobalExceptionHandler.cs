@@ -47,7 +47,9 @@ public partial class GlobalExceptionHandler(
             var severity = status >= 500 ? LogLevel.Error : LogLevel.Warning;
             if (logger.IsEnabled(severity))
             {
-                var route = (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+                // Exception middleware can clear or replace the endpoint while unwinding.
+                var failed = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint;
+                var route = ((failed ?? httpContext.GetEndpoint()) as RouteEndpoint)?.RoutePattern.RawText;
                 var exceptionType = exception.GetType().Name;
                 ReportFailure(logger, severity, route ?? "(unmatched)", status, exceptionType, requestId);
             }
