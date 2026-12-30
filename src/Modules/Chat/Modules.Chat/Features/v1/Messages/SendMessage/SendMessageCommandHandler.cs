@@ -1,9 +1,10 @@
 using System.Diagnostics;
-using System.Net;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Web.Realtime;
+using GhaylStack.Modules.Chat.Authorization;
 using GhaylStack.Modules.Chat.Contracts.Events;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
@@ -12,140 +13,214 @@ using GhaylStack.Modules.Chat.Domain;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
 using GhaylStack.Modules.Chat.Localization;
 using GhaylStack.Modules.Chat.Services;
+using GhaylStack.Modules.Files.Contracts.v1.DTOs;
+using GhaylStack.Modules.Files.Contracts.v1.Queries;
+using GhaylStack.Modules.Files.Contracts;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Messages.SendMessage;
 
 public sealed class SendMessageCommandHandler(
-    ChatDbContext db,
-    ICurrentUser currentUser,
-    IHubContext<AppHub> hub,
-    IMentionResolver mentionResolver,
-    IEventBus eventBus)
+    ChatDbContext db, ICurrentUser currentUser, IHubContext<AppHub> hub, IMentionResolver mentionResolver, IEventBus eventBus)
     : ICommandHandler<SendMessageCommand, MessageDto>
 {
+    private const int AttachmentLimit = 10;
+    private const int CleanScan = 1;
+    private readonly IMediator? files;
+
+    public SendMessageCommandHandler(ChatDbContext db, ICurrentUser currentUser, IHubContext<AppHub> hub,
+        IMentionResolver mentionResolver, IEventBus eventBus, IMediator files)
+        : this(db, currentUser, hub, mentionResolver, eventBus) => this.files = files;
+
     public async ValueTask<MessageDto> Handle(SendMessageCommand cmd, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
-        var currentUserId = userId.ToString();
-        var audienceTenant = db.TenantInfo?.Id;
-        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
-
-        var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == cmd.ChannelId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("Channel not found.").Localized<ChatResources>("Chat.ChannelNotFound");
-
-        channel.RequireMember(currentUserId);
-
-        Message? parent = null;
-        if (cmd.ParentMessageId is { } parentId)
+        var action = new ChatAction(db, currentUser, hub, cancellationToken);
+        if (cmd.Attachments is null or { Count: > AttachmentLimit } ||
+            (cmd.Attachments.Count == 0 && string.IsNullOrWhiteSpace(cmd.Body)))
         {
-            parent = await db.Messages.FirstOrDefaultAsync(m => m.Id == parentId, cancellationToken)
-                .ConfigureAwait(false)
-                ?? throw new NotFoundException("Parent message not found.")
-                    .Localized<ChatResources>("Chat.ParentMessageNotFound");
-            if (parent.ChannelId != channel.Id)
+            throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
+        }
+
+        var saved = await action.PersistAsync(async ct =>
+        {
+            var channel = await action.ChannelAsync(cmd.ChannelId, ct).ConfigureAwait(false);
+            ChannelAuthorization.RequireMember(channel, action.UserId);
+            var parent = await ParentAsync(action, cmd, ct).ConfigureAwait(false);
+            var body = cmd.Body?.Trim();
+            var spans = await ResolveAsync(channel, action.UserId, body, ct).ConfigureAwait(false);
+            var message = Message.Create(channel.Id, action.UserId, body, cmd.ParentMessageId, spans);
+            foreach (var input in cmd.Attachments)
             {
-                throw new CustomException("Parent message belongs to a different channel.", (IEnumerable<string>?)null, HttpStatusCode.BadRequest)
-                    .Localized<ChatResources>("Chat.ParentMessageDifferentChannel");
+                await AttachAsync(message, input, channel.IsPrivate, ct).ConfigureAwait(false);
             }
-            if (parent.ParentMessageId.HasValue)
-            {
-                // 1-level deep only per spec.
-                throw new CustomException("Cannot reply to a reply — threads are single-level only.", (IEnumerable<string>?)null, HttpStatusCode.BadRequest)
-                    .Localized<ChatResources>("Chat.CannotReplyToReply");
-            }
-        }
 
-        // Parse @username tokens to user ids; self-mentions and unresolved tokens are dropped silently.
-        // Only resolved *other* users attach as MessageMention rows + fire an event. Body may be empty.
-        var rawMatches = MentionParser.Parse(cmd.Body ?? string.Empty);
-        var distinctNames = rawMatches.Select(m => m.Username)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        var resolved = distinctNames.Length == 0
-            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            : (Dictionary<string, string>)await mentionResolver
-                .ResolveUserIdsAsync(distinctNames, cancellationToken)
-                .ConfigureAwait(false);
+            parent?.IncrementReplyCount();
+            channel.TouchLastMessage(message.CreatedAtUtc);
+            db.Messages.Add(message);
+            return (Message: message, channel.Name);
+        }, cancellationToken).ConfigureAwait(false);
 
-        var parsedMentions = new List<Message.ParsedMention>();
-        var notifyUserIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var match in rawMatches)
-        {
-            if (!resolved.TryGetValue(match.Username, out var mentionedUserId)) continue;
-            if (string.Equals(mentionedUserId, currentUserId, StringComparison.Ordinal)) continue;
-            parsedMentions.Add(new Message.ParsedMention(mentionedUserId, match.StartIndex, match.Length));
-            notifyUserIds.Add(mentionedUserId);
-        }
-
-        var message = Message.Create(channel.Id, currentUserId, cmd.Body, parent?.Id, parsedMentions);
-        foreach (var att in cmd.Attachments ?? Array.Empty<SendMessageAttachmentInput>())
-        {
-            message.AddAttachment(att.FileAssetId, att.Url, att.ContentType, att.FileName, att.SizeBytes);
-        }
-
-        db.Messages.Add(message);
-
-        if (parent is not null)
-        {
-            parent.IncrementReplyCount();
-        }
-        channel.TouchLastMessage(DateTime.UtcNow);
-
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        var dto = message.ToDto();
-        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
-            .SendAsync("ChatMessageCreated", dto, cancellationToken)
+        var result = ChatMappers.ToDto(saved.Message);
+        await Task.WhenAll(
+            PublishMentionsAsync(action, saved.Message, saved.Name, cancellationToken),
+            action.ChannelAudience(cmd.ChannelId).SendAsync("ChatMessageCreated", result, cancellationToken))
             .ConfigureAwait(false);
-
-        // One integration event per distinct mentioned user. Notifications module subscribes.
-        //
-        // Deliberately still on the bus, not the outbox (the documented exception to
-        // .agents/rules/eventing.md): the Notifications handler writes the row AND pushes it over
-        // SignalR, and a mention that lands in the bell up to OutboxDispatchIntervalSeconds after
-        // the message appears in the channel reads as broken. Durability matters less here than
-        // anywhere else in the kit — the message itself is already persisted and visible, so a lost
-        // notification costs a badge, not data. Every other publish in the kit goes via the outbox.
-        if (notifyUserIds.Count > 0)
-        {
-            var correlationId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString();
-            var tenantId = currentUser.GetTenant();
-            var preview = MakePreview(message.Body ?? string.Empty);
-            foreach (var mentionedUserId in notifyUserIds)
-            {
-                await eventBus.PublishAsync(
-                    new MentionedInChannelIntegrationEvent(
-                        Id: Guid.NewGuid(),
-                        OccurredOnUtc: DateTime.UtcNow,
-                        TenantId: tenantId,
-                        CorrelationId: correlationId,
-                        Source: "Chat",
-                        ChannelId: channel.Id,
-                        ChannelName: channel.Name,
-                        MessageId: message.Id,
-                        AuthorUserId: currentUserId,
-                        MentionedUserId: mentionedUserId,
-                        BodyPreview: preview),
-                    cancellationToken)
-                    .ConfigureAwait(false);
-            }
-        }
-
-        return dto;
+        return result;
     }
 
-    /// <summary>Truncate the body for inbox display. Keeps things to a single line, &lt;= 140 chars.</summary>
-    private static string MakePreview(string body)
+    private static async Task<Message?> ParentAsync(ChatAction action, SendMessageCommand cmd,
+        CancellationToken cancellationToken)
     {
-        var collapsed = body.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        const int max = 140;
-        if (collapsed.Length <= max) return collapsed;
-        return string.Concat(collapsed.AsSpan(0, max - 1), "…"); // … ellipsis
+        if (cmd.ParentMessageId is not Guid id)
+        {
+            return null;
+        }
+
+        var parent = await action.Messages.AsTracking().SingleOrDefaultAsync(m => m.Id == id, cancellationToken)
+            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<ChatResources>("Chat.ParentMessageNotFound");
+        if (parent.ChannelId != cmd.ChannelId)
+        {
+            throw ChatAction.BadInput("Chat.ParentMessageDifferentChannel").Localized<ChatResources>("Chat.ParentMessageDifferentChannel");
+        }
+
+        if (parent.ParentMessageId.HasValue)
+        {
+            throw ChatAction.BadInput("Chat.CannotReplyToReply").Localized<ChatResources>("Chat.CannotReplyToReply");
+        }
+
+        return parent;
+    }
+
+    private async Task<List<Message.ParsedMention>> ResolveAsync(ChatChannel channel, string author, string? body,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(body))
+        {
+            return [];
+        }
+
+        var matches = MentionParser.Parse(body);
+        if (matches.Count == 0)
+        {
+            return [];
+        }
+
+        var names = matches.Select(m => m.Username).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var resolved = await mentionResolver.ResolveUserIdsAsync(names, cancellationToken).ConfigureAwait(false);
+        var byName = resolved.ToLookup(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+        var eligible = channel.Members.Select(m => m.UserId).ToHashSet(StringComparer.Ordinal);
+        eligible.Remove(author);
+        var spans = new List<Message.ParsedMention>(matches.Count);
+        foreach (var match in matches)
+        {
+            var ids = byName[match.Username].Distinct(StringComparer.Ordinal).Take(2).ToArray();
+            if (ids.Length == 1 && eligible.Contains(ids[0]) && match.StartIndex >= 0 && match.Length > 0 &&
+                match.StartIndex <= body.Length - match.Length)
+            {
+                spans.Add(new Message.ParsedMention(ids[0], match.StartIndex, match.Length));
+            }
+        }
+
+        return spans;
+    }
+
+    private async Task AttachAsync(Message message, SendMessageAttachmentInput input, bool privateChannel,
+        CancellationToken cancellationToken)
+    {
+        if (input is null)
+        {
+            throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
+        }
+
+        if (input.FileAssetId is not Guid id)
+        {
+            if (!Uri.TryCreate(input.Url, UriKind.Absolute, out var url) ||
+                (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp) ||
+                url.UserInfo.Length > 0 || url.Query.Length > 0 || url.Fragment.Length > 0 ||
+                input.Url.Any(char.IsControl) || input.Url.Contains('\\', StringComparison.Ordinal))
+            {
+                throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
+            }
+
+            message.AddAttachment(null, url.AbsoluteUri, input.ContentType, input.FileName, input.SizeBytes);
+            return;
+        }
+
+        var mediator = files ?? db.GetService<IMediator>();
+        var asset = await mediator.Send(new GetFileMetadataQuery(id), cancellationToken).ConfigureAwait(false);
+        if (asset is not { Status: FileAssetStatus.Available, DeletedOnUtc: null, ScanStatus: CleanScan } ||
+            asset.Id != id || id == Guid.Empty || (privateChannel && asset.Visibility != Visibility.Private) ||
+            asset.OwnerType != ChatChannelFileAccessPolicy.OwnerTypeName || asset.OwnerId != message.ChannelId ||
+            !string.Equals(asset.CreatedByUserId, message.AuthorUserId, StringComparison.Ordinal))
+        {
+            throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
+        }
+
+        var access = new FileAccessContext(id, asset.OwnerType, asset.OwnerId, asset.CreatedByUserId, (int)asset.Visibility);
+        var policy = new ChatChannelFileAccessPolicy(db);
+        if (!await policy.CanReadAsync(access, message.AuthorUserId, cancellationToken).ConfigureAwait(false) ||
+            !await policy.CanAttachAsync(message.ChannelId, message.AuthorUserId, cancellationToken).ConfigureAwait(false))
+        {
+            throw new ForbiddenException().Localized<SharedResources>("Error.Forbidden");
+        }
+
+        // Keep the grant endpoint and the authoritative file details. Download grants expire and are user-specific.
+        message.AddAttachment(id, $"/api/v1/files/{id:D}/url", asset.ContentType, asset.OriginalFileName, asset.SizeBytes);
+    }
+
+    private async Task PublishMentionsAsync(ChatAction action, Message message, string? channelName,
+        CancellationToken cancellationToken)
+    {
+        if (message.Mentions.Count == 0)
+        {
+            return;
+        }
+
+        var mentioned = message.Mentions.Select(m => m.MentionedUserId).ToHashSet(StringComparer.Ordinal);
+        var current = await action.Channels.AsNoTracking()
+            .Where(c => c.Id == message.ChannelId && c.Members.Any(m => m.UserId == action.UserId))
+            .SelectMany(c => c.Members).Where(m => mentioned.Contains(m.UserId)).Select(m => m.UserId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        mentioned.IntersectWith(current);
+        mentioned.Remove(action.UserId);
+        if (mentioned.Count == 0)
+        {
+            return;
+        }
+
+        var trace = Activity.Current?.TraceId ?? default;
+        var correlation = trace == default ? Guid.CreateVersion7().ToString("N") : trace.ToHexString();
+        var preview = Preview(message.Body);
+
+        var events = mentioned.Select(userId => new MentionedInChannelIntegrationEvent(
+            Guid.CreateVersion7(), DateTime.UtcNow, action.TenantId, correlation, "Chat",
+            message.ChannelId, channelName, message.Id, action.UserId, userId, preview)).ToArray();
+        await eventBus.PublishAsync(events, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string Preview(string? body)
+    {
+        var text = (body ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ').Trim();
+        // Keep the preview boundary between Unicode scalars, even when a non-BMP character straddles it.
+        var count = 0;
+        var prefixLength = 0;
+        foreach (var character in text.EnumerateRunes())
+        {
+            if (++count > 140)
+            {
+                return string.Concat(text.AsSpan(0, prefixLength), "…");
+            }
+
+            if (count < 140)
+            {
+                prefixLength += character.Utf16SequenceLength;
+            }
+        }
+
+        return text;
     }
 }

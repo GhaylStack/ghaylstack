@@ -1,60 +1,79 @@
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Data;
-using GhaylStack.Modules.Chat.Domain;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
-using GhaylStack.Modules.Chat.Localization;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Channels.RemoveChannelMember;
 
 public sealed class RemoveChannelMemberCommandHandler(
-    ChatDbContext db,
-    ICurrentUser currentUser,
-    IHubContext<AppHub> hub,
-    IRealtimeMembershipRevoker memberships)
+    ChatDbContext db, ICurrentUser currentUser, IHubContext<AppHub> hub, IRealtimeMembershipRevoker memberships)
     : ICommandHandler<RemoveChannelMemberCommand, Unit>
 {
     public async ValueTask<Unit> Handle(RemoveChannelMemberCommand cmd, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
-        var currentUserId = userId.ToString();
-        var audienceTenant = db.TenantInfo?.Id;
-        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
-
-        var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == cmd.ChannelId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("Channel not found.").Localized<ChatResources>("Chat.ChannelNotFound");
-
-        // Self-leave is always allowed for the current user. Removing someone else requires Admin.
-        var isSelfLeave = string.Equals(cmd.UserId, currentUserId, StringComparison.Ordinal);
-        if (!isSelfLeave)
+        var action = new ChatAction(db, currentUser, hub, cancellationToken);
+        var changed = await action.PersistAsync(async ct =>
         {
-            channel.RequireAdmin(currentUserId);
-        }
-        else
+            var channel = await action.ChannelAsync(cmd.ChannelId, ct).ConfigureAwait(false);
+            if (string.Equals(cmd.UserId, action.UserId, StringComparison.Ordinal))
+            {
+                ChannelAuthorization.RequireMember(channel, action.UserId);
+            }
+            else
+            {
+                ChannelAuthorization.RequireAdmin(channel, action.UserId);
+            }
+
+            if (string.IsNullOrWhiteSpace(cmd.UserId))
+            {
+                throw ChatAction.BadInput().Localized<SharedResources>("Error.BadRequest");
+            }
+
+            if (!channel.Members.Any(m => m.UserId == cmd.UserId))
+            {
+                return false;
+            }
+
+            channel.RemoveMember(cmd.UserId, action.UserId);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+
+        // An admin replay must also repair a prior disconnect failure. Do not publish until it succeeds.
+        await RevokeAsync(action.TenantId, cmd).ConfigureAwait(false);
+        if (changed)
         {
-            channel.RequireMember(currentUserId);
+            await action.ChannelAudience(cmd.ChannelId).SendAsync("ChatChannelMemberRemoved",
+                new { channelId = cmd.ChannelId, userId = cmd.UserId }, CancellationToken.None).ConfigureAwait(false);
+            await action.UserAudience(cmd.UserId).SendAsync("ChatChannelRemoved",
+                new { channelId = cmd.ChannelId }, CancellationToken.None).ConfigureAwait(false);
         }
 
-        channel.RemoveMember(cmd.UserId, currentUserId);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        // Once committed, disconnection of the caller cannot cancel removal.
-        await memberships.RemoveAsync(audienceTenant, channel.Id, cmd.UserId, CancellationToken.None)
-            .ConfigureAwait(false);
+        return default;
+    }
 
-        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
-            .SendAsync("ChatChannelMemberRemoved", new { channelId = channel.Id, userId = cmd.UserId }, cancellationToken)
-            .ConfigureAwait(false);
-        await hub.Clients.Group(RealtimeGroups.User(audienceTenant, cmd.UserId))
-            .SendAsync("ChatChannelRemoved", new { channelId = channel.Id }, cancellationToken)
-            .ConfigureAwait(false);
-        return Unit.Value;
+    private async Task RevokeAsync(string tenant, RemoveChannelMemberCommand cmd)
+    {
+        var attempts = 0;
+        while (true)
+        {
+            attempts++;
+            try
+            {
+                await memberships.RemoveAsync(tenant, cmd.ChannelId, cmd.UserId, CancellationToken.None)
+                    .ConfigureAwait(false);
+                return;
+            }
+            catch (Exception failure) when (attempts < 3 && failure is IOException or TimeoutException or
+                InvalidOperationException or OperationCanceledException)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(25 * attempts), CancellationToken.None).ConfigureAwait(false);
+            }
+        }
     }
 }

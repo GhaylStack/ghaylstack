@@ -1,46 +1,38 @@
 using GhaylStack.Framework.Core.Context;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Data;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
-using GhaylStack.Modules.Chat.Localization;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Messages.PinMessage;
 
-public sealed class PinMessageCommandHandler(
-    ChatDbContext db,
-    ICurrentUser currentUser,
-    IHubContext<AppHub> hub)
+public sealed class PinMessageCommandHandler(ChatDbContext db, ICurrentUser currentUser, IHubContext<AppHub> hub)
     : ICommandHandler<PinMessageCommand, Unit>
 {
     public async ValueTask<Unit> Handle(PinMessageCommand cmd, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
-        var currentUserId = userId.ToString();
-        var audienceTenant = db.TenantInfo?.Id;
-        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
+        var action = new ChatAction(db, currentUser, hub, cancellationToken);
+        var changed = await action.PersistAsync(async ct =>
+        {
+            var message = await action.MemberMessageAsync(cmd.MessageId, ct).ConfigureAwait(false);
+            if (message.IsPinned)
+            {
+                return null;
+            }
 
-        var message = await db.Messages.FirstOrDefaultAsync(m => m.Id == cmd.MessageId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("Message not found.").Localized<ChatResources>("Chat.MessageNotFound");
+            message.Pin(action.UserId);
+            return message;
+        }, cancellationToken).ConfigureAwait(false);
 
-        var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == message.ChannelId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("Message not found.").Localized<ChatResources>("Chat.MessageNotFound");
-        channel.RequireMember(currentUserId);
+        if (changed is not null)
+        {
+            await action.ChannelAudience(changed.ChannelId).SendAsync("ChatMessagePinned",
+                ChatMappers.ToDto(changed), cancellationToken).ConfigureAwait(false);
+        }
 
-        message.Pin(currentUserId);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
-            .SendAsync("ChatMessagePinned", message.ToDto(), cancellationToken)
-            .ConfigureAwait(false);
-        return Unit.Value;
+        return default;
     }
 }
