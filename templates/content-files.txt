@@ -2932,6 +2932,7 @@ src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Acceptance/ClientHintBoundaryTests.cs
 src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityMetadataContractTests.cs
+src/Tests/Identity.Tests/Acceptance/IdentityPolicyContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
