@@ -2819,6 +2819,7 @@ src/Tests/Files.Tests/Services/RelocationFixture.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Acceptance/PlatformServicesContractTests.cs
+src/Tests/Framework.Tests/Acceptance/QuotaConstructionContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RestrictedCorsContractTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
 src/Tests/Framework.Tests/Core/CoreBoundaryContractTests.cs
