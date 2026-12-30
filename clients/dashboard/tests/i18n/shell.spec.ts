@@ -1,43 +1,37 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { DEFAULT_PROFILE, installShellMocks } from '../helpers/shell-mocks'
 
-// Task 12 (Wave A) — the app shell (topbar + sidebar) reads from the `common`
-// namespace. Default locale is en-US, so the existing area specs cover the
-// English side; here we switch to Arabic and assert the shell chrome
-// localizes in place (menu labels + sidebar nav).
+async function start(page: Page) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await page.addInitScript(() => localStorage.setItem('GhaylStack.dashboard.lng', 'en-US'))
+  let locale = 'en-US'
+  await page.route('**/api/v1/identity/profile', route => {
+    const request = route.request()
+    if (request.method() !== 'GET' && request.method() !== 'PUT') return route.fallback()
+    if (request.method() === 'PUT') locale = request.postDataJSON().locale
+    return route.fulfill({
+      json: { ...DEFAULT_PROFILE, locale },
+      headers: { ETag: '"shell"', 'Access-Control-Expose-Headers': 'ETag' },
+    })
+  })
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Open profile menu', exact: true }).click()
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
-});
+test('English navigation exposes overview and the profile menu groups', async ({ page }) => {
+  await start(page)
+  await expect(page.getByRole('menu').getByText('Theme', { exact: true })).toBeVisible()
+  await expect(page.getByRole('menu').getByText('Account', { exact: true })).toBeVisible()
+})
 
-test.describe("app shell localization", () => {
-  test("english shell chrome renders from the common namespace", async ({ page }) => {
-    await page.goto("/");
-    // Sidebar top-level item — ungated, always visible.
-    await expect(page.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await expect(page.getByText("Theme", { exact: true })).toBeVisible();
-    await expect(page.getByText("Account", { exact: true })).toBeVisible();
-  });
-
-  test("switching to Arabic localizes the topbar menu and sidebar nav", async ({
-    page,
-  }) => {
-    await page.goto("/");
-
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    // The language section keeps the menu open on select, so the surrounding
-    // labels re-localize in place.
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-
-    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
-    await expect(page.getByText("السمة", { exact: true })).toBeVisible();
-    await expect(page.getByText("الحساب", { exact: true })).toBeVisible();
-
-    // Sidebar nav re-renders under the new locale too (subscribes to i18n).
-    await expect(page.getByRole("link", { name: "نظرة عامة", exact: true })).toBeVisible();
-  });
-});
+test('the navigation and open menu adopt Arabic together', async ({ page }) => {
+  await start(page)
+  await page.getByRole('menuitem', { name: /^العربية/ }).click()
+  await expect(page.getByRole('menu').getByText('اللغة', { exact: true })).toBeVisible()
+  await expect(page.getByRole('menu').getByText('السمة', { exact: true })).toBeVisible()
+  await expect(page.getByRole('menu').getByText('الحساب', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'نظرة عامة', exact: true })).toBeVisible()
+})
