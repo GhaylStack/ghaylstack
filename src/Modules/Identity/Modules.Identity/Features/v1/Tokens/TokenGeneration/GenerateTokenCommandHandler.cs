@@ -84,7 +84,7 @@ public sealed class GenerateTokenCommandHandler(
         {
             await securityAudit.LoginFailedAsync(
                 request.Email, client, "InvalidCredentials", ip, cancellationToken).ConfigureAwait(false);
-            return new LocalizedUnauthorizedAccessException("Identity.InvalidCredentials")
+            return new LocalizedUnauthorizedAccessException("Invalid credentials.")
             {
                 MessageKey = "Identity.InvalidCredentials",
                 ResourceSource = typeof(IdentityResources)

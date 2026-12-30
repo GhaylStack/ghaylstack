@@ -51,7 +51,9 @@ public sealed class EnrollTwoFactorCommandHandler(
             throw TwoFactorAccount.KeyFailure();
         }
 
-        var uri = $"otpauth://totp/{issuer}:{Uri.EscapeDataString(label)}"
+        // Authenticator labels may retain the account separator, while reserved query delimiters remain encoded.
+        var accountLabel = Uri.EscapeDataString(label).Replace("%40", "@", StringComparison.Ordinal);
+        var uri = $"otpauth://totp/{issuer}:{accountLabel}"
             + $"?secret={Uri.EscapeDataString(key)}&issuer={issuer}&digits=6";
         return new TwoFactorEnrollmentResponse(key, uri);
     }

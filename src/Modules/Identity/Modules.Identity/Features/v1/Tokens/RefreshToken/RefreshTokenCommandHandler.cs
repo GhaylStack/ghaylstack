@@ -38,7 +38,7 @@ public sealed class RefreshTokenCommandHandler(
         if (verified is not { } principal || string.IsNullOrWhiteSpace(request.RefreshToken)
             || string.IsNullOrWhiteSpace(principal.Item1) || principal.Item2 is null)
         {
-            throw await DeniedAsync("unknown", "InvalidRefreshToken", "Identity.InvalidRefreshToken").ConfigureAwait(false);
+            throw await DeniedAsync("unknown", "InvalidRefreshToken").ConfigureAwait(false);
         }
 
         var (subject, verifiedClaims) = principal;
@@ -46,7 +46,7 @@ public sealed class RefreshTokenCommandHandler(
         if (claims.Any(c => (c.Type is ClaimTypes.NameIdentifier or JwtRegisteredClaimNames.Sub)
             && !string.Equals(c.Value, subject, StringComparison.Ordinal)))
         {
-            throw await DeniedAsync("unknown", "InvalidRefreshToken", "Identity.InvalidRefreshToken").ConfigureAwait(false);
+            throw await DeniedAsync("unknown", "InvalidRefreshToken").ConfigureAwait(false);
         }
 
         var fingerprint = BoundSession.Fingerprint(request.RefreshToken);
@@ -57,12 +57,12 @@ public sealed class RefreshTokenCommandHandler(
         if (!valid || tracked == Guid.Empty
             || (tracked is null && request.RefreshToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
         {
-            throw await DeniedAsync(subject, "SessionRevoked", "Identity.SessionRevoked").ConfigureAwait(false);
+            throw await DeniedAsync(subject, "SessionRevoked").ConfigureAwait(false);
         }
 
         if (HasMismatchedSubject(request.Token, subject))
         {
-            throw await DeniedAsync(subject, "RefreshTokenSubjectMismatch", "Identity.AccessTokenSubjectMismatch")
+            throw await DeniedAsync(subject, "RefreshTokenSubjectMismatch")
                 .ConfigureAwait(false);
         }
 
@@ -90,10 +90,18 @@ public sealed class RefreshTokenCommandHandler(
         return new RefreshTokenCommandResponse(
             replacement.AccessToken, replacement.RefreshToken, replacement.RefreshTokenExpiresAt);
 
-        async ValueTask<CustomException> DeniedAsync(string owner, string reason, string key)
+        async ValueTask<CustomException> DeniedAsync(string owner, string reason)
         {
             await securityAudit.TokenRevokedAsync(owner, client, reason, cancellationToken).ConfigureAwait(false);
-            return new UnauthorizedException(key).Localized<IdentityResources>(key);
+            return reason switch
+            {
+                "SessionRevoked" => new UnauthorizedException("Session has been revoked.")
+                    .Localized<IdentityResources>("Identity.SessionRevoked"),
+                "RefreshTokenSubjectMismatch" => new UnauthorizedException("Access token subject mismatch.")
+                    .Localized<IdentityResources>("Identity.AccessTokenSubjectMismatch"),
+                _ => new UnauthorizedException("Invalid refresh token.")
+                    .Localized<IdentityResources>("Identity.InvalidRefreshToken")
+            };
         }
     }
 
