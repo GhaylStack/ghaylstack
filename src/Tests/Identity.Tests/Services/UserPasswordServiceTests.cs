@@ -6,6 +6,7 @@ using GhaylStack.Framework.Mailing.Services;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Services;
+using Identity.Tests.Support;
 using Microsoft.AspNetCore.Identity;
 using NSubstitute;
 
@@ -15,8 +16,12 @@ namespace Identity.Tests.Services;
 /// Tests for UserPasswordService.ForgotPasswordAsync — focuses on the reset-link format
 /// (regression cover for the double-slash, missing-tenant and unencoded-email defects).
 /// </summary>
-public sealed class UserPasswordServiceTests
+public sealed class UserPasswordServiceTests : IAsyncLifetime
 {
+    private readonly ScopedAccountStore _accounts = new("acme");
+    public ValueTask InitializeAsync() => _accounts.InitializeAsync();
+    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+
     private const string TenantId = "acme";
 
     private readonly UserManager<GhaylUser> _userManager;
@@ -48,7 +53,7 @@ public sealed class UserPasswordServiceTests
     }
 
     private UserPasswordService CreateSut() =>
-        new(_userManager, null!, _jobService, _mailService, _tenantAccessor, null!, null!);
+        new(_userManager, _accounts.Database, _jobService, _mailService, _tenantAccessor, null!, null!);
 
     private MailRequest CaptureSentMail()
     {
@@ -63,7 +68,7 @@ public sealed class UserPasswordServiceTests
         // email with reserved characters ('+', '@') to exercise all three defects at once.
         const string email = "marcelo+reset@example.test";
         var user = new GhaylUser { Email = email, UserName = email };
-        _userManager.FindByEmailAsync(email).Returns(user);
+        await _accounts.BindAsync(_userManager, user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("raw-token");
 
         var sut = CreateSut();
@@ -91,7 +96,7 @@ public sealed class UserPasswordServiceTests
         // clients do not auto-link a bare URL inside an HTML part: it reaches the user as dead text.
         const string email = "operator@example.test";
         var user = new GhaylUser { Email = email, UserName = email };
-        _userManager.FindByEmailAsync(email).Returns(user);
+        await _accounts.BindAsync(_userManager, user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("raw-token");
 
         var sut = CreateSut();
@@ -113,7 +118,7 @@ public sealed class UserPasswordServiceTests
         // Arrange — HTML-only mail leaves text-only clients with nothing and scores worse with spam filters.
         const string email = "operator@example.test";
         var user = new GhaylUser { Email = email, UserName = email };
-        _userManager.FindByEmailAsync(email).Returns(user);
+        await _accounts.BindAsync(_userManager, user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("raw-token");
 
         var sut = CreateSut();
@@ -133,7 +138,7 @@ public sealed class UserPasswordServiceTests
     public async Task ForgotPasswordAsync_Should_NotEnqueueMail_When_UserIsUnknown()
     {
         // Arrange — anti-enumeration: unknown user silently no-ops (no mail), still a 200 upstream.
-        _userManager.FindByEmailAsync(Arg.Any<string>()).Returns((GhaylUser?)null);
+        await _accounts.BindAsync(_userManager);
         var sut = CreateSut();
 
         // Act

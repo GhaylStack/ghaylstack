@@ -10,6 +10,7 @@ using GhaylStack.Modules.Identity.Localization;
 using GhaylStack.Modules.Identity.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Identity.Tests.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -23,8 +24,12 @@ namespace Identity.Tests.Services;
 /// The stale-profile 412 is shown to the user by the dashboard, so it must travel with a MessageKey
 /// the global handler can localize, and that key must exist in both catalogs.
 /// </summary>
-public sealed class StaleProfileLocalizationTests
+public sealed class StaleProfileLocalizationTests : IAsyncLifetime
 {
+    private readonly ScopedAccountStore _accounts = new("root");
+    public ValueTask InitializeAsync() => _accounts.InitializeAsync();
+    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+
     [Fact]
     public async Task UpdateAsync_with_a_stale_stamp_throws_a_localizable_412()
     {
@@ -40,12 +45,12 @@ public sealed class StaleProfileLocalizationTests
             Substitute.For<IAuthenticationSchemeProvider>(),
             Substitute.For<IUserConfirmation<GhaylUser>>());
         var user = new GhaylUser { Id = "u1", Email = "u@example.test", UserName = "u", ConcurrencyStamp = "current" };
-        userManager.FindByIdAsync("u1").Returns(user);
+        await _accounts.BindAsync(userManager, user);
         var sut = new UserProfileService(
             userManager,
             signInManager,
             Substitute.For<IStorageService>(),
-            Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>(),
+            _accounts.Selection,
             Substitute.For<IRequestContextService>(),
             new IdentityErrorDescriber());
 

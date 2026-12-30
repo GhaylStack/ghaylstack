@@ -9,6 +9,7 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
 using GhaylStack.Modules.Identity.Services;
+using Identity.Tests.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Localization;
 using NSubstitute;
@@ -20,8 +21,12 @@ namespace Identity.Tests.Services;
 /// derives a new one by appending a random suffix and capping the result at 20 characters. The cap
 /// must not cut the random part away, or the "unique" name is the taken name (or a fixed prefix of it).
 /// </summary>
-public sealed class ExternalUserNameUniquenessTests
+public sealed class ExternalUserNameUniquenessTests : IAsyncLifetime
 {
+    private readonly ScopedAccountStore _accounts = new("root");
+    public ValueTask InitializeAsync() => _accounts.InitializeAsync();
+    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+
     private const int MinimumRandomHexChars = 8;
 
     private readonly UserManager<GhaylUser> _userManager = Substitute.For<UserManager<GhaylUser>>(
@@ -44,7 +49,7 @@ public sealed class ExternalUserNameUniquenessTests
 
         return new UserRegistrationService(
             _userManager,
-            db: null!,
+            db: _accounts.Database,
             Substitute.For<IJobService>(),
             Substitute.For<IMailService>(),
             tenant,
@@ -54,7 +59,13 @@ public sealed class ExternalUserNameUniquenessTests
 
     private async Task<string> AttemptExternalSignInAsync(string takenUserName)
     {
-        _userManager.FindByNameAsync(takenUserName).Returns(new GhaylUser { UserName = takenUserName });
+        await _accounts.BindAsync(_userManager, new GhaylUser
+        {
+            Id = "existing",
+            UserName = takenUserName,
+            Email = "other@example.test",
+            IsActive = true,
+        });
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Email, "new.person@example.com"), new Claim(ClaimTypes.Name, takenUserName)],
