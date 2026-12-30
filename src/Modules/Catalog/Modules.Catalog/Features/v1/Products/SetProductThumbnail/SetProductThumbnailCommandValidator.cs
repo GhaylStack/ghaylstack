@@ -7,7 +7,6 @@ public sealed class SetProductThumbnailCommandValidator : AbstractValidator<SetP
 {
     public SetProductThumbnailCommandValidator()
     {
-        RuleFor(static command => command.ProductId).NotEmpty();
-        RuleFor(static command => command.ImageId).NotEmpty();
+        this.RequireProductImage(command => command.ProductId, command => command.ImageId);
     }
 }
