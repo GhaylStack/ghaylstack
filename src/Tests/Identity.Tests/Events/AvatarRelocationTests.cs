@@ -34,6 +34,9 @@ public sealed class AvatarRelocationTests
 
     [Theory]
     [InlineData("https://storage.invalid/uploads/public/" + Key)]
+    [InlineData("https://storage.invalid/public/" + Key)]
+    [InlineData("https://storage.invalid/private/" + Key)]
+    [InlineData("https://storage.invalid/staging/" + Key)]
     [InlineData("https://storage.invalid/uploads/prefix-" + Key)]
     [InlineData("https://storage.invalid/uploads/new.png?old=/" + Key)]
     [InlineData("https://storage.invalid/uploads/new.png#/" + Key)]
@@ -61,6 +64,7 @@ public sealed class AvatarRelocationTests
             change with { Visibility = Visibility.Private },
             change with { NewPublicUrl = null },
             change with { NewPublicUrl = "https://static.example.invalid/assets/other.png" },
+            change with { NewPublicUrl = Published + "/child", NewStorageKey = "public/" + Key + "/child" },
             change with { NewStorageKey = "public/tenants/other/user/other.png" }
         ];
         foreach (var invalid in rejected)
