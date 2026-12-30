@@ -28,19 +28,24 @@ public sealed class UserCountQuotaGaugeProviderTests
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         await cancelled.CancelAsync();
 
+        async Task ReadAsync(string selector, CancellationToken cancellation)
+        {
+            await gauge.GetCurrentAsync(selector, cancellation);
+        }
+
         foreach (var token in new[] { TestContext.Current.CancellationToken, cancelled.Token })
         {
             await Assert.ThrowsAsync<ArgumentNullException>("tenantId",
-                () => gauge.GetCurrentAsync(null!, token).AsTask());
+                () => ReadAsync(null!, token));
             foreach (var empty in new[] { "", " ", "\t\r\n", "\u00a0" })
             {
                 await Assert.ThrowsAsync<ArgumentException>("tenantId",
-                    () => gauge.GetCurrentAsync(empty, token).AsTask());
+                    () => ReadAsync(empty, token));
             }
         }
 
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => gauge.GetCurrentAsync("acme", cancelled.Token).AsTask());
+            () => ReadAsync("acme", cancelled.Token));
         Assert.Equal(cancelled.Token, error.CancellationToken);
         _ = users.DidNotReceive().Users;
     }
