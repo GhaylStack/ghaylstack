@@ -1,0 +1,5937 @@
+{
+  "title": "GhaylStack PostgreSQL provisioning and historical compatibility requirements",
+  "scope": "Declaration-only handoff for independent engineering and verification. The required outcome is a compatible empty installation plus preserved deployed state. Identifiers and storage declarations are public interoperability facts.",
+  "basis": {
+    "repository": "GhaylStack/ghaylstack",
+    "commit": "30a1e7f1958fcfc718bc180592ff5d0e638feab9",
+    "rootTree": "5ab8ad9165af0b3d10084288a3ba5957bf3125b7",
+    "migrationProjectPath": "src/Host/GhaylStack.Migrations.PostgreSQL",
+    "migrationProjectTree": "2a8607989e5de9f06b1a159d3848d40e7e92cdef",
+    "projectFile": "src/Host/GhaylStack.Migrations.PostgreSQL/GhaylStack.Migrations.PostgreSQL.csproj",
+    "projectBlob": "09d6629af6f27d7c6dd303e8c2754ec53a17d6bd",
+    "fileMode": "100644",
+    "files": {
+      "implementations": 59,
+      "designers": 59,
+      "snapshots": 13,
+      "projectFiles": 1,
+      "total": 132
+    },
+    "objectIdentity": "Git SHA-1 object identifiers refer to committed bytes. Blob records cover the complete migration project. Paths relative to migrationProjectPath are folder/id.cs, folder/id.Designer.cs and the snapshot field. The project file is repository relative. Retain original case, spaces, byte encoding, line endings, attributes and notices.",
+    "runtime": {
+      "sdk": "11.0.101",
+      "sdkRollForward": "latestPatch",
+      "efCore": "11.0.1",
+      "dotnetEf": "11.0.1",
+      "npgsqlEfProvider": "11.0.0",
+      "postgresql": "18.7 Alpine with ICU",
+      "developmentCluster": {
+        "encoding": "UTF8",
+        "locale": "C",
+        "icuLocale": "en-US-u-ka-shifted"
+      }
+    },
+    "method": "Static inspection of pinned source and a separately pinned rehearsal driver. A comparison of final historical declarations with 13 committed model snapshots identifies physical additions. No build, executable, provider, database, restore, hosted run or release was exercised. Generated SQL, actual catalog state and current model equivalence require independent verification.",
+    "priorProductCommit": "cf3963ff8b2c006999a05c222832edade5d3dee8",
+    "comparison": "The prior product and audited commit have the same DbMigrator, migrations project, in-tree rehearsal and backend workflow. Ticket collection mapping now uses backing fields for relationship fix-up. No relational change is declared there. Module registration changed while retaining the relevant context and initializer registrations.",
+    "separateDriverCommit": "fb0c2da5c93a6d8628f4f4bdaea2afb18229c037",
+    "driverScope": "The separate public driver targets the prior product, distinguishes old and new receipts and retains complete historical tree equality. Its workflow target differs from the audited product. No run outcome transfers to this commit."
+  },
+  "history": {
+    "assembly": "GhaylStack.Migrations.PostgreSQL",
+    "configurationKey": "DatabaseOptions:MigrationsAssembly",
+    "provider": "POSTGRESQL",
+    "table": {
+      "defaultQualifiedName": "public.__EFMigrationsHistory",
+      "name": "__EFMigrationsHistory",
+      "primaryKey": {
+        "PK___EFMigrationsHistory": [
+          "MigrationId"
+        ]
+      },
+      "columns": {
+        "MigrationId": {
+          "type": "character varying(150)",
+          "nullable": false
+        },
+        "ProductVersion": {
+          "type": "character varying(32)",
+          "nullable": false
+        }
+      }
+    },
+    "tableBasis": "The public rehearsal explicitly addresses public.__EFMigrationsHistory. The product relies on the EF/Npgsql default history repository. Its conventional column lengths and primary key name are verification targets for the pinned provider. A non-default search path or role schema requires preflight of actual resolution.",
+    "identity": "One history per effective physical database and schema. No discriminator for tenant or context. Module default schemas do not partition history. All 59 IDs are globally unique and three contain spaces. Compare exact spelling and owner, including no-op IDs. Duplicate short names exist across contexts.",
+    "interpretation": "An applied-history read can include rows from other contexts. Pending work is the owner’s discovered identifiers minus applied identifiers. Never classify a database as new solely by zero matching IDs or as current by the highest value. Retain unknown rows and every existing ProductVersion. Designer versions describe scaffolding metadata. EF records the applying runtime version independently.",
+    "namespace": "The historical migration namespace is the assembly followed by a dot and the folder. The CLR name derives from the part of the ID after its timestamp and underscore, omitting spaces. Assign owners by DbContext metadata.",
+    "routing": {
+      "catalogOnly": {
+        "contexts": [
+          "TenantDbContext"
+        ],
+        "migrationIds": 6,
+        "greatestId": "20260528151105_AddTenantExpiryNotices",
+        "counts": {
+          "tables": 5,
+          "columns": 66,
+          "nullableColumns": 17,
+          "primaryKeys": 5,
+          "alternateKeys": 0,
+          "foreignKeys": 1,
+          "indexes": 4,
+          "uniqueIndexes": 3,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 1,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        }
+      },
+      "platformCatalogAndBillingOnly": {
+        "contexts": [
+          "BillingDbContext",
+          "TenantDbContext"
+        ],
+        "migrationIds": 12,
+        "greatestId": "20260701063312_BillingMoneyValueObjectAdoption",
+        "counts": {
+          "tables": 13,
+          "columns": 148,
+          "nullableColumns": 38,
+          "primaryKeys": 13,
+          "alternateKeys": 0,
+          "foreignKeys": 3,
+          "indexes": 18,
+          "uniqueIndexes": 10,
+          "partialIndexes": 3,
+          "ginIndexes": 0,
+          "defaults": 4,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        }
+      },
+      "completeSharedInstallation": {
+        "contexts": [
+          "AuditDbContext",
+          "BillingDbContext",
+          "CatalogDbContext",
+          "ChatDbContext",
+          "EventingDbContext",
+          "FilesDbContext",
+          "IdentityDbContext",
+          "NotificationsDbContext",
+          "OrganizationsDbContext",
+          "TenantDbContext",
+          "TicketsDbContext",
+          "WebhookDbContext",
+          "WorkflowsDbContext"
+        ],
+        "migrationIds": 59,
+        "greatestId": "20261202145917_MobileSessionDevice",
+        "counts": {
+          "tables": 58,
+          "columns": 637,
+          "nullableColumns": 216,
+          "primaryKeys": 58,
+          "alternateKeys": 4,
+          "foreignKeys": 33,
+          "indexes": 118,
+          "uniqueIndexes": 33,
+          "partialIndexes": 16,
+          "ginIndexes": 4,
+          "defaults": 32,
+          "identityColumns": 3,
+          "storedGeneratedColumns": 1
+        }
+      },
+      "completeDedicatedTenantWithoutCatalogOrBilling": {
+        "contexts": [
+          "AuditDbContext",
+          "CatalogDbContext",
+          "ChatDbContext",
+          "EventingDbContext",
+          "FilesDbContext",
+          "IdentityDbContext",
+          "NotificationsDbContext",
+          "OrganizationsDbContext",
+          "TicketsDbContext",
+          "WebhookDbContext",
+          "WorkflowsDbContext"
+        ],
+        "migrationIds": 47,
+        "greatestId": "20261202145917_MobileSessionDevice",
+        "counts": {
+          "tables": 45,
+          "columns": 489,
+          "nullableColumns": 178,
+          "primaryKeys": 45,
+          "alternateKeys": 4,
+          "foreignKeys": 30,
+          "indexes": 100,
+          "uniqueIndexes": 23,
+          "partialIndexes": 13,
+          "ginIndexes": 4,
+          "defaults": 28,
+          "identityColumns": 3,
+          "storedGeneratedColumns": 1
+        }
+      },
+      "meaning": "These sets describe fully applied owners on the indicated target. A normal root installation also uses the platform database for tenant contexts. A platform with a shared root and a dedicated tenant can have 59 IDs on the platform and 47 on the tenant database. A scoped dedicated-only pass can leave the platform with just catalog and billing. Partial owner sets also occur in direct EF tests. A second tenant sharing a database adds no duplicate history.",
+      "routingRules": "TenantDbContext uses the configured platform connection. BillingDbContext is platform-scoped even though its initializer participates in tenant passes. Identity uses the tenant override when present. The other ten routed contexts inherit BaseDbContext. A missing or blank tenant override selects the platform database. Tenant-specific database and ambient scope must remain stable for migrations and seed work."
+    },
+    "ownerCount": 13,
+    "migrationCount": 59,
+    "schemaNeutralIds": [
+      "20260512144952_ProductImageValueGenerationNever",
+      "20260626155932_TopupRequestMoneyValueObject",
+      "20260626195522_CatalogMoneyValueObject"
+    ],
+    "contexts": [
+      {
+        "folder": "Audit",
+        "context": "AuditDbContext",
+        "modelNamespace": "GhaylStack.Modules.Auditing.Persistence",
+        "modelPath": "src/Modules/Auditing/Modules.Auditing/Persistence/AuditDbContext.cs",
+        "modelBlob": "336f1e416dac48bcafd83124e6eac608ed0a1e8d",
+        "schema": "audit",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Audit/AuditDbContextModelSnapshot.cs",
+        "snapshotBlob": "bc66445ab92a92837969e3904841fd3f91042ab9",
+        "snapshotVersion": "10.0.7",
+        "history": [
+          {
+            "id": "20251203033647_Add Audits",
+            "blob": "abfe6f60151b3a014b795eb2458b46c873991495",
+            "designerBlob": "9e1904914c5a91bcc72262a5f2c06b00f4dd60f4",
+            "designerVersion": "10.0.0"
+          },
+          {
+            "id": "20260403185410_SyncModel",
+            "blob": "34d4e5eb965afe3199c49e561609041f2a1c23bb",
+            "designerBlob": "5148d3a6777749a16384550f7a36ff6999a7bcc7",
+            "designerVersion": "10.0.5"
+          },
+          {
+            "id": "20260430110124_HardenAuditIndexes",
+            "blob": "8ba304c523150327004d2569e0edac73ab48c6ec",
+            "designerBlob": "459d35f0f2fce39d397f7e7f9dfaa67a618a40a3",
+            "designerVersion": "10.0.7"
+          }
+        ],
+        "tables": [
+          "audit.AuditRecords"
+        ],
+        "counts": {
+          "tables": 1,
+          "columns": 15,
+          "nullableColumns": 7,
+          "primaryKeys": 1,
+          "alternateKeys": 0,
+          "foreignKeys": 0,
+          "indexes": 7,
+          "uniqueIndexes": 0,
+          "partialIndexes": 0,
+          "ginIndexes": 3,
+          "defaults": 0,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "audit.AuditRecords"
+        ]
+      },
+      {
+        "folder": "Billing",
+        "context": "BillingDbContext",
+        "modelNamespace": "GhaylStack.Modules.Billing.Data",
+        "modelPath": "src/Modules/Billing/Modules.Billing/Data/BillingDbContext.cs",
+        "modelBlob": "381f3f50fe87981f5a06974b95b07ed3a94d578f",
+        "schema": "billing",
+        "scope": "platform billing via tenant initializer",
+        "snapshot": "Billing/BillingDbContextModelSnapshot.cs",
+        "snapshotBlob": "bbc9231db5f655da5002b4f0c67771aa9aa07a6d",
+        "snapshotVersion": "10.0.8",
+        "history": [
+          {
+            "id": "20260420140335_InitialBilling",
+            "blob": "56c29e7369531dec2b29ef2ecb8b0a5fa0943a1f",
+            "designerBlob": "110f6370f428ec8fcc08c0cb8a317a0bdb64b066",
+            "designerVersion": "10.0.5"
+          },
+          {
+            "id": "20260528071320_BillingPlanIntervalAndInvoicePurpose",
+            "blob": "287ef58dd93a7442953f34dd5651ddd797347e16",
+            "designerBlob": "ee8f22a1f864995e46969445b7b277ac3a9dd9f2",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260625190639_WhatsAppWalletTopup",
+            "blob": "66f0e17c97e334b9005d67fcb8cc929d8ab2ddba",
+            "designerBlob": "7f913c577afa4810d0f1a5930e118847a4baad2c",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260625205720_WalletTopupCreditUniqueIndex",
+            "blob": "4130e760d32286953e51e8f96198a4b5e985d8e0",
+            "designerBlob": "7ee6e92360e179213005ebb942ca3bb8c60bf4c0",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260626155932_TopupRequestMoneyValueObject",
+            "blob": "b2a1e5560d209a783875d388281534f7d1e96805",
+            "designerBlob": "e909e90de833c79b94dbb7f3634c4fe337a39310",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260701063312_BillingMoneyValueObjectAdoption",
+            "blob": "80e8a78b19afc03245506521e57d204ee35fb359",
+            "designerBlob": "9fd9e31f8852d583b92da6fab70cd3141c753b18",
+            "designerVersion": "10.0.8"
+          }
+        ],
+        "tables": [
+          "billing.InvoiceLineItems",
+          "billing.Invoices",
+          "billing.Plans",
+          "billing.Subscriptions",
+          "billing.TopupRequests",
+          "billing.UsageSnapshots",
+          "billing.WalletTransactions",
+          "billing.Wallets"
+        ],
+        "counts": {
+          "tables": 8,
+          "columns": 82,
+          "nullableColumns": 21,
+          "primaryKeys": 8,
+          "alternateKeys": 0,
+          "foreignKeys": 2,
+          "indexes": 14,
+          "uniqueIndexes": 7,
+          "partialIndexes": 3,
+          "ginIndexes": 0,
+          "defaults": 3,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": []
+      },
+      {
+        "folder": "Catalog",
+        "context": "CatalogDbContext",
+        "modelNamespace": "GhaylStack.Modules.Catalog.Data",
+        "modelPath": "src/Modules/Catalog/Modules.Catalog/Data/CatalogDbContext.cs",
+        "modelBlob": "ed49fd1c6ae539e5f564b12b87a1b47a268f4f56",
+        "schema": "catalog",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Catalog/CatalogDbContextModelSnapshot.cs",
+        "snapshotBlob": "3785efe9899fb9344762b667cd487a818fee11cf",
+        "snapshotVersion": "10.0.12",
+        "history": [
+          {
+            "id": "20260430033202_InitialCatalog",
+            "blob": "cfff6f79cdf7d682312384ca00b86ef15efdf561",
+            "designerBlob": "1dcc53408a4e4aa09b6a5e7d97a97eb95374acdd",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260430033849_AddCategories",
+            "blob": "a9f3015de18474a687e257d7c996ab370aab221e",
+            "designerBlob": "85f6166f01a695d1c4337a6213e036362fd186dc",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260430034535_AddProducts",
+            "blob": "618ceda1df0cd8b5459bed7c04a27c5229042636",
+            "designerBlob": "5131a781f550da9a77a794bef1c3df5ae4b737e7",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260430103838_AddSoftDelete",
+            "blob": "c1fbce8be20fe6709c74184a696b7c6044e9a3c3",
+            "designerBlob": "fa38dcefe46d1149ac4939f08834d30bf50134f9",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260512142004_AddProductImages",
+            "blob": "fac94c078e98adee1972f4a320af1d04f96c9683",
+            "designerBlob": "eccc1f7c338daf90fafcc2ea9a29077b0522df96",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260512144952_ProductImageValueGenerationNever",
+            "blob": "3002fda641dca38ed0e9d2ebdd859c87c85cc712",
+            "designerBlob": "304cbc3e052d5a9b2584ededa533b3b5e40d787b",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260512162229_DropProductImagesThumbnailUniqueIndex",
+            "blob": "a98b55b95acd97bdb8d7244d38e954930ec7d07e",
+            "designerBlob": "8c7b80fd6a0d9fb07d1426ced5a0d1e53c28f2cc",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260517105359_CatalogTenantIsolation",
+            "blob": "0b4ec7c1a355d14b2b30caf03fc535c7d7ef6732",
+            "designerBlob": "0cbc2eb21ff14f276a1c72146043d4c64f423776",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260626195522_CatalogMoneyValueObject",
+            "blob": "56fa059e7408dc146ef2d1c1af94d61e4ad52bb9",
+            "designerBlob": "03395aef78de391858bf5bb7198ab674993d790a",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260930050256_ProductImageFileAssetIdIndex",
+            "blob": "8dd6ef9a64d656f58d3e06257d7e000bb4810a85",
+            "designerBlob": "e9c8308b0ba83fc5faefaed23d65c4bf2316355f",
+            "designerVersion": "10.0.12"
+          }
+        ],
+        "tables": [
+          "catalog.Brands",
+          "catalog.Categories",
+          "catalog.ProductImages",
+          "catalog.Products"
+        ],
+        "counts": {
+          "tables": 4,
+          "columns": 47,
+          "nullableColumns": 15,
+          "primaryKeys": 4,
+          "alternateKeys": 0,
+          "foreignKeys": 1,
+          "indexes": 12,
+          "uniqueIndexes": 4,
+          "partialIndexes": 4,
+          "ginIndexes": 0,
+          "defaults": 7,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "catalog.Brands",
+          "catalog.Categories",
+          "catalog.ProductImages",
+          "catalog.Products"
+        ]
+      },
+      {
+        "folder": "Chat",
+        "context": "ChatDbContext",
+        "modelNamespace": "GhaylStack.Modules.Chat.Data",
+        "modelPath": "src/Modules/Chat/Modules.Chat/Data/ChatDbContext.cs",
+        "modelBlob": "f03b2ca995f0a8fe01a6cde3919c6e7a22ed6524",
+        "schema": "chat",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Chat/ChatDbContextModelSnapshot.cs",
+        "snapshotBlob": "6ca81f15c028f4f51b6e37f5ea949314a4a739de",
+        "snapshotVersion": "10.0.8",
+        "history": [
+          {
+            "id": "20260512193158_InitialChat",
+            "blob": "d92810106ffca519a5ba1a87fe6829a08ca74d97",
+            "designerBlob": "ee231883f11ee2a82dc21b48f82f0ab31fa5f973",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260512205427_AddMessageMentions",
+            "blob": "2a647d836973db64c0c2b03e9c76f707d0c1ded0",
+            "designerBlob": "b767c2e966df14c08bcaf3b0bb108233574ad633",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260512210921_AddMessageReactions",
+            "blob": "ac2ed66ac9db07526fbf3d698263a51c5c26f8a8",
+            "designerBlob": "d24de35263fd3084715bf5d1858dcd4c6663beb8",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260512211141_AddMessagesFullTextSearch",
+            "blob": "8401821b356e6c523208c9ecd238063e85f6a559",
+            "designerBlob": "529f912f28192fd2555a63d81b878bcf987f4d71",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260513115215_AddMessagePinning",
+            "blob": "e7eb15a6882f4a3762180413b93fe368f2cd9482",
+            "designerBlob": "7fd7063d1dc3d7ac4fa32516a17070fb06706b91",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260517105429_ChatTenantIsolation",
+            "blob": "816da8bd7ed1715e8f71e52e7bbfce52b4d209fe",
+            "designerBlob": "d00351d0b3effde62cc83e27541725cf900f1eb4",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260612201021_DropChannelMemberIsMuted",
+            "blob": "65698cbc081d3f13719d8f5e725893fd083b7626",
+            "designerBlob": "74104584e49cbc0bc07878b9248a77bded1b69ad",
+            "designerVersion": "10.0.8"
+          }
+        ],
+        "tables": [
+          "chat.ChannelMembers",
+          "chat.Channels",
+          "chat.MessageAttachments",
+          "chat.MessageMentions",
+          "chat.MessageReactions",
+          "chat.Messages"
+        ],
+        "counts": {
+          "tables": 6,
+          "columns": 56,
+          "nullableColumns": 17,
+          "primaryKeys": 6,
+          "alternateKeys": 0,
+          "foreignKeys": 5,
+          "indexes": 14,
+          "uniqueIndexes": 4,
+          "partialIndexes": 4,
+          "ginIndexes": 1,
+          "defaults": 7,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 1
+        },
+        "multiTenantAnnotations": [
+          "chat.ChannelMembers",
+          "chat.Channels",
+          "chat.MessageAttachments",
+          "chat.MessageMentions",
+          "chat.MessageReactions",
+          "chat.Messages"
+        ]
+      },
+      {
+        "folder": "Eventing",
+        "context": "EventingDbContext",
+        "modelNamespace": "GhaylStack.Framework.Eventing.Persistence",
+        "modelPath": "src/BuildingBlocks/Eventing/Persistence/EventingDbContext.cs",
+        "modelBlob": "6028654b4d07fde6578bb388a63a99ddd0b3a7d7",
+        "schema": "framework",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Eventing/EventingDbContextModelSnapshot.cs",
+        "snapshotBlob": "9bbc40de4b56fdfef8b3a43ee6154107fb8c896b",
+        "snapshotVersion": "10.0.8",
+        "history": [
+          {
+            "id": "20260807062955_EventingSchema",
+            "blob": "e059e5bbc95f838d92ef857b79cb51bd7a5fcadd",
+            "designerBlob": "648b4016a6dbebff5c9cff858a383bfac5ce3cd7",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260807073222_OutboxClaimLease",
+            "blob": "639cc37c37fedf8fba27317202ebf4219d091232",
+            "designerBlob": "fee00b79ca2612b698b171dd881c415a865bc534",
+            "designerVersion": "10.0.8"
+          }
+        ],
+        "tables": [
+          "framework.InboxMessages",
+          "framework.OutboxMessages"
+        ],
+        "counts": {
+          "tables": 2,
+          "columns": 18,
+          "nullableColumns": 8,
+          "primaryKeys": 2,
+          "alternateKeys": 0,
+          "foreignKeys": 0,
+          "indexes": 1,
+          "uniqueIndexes": 0,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 0,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": []
+      },
+      {
+        "folder": "Files",
+        "context": "FilesDbContext",
+        "modelNamespace": "GhaylStack.Modules.Files.Data",
+        "modelPath": "src/Modules/Files/Modules.Files/Data/FilesDbContext.cs",
+        "modelBlob": "233a95af12e5eee4c655fc92bbe57d439729c5d0",
+        "schema": "files",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Files/FilesDbContextModelSnapshot.cs",
+        "snapshotBlob": "75c7df944049e1d3ec0863e9fe812ccfd3d06ae7",
+        "snapshotVersion": "10.0.12",
+        "history": [
+          {
+            "id": "20260512080750_CreateFileAssets",
+            "blob": "01e43553d946aac9b3599487c86017f2162275a0",
+            "designerBlob": "a0b6822d6fe46a789b9964080bfc54eef66395a9",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260517105451_FilesTenantIsolation",
+            "blob": "5e0adbc49452c803c530cdb975e130909cb34160",
+            "designerBlob": "de096c37e89b977120d9dac058781a050508275d",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260930051517_FileAssetLegacyKeyIndex",
+            "blob": "5208001881110083523ea7034736899eb61c8736",
+            "designerBlob": "9d564ecf65425ab74452251235b4e3d6515f729b",
+            "designerVersion": "10.0.12"
+          }
+        ],
+        "tables": [
+          "files.FileAssets"
+        ],
+        "counts": {
+          "tables": 1,
+          "columns": 19,
+          "nullableColumns": 5,
+          "primaryKeys": 1,
+          "alternateKeys": 0,
+          "foreignKeys": 0,
+          "indexes": 5,
+          "uniqueIndexes": 1,
+          "partialIndexes": 2,
+          "ginIndexes": 0,
+          "defaults": 1,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "files.FileAssets"
+        ]
+      },
+      {
+        "folder": "Identity",
+        "context": "IdentityDbContext",
+        "modelNamespace": "GhaylStack.Modules.Identity.Data",
+        "modelPath": "src/Modules/Identity/Modules.Identity/Data/IdentityDbContext.cs",
+        "modelBlob": "381249f88084e40c1a704cc93fc29c10dd84ac0b",
+        "schema": "identity",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Identity/IdentityDbContextModelSnapshot.cs",
+        "snapshotBlob": "4de7aa83ed27b7540f6a947774f18b310be59e72",
+        "snapshotVersion": "10.0.15",
+        "history": [
+          {
+            "id": "20251222232937_Initial",
+            "blob": "c8e88fa22398fe911bdb7df9de3c47f5356768ef",
+            "designerBlob": "055b3cbc987de91dfc619ff0f0c0e18e9d379acd",
+            "designerVersion": "10.0.1"
+          },
+          {
+            "id": "20251223002642_SessionManagement",
+            "blob": "ac7012d138e0906df293c533b24bab7f7e52cb5d",
+            "designerBlob": "6438147b5fba272e84d29680f92393d66b19bfef",
+            "designerVersion": "10.0.1"
+          },
+          {
+            "id": "20251223042602_UserGroups",
+            "blob": "de6f9d57252251fe7dca9e1010109d60c0bffb13",
+            "designerBlob": "b684f22f33b0d7bd2eb6199171c2a81f882d31bd",
+            "designerVersion": "10.0.1"
+          },
+          {
+            "id": "20260403185357_SyncModel",
+            "blob": "519d32df31d034847ac80afa6821e8f9ea943bd0",
+            "designerBlob": "3de55e42b417702eee8afba99f5a1835061b60bf",
+            "designerVersion": "10.0.5"
+          },
+          {
+            "id": "20260517022531_ImpersonationGrants",
+            "blob": "2fcc18ef7ba696d0f7a6fe3afe8b8ff2bc5e9a33",
+            "designerBlob": "fe19e42aa57bcd40c58a89c5b9c6656aeea9e99d",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260517105546_IdentityTenantIsolation",
+            "blob": "61e99b08e42fdd8a03ba47c34c9af1975585a673",
+            "designerBlob": "da6b84e5b639b5a9d5a48fed15f694e6189a835a",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260711220711_OutboxNextRetryAt",
+            "blob": "cdf131901e49b9cd44f7c861c947edc61c258ad3",
+            "designerBlob": "178289c9aff6eb675501c1fc6dc3026d0992a31f",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260807063015_DropIdentityOutbox",
+            "blob": "787d7d2da19672f83ed152bf11184aa95d8d559f",
+            "designerBlob": "2f9a919fca11e7bbaf5809a9e4a4c95ba3534328",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20260918053951_AddUserLocale",
+            "blob": "a68aec60b19f0fd99c3835493259f40f62001be6",
+            "designerBlob": "9e60a5cedccef577562835e8939389990a98e1e5",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20261103170127_AddRoleClaimsUniqueIndex",
+            "blob": "ca5470d9c29ef2071c330909333ce90050e6aa99",
+            "designerBlob": "1704d6e310ad0315b461436e92e027a7ece5eda6",
+            "designerVersion": "10.0.13"
+          },
+          {
+            "id": "20261202145917_MobileSessionDevice",
+            "blob": "6d061388140b75a327c7179a64aca7e5df936845",
+            "designerBlob": "c78d5e540af4c6dcc319b2cf48271ddb08f9414d",
+            "designerVersion": "10.0.15"
+          }
+        ],
+        "tables": [
+          "identity.GroupRoles",
+          "identity.Groups",
+          "identity.ImpersonationGrants",
+          "identity.PasswordHistory",
+          "identity.RoleClaims",
+          "identity.Roles",
+          "identity.UserClaims",
+          "identity.UserGroups",
+          "identity.UserLogins",
+          "identity.UserRoles",
+          "identity.UserSessions",
+          "identity.UserTokens",
+          "identity.Users"
+        ],
+        "counts": {
+          "tables": 13,
+          "columns": 120,
+          "nullableColumns": 52,
+          "primaryKeys": 13,
+          "alternateKeys": 0,
+          "foreignKeys": 12,
+          "indexes": 23,
+          "uniqueIndexes": 4,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 6,
+          "identityColumns": 3,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "identity.GroupRoles",
+          "identity.Groups",
+          "identity.PasswordHistory",
+          "identity.RoleClaims",
+          "identity.Roles",
+          "identity.UserClaims",
+          "identity.UserGroups",
+          "identity.UserLogins",
+          "identity.UserRoles",
+          "identity.UserSessions",
+          "identity.UserTokens",
+          "identity.Users"
+        ]
+      },
+      {
+        "folder": "MultiTenancy",
+        "context": "TenantDbContext",
+        "modelNamespace": "GhaylStack.Modules.Multitenancy.Data",
+        "modelPath": "src/Modules/Multitenancy/Modules.Multitenancy/Data/TenantDbContext.cs",
+        "modelBlob": "370abf8d5b151145dbbb34d308899d2369f0944b",
+        "schema": "tenant",
+        "scope": "platform catalog",
+        "snapshot": "MultiTenancy/TenantDbContextModelSnapshot.cs",
+        "snapshotBlob": "1386b30c17254fa9f76babb862015ca4d3a70d2b",
+        "snapshotVersion": "10.0.8",
+        "history": [
+          {
+            "id": "20251203034638_Add Multitenancy",
+            "blob": "8e15a6a9a559db126adfd63492f0c7fcd140f68d",
+            "designerBlob": "f5288b06d504a88ce6599bbb940b749d7d6ab763",
+            "designerVersion": "10.0.0"
+          },
+          {
+            "id": "20251204082748_Update Multitenancy",
+            "blob": "207239a2f96f0bf80a8b0eaf2e6b52015957c9e6",
+            "designerBlob": "331d2fd15f2bccd936924eb5eacf65b1aa0ca36a",
+            "designerVersion": "10.0.0"
+          },
+          {
+            "id": "20251212100109_AddTenantTheme",
+            "blob": "3fa9b22a2a5763f9058d8c73ae69cae992d04529",
+            "designerBlob": "d2af137ba653d587cb58660bee071ca14b549567",
+            "designerVersion": "10.0.0"
+          },
+          {
+            "id": "20251212152839_IncreaseTenantThemeUrlLength",
+            "blob": "2784ea2d915c4db3daacf6a684942e32a07cae2d",
+            "designerBlob": "14371d3b408c16d4a87dee92c8089ee8052182d3",
+            "designerVersion": "10.0.0"
+          },
+          {
+            "id": "20260420132856_AddTenantQuotas",
+            "blob": "013ab24f1587a9935c9553e9c98725320ef5447f",
+            "designerBlob": "661a0d78de5cbee4f5171564e5d8fbd5fc7361af",
+            "designerVersion": "10.0.5"
+          },
+          {
+            "id": "20260528151105_AddTenantExpiryNotices",
+            "blob": "c49def26f67b76f4bfc2618a5248663fd3fa4e9c",
+            "designerBlob": "1575ad1ef481518506651a742dc203fb1790c2e4",
+            "designerVersion": "10.0.8"
+          }
+        ],
+        "tables": [
+          "tenant.TenantExpiryNotices",
+          "tenant.TenantProvisioningSteps",
+          "tenant.TenantProvisionings",
+          "tenant.TenantThemes",
+          "tenant.Tenants"
+        ],
+        "counts": {
+          "tables": 5,
+          "columns": 66,
+          "nullableColumns": 17,
+          "primaryKeys": 5,
+          "alternateKeys": 0,
+          "foreignKeys": 1,
+          "indexes": 4,
+          "uniqueIndexes": 3,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 1,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": []
+      },
+      {
+        "folder": "Notifications",
+        "context": "NotificationsDbContext",
+        "modelNamespace": "GhaylStack.Modules.Notifications.Data",
+        "modelPath": "src/Modules/Notifications/Modules.Notifications/Data/NotificationsDbContext.cs",
+        "modelBlob": "d5d8015cd0ca67491ed19ad9a0b09d84b1dbe8de",
+        "schema": "notifications",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Notifications/NotificationsDbContextModelSnapshot.cs",
+        "snapshotBlob": "0f04aa3451a51a8ff1da4a4c4a790ab2ba301f56",
+        "snapshotVersion": "10.0.8",
+        "history": [
+          {
+            "id": "20260512204534_InitialNotifications",
+            "blob": "dd6b2d6a633fad727251b11b15c97f624abdb456",
+            "designerBlob": "ee907267c386a95c8f63e0619f739c7f03dd4484",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260517105440_NotificationsTenantIsolation",
+            "blob": "ef2176b33ee05348ca6715816795d163dae4af7b",
+            "designerBlob": "7bd29f9af3d1daad8d9c05ab24f928f8e3376e1e",
+            "designerVersion": "10.0.8"
+          }
+        ],
+        "tables": [
+          "notifications.Notifications"
+        ],
+        "counts": {
+          "tables": 1,
+          "columns": 11,
+          "nullableColumns": 3,
+          "primaryKeys": 1,
+          "alternateKeys": 0,
+          "foreignKeys": 0,
+          "indexes": 1,
+          "uniqueIndexes": 0,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 1,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "notifications.Notifications"
+        ]
+      },
+      {
+        "folder": "Organizations",
+        "context": "OrganizationsDbContext",
+        "modelNamespace": "GhaylStack.Modules.Organizations.Data",
+        "modelPath": "src/Modules/Organizations/Modules.Organizations/Data/OrganizationsDbContext.cs",
+        "modelBlob": "5d363a826bb4a2729df85d07d082f9a4dfbc1c2e",
+        "schema": "organizations",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Organizations/OrganizationsDbContextModelSnapshot.cs",
+        "snapshotBlob": "4b5c80e1ea017e226d470d4decc3663b050d5706",
+        "snapshotVersion": "10.0.15",
+        "history": [
+          {
+            "id": "20261202095925_InitialOrganizations",
+            "blob": "181dfe41da52def6a637ea27a777f9a4ae6b5a30",
+            "designerBlob": "d9b5bc66a9e6808e9f0d882ada8bc7809bc1bcc5",
+            "designerVersion": "10.0.15"
+          }
+        ],
+        "tables": [
+          "organizations.Grants",
+          "organizations.History",
+          "organizations.Memberships",
+          "organizations.UnitTypes",
+          "organizations.Units"
+        ],
+        "counts": {
+          "tables": 5,
+          "columns": 58,
+          "nullableColumns": 26,
+          "primaryKeys": 5,
+          "alternateKeys": 2,
+          "foreignKeys": 5,
+          "indexes": 9,
+          "uniqueIndexes": 2,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 0,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "organizations.Grants",
+          "organizations.History",
+          "organizations.Memberships",
+          "organizations.UnitTypes",
+          "organizations.Units"
+        ]
+      },
+      {
+        "folder": "Tickets",
+        "context": "TicketsDbContext",
+        "modelNamespace": "GhaylStack.Modules.Tickets.Data",
+        "modelPath": "src/Modules/Tickets/Modules.Tickets/Data/TicketsDbContext.cs",
+        "modelBlob": "1cca6eba4bd980bc0b5e31e1b2634cbacce95c10",
+        "schema": "tickets",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Tickets/TicketsDbContextModelSnapshot.cs",
+        "snapshotBlob": "3aff490928369cf64d6c5ef7de58a537c9834989",
+        "snapshotVersion": "10.0.15",
+        "history": [
+          {
+            "id": "20260430102356_InitialTickets",
+            "blob": "48dd49309f6197f06d393628bafd74cf6fb84ae6",
+            "designerBlob": "a86a30534453aef1ca1db9a5e92e91acd918eb58",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260430103849_AddSoftDelete",
+            "blob": "ac9263a265773b439ac94840197ab65074a706a4",
+            "designerBlob": "65be212415c487152034e8987cf87153ae7fddb3",
+            "designerVersion": "10.0.7"
+          },
+          {
+            "id": "20260517105416_TicketsTenantIsolation",
+            "blob": "72af337ecbf18f98ef8656c024214d0118e579ea",
+            "designerBlob": "599919a1988332d7005987b1b14c5ea1efc0fbee",
+            "designerVersion": "10.0.8"
+          },
+          {
+            "id": "20261202122409_TicketServiceLevels",
+            "blob": "3e97d405e471963087da15a97ccec38f96476b6f",
+            "designerBlob": "87d6ed94f0a3258af5559c08647536cfa7750f2f",
+            "designerVersion": "10.0.15"
+          }
+        ],
+        "tables": [
+          "tickets.SlaHistory",
+          "tickets.SlaPolicies",
+          "tickets.SlaTargets",
+          "tickets.TicketComments",
+          "tickets.Tickets"
+        ],
+        "counts": {
+          "tables": 5,
+          "columns": 63,
+          "nullableColumns": 22,
+          "primaryKeys": 5,
+          "alternateKeys": 0,
+          "foreignKeys": 4,
+          "indexes": 16,
+          "uniqueIndexes": 4,
+          "partialIndexes": 2,
+          "ginIndexes": 0,
+          "defaults": 4,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "tickets.SlaHistory",
+          "tickets.SlaPolicies",
+          "tickets.SlaTargets",
+          "tickets.TicketComments",
+          "tickets.Tickets"
+        ]
+      },
+      {
+        "folder": "Webhooks",
+        "context": "WebhookDbContext",
+        "modelNamespace": "GhaylStack.Modules.Webhooks.Data",
+        "modelPath": "src/Modules/Webhooks/Modules.Webhooks/Data/WebhookDbContext.cs",
+        "modelBlob": "4ac0d4668dc0515c4e312cf24b18520ced8e0620",
+        "schema": "webhooks",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Webhooks/WebhookDbContextModelSnapshot.cs",
+        "snapshotBlob": "721986787cf4e71ce174004d411601958e1491d5",
+        "snapshotVersion": "10.0.8",
+        "history": [
+          {
+            "id": "20260403090248_InitialWebhooks",
+            "blob": "b0874898369d34be48e6b50346c2187566aa69cb",
+            "designerBlob": "14c9243811500e3de72cea68f44fcda110c28088",
+            "designerVersion": "10.0.5"
+          },
+          {
+            "id": "20260424165422_WebhooksMultiTenant",
+            "blob": "dde5e5a09af8a0102b7b7c3986eabd2afe240f3b",
+            "designerBlob": "839cce71798088abf9340d6925576e00987b23d2",
+            "designerVersion": "10.0.5"
+          },
+          {
+            "id": "20260624152035_RenameWebhookSecretHashToProtectedSecret",
+            "blob": "4acda9ffb25220c33a17d3765182fe5402d8ceac",
+            "designerBlob": "9953fd345db5dc9725078574bd43f7a3265b129e",
+            "designerVersion": "10.0.8"
+          }
+        ],
+        "tables": [
+          "webhooks.Deliveries",
+          "webhooks.Subscriptions"
+        ],
+        "counts": {
+          "tables": 2,
+          "columns": 17,
+          "nullableColumns": 2,
+          "primaryKeys": 2,
+          "alternateKeys": 0,
+          "foreignKeys": 0,
+          "indexes": 3,
+          "uniqueIndexes": 0,
+          "partialIndexes": 0,
+          "ginIndexes": 0,
+          "defaults": 2,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "webhooks.Deliveries",
+          "webhooks.Subscriptions"
+        ]
+      },
+      {
+        "folder": "Workflows",
+        "context": "WorkflowsDbContext",
+        "modelNamespace": "GhaylStack.Modules.Workflows.Data",
+        "modelPath": "src/Modules/Workflows/Modules.Workflows/Data/WorkflowsDbContext.cs",
+        "modelBlob": "7a139edc03eeeaaaf340fd8c188ddbc11f1180e7",
+        "schema": "workflows",
+        "scope": "tenant connection with shared platform fallback",
+        "snapshot": "Workflows/WorkflowsDbContextModelSnapshot.cs",
+        "snapshotBlob": "c39eb3d39b696bdecd4d615c8f3a94aeb562d6ce",
+        "snapshotVersion": "10.0.15",
+        "history": [
+          {
+            "id": "20261202110440_InitialWorkflows",
+            "blob": "8639fca09f485e3dcf44f80842d27205e613f74a",
+            "designerBlob": "fa05062460c7890eefeb0d2a40cdc2923b3eed36",
+            "designerVersion": "10.0.15"
+          }
+        ],
+        "tables": [
+          "workflows.Attachments",
+          "workflows.Decisions",
+          "workflows.Definitions",
+          "workflows.Delegations",
+          "workflows.Requests"
+        ],
+        "counts": {
+          "tables": 5,
+          "columns": 65,
+          "nullableColumns": 21,
+          "primaryKeys": 5,
+          "alternateKeys": 2,
+          "foreignKeys": 3,
+          "indexes": 9,
+          "uniqueIndexes": 4,
+          "partialIndexes": 1,
+          "ginIndexes": 0,
+          "defaults": 0,
+          "identityColumns": 0,
+          "storedGeneratedColumns": 0
+        },
+        "multiTenantAnnotations": [
+          "workflows.Attachments",
+          "workflows.Decisions",
+          "workflows.Definitions",
+          "workflows.Delegations",
+          "workflows.Requests"
+        ]
+      }
+    ]
+  },
+  "fresh": {
+    "counting": "Application relations only. History, framework-independent host services, PostgreSQL system objects and extension-provided objects are excluded. Index counts exclude primary and alternate key backing indexes. Unique, partial and GIN counts are subsets of secondary indexes.",
+    "totals": {
+      "tables": 58,
+      "columns": 637,
+      "nullableColumns": 216,
+      "primaryKeys": 58,
+      "alternateKeys": 4,
+      "foreignKeys": 33,
+      "indexes": 118,
+      "uniqueIndexes": 33,
+      "partialIndexes": 16,
+      "ginIndexes": 4,
+      "defaults": 32,
+      "identityColumns": 3,
+      "storedGeneratedColumns": 1
+    },
+    "foreignKeyDeletes": {
+      "cascade": 24,
+      "restrict": 9
+    },
+    "crossSchemaForeignKeys": 0,
+    "declarations": "Case-sensitive identifiers. Column order in this inventory is alphabetical and carries no physical position claim. Compare column names, types, nullability, generation, defaults, collations, native identities, owned sequences, primary and alternate keys, foreign key names and actions, and all secondary indexes. No extra FK is implied by a similarly named column. Indexed key order matters. Unspecified indexes are nonunique ascending B-tree with PostgreSQL default null handling and operator class. Descending names invert only those positions. Every allOf entry must hold, with literal strings interpreted case-sensitively. A missing default means no declared column default. Empty object denotes empty jsonb. Transaction start denotes CURRENT_TIMESTAMP. Preserve default collations and the pinned cluster ordering.",
+    "sourceOfTruth": "Generate from each current context’s independent design-time relational model. Verify a stable committed snapshot per owner. Compare model output against physical declarations and independently measured fresh PostgreSQL catalogs. Do not derive the new runtime from retired migration code or dynamically bind a drift test snapshot to the live context.",
+    "additionalPhysicalRequirements": {
+      "defaultCount": 25,
+      "defaultsMissingFromSnapshots": [
+        "catalog.Brands.IsDeleted",
+        "catalog.Brands.TenantId",
+        "catalog.Categories.IsDeleted",
+        "catalog.Categories.TenantId",
+        "catalog.ProductImages.TenantId",
+        "catalog.Products.IsDeleted",
+        "catalog.Products.TenantId",
+        "chat.ChannelMembers.TenantId",
+        "chat.Channels.TenantId",
+        "chat.MessageAttachments.TenantId",
+        "chat.MessageMentions.TenantId",
+        "chat.MessageReactions.TenantId",
+        "chat.Messages.IsPinned",
+        "chat.Messages.TenantId",
+        "files.FileAssets.TenantId",
+        "identity.PasswordHistory.TenantId",
+        "identity.UserSessions.TenantId",
+        "notifications.Notifications.TenantId",
+        "tenant.Tenants.QuotaLimits",
+        "tickets.TicketComments.IsDeleted",
+        "tickets.TicketComments.TenantId",
+        "tickets.Tickets.IsDeleted",
+        "tickets.Tickets.TenantId",
+        "webhooks.Deliveries.TenantId",
+        "webhooks.Subscriptions.TenantId"
+      ],
+      "emptyText": "All 18 listed TenantId fields require empty text as their historical database default. Application writes must still supply the authorized tenant. Empty legacy values never grant access.",
+      "false": "Five listed IsDeleted fields and chat.Messages.IsPinned require false by default.",
+      "emptyJsonObject": "tenant.Tenants.QuotaLimits is required jsonb with the empty object as its default.",
+      "fullText": {
+        "column": "chat.Messages.BodyTsv",
+        "index": "chat.IX_Messages_BodyTsv",
+        "behavior": "Stored generated tsvector of Body under the fixed English text-search configuration with null treated as empty text. PostgreSQL maintains it across inserts and edits. No application write. Nonunique GIN on that column. Search uses English web search semantics, rank descending and message Id descending for ties, channel membership, explicit channel scope, tenant checks and soft-delete exclusions."
+      },
+      "totalDifferencesFromCommittedSnapshots": 27
+    },
+    "postgresqlSpecific": {
+      "extension": "pg_trgm must be available to each target owning AuditDbContext before creating its trigram operator indexes. Preserve extension installation, version, search path visibility, permissions and unrelated installed extensions.",
+      "audit": "audit.AuditRecords uses GIN jsonb_path_ops for PayloadJson, GIN gin_trgm_ops for Source and UserName, CorrelationId and TraceId lookups, and two tenant composite indexes ending with descending OccurredAtUtc.",
+      "identities": [
+        "identity.PasswordHistory.Id",
+        "identity.RoleClaims.Id",
+        "identity.UserClaims.Id"
+      ],
+      "identitySemantics": "Integer generated by default, with owned PostgreSQL sequences. Existing sequence settings, positions, ownership and called flags must survive. UUID values generated by the application do not acquire server UUID defaults.",
+      "integrity": "All foreign keys are schema-local. Organizations and Workflows use alternate composite tenant keys. Four Identity FK text lengths differ from their unrestricted text principal keys. Preserve those limits. No historical creation of custom routines, views, triggers, RLS policies, extra extensions or persistent seed rows was identified.",
+      "retiredObjects": [
+        "identity.InboxMessages",
+        "identity.OutboxMessages",
+        "catalog.Products.ImageUrl",
+        "chat.ChannelMembers.IsMuted",
+        "webhooks.Subscriptions.SecretHash",
+        "catalog.IX_ProductImages_ProductId_Thumbnail",
+        "identity.IX_RoleClaims_RoleId",
+        "billing.ux_invoices_tenant_period"
+      ],
+      "otherIndexes": "Preserve filtered unique keys, default distinct-null behavior, descending chat timeline, search GIN, file legacy-key predicate, tenant-scoped soft-delete uniqueness, active subscription and plan constraints, wallet credit and invoice exceptions, SLA policies, workflow version selection and event claim scan. The declarations define the exact keys and predicates."
+    },
+    "modelBoundaries": {
+      "finbuckleAnnotatedTableCount": 42,
+      "tablesWithoutFinbuckleAnnotation": [
+        "billing.InvoiceLineItems",
+        "billing.Invoices",
+        "billing.Plans",
+        "billing.Subscriptions",
+        "billing.TopupRequests",
+        "billing.UsageSnapshots",
+        "billing.WalletTransactions",
+        "billing.Wallets",
+        "framework.InboxMessages",
+        "framework.OutboxMessages",
+        "identity.ImpersonationGrants",
+        "tenant.TenantExpiryNotices",
+        "tenant.TenantProvisioningSteps",
+        "tenant.TenantProvisionings",
+        "tenant.TenantThemes",
+        "tenant.Tenants"
+      ],
+      "concurrencyTokens": [
+        "identity.Users.ConcurrencyStamp",
+        "identity.Roles.ConcurrencyStamp",
+        "workflows.Requests.Revision"
+      ],
+      "policy": "Preserve tenant filters, authorization, global entity handling, organization and department scope, soft delete, value conversion, required and optional Money ownership, key generation, concurrency and ambient transactions. An absent Finbuckle annotation does not grant global read or write permission. Eventing uses explicit routing and unfiltered inbox and outbox tables. Billing operations enforce tenant authorization on shared data."
+    },
+    "tables": {
+      "audit.AuditRecords": {
+        "columns": {
+          "CorrelationId": {
+            "type": "text",
+            "nullable": true
+          },
+          "EventType": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "OccurredAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "PayloadJson": {
+            "type": "jsonb",
+            "nullable": false
+          },
+          "ReceivedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "RequestId": {
+            "type": "text",
+            "nullable": true
+          },
+          "Severity": {
+            "type": "smallint",
+            "nullable": false
+          },
+          "Source": {
+            "type": "text",
+            "nullable": true
+          },
+          "SpanId": {
+            "type": "text",
+            "nullable": true
+          },
+          "Tags": {
+            "type": "bigint",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TraceId": {
+            "type": "text",
+            "nullable": true
+          },
+          "UserId": {
+            "type": "text",
+            "nullable": true
+          },
+          "UserName": {
+            "type": "text",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_AuditRecords": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_AuditRecords_CorrelationId": {
+            "columns": [
+              "CorrelationId"
+            ]
+          },
+          "IX_AuditRecords_PayloadJson_gin": {
+            "columns": [
+              "PayloadJson"
+            ],
+            "method": "gin",
+            "operatorClass": "jsonb_path_ops"
+          },
+          "IX_AuditRecords_Source_trgm": {
+            "columns": [
+              "Source"
+            ],
+            "method": "gin",
+            "operatorClass": "gin_trgm_ops"
+          },
+          "IX_AuditRecords_Tenant_EventType_OccurredAt": {
+            "columns": [
+              "TenantId",
+              "EventType",
+              "OccurredAtUtc"
+            ],
+            "descending": [
+              "OccurredAtUtc"
+            ]
+          },
+          "IX_AuditRecords_Tenant_OccurredAt": {
+            "columns": [
+              "TenantId",
+              "OccurredAtUtc"
+            ],
+            "descending": [
+              "OccurredAtUtc"
+            ]
+          },
+          "IX_AuditRecords_TraceId": {
+            "columns": [
+              "TraceId"
+            ]
+          },
+          "IX_AuditRecords_UserName_trgm": {
+            "columns": [
+              "UserName"
+            ],
+            "method": "gin",
+            "operatorClass": "gin_trgm_ops"
+          }
+        }
+      },
+      "billing.InvoiceLineItems": {
+        "columns": {
+          "Amount": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "AmountCurrency": {
+            "type": "character varying(8)",
+            "nullable": false
+          },
+          "Description": {
+            "type": "character varying(512)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "InvoiceId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Kind": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Quantity": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "Resource": {
+            "type": "integer",
+            "nullable": true
+          },
+          "UnitPrice": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_InvoiceLineItems": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_InvoiceLineItems_Invoices_InvoiceId",
+            "columns": [
+              "InvoiceId"
+            ],
+            "target": "billing.Invoices",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_InvoiceLineItems_InvoiceId": {
+            "columns": [
+              "InvoiceId"
+            ]
+          }
+        }
+      },
+      "billing.Invoices": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Currency": {
+            "type": "character varying(8)",
+            "nullable": false
+          },
+          "DueAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "InvoiceNumber": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "IssuedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Notes": {
+            "type": "character varying(2048)",
+            "nullable": true
+          },
+          "PaidAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "PeriodEndUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "PeriodMonth": {
+            "type": "integer",
+            "nullable": false
+          },
+          "PeriodStartUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "PeriodYear": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Purpose": {
+            "type": "integer",
+            "nullable": false,
+            "default": 0
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "SubtotalAmount": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "VoidedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Invoices": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Invoices_InvoiceNumber": {
+            "columns": [
+              "InvoiceNumber"
+            ],
+            "unique": true
+          },
+          "IX_Invoices_Status": {
+            "columns": [
+              "Status"
+            ]
+          },
+          "ux_invoices_tenant_period_purpose": {
+            "columns": [
+              "TenantId",
+              "PeriodYear",
+              "PeriodMonth",
+              "Purpose"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Purpose",
+                "!=",
+                2
+              ]
+            ]
+          }
+        }
+      },
+      "billing.Plans": {
+        "columns": {
+          "AnnualPrice": {
+            "type": "numeric(18,4)",
+            "nullable": true
+          },
+          "AnnualPriceCurrency": {
+            "type": "character varying(8)",
+            "nullable": true
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Currency": {
+            "type": "character varying(8)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Interval": {
+            "type": "integer",
+            "nullable": false,
+            "default": 0
+          },
+          "IsActive": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "Key": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "MonthlyBasePrice": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "Name": {
+            "type": "character varying(128)",
+            "nullable": false
+          },
+          "OverageRates": {
+            "type": "jsonb",
+            "nullable": false,
+            "default": {}
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Plans": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Plans_Key": {
+            "columns": [
+              "Key"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "billing.Subscriptions": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "EndUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "PlanId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "StartUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Subscriptions": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Subscriptions_TenantId_Status": {
+            "columns": [
+              "TenantId",
+              "Status"
+            ]
+          },
+          "ux_subscriptions_tenantid_active": {
+            "columns": [
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Status",
+                "=",
+                0
+              ]
+            ]
+          }
+        }
+      },
+      "billing.TopupRequests": {
+        "columns": {
+          "Amount": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "CompletedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Currency": {
+            "type": "character varying(8)",
+            "nullable": false
+          },
+          "DecidedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "DecisionNote": {
+            "type": "character varying(512)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "InvoiceId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Note": {
+            "type": "character varying(512)",
+            "nullable": true
+          },
+          "RequestedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_TopupRequests": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_TopupRequests_InvoiceId": {
+            "columns": [
+              "InvoiceId"
+            ]
+          },
+          "IX_TopupRequests_TenantId_Status": {
+            "columns": [
+              "TenantId",
+              "Status"
+            ]
+          }
+        }
+      },
+      "billing.UsageSnapshots": {
+        "columns": {
+          "CapturedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LimitUnits": {
+            "type": "bigint",
+            "nullable": false
+          },
+          "PeriodMonth": {
+            "type": "integer",
+            "nullable": false
+          },
+          "PeriodYear": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Resource": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "UsedUnits": {
+            "type": "bigint",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UsageSnapshots": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "ux_usage_snapshots_tenant_period_resource": {
+            "columns": [
+              "TenantId",
+              "PeriodYear",
+              "PeriodMonth",
+              "Resource"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "billing.WalletTransactions": {
+        "columns": {
+          "Amount": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Currency": {
+            "type": "character varying(8)",
+            "nullable": false
+          },
+          "Description": {
+            "type": "character varying(256)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Kind": {
+            "type": "integer",
+            "nullable": false
+          },
+          "ReferenceId": {
+            "type": "character varying(128)",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "WalletId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_WalletTransactions": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_WalletTransactions_Wallets_WalletId",
+            "columns": [
+              "WalletId"
+            ],
+            "target": "billing.Wallets",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_WalletTransactions_TenantId": {
+            "columns": [
+              "TenantId"
+            ]
+          },
+          "IX_WalletTransactions_WalletId_CreatedAtUtc": {
+            "columns": [
+              "WalletId",
+              "CreatedAtUtc"
+            ]
+          },
+          "ux_wallet_transactions_topup_reference": {
+            "columns": [
+              "ReferenceId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Kind",
+                "=",
+                0
+              ]
+            ]
+          }
+        }
+      },
+      "billing.Wallets": {
+        "columns": {
+          "Balance": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Currency": {
+            "type": "character varying(8)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Wallets": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "ux_wallets_tenantid": {
+            "columns": [
+              "TenantId"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "catalog.Brands": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Description": {
+            "type": "character varying(1024)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false,
+            "default": false
+          },
+          "LogoUrl": {
+            "type": "character varying(512)",
+            "nullable": true
+          },
+          "Name": {
+            "type": "character varying(128)",
+            "nullable": false
+          },
+          "Slug": {
+            "type": "character varying(160)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Brands": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Brands_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_Brands_Slug": {
+            "columns": [
+              "Slug",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          }
+        }
+      },
+      "catalog.Categories": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Description": {
+            "type": "character varying(1024)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false,
+            "default": false
+          },
+          "Name": {
+            "type": "character varying(128)",
+            "nullable": false
+          },
+          "ParentCategoryId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Slug": {
+            "type": "character varying(160)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Categories": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Categories_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_Categories_ParentCategoryId": {
+            "columns": [
+              "ParentCategoryId"
+            ]
+          },
+          "IX_Categories_Slug": {
+            "columns": [
+              "Slug",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          }
+        }
+      },
+      "catalog.ProductImages": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "FileAssetId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsThumbnail": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "ProductId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "SortOrder": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "Url": {
+            "type": "character varying(2048)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_ProductImages": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_ProductImages_Products_ProductId",
+            "columns": [
+              "ProductId"
+            ],
+            "target": "catalog.Products",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_ProductImages_FileAssetId": {
+            "columns": [
+              "FileAssetId"
+            ]
+          },
+          "IX_ProductImages_ProductId": {
+            "columns": [
+              "ProductId"
+            ]
+          }
+        }
+      },
+      "catalog.Products": {
+        "columns": {
+          "BrandId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "CategoryId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Description": {
+            "type": "character varying(4000)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsActive": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false,
+            "default": false
+          },
+          "Name": {
+            "type": "character varying(200)",
+            "nullable": false
+          },
+          "PriceAmount": {
+            "type": "numeric(18,4)",
+            "nullable": false
+          },
+          "PriceCurrency": {
+            "type": "character varying(3)",
+            "nullable": false
+          },
+          "Sku": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "Slug": {
+            "type": "character varying(220)",
+            "nullable": false
+          },
+          "Stock": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Products": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Products_BrandId": {
+            "columns": [
+              "BrandId"
+            ]
+          },
+          "IX_Products_CategoryId": {
+            "columns": [
+              "CategoryId"
+            ]
+          },
+          "IX_Products_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_Products_Sku": {
+            "columns": [
+              "Sku",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          },
+          "IX_Products_Slug": {
+            "columns": [
+              "Slug",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          }
+        }
+      },
+      "chat.ChannelMembers": {
+        "columns": {
+          "ChannelId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "JoinedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "LastReadMessageId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Role": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_ChannelMembers": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_ChannelMembers_Channels_ChannelId",
+            "columns": [
+              "ChannelId"
+            ],
+            "target": "chat.Channels",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_ChannelMembers_ChannelId": {
+            "columns": [
+              "ChannelId"
+            ]
+          },
+          "IX_ChannelMembers_UserId": {
+            "columns": [
+              "UserId"
+            ]
+          },
+          "IX_ChannelMembers_UserId_ChannelId": {
+            "columns": [
+              "UserId",
+              "ChannelId",
+              "TenantId"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "chat.Channels": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "CreatedByUserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Description": {
+            "type": "character varying(2000)",
+            "nullable": true
+          },
+          "DirectKey": {
+            "type": "character varying(80)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "IsPrivate": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastMessageAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Name": {
+            "type": "character varying(200)",
+            "nullable": true
+          },
+          "Slug": {
+            "type": "character varying(220)",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "Type": {
+            "type": "integer",
+            "nullable": false
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Channels": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Channels_DirectKey": {
+            "columns": [
+              "DirectKey",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Type",
+                "=",
+                0
+              ],
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          },
+          "IX_Channels_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_Channels_Slug": {
+            "columns": [
+              "Slug",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Slug",
+                "non-null"
+              ],
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          }
+        }
+      },
+      "chat.MessageAttachments": {
+        "columns": {
+          "ContentType": {
+            "type": "character varying(255)",
+            "nullable": false
+          },
+          "FileAssetId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "MessageId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "OriginalFileName": {
+            "type": "character varying(512)",
+            "nullable": false
+          },
+          "SizeBytes": {
+            "type": "bigint",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "Url": {
+            "type": "character varying(2048)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_MessageAttachments": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_MessageAttachments_Messages_MessageId",
+            "columns": [
+              "MessageId"
+            ],
+            "target": "chat.Messages",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_MessageAttachments_MessageId": {
+            "columns": [
+              "MessageId"
+            ]
+          }
+        }
+      },
+      "chat.MessageMentions": {
+        "columns": {
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Length": {
+            "type": "integer",
+            "nullable": false
+          },
+          "MentionedUserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "MessageId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "StartIndex": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          }
+        },
+        "primaryKey": {
+          "PK_MessageMentions": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_MessageMentions_Messages_MessageId",
+            "columns": [
+              "MessageId"
+            ],
+            "target": "chat.Messages",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_MessageMentions_MentionedUserId": {
+            "columns": [
+              "MentionedUserId"
+            ]
+          },
+          "IX_MessageMentions_MessageId": {
+            "columns": [
+              "MessageId"
+            ]
+          }
+        }
+      },
+      "chat.MessageReactions": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Emoji": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "MessageId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_MessageReactions": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_MessageReactions_Messages_MessageId",
+            "columns": [
+              "MessageId"
+            ],
+            "target": "chat.Messages",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "UX_MessageReactions_Message_User_Emoji": {
+            "columns": [
+              "MessageId",
+              "UserId",
+              "Emoji",
+              "TenantId"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "chat.Messages": {
+        "columns": {
+          "AuthorUserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "Body": {
+            "type": "text",
+            "nullable": true
+          },
+          "BodyTsv": {
+            "type": "tsvector",
+            "nullable": true,
+            "generation": {
+              "mode": "always stored",
+              "source": "Body",
+              "configuration": "english",
+              "nullAs": "",
+              "function": "to_tsvector"
+            }
+          },
+          "ChannelId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DeletedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "EditedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsPinned": {
+            "type": "boolean",
+            "nullable": false,
+            "default": false
+          },
+          "ParentMessageId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "PinnedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "PinnedByUserId": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "ReplyCount": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          }
+        },
+        "primaryKey": {
+          "PK_Messages": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Messages_Channels_ChannelId",
+            "columns": [
+              "ChannelId"
+            ],
+            "target": "chat.Channels",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_Messages_BodyTsv": {
+            "method": "gin",
+            "operatorClass": "tsvector_ops",
+            "columns": [
+              "BodyTsv"
+            ]
+          },
+          "IX_Messages_ChannelId_Id": {
+            "columns": [
+              "ChannelId",
+              "Id"
+            ],
+            "descending": [
+              "Id"
+            ]
+          },
+          "IX_Messages_ChannelId_IsPinned": {
+            "columns": [
+              "ChannelId",
+              "IsPinned"
+            ],
+            "allOf": [
+              [
+                "IsPinned",
+                "=",
+                true
+              ]
+            ]
+          },
+          "IX_Messages_ParentMessageId": {
+            "columns": [
+              "ParentMessageId"
+            ],
+            "allOf": [
+              [
+                "ParentMessageId",
+                "non-null"
+              ]
+            ]
+          }
+        }
+      },
+      "files.FileAssets": {
+        "columns": {
+          "ContentType": {
+            "type": "character varying(128)",
+            "nullable": false
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "CreatedByUserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "FileName": {
+            "type": "character varying(260)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "OriginalFileName": {
+            "type": "character varying(260)",
+            "nullable": false
+          },
+          "OwnerId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "OwnerType": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "ScanStatus": {
+            "type": "integer",
+            "nullable": false
+          },
+          "SizeBytes": {
+            "type": "bigint",
+            "nullable": false
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "StorageKey": {
+            "type": "character varying(512)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "UploadDeadline": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Visibility": {
+            "type": "integer",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_FileAssets": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_FileAsset_Deletion": {
+            "columns": [
+              "IsDeleted",
+              "DeletedOnUtc"
+            ]
+          },
+          "IX_FileAsset_LegacyKey": {
+            "columns": [
+              "Id"
+            ],
+            "allOf": [
+              [
+                "StorageKey",
+                "excludes prefix",
+                "public/"
+              ],
+              [
+                "StorageKey",
+                "excludes prefix",
+                "private/"
+              ],
+              [
+                "Visibility",
+                "=",
+                0
+              ],
+              [
+                "Status",
+                "=",
+                1
+              ]
+            ]
+          },
+          "IX_FileAsset_Owner": {
+            "columns": [
+              "OwnerType",
+              "OwnerId"
+            ]
+          },
+          "IX_FileAsset_Status": {
+            "columns": [
+              "Status"
+            ]
+          },
+          "UX_FileAsset_StorageKey": {
+            "columns": [
+              "StorageKey",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          }
+        }
+      },
+      "framework.InboxMessages": {
+        "columns": {
+          "EventType": {
+            "type": "character varying(512)",
+            "nullable": false
+          },
+          "HandlerName": {
+            "type": "character varying(256)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "ProcessedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_InboxMessages": [
+            "Id",
+            "HandlerName"
+          ]
+        }
+      },
+      "framework.OutboxMessages": {
+        "columns": {
+          "ClaimedBy": {
+            "type": "character varying(128)",
+            "nullable": true
+          },
+          "ClaimedUntilUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "CorrelationId": {
+            "type": "character varying(128)",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDead": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastError": {
+            "type": "text",
+            "nullable": true
+          },
+          "NextRetryAt": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Payload": {
+            "type": "text",
+            "nullable": false
+          },
+          "ProcessedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RetryCount": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "Type": {
+            "type": "character varying(512)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_OutboxMessages": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_OutboxMessages_Pending": {
+            "columns": [
+              "IsDead",
+              "ProcessedOnUtc",
+              "ClaimedUntilUtc",
+              "CreatedOnUtc"
+            ]
+          }
+        }
+      },
+      "identity.GroupRoles": {
+        "columns": {
+          "GroupId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "RoleId": {
+            "type": "character varying(450)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_GroupRoles": [
+            "GroupId",
+            "RoleId"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_GroupRoles_Groups_GroupId",
+            "columns": [
+              "GroupId"
+            ],
+            "target": "identity.Groups",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          },
+          {
+            "name": "FK_GroupRoles_Roles_RoleId",
+            "columns": [
+              "RoleId"
+            ],
+            "target": "identity.Roles",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_GroupRoles_GroupId": {
+            "columns": [
+              "GroupId"
+            ]
+          },
+          "IX_GroupRoles_RoleId": {
+            "columns": [
+              "RoleId"
+            ]
+          }
+        }
+      },
+      "identity.Groups": {
+        "columns": {
+          "CreatedAt": {
+            "type": "timestamp with time zone",
+            "nullable": false,
+            "default": {
+              "time": "transaction start"
+            }
+          },
+          "CreatedBy": {
+            "type": "character varying(450)",
+            "nullable": true
+          },
+          "DeletedBy": {
+            "type": "character varying(450)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Description": {
+            "type": "character varying(1024)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDefault": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "IsSystemGroup": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "ModifiedAt": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "ModifiedBy": {
+            "type": "character varying(450)",
+            "nullable": true
+          },
+          "Name": {
+            "type": "character varying(256)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Groups": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Groups_IsDefault": {
+            "columns": [
+              "IsDefault"
+            ]
+          },
+          "IX_Groups_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_Groups_Name": {
+            "columns": [
+              "Name"
+            ]
+          }
+        }
+      },
+      "identity.ImpersonationGrants": {
+        "columns": {
+          "ActorTenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "ActorUserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "ActorUserName": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "ClientId": {
+            "type": "character varying(128)",
+            "nullable": true
+          },
+          "EndedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "ExpiresAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "ImpersonatedTenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "ImpersonatedUserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "ImpersonatedUserName": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "IpAddress": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "Jti": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "Reason": {
+            "type": "character varying(500)",
+            "nullable": false
+          },
+          "RevokeReason": {
+            "type": "character varying(500)",
+            "nullable": true
+          },
+          "RevokedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RevokedByUserId": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "RevokedByUserName": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "StartedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "UserAgent": {
+            "type": "character varying(512)",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_ImpersonationGrants": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_ImpersonationGrants_ActorUserId_StartedAtUtc": {
+            "columns": [
+              "ActorUserId",
+              "StartedAtUtc"
+            ]
+          },
+          "IX_ImpersonationGrants_ImpersonatedTenantId_StartedAtUtc": {
+            "columns": [
+              "ImpersonatedTenantId",
+              "StartedAtUtc"
+            ]
+          },
+          "IX_ImpersonationGrants_Jti": {
+            "columns": [
+              "Jti"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "identity.PasswordHistory": {
+        "columns": {
+          "CreatedAt": {
+            "type": "timestamp with time zone",
+            "nullable": false,
+            "default": {
+              "time": "transaction start"
+            }
+          },
+          "Id": {
+            "type": "integer",
+            "nullable": false,
+            "identity": "by default"
+          },
+          "PasswordHash": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UserId": {
+            "type": "character varying(256)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_PasswordHistory": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_PasswordHistory_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_PasswordHistory_UserId": {
+            "columns": [
+              "UserId"
+            ]
+          },
+          "IX_PasswordHistory_UserId_CreatedAt": {
+            "columns": [
+              "UserId",
+              "CreatedAt"
+            ]
+          }
+        }
+      },
+      "identity.RoleClaims": {
+        "columns": {
+          "ClaimType": {
+            "type": "text",
+            "nullable": true
+          },
+          "ClaimValue": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOn": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "integer",
+            "nullable": false,
+            "identity": "by default"
+          },
+          "RoleId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_RoleClaims": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_RoleClaims_Roles_RoleId",
+            "columns": [
+              "RoleId"
+            ],
+            "target": "identity.Roles",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_RoleClaims_RoleId_ClaimType_ClaimValue": {
+            "columns": [
+              "RoleId",
+              "ClaimType",
+              "ClaimValue"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "identity.Roles": {
+        "columns": {
+          "ConcurrencyStamp": {
+            "type": "text",
+            "nullable": true
+          },
+          "Description": {
+            "type": "text",
+            "nullable": true
+          },
+          "Id": {
+            "type": "text",
+            "nullable": false
+          },
+          "Name": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "NormalizedName": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Roles": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "RoleNameIndex": {
+            "columns": [
+              "NormalizedName",
+              "TenantId"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "identity.UserClaims": {
+        "columns": {
+          "ClaimType": {
+            "type": "text",
+            "nullable": true
+          },
+          "ClaimValue": {
+            "type": "text",
+            "nullable": true
+          },
+          "Id": {
+            "type": "integer",
+            "nullable": false,
+            "identity": "by default"
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UserClaims": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_UserClaims_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_UserClaims_UserId": {
+            "columns": [
+              "UserId"
+            ]
+          }
+        }
+      },
+      "identity.UserGroups": {
+        "columns": {
+          "AddedAt": {
+            "type": "timestamp with time zone",
+            "nullable": false,
+            "default": {
+              "time": "transaction start"
+            }
+          },
+          "AddedBy": {
+            "type": "character varying(450)",
+            "nullable": true
+          },
+          "GroupId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "character varying(450)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UserGroups": [
+            "UserId",
+            "GroupId"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_UserGroups_Groups_GroupId",
+            "columns": [
+              "GroupId"
+            ],
+            "target": "identity.Groups",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          },
+          {
+            "name": "FK_UserGroups_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_UserGroups_GroupId": {
+            "columns": [
+              "GroupId"
+            ]
+          },
+          "IX_UserGroups_UserId": {
+            "columns": [
+              "UserId"
+            ]
+          }
+        }
+      },
+      "identity.UserLogins": {
+        "columns": {
+          "LoginProvider": {
+            "type": "text",
+            "nullable": false
+          },
+          "ProviderDisplayName": {
+            "type": "text",
+            "nullable": true
+          },
+          "ProviderKey": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UserLogins": [
+            "LoginProvider",
+            "ProviderKey"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_UserLogins_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_UserLogins_UserId": {
+            "columns": [
+              "UserId"
+            ]
+          }
+        }
+      },
+      "identity.UserRoles": {
+        "columns": {
+          "RoleId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UserRoles": [
+            "UserId",
+            "RoleId"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_UserRoles_Roles_RoleId",
+            "columns": [
+              "RoleId"
+            ],
+            "target": "identity.Roles",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          },
+          {
+            "name": "FK_UserRoles_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_UserRoles_RoleId": {
+            "columns": [
+              "RoleId"
+            ]
+          }
+        }
+      },
+      "identity.UserSessions": {
+        "columns": {
+          "Browser": {
+            "type": "character varying(100)",
+            "nullable": true
+          },
+          "BrowserVersion": {
+            "type": "character varying(50)",
+            "nullable": true
+          },
+          "CreatedAt": {
+            "type": "timestamp with time zone",
+            "nullable": false,
+            "default": {
+              "time": "transaction start"
+            }
+          },
+          "DeviceType": {
+            "type": "character varying(50)",
+            "nullable": true
+          },
+          "ExpiresAt": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IpAddress": {
+            "type": "character varying(45)",
+            "nullable": false
+          },
+          "IsRevoked": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastActivityAt": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "OperatingSystem": {
+            "type": "character varying(100)",
+            "nullable": true
+          },
+          "OsVersion": {
+            "type": "character varying(50)",
+            "nullable": true
+          },
+          "ProtectedDeviceToken": {
+            "type": "text",
+            "nullable": true
+          },
+          "RefreshTokenHash": {
+            "type": "character varying(256)",
+            "nullable": false
+          },
+          "RevokedAt": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RevokedBy": {
+            "type": "character varying(450)",
+            "nullable": true
+          },
+          "RevokedReason": {
+            "type": "character varying(500)",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "UserAgent": {
+            "type": "character varying(1024)",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "character varying(450)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UserSessions": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_UserSessions_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_UserSessions_ExpiresAt": {
+            "columns": [
+              "ExpiresAt"
+            ]
+          },
+          "IX_UserSessions_RefreshTokenHash": {
+            "columns": [
+              "RefreshTokenHash"
+            ]
+          },
+          "IX_UserSessions_UserId": {
+            "columns": [
+              "UserId"
+            ]
+          },
+          "IX_UserSessions_UserId_IsRevoked": {
+            "columns": [
+              "UserId",
+              "IsRevoked"
+            ]
+          }
+        }
+      },
+      "identity.UserTokens": {
+        "columns": {
+          "LoginProvider": {
+            "type": "text",
+            "nullable": false
+          },
+          "Name": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "text",
+            "nullable": false
+          },
+          "Value": {
+            "type": "text",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_UserTokens": [
+            "UserId",
+            "LoginProvider",
+            "Name"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_UserTokens_Users_UserId",
+            "columns": [
+              "UserId"
+            ],
+            "target": "identity.Users",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ]
+      },
+      "identity.Users": {
+        "columns": {
+          "AccessFailedCount": {
+            "type": "integer",
+            "nullable": false
+          },
+          "ConcurrencyStamp": {
+            "type": "text",
+            "nullable": true
+          },
+          "Email": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "EmailConfirmed": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "FirstName": {
+            "type": "text",
+            "nullable": true
+          },
+          "Id": {
+            "type": "text",
+            "nullable": false
+          },
+          "ImageUrl": {
+            "type": "text",
+            "nullable": true
+          },
+          "IsActive": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastName": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastPasswordChangeDate": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Locale": {
+            "type": "character varying(10)",
+            "nullable": true
+          },
+          "LockoutEnabled": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LockoutEnd": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "NormalizedEmail": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "NormalizedUserName": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "ObjectId": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "PasswordHash": {
+            "type": "text",
+            "nullable": true
+          },
+          "PhoneNumber": {
+            "type": "text",
+            "nullable": true
+          },
+          "PhoneNumberConfirmed": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "RefreshToken": {
+            "type": "text",
+            "nullable": true
+          },
+          "RefreshTokenExpiryTime": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "SecurityStamp": {
+            "type": "text",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TwoFactorEnabled": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "UserName": {
+            "type": "character varying(256)",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Users": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "EmailIndex": {
+            "columns": [
+              "NormalizedEmail"
+            ]
+          },
+          "UserNameIndex": {
+            "columns": [
+              "NormalizedUserName",
+              "TenantId"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "notifications.Notifications": {
+        "columns": {
+          "Body": {
+            "type": "character varying(1024)",
+            "nullable": true
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Link": {
+            "type": "character varying(512)",
+            "nullable": true
+          },
+          "MetadataJson": {
+            "type": "jsonb",
+            "nullable": false
+          },
+          "ReadAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Source": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "Title": {
+            "type": "character varying(256)",
+            "nullable": false
+          },
+          "Type": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "character varying(64)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Notifications": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Notifications_User_Read_Created": {
+            "columns": [
+              "UserId",
+              "ReadAtUtc",
+              "CreatedAtUtc"
+            ]
+          }
+        }
+      },
+      "organizations.Grants": {
+        "columns": {
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IncludeDescendants": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "OrganizationUnitId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Permission": {
+            "type": "text",
+            "nullable": false
+          },
+          "RevokedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "ValidFromUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "ValidUntilUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Grants": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Grants_Units_TenantId_OrganizationUnitId",
+            "columns": [
+              "TenantId",
+              "OrganizationUnitId"
+            ],
+            "target": "organizations.Units",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Grants_TenantId_OrganizationUnitId": {
+            "columns": [
+              "TenantId",
+              "OrganizationUnitId"
+            ]
+          },
+          "IX_Grants_TenantId_UserId_Permission": {
+            "columns": [
+              "TenantId",
+              "UserId",
+              "Permission"
+            ]
+          }
+        }
+      },
+      "organizations.History": {
+        "columns": {
+          "Action": {
+            "type": "text",
+            "nullable": false
+          },
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "NewParentId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "OrganizationUnitId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "PreviousParentId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "SubjectId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_History": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_History_Units_TenantId_OrganizationUnitId",
+            "columns": [
+              "TenantId",
+              "OrganizationUnitId"
+            ],
+            "target": "organizations.Units",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_History_TenantId_OrganizationUnitId": {
+            "columns": [
+              "TenantId",
+              "OrganizationUnitId"
+            ]
+          }
+        }
+      },
+      "organizations.Memberships": {
+        "columns": {
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "EndedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsPrimary": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "OrganizationUnitId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UserId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "ValidFromUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "ValidUntilUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Memberships": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Memberships_Units_TenantId_OrganizationUnitId",
+            "columns": [
+              "TenantId",
+              "OrganizationUnitId"
+            ],
+            "target": "organizations.Units",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Memberships_TenantId_OrganizationUnitId": {
+            "columns": [
+              "TenantId",
+              "OrganizationUnitId"
+            ]
+          },
+          "IX_Memberships_TenantId_UserId": {
+            "columns": [
+              "TenantId",
+              "UserId"
+            ]
+          }
+        }
+      },
+      "organizations.UnitTypes": {
+        "columns": {
+          "ArabicName": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Name": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_UnitTypes": [
+            "Id"
+          ]
+        },
+        "alternateKeys": {
+          "AK_UnitTypes_TenantId_Id": [
+            "TenantId",
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_UnitTypes_TenantId_Name": {
+            "columns": [
+              "TenantId",
+              "Name"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "organizations.Units": {
+        "columns": {
+          "ArabicName": {
+            "type": "text",
+            "nullable": true
+          },
+          "Code": {
+            "type": "text",
+            "nullable": false
+          },
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Description": {
+            "type": "text",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsActive": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Name": {
+            "type": "text",
+            "nullable": false
+          },
+          "ParentId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "SortOrder": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TypeId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Units": [
+            "Id"
+          ]
+        },
+        "alternateKeys": {
+          "AK_Units_TenantId_Id": [
+            "TenantId",
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Units_UnitTypes_TenantId_TypeId",
+            "columns": [
+              "TenantId",
+              "TypeId"
+            ],
+            "target": "organizations.UnitTypes",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          },
+          {
+            "name": "FK_Units_Units_TenantId_ParentId",
+            "columns": [
+              "TenantId",
+              "ParentId"
+            ],
+            "target": "organizations.Units",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Units_TenantId_Code": {
+            "columns": [
+              "TenantId",
+              "Code"
+            ],
+            "unique": true
+          },
+          "IX_Units_TenantId_ParentId": {
+            "columns": [
+              "TenantId",
+              "ParentId"
+            ]
+          },
+          "IX_Units_TenantId_TypeId": {
+            "columns": [
+              "TenantId",
+              "TypeId"
+            ]
+          }
+        }
+      },
+      "tenant.TenantExpiryNotices": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "NoticeType": {
+            "type": "character varying(32)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "ValidUptoUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_TenantExpiryNotices": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "ux_tenant_expiry_notices_tenant_type_validupto": {
+            "columns": [
+              "TenantId",
+              "NoticeType",
+              "ValidUptoUtc"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "tenant.TenantProvisioningSteps": {
+        "columns": {
+          "CompletedUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Error": {
+            "type": "text",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "ProvisioningId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "StartedUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Step": {
+            "type": "integer",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_TenantProvisioningSteps": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_TenantProvisioningSteps_TenantProvisionings_ProvisioningId",
+            "columns": [
+              "ProvisioningId"
+            ],
+            "target": "tenant.TenantProvisionings",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_TenantProvisioningSteps_ProvisioningId": {
+            "columns": [
+              "ProvisioningId"
+            ]
+          }
+        }
+      },
+      "tenant.TenantProvisionings": {
+        "columns": {
+          "CompletedUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "CorrelationId": {
+            "type": "text",
+            "nullable": false
+          },
+          "CreatedUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "CurrentStep": {
+            "type": "text",
+            "nullable": true
+          },
+          "Error": {
+            "type": "text",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "JobId": {
+            "type": "text",
+            "nullable": true
+          },
+          "StartedUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Status": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_TenantProvisionings": [
+            "Id"
+          ]
+        }
+      },
+      "tenant.TenantThemes": {
+        "columns": {
+          "BackgroundColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "BorderRadius": {
+            "type": "character varying(20)",
+            "nullable": false
+          },
+          "CreatedBy": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DarkBackgroundColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkErrorColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkInfoColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkPrimaryColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkSecondaryColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkSuccessColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkSurfaceColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkTertiaryColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DarkWarningColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "DefaultElevation": {
+            "type": "integer",
+            "nullable": false
+          },
+          "ErrorColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "FaviconUrl": {
+            "type": "character varying(2048)",
+            "nullable": true
+          },
+          "FontFamily": {
+            "type": "character varying(200)",
+            "nullable": false
+          },
+          "FontSizeBase": {
+            "type": "double precision",
+            "nullable": false
+          },
+          "HeadingFontFamily": {
+            "type": "character varying(200)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "InfoColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "IsDefault": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "character varying(256)",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "LineHeightBase": {
+            "type": "double precision",
+            "nullable": false
+          },
+          "LogoDarkUrl": {
+            "type": "character varying(2048)",
+            "nullable": true
+          },
+          "LogoUrl": {
+            "type": "character varying(2048)",
+            "nullable": true
+          },
+          "PrimaryColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "SecondaryColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "SuccessColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "SurfaceColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "character varying(64)",
+            "nullable": false
+          },
+          "TertiaryColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          },
+          "WarningColor": {
+            "type": "character varying(9)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_TenantThemes": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_TenantThemes_TenantId": {
+            "columns": [
+              "TenantId"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "tenant.Tenants": {
+        "columns": {
+          "AdminEmail": {
+            "type": "text",
+            "nullable": false
+          },
+          "ConnectionString": {
+            "type": "text",
+            "nullable": false
+          },
+          "Id": {
+            "type": "text",
+            "nullable": false
+          },
+          "Identifier": {
+            "type": "text",
+            "nullable": false
+          },
+          "IsActive": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "Issuer": {
+            "type": "text",
+            "nullable": true
+          },
+          "Name": {
+            "type": "text",
+            "nullable": true
+          },
+          "Plan": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "QuotaLimits": {
+            "type": "jsonb",
+            "nullable": false,
+            "default": {}
+          },
+          "ValidUpto": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Tenants": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Tenants_Identifier": {
+            "columns": [
+              "Identifier"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "tickets.SlaHistory": {
+        "columns": {
+          "Action": {
+            "type": "text",
+            "nullable": false
+          },
+          "ActorId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "AtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "RecipientId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Target": {
+            "type": "text",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TicketId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_SlaHistory": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_SlaHistory_Tickets_TicketId",
+            "columns": [
+              "TicketId"
+            ],
+            "target": "tickets.Tickets",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_SlaHistory_TenantId_TicketId_AtUtc": {
+            "columns": [
+              "TenantId",
+              "TicketId",
+              "AtUtc"
+            ]
+          },
+          "IX_SlaHistory_TicketId": {
+            "columns": [
+              "TicketId"
+            ]
+          }
+        }
+      },
+      "tickets.SlaPolicies": {
+        "columns": {
+          "Active": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "Category": {
+            "type": "character varying(80)",
+            "nullable": false
+          },
+          "ChangedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "ChangedBy": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Current": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "Escalate": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "FallbackUserId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "FirstResponseMinutes": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Name": {
+            "type": "character varying(160)",
+            "nullable": false
+          },
+          "Priority": {
+            "type": "integer",
+            "nullable": false
+          },
+          "ResolutionMinutes": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UnitId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Version": {
+            "type": "integer",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_SlaPolicies": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_SlaPolicies_TenantId_Category_Priority": {
+            "columns": [
+              "TenantId",
+              "Category",
+              "Priority"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Current",
+                "=",
+                true
+              ]
+            ]
+          },
+          "IX_SlaPolicies_TenantId_Category_Priority_Version": {
+            "columns": [
+              "TenantId",
+              "Category",
+              "Priority",
+              "Version"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "tickets.SlaTargets": {
+        "columns": {
+          "ActualAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "BreachedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "DueAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Escalation": {
+            "type": "text",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Kind": {
+            "type": "text",
+            "nullable": false
+          },
+          "NextCheckAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RecipientId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "TicketId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_SlaTargets": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_SlaTargets_Tickets_TicketId",
+            "columns": [
+              "TicketId"
+            ],
+            "target": "tickets.Tickets",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_SlaTargets_TenantId_NextCheckAtUtc": {
+            "columns": [
+              "TenantId",
+              "NextCheckAtUtc"
+            ]
+          },
+          "IX_SlaTargets_TenantId_TicketId_Kind": {
+            "columns": [
+              "TenantId",
+              "TicketId",
+              "Kind"
+            ],
+            "unique": true
+          },
+          "IX_SlaTargets_TicketId": {
+            "columns": [
+              "TicketId"
+            ]
+          }
+        }
+      },
+      "tickets.TicketComments": {
+        "columns": {
+          "AuthorUserId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Body": {
+            "type": "character varying(8192)",
+            "nullable": false
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false,
+            "default": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "TicketId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_TicketComments": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_TicketComments_Tickets_TicketId",
+            "columns": [
+              "TicketId"
+            ],
+            "target": "tickets.Tickets",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "cascade"
+          }
+        ],
+        "indexes": {
+          "IX_TicketComments_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_TicketComments_TicketId": {
+            "columns": [
+              "TicketId"
+            ]
+          }
+        }
+      },
+      "tickets.Tickets": {
+        "columns": {
+          "AssignedToUserId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Category": {
+            "type": "character varying(80)",
+            "nullable": true
+          },
+          "ClosedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DeletedBy": {
+            "type": "character varying(64)",
+            "nullable": true
+          },
+          "DeletedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Description": {
+            "type": "character varying(4096)",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsDeleted": {
+            "type": "boolean",
+            "nullable": false,
+            "default": false
+          },
+          "Number": {
+            "type": "character varying(32)",
+            "nullable": false
+          },
+          "Priority": {
+            "type": "character varying(16)",
+            "nullable": false
+          },
+          "ReporterUserId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "ResolutionNote": {
+            "type": "character varying(4096)",
+            "nullable": true
+          },
+          "ResolvedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "SlaPolicyId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "SlaUnitId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "SlaVersion": {
+            "type": "integer",
+            "nullable": true
+          },
+          "Status": {
+            "type": "character varying(32)",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "Title": {
+            "type": "character varying(160)",
+            "nullable": false
+          },
+          "UpdatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          }
+        },
+        "primaryKey": {
+          "PK_Tickets": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Tickets_SlaPolicies_SlaPolicyId",
+            "columns": [
+              "SlaPolicyId"
+            ],
+            "target": "tickets.SlaPolicies",
+            "targetColumns": [
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Tickets_AssignedToUserId": {
+            "columns": [
+              "AssignedToUserId"
+            ]
+          },
+          "IX_Tickets_IsDeleted": {
+            "columns": [
+              "IsDeleted"
+            ]
+          },
+          "IX_Tickets_Number": {
+            "columns": [
+              "Number",
+              "TenantId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "IsDeleted",
+                "=",
+                false
+              ]
+            ]
+          },
+          "IX_Tickets_ReporterUserId": {
+            "columns": [
+              "ReporterUserId"
+            ]
+          },
+          "IX_Tickets_SlaPolicyId": {
+            "columns": [
+              "SlaPolicyId"
+            ]
+          },
+          "IX_Tickets_SlaUnitId": {
+            "columns": [
+              "SlaUnitId"
+            ]
+          },
+          "IX_Tickets_Status": {
+            "columns": [
+              "Status"
+            ]
+          }
+        }
+      },
+      "webhooks.Deliveries": {
+        "columns": {
+          "AttemptCount": {
+            "type": "integer",
+            "nullable": false
+          },
+          "AttemptedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "ErrorMessage": {
+            "type": "character varying(4096)",
+            "nullable": true
+          },
+          "EventType": {
+            "type": "character varying(256)",
+            "nullable": false
+          },
+          "HttpStatusCode": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "PayloadJson": {
+            "type": "text",
+            "nullable": false
+          },
+          "SubscriptionId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Success": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          }
+        },
+        "primaryKey": {
+          "PK_Deliveries": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Deliveries_AttemptedAtUtc": {
+            "columns": [
+              "AttemptedAtUtc"
+            ]
+          },
+          "IX_Deliveries_SubscriptionId": {
+            "columns": [
+              "SubscriptionId"
+            ]
+          }
+        }
+      },
+      "webhooks.Subscriptions": {
+        "columns": {
+          "CreatedAtUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "EventsCsv": {
+            "type": "character varying(4096)",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "IsActive": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "ProtectedSecret": {
+            "type": "character varying(512)",
+            "nullable": true
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false,
+            "default": ""
+          },
+          "Url": {
+            "type": "character varying(2048)",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Subscriptions": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Subscriptions_IsActive": {
+            "columns": [
+              "IsActive"
+            ]
+          }
+        }
+      },
+      "workflows.Attachments": {
+        "columns": {
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "FileId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RequestId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Attachments": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Attachments_Requests_TenantId_RequestId",
+            "columns": [
+              "TenantId",
+              "RequestId"
+            ],
+            "target": "workflows.Requests",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Attachments_TenantId_FileId": {
+            "columns": [
+              "TenantId",
+              "FileId"
+            ],
+            "unique": true
+          },
+          "IX_Attachments_TenantId_RequestId": {
+            "columns": [
+              "TenantId",
+              "RequestId"
+            ]
+          }
+        }
+      },
+      "workflows.Decisions": {
+        "columns": {
+          "Action": {
+            "type": "text",
+            "nullable": false
+          },
+          "ActorId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "At": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Comment": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DelegationId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "GrantorId": {
+            "type": "uuid",
+            "nullable": true
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RequestId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Revision": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Status": {
+            "type": "text",
+            "nullable": false
+          },
+          "Step": {
+            "type": "integer",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Decisions": [
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Decisions_Requests_TenantId_RequestId",
+            "columns": [
+              "TenantId",
+              "RequestId"
+            ],
+            "target": "workflows.Requests",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Decisions_TenantId_RequestId_Revision": {
+            "columns": [
+              "TenantId",
+              "RequestId",
+              "Revision"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "workflows.Definitions": {
+        "columns": {
+          "Active": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "FamilyId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Name": {
+            "type": "text",
+            "nullable": false
+          },
+          "PreventSelfApproval": {
+            "type": "boolean",
+            "nullable": false
+          },
+          "StepsJson": {
+            "type": "jsonb",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UnitId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Version": {
+            "type": "integer",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Definitions": [
+            "Id"
+          ]
+        },
+        "alternateKeys": {
+          "AK_Definitions_TenantId_Id": [
+            "TenantId",
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Definitions_TenantId_FamilyId": {
+            "columns": [
+              "TenantId",
+              "FamilyId"
+            ],
+            "unique": true,
+            "allOf": [
+              [
+                "Active",
+                "=",
+                true
+              ]
+            ]
+          },
+          "IX_Definitions_TenantId_FamilyId_Version": {
+            "columns": [
+              "TenantId",
+              "FamilyId",
+              "Version"
+            ],
+            "unique": true
+          }
+        }
+      },
+      "workflows.Delegations": {
+        "columns": {
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "DelegateId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "EndsAt": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "GrantorId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "Permission": {
+            "type": "text",
+            "nullable": false
+          },
+          "RevokedAt": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "StartsAt": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UnitId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Delegations": [
+            "Id"
+          ]
+        },
+        "indexes": {
+          "IX_Delegations_TenantId_DelegateId_UnitId": {
+            "columns": [
+              "TenantId",
+              "DelegateId",
+              "UnitId"
+            ]
+          }
+        }
+      },
+      "workflows.Requests": {
+        "columns": {
+          "CreatedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "CreatedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": false
+          },
+          "Id": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "LastModifiedBy": {
+            "type": "text",
+            "nullable": true
+          },
+          "LastModifiedOnUtc": {
+            "type": "timestamp with time zone",
+            "nullable": true
+          },
+          "RequesterId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "Revision": {
+            "type": "integer",
+            "nullable": false
+          },
+          "SourceId": {
+            "type": "text",
+            "nullable": true
+          },
+          "SourceType": {
+            "type": "text",
+            "nullable": true
+          },
+          "Status": {
+            "type": "text",
+            "nullable": false
+          },
+          "Step": {
+            "type": "integer",
+            "nullable": false
+          },
+          "Subject": {
+            "type": "text",
+            "nullable": false
+          },
+          "TenantId": {
+            "type": "text",
+            "nullable": false
+          },
+          "UnitId": {
+            "type": "uuid",
+            "nullable": false
+          },
+          "VersionId": {
+            "type": "uuid",
+            "nullable": false
+          }
+        },
+        "primaryKey": {
+          "PK_Requests": [
+            "Id"
+          ]
+        },
+        "alternateKeys": {
+          "AK_Requests_TenantId_Id": [
+            "TenantId",
+            "Id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "name": "FK_Requests_Definitions_TenantId_VersionId",
+            "columns": [
+              "TenantId",
+              "VersionId"
+            ],
+            "target": "workflows.Definitions",
+            "targetColumns": [
+              "TenantId",
+              "Id"
+            ],
+            "delete": "restrict"
+          }
+        ],
+        "indexes": {
+          "IX_Requests_TenantId_RequesterId": {
+            "columns": [
+              "TenantId",
+              "RequesterId"
+            ]
+          },
+          "IX_Requests_TenantId_Status": {
+            "columns": [
+              "TenantId",
+              "Status"
+            ]
+          },
+          "IX_Requests_TenantId_VersionId": {
+            "columns": [
+              "TenantId",
+              "VersionId"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "upgradeOnly": {
+    "rule": "These requirements describe pre-existing deployments. An empty target has no rows to convert. Never apply a historical transform merely to provision a new owner. A fully upgraded installation must retain its application rows, history rows, schema, sequences, keys, grants and external state under ordinary apply without seeding.",
+    "transformations": [
+      {
+        "id": "20260512142004_AddProductImages",
+        "outcome": "Each nonblank legacy product image URL has its own thumbnail record with a distinct identifier, original URL, original product, no file asset, first sort position and update time or creation time. Preserve legacy URLs and tenant ownership. The final ProductImages table allows multiple images per product. Its old thumbnail-only unique index is absent."
+      },
+      {
+        "id": "20260701063312_BillingMoneyValueObjectAdoption",
+        "outcome": "Preserve amount precision and currency. Existing wallet transaction currency agrees with its wallet, line amount currency agrees with its invoice, and an existing annual price has the plan currency. Annual currency is optional for an absent annual price. The two required child currencies cannot be null. Missing parent relationships require reconciliation."
+      },
+      {
+        "id": "20260807063015_DropIdentityOutbox",
+        "dependency": "20260807062955_EventingSchema",
+        "outcome": "The framework inbox and outbox on the same physical target retain legacy Identity messages, pending retries, processing and dead-letter state, correlation, tenant IDs, payloads and deduplication records. Preserve existing destination entries. Outbox identity is Id. Inbox identity is Id plus HandlerName. Verify collisions and any differences before accepting the transfer. The legacy tables are absent at completion. Claim lease fields from 20260807073222_OutboxClaimLease remain available.",
+        "risk": "The historical transfer is conditional on destination presence while retirement is unconditional. Standalone Identity updates on populated databases can lose pending work if Eventing is absent. A timestamp sort across contexts is insufficient. Require verified transfer and independently recoverable before-images. The reverse migration does not recover migrated rows."
+      },
+      {
+        "id": "20261103170127_AddRoleClaimsUniqueIndex",
+        "outcome": "For equal non-null RoleId, ClaimType and ClaimValue, the lowest Id survives. Grants with null values retain PostgreSQL distinct-null semantics. The final unique index spans the three columns. Preserve grant ownership, protected fields and effective access. Existing duplicate removal is irreversible without a backup."
+      },
+      {
+        "id": "20260624152035_RenameWebhookSecretHashToProtectedSecret",
+        "outcome": "The renamed column preserves stored data. No encryption upgrade is implied by a rename. Keep prior protection purposes and keys readable. A separately reviewed rotation requires recoverable originals, verified plaintext equivalence, and recovery of the matching key ring."
+      }
+    ],
+    "otherTransitions": [
+      "Tenant isolation additions and soft-delete flags may have populated historic defaults. Never reinterpret blank tenant IDs or infer root ownership. Require an independently verified ownership map and explicit handling of unresolved records.",
+      "Chat member mute data, legacy URL storage, duplicate grants and retired messaging tables cannot be reconstructed by applying the reverse schema alone. Legacy title, URL, locale, money, password-history, session device and protection data must fit the declared types.",
+      "Earlier scalar-to-owned value mappings and metadata-only steps still have durable history IDs. Preserve those IDs, numeric scale, storage names and sequence state. Preserve all filtered uniqueness outcomes including null cases.",
+      "No installed deployment, tenant-specific schema, data conversion, seed plan or protection rotation is authorized by this contract. Deployment-specific backup, access and reconciliation evidence remain required."
+    ]
+  },
+  "consumers": {
+    "dbMigrator": {
+      "owner": "GhaylStack.DbMigrator owns deployment migration and seeding. API startup performs neither. TenantProvisioningJob also calls ITenantService.MigrateTenantAsync for explicit tenant provisioning, followed by a distinct seed step. Initializers and isolated EF consumers must work independently of a one-shot host wrapper.",
+      "participation": "Twelve tenant-pass initializers inspect owner-specific pending migrations. Eventing is registered before module initializers in the deployment host. Preserve one registration per initializer, tenant context leases, cancellation, restoration after failure and safe retry. Reporting has no separate database owner.",
+      "selection": "apply is the default. --tenant ID and --tenant=ID select one unambiguous case-insensitive tenant. --catalog-only skips tenant work. Without a selection the host processes the catalog tenants including inactive entries. --seed is permitted on apply with tenant work and follows the selected migration. Unknown tenants, duplicate selectors and incompatible flags fail.",
+      "catalog": "A missing target may be created for mutating operations under the maintenance gate. Verify configured host, port, database and session identity before applying. Catalog migration precedes root creation when missing, including catalog-only. Existing root data remains unchanged. Ordinary apply does not implicitly seed module data.",
+      "seed": "seed prepares catalog and root then seeds selected tenants without module migration. seed-demo requires an isolated Development installation under the configured demo safeguards. No demo work on existing production deployments.",
+      "inspection": "list-pending is read-only. It reports catalog IDs only. On an absent target it reports the six discovered catalog IDs without creating the database. Existing catalogs can also list tenant hints. These hints do not verify a module or a dedicated database. Help is available without a connection.",
+      "lock": {
+        "keySignedDecimal": "-121229124685419036",
+        "keyHex": "FE514EC0DEB1ADE4",
+        "acquisitionBoundSeconds": 120,
+        "scope": "Catalog session advisory lock shared across versions, with a separate postgres maintenance lock during first creation. Release the physical session on all exits. Catalog locking alone does not serialize independent tenant provisioning or direct EF access."
+      },
+      "exit": "Zero denotes success, one covers refusal, invalid input, cancellation and failure. Preserve Arabic and English behavior, credential-free errors and absence of a successful completion marker on failure or list-pending.",
+      "englishDriverSignals": {
+        "successfulMutation": "Migration completed.",
+        "targetVerified": "Verified the configured catalog identity.",
+        "inspectionPrefix": "Pending catalog migrations:",
+        "tenantReceiptPrefix": "tenant-applied sha256=",
+        "tenantReceiptOption": "Migration__TenantReceipts",
+        "meaning": "For apply with receipts enabled, one lower-case SHA-256 of the UTF-8 tenant ID per completed tenant migration, before the final completion marker. No raw connection or tenant data in these receipts. No tenant receipts for inspection or seed-demo."
+      }
+    },
+    "status": {
+      "health": "db:tenants-migrations reads catalog tenant records and checks TenantDbContext pending migrations under each scope. Pending or failed inspection is unhealthy. Preserve cancellation and sanitized errors. This does not verify the other twelve owners.",
+      "endpoint": "GET /api/v1/tenants/migrations requires the existing authorized operator policy. Preserve tenant metadata, provider, applied and pending fields, and sanitized error outcomes. Pending is computed for TenantDbContext. LastAppliedMigration is the last returned ID from the shared applied history, potentially owned by a different context. It is neither an application timestamp nor a dedicated-database health guarantee."
+    },
+    "ef": {
+      "discovery": "The configured logical assembly must resolve from the API, migrator, tests and renamed generated projects. Each owner needs one stable attributed ModelSnapshot and a nonempty discoverable migration sequence. GetMigrations and HasPendingModelChanges are inspected without connecting. Do not suppress real drift or use a snapshot implemented by evaluating the current model dynamically.",
+      "operations": "Preserve ordinary EF owner discovery, applied and pending reads, async migrations, cancellation, transaction and history semantics, including direct context migration from empty. Verify generated scripts from empty, idempotent script replay where supported, valid legacy transitions and the next newly scaffolded migration. A bootstrap valid only inside DbMigrator leaves direct EF consumers uncovered.",
+      "designTime": "The repository pins dotnet-ef and supplies a TenantDbContext design-time factory with explicit valid PostgreSQL connection settings and a default assembly name. No public repository command was identified that proves arbitrary historical downgrade support. Explicitly isolate historical target versions and downgrades in the reviewed historical tool. Reject unsupported targets and unsafe partial states without modifying them.",
+      "architectureTests": [
+        "MigrationContractTests.AllPostgresModelsMatchTheirCommittedSnapshots",
+        "TenantIsolationTests.BaseDbContext_Entities_Should_Be_TenantIsolated_Or_Marked_Global",
+        "EventingRegistrationTests",
+        "EventingDbContextModelTests",
+        "IdentityDbContextModelTests"
+      ],
+      "integrationTests": [
+        "GhaylWebApplicationFactory",
+        "MiddlewareWebApplicationFactory",
+        "DedicatedTenantRoutingTests",
+        "TenantMigrationsHealthCheckTests",
+        "TenantMigrationsTests",
+        "TenantProvisioningFailureTests",
+        "SearchMessagesTests",
+        "ChatTenantIsolationTests",
+        "BillingTenantIsolationTests",
+        "AuditQueryTenantIsolationTests"
+      ],
+      "directTargets": "DedicatedTenantRoutingTests directly migrates Eventing and Catalog, with optional Webhooks. TenantMigrationsHealthCheckTests directly migrates the catalog. Both integration factories migrate the catalog and enumerate initializers. New provisioning must also support these owner subsets."
+    },
+    "distribution": {
+      "project": "The pinned migration project is non-packable as a library but all 132 files are present in the tracked source-template allowlist. Existing API, DbMigrator, Architecture.Tests and solution references point to the historical project. Preserve the configured assembly name through AppHost, Terraform, API configuration, test factories and template name substitution.",
+      "package": "An independently authored replacement outside the immutable directory requires explicit targeting from the solution, project references, build contexts, source manifest generator and generated content list. Keep the old source tree for authorized upgrades and provenance. Ensure only the chosen runtime assembly is loaded. Verify all generated variants, detached builds, publish outputs, source packages, symbols, container layers, notices and third-party license records.",
+      "gate": "The repository scanner binds historical timestamped implementation and designer paths to original Git metadata. The public rehearsal also compares the entire project tree and reads one exact identifier per designer filename paired with its source. Retain 118 dated blobs, all snapshots and the project intact. New operational logic requires its own provenance review. Source classification, archive exclusions and generated labels cannot establish independence.",
+      "contractInventory": "The functional inventory counts non-snapshot, non-designer C# files under the migration prefix. The public rehearsal requires exact equality of all history identifiers in the shared fixture. Review any changed discovery path explicitly and verify the actual runtime assembly in addition to the archive.",
+      "workflowDistinction": "The in-tree rehearsal targets 231b250b03f6b0f499128fc181f5382b2e0604d5 and checks the legacy console format. The separate driver at fb0c2da5c93a6d8628f4f4bdaea2afb18229c037 targets cf3963ff8b2c006999a05c222832edade5d3dee8 with current receipts. The in-tree backend migrator smoke still looks for the legacy completion phrase. Review that assertion against the exact executed workflow and binary before relying on it."
+    }
+  },
+  "releaseSafeguards": {
+    "recommendedBoundary": "Keep immutable historical sources, Git objects, notices and the matching reviewed upgrade tool separate from the fresh-install runtime. Generate versioned, reviewable installation declarations and snapshots independently from the current EF design-time models. Add the 27 declared physical differences. Retain the public assembly and per-owner discovery semantics. Assess source and shipped artifacts separately.",
+    "states": [
+      {
+        "state": "empty owner",
+        "required": "Confirm the target and owner scope have no conflicting history, objects, legacy data or dependent state. Other completed owners in the same database are expected. Provision only that owner with its required extension and constraints. History and schema must agree at each durable boundary, including retries after interruption. No application seed data belongs to schema generation."
+      },
+      {
+        "state": "fully applied owner",
+        "required": "No replay, replacement IDs, changes to ProductVersion, synthetic baseline row, opportunistic repair or re-seeding. Existing records and physical objects must remain intact. Support later authentic incremental migrations. Compare all owners for grouped deployments."
+      },
+      {
+        "state": "supported historical prefix",
+        "required": "Preserve the actual upgrade path in a separately reviewed, version-matched operator tool with all transformations and dependencies, followed by compatibility checks. Retain the old tool until all supported deployments are migrated. Any new runtime unable to perform that upgrade safely must stop before writing and clearly identify the required operator path."
+      },
+      {
+        "state": "partial, ambiguous, divergent or newer",
+        "required": "Fail closed on an owner with holes, incongruent schema and IDs, conflicts, wrong routing, an unresolved dependency or an unsupported version. Do not infer successful deployment from context count, blanket-stamp history, drop unknown objects, silently reset state or classify populated databases as empty. Preserve unrelated history."
+      }
+    ],
+    "strategyConstraints": [
+      "Do not replace the 59 identities with one initial migration per context. Schema-only creation bypasses migration history. Placeholder migration chains can falsely mark a partial deployment current. Preserve active discovery and verifiable historical semantics. If a compact fresh path records compatible historical IDs, require an approved equivalence policy, a distinguishable installation receipt and atomic agreement of physical state with all indicated outcomes. Existing histories must never be rewritten.",
+      "Current-model output is a source for independently generated provisioning declarations. It does not prove compatibility of raw database objects, historical defaults, earlier owner target versions, data transforms, disaster recovery or EF CLI script output. Retain deterministic generation evidence, reviewed snapshots and provenance.",
+      "Use a distinct DDL identity only in authorized provisioning. Protect operators and tenant isolation. Ordinary API startup never applies schema. Handle concurrent shared and dedicated initializers, failed leases and interruptions without mixed histories, lost work or increased runtime permissions."
+    ],
+    "requiredEvidence": [
+      "At the exact candidate SHA, verify every historical Git path, mode and blob, project tree and notices. Independently inspect the actual built migrations assembly, migration attributes, owner identity, snapshot count, discoverable IDs and subsequent EF scaffolding. Verify warning-free builds and model drift checks.",
+      "On separate isolated PostgreSQL clusters using the prescribed version, configuration and synthetic fixtures, compare legacy fresh installation with independently generated fresh installation per owner, platform catalog only, shared root, additional shared tenants, separate dedicated tenants and direct EF owner subsets. Verify extension versions, collation behavior, all declared DDL, indexes ready and valid, default expressions, sequence ownership and history row values.",
+      "Test read-only pending inspection on missing and provisioned databases, scoped root, later tenant creation, disabled and failed provisioning, cancellation, retries, concurrent starts and repeat apply. Reject unsupported partial, newer and mismatched histories before changes. Verify per-context pending status and tenant routing beyond catalog health.",
+      "Exercise English full-text indexing after insert and edit, ranking and ties, channel membership, symbol and phrase behavior, tenant and soft-delete filtering, audit GIN searches, concurrency, null and uniqueness edge cases, event claim ordering and cross-tenant denial. Include upgrade fixtures for historical data transformations and event destination conflicts.",
+      "With writes frozen and jobs drained, compare complete row multisets including duplicates, empty tables, soft-deleted data, protected values and history rows, migration IDs, metadata, sequence positions, tenant permissions, role links, credentials through authorized synthetic sign-ins, audit identity, outbox and inbox state, object bytes and key-ring continuity. Reapply twice without seed. Require unchanged evidence for a fully current deployment.",
+      "Require separately verified isolated backup, restore, upgrade, candidate recovery and rollback checkpoints. Preserve old binaries, role grants, target routing, key rings, file versions and external effect records. Restore the untouched backup to a separate target with matching binaries. If post-cutover writes exist, reconcile acknowledged changes before reopening. No destructive in-place downgrade.",
+      "Check source-template inventory and renamed builds across supported variants, generated solution and project references, published API and migrator, archive contents, SBOM and container contents. Verify external review and gate results against the exact candidate, including the release driver and workflow pins. Device, network, production or release success cannot be inferred from this specification."
+    ]
+  },
+  "sourceEvidence": {
+    "pathToBlob": {
+      ".agents/rules/database-and-migrations.md": "cacb0b42222f1ed1eb5932d6c446aea0ff14a015",
+      ".agents/rules/distribution-and-releases.md": "be9292d33acab3ce8c12abf7df5b99592b0dd536",
+      ".agents/rules/tenants-and-permissions.md": "62c1086a2db44f2e0ae30c8c0de708d6b2881137",
+      ".config/dotnet-tools.json": "6bd8473e5a39fcfe20fea46b480940f4f4f251ca",
+      ".github/workflows/backend.yml": "2aa6d83f298e413ef7b7932261d3e18afaadcd21",
+      ".github/workflows/ghayl-data-rehearsal.yml": "2fb6383dc8df598b1510d5563ce8b0353ff7cae4",
+      ".template.config/template.json": "0398ff97fcad376f33270d583ff1707368a8f660",
+      "AGENTS.md": "81eda93e9fc9c0b551f2a87858691041aa5adf9c",
+      "deploy/docker/postgres/README.md": "80ba0d8ca1d16c08180446a5a06c42ae9c19aabe",
+      "docs/independence/ownership.md": "f51dff0072f473c692e84c691c0fd21e8d1247d6",
+      "docs/independence/provenance-csharp.md": "c63fceb4712358b491be9d54c26877140bcb8fb4",
+      "docs/independence/release-lock.md": "03161ced8c7ff1a0c2f679b2398523372fa789cc",
+      "docs/independence/upgrade-and-rollback.md": "6d72d79dc9c6aa8d77f6f01147eb106018433dba",
+      "global.json": "b840a0cb07936155f2125b3e2b972a42823efc6f",
+      "src/BuildingBlocks/Eventing/Persistence/EventingDbInitializer.cs": "0ba23515677a848cb0e9e73516906db7921adebd",
+      "src/BuildingBlocks/Eventing/ServiceCollectionExtensions.cs": "26d61f3647014c15e481fa0e101f2fa6252ebb33",
+      "src/BuildingBlocks/Persistence/Context/BaseDbContext.cs": "c66bb9155de678eb67727ef2eac7c78576e004dc",
+      "src/BuildingBlocks/Persistence/OptionsBuilderExtensions.cs": "012800996ef29004bd6a8d263eddcff0f93641af",
+      "src/BuildingBlocks/Persistence/PersistenceExtensions.cs": "8ebd3f34e999f30b0c43fc54512b6e55715797f7",
+      "src/Directory.Packages.props": "5afbbcf5f06548a91d4567cce7f43b8a3fb341f0",
+      "src/GhaylStack.slnx": "4e2586ccb0c62222b0c400abe75e8438c5b7f5d5",
+      "src/Host/GhaylStack.Api/GhaylStack.Api.csproj": "1967c56c642891a2b8d3783f643a309bbda66f62",
+      "src/Host/GhaylStack.AppHost/AppHost.cs": "82e73604d0b58367329ecf4f94d5238135c9b173",
+      "src/Host/GhaylStack.DbMigrator/GhaylStack.DbMigrator.csproj": "5dae33ae5a0eef8aafbe32e5ae1f190bca3ef2bb",
+      "src/Host/GhaylStack.DbMigrator/MigratorCommand.cs": "c22fa84f44bee1f816d9c42dc6c07a3011a02f62",
+      "src/Host/GhaylStack.DbMigrator/PostgresMigratorLock.cs": "0ac72e04261c4438b2583c120f062bf3ebb320c3",
+      "src/Host/GhaylStack.DbMigrator/Program.cs": "1866f411733c7247b5306beba1ef9a8a19befd92",
+      "src/Modules/Auditing/Modules.Auditing/Persistence/AuditDbInitializer.cs": "5432d46235bb0efabee72403e7639d099dc58a38",
+      "src/Modules/Auditing/Modules.Auditing/Persistence/AuditRecordConfiguration.cs": "49ebb35757730bef03382d007de879b5a61d3632",
+      "src/Modules/Billing/Modules.Billing/Data/BillingDbInitializer.cs": "5bdf0c582371c6a3f2fe98a7a318519cba5075c9",
+      "src/Modules/Catalog/Modules.Catalog/Data/CatalogDbInitializer.cs": "0a65681a639daa9a831d3409198d41cf5d1ecd8b",
+      "src/Modules/Chat/Modules.Chat/Data/ChatDbInitializer.cs": "777af4154986855eb4b4b2998717089237750cbf",
+      "src/Modules/Chat/Modules.Chat/Features/v1/Search/SearchMessagesQueryHandler.cs": "7175d8d4f0e4004176d2d844b114dca4083f17e6",
+      "src/Modules/Files/Modules.Files/Data/FilesDbInitializer.cs": "879a5806404aa653f0dc53b40c1fac409f3d2ada",
+      "src/Modules/Identity/Modules.Identity/Data/IdentityDbInitializer.cs": "42e20f635af23163f760adc6fd90d375744a9e76",
+      "src/Modules/Multitenancy/Modules.Multitenancy/Data/TenantDbContextFactory.cs": "45b8617ded4136a99614a8eda9baa13f0713eb0e",
+      "src/Modules/Multitenancy/Modules.Multitenancy/Features/v1/GetTenantMigrations/GetTenantMigrationsQueryHandler.cs": "b6d1d0560dd3a612b1a7fd3069572f5d9f52bc5f",
+      "src/Modules/Multitenancy/Modules.Multitenancy/Provisioning/TenantProvisioningJob.cs": "8c7c48a5b78f05fbe94c365efdda1dfb8a16a9a9",
+      "src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantService.cs": "df58aaf8e822671c2f3883319c758a7cb3bb9852",
+      "src/Modules/Multitenancy/Modules.Multitenancy/TenantMigrationsHealthCheck.cs": "fe497f7bc93cc9b2b00a65ade2bc1225cc170f3f",
+      "src/Modules/Notifications/Modules.Notifications/Data/NotificationsDbInitializer.cs": "f6d8c3fc8b0241ba76c8c3be4dd8afc60dfeceac",
+      "src/Modules/Organizations/Modules.Organizations/Data/OrganizationsDbInitializer.cs": "c93d775678ca01958f1845cb58e51453b86a6939",
+      "src/Modules/Tickets/Modules.Tickets/Data/TicketsDbInitializer.cs": "9ec3a049abd65d54a64bf844e45bcd34a1a05b65",
+      "src/Modules/Webhooks/Modules.Webhooks/Data/WebhookDbInitializer.cs": "e9a2e6481bf5765e02bde0254350aae3ee3865ee",
+      "src/Modules/Workflows/Modules.Workflows/Data/WorkflowsDbInitializer.cs": "0da7fddef14e6b4055dc765a0823086ab4cef2bc",
+      "src/Tests/Architecture.Tests/MigrationContractTests.cs": "3b3c4c65a22009a5c0003db15188ee1aded7453b",
+      "src/Tests/Architecture.Tests/TenantIsolationTests.cs": "9217c6edcff4b5681809a5b9bac0586ef729158d",
+      "src/Tests/Framework.Tests/Eventing/EventingDbContextModelTests.cs": "5ccecb2500e1da9583ac30930bf8984ac32b60d5",
+      "src/Tests/Identity.Tests/Data/IdentityDbContextModelTests.cs": "119fdeb1bede996e28e4ee541fd57ee808d8ade6",
+      "src/Tests/Integration.Middleware.Tests/Infrastructure/MiddlewareWebApplicationFactory.cs": "01473251be959c40efc6e7b4968a5440e5e9a0e6",
+      "src/Tests/Integration.Tests/Infrastructure/GhaylWebApplicationFactory.cs": "be9e30ee6a7ceecb86adcc941f5b982af206ddc2",
+      "src/Tests/Integration.Tests/Tests/Chat/ChatTenantIsolationTests.cs": "d54aa8d75d99f6c9709a0588ecaf86ece10c16f8",
+      "src/Tests/Integration.Tests/Tests/Chat/SearchMessagesTests.cs": "be8004f37280ee89abb40b09acd8307e8b223cb1",
+      "src/Tests/Integration.Tests/Tests/Eventing/DedicatedTenantRoutingTests.cs": "9bf26894c99cef8408e3cfccefe18cdcab27f1e5",
+      "src/Tests/Integration.Tests/Tests/Health/TenantMigrationsHealthCheckTests.cs": "742a34da1bd71e65dacb5a383c93b749479f50b2",
+      "src/Tests/Integration.Tests/Tests/Multitenancy/TenantMigrationsTests.cs": "e63912c8d1008f117949f29c0536141881e1b80a",
+      "src/Tests/Integration.Tests/Tests/Multitenancy/TenantProvisioningFailureTests.cs": "9ca8e4ffa777bc816ebdefcff9dd34de4ed4eae2",
+      "templates/GhaylStack.NET.StarterKit.csproj": "d7efa758d952c5338476c01eeb09a22c12408be1",
+      "templates/content-files.txt": "3c67e23bba0075831ecb576422a2621e2659e47c",
+      "templates/manifest.py": "864675cdb4cab5314e749b8bf046d36c735f3703",
+      "tools/independence/contracts/sources.py": "4cb52a4435e756263da6d7f4c343c142dd13fe7d",
+      "tools/independence/gate/decision.py": "80e4bbc4359a1c2a906ab1305ee300a8fb208aa2",
+      "tools/independence/gate/evidence.py": "223ac32c3b97f04af34a81ec34a20bf39b0463bf",
+      "tools/independence/gate/scan.py": "79c5dedb5a2a996a3397416a0344187a881d5932",
+      "tools/independence/rehearsal/evidence.py": "603f67ea430ce3e17fe2ee949de67cbbc248180b",
+      "tools/independence/rehearsal/run.py": "7c8b1d3dafbf978a6bd10856ddfba2093163d210",
+      "tools/independence/rehearsal/snapshot.sql": "ab5770a5567e98683eeb065767aac465af39ac41"
+    },
+    "purpose": "Immutable source coordinates for independent audit. These are provenance references only. Independent implementers should receive approved declarations without historical implementations."
+  }
+}

@@ -181,6 +181,7 @@
                 "docs/architecture/adr/**",
                 "tools/independence/**",
                 "tools/compatibility/**",
+                "src/Host/GhaylStack.Migrations.PostgreSQL/**",
                 "GHAYL-PROVENANCE-AUDIT.md",
                 "GHAYL-FUNCTIONAL-BASELINE.md",
                 "GHAYLSTACK-INDEPENDENCE-CERTIFICATION.md",

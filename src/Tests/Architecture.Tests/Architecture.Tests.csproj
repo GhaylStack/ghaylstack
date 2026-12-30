@@ -42,6 +42,6 @@
     <ProjectReference Include="..\..\Modules\Chat\Modules.Chat\Modules.Chat.csproj" />
     <ProjectReference Include="..\..\Modules\Chat\Modules.Chat.Contracts\Modules.Chat.Contracts.csproj" />
     <ProjectReference Include="..\..\Host\GhaylStack.Api\GhaylStack.Api.csproj" />
-    <ProjectReference Include="..\..\Host\GhaylStack.Migrations.PostgreSQL\GhaylStack.Migrations.PostgreSQL.csproj" />
+    <ProjectReference Include="..\..\Host\GhaylStack.PostgresSchema\GhaylStack.PostgresSchema.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,11 @@
+DO $gs_fence$
+BEGIN
+    LOCK TABLE "notifications"."Notifications" IN ACCESS EXCLUSIVE MODE;
+    IF EXISTS (SELECT FROM "notifications"."Notifications" WHERE TRUE) THEN
+        RAISE EXCEPTION 'Existing data requires an offline reconciliation or verified restore'
+            USING ERRCODE = 'P0001';
+    END IF;
+END;
+$gs_fence$;
+
+DROP TABLE "notifications"."Notifications" RESTRICT;

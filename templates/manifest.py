@@ -8,6 +8,7 @@ if subprocess.check_output(["git", "ls-files", "--unmerged", "-z"], cwd=root):
     sys.exit("Resolve unmerged index entries before generating the template inventory.")
 names = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
 skip = (
+    "src/Host/GhaylStack.Migrations.PostgreSQL/",
     ".github/", ".devcontainer/", "templates/", "branding/", "src/Tools/", ".vscode/",
     "tools/independence/", "tools/compatibility/", "docs/independence/", "docs/architecture/adr/",
 )
