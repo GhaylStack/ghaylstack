@@ -30,7 +30,8 @@ public sealed class PermissionEvictionBoundaryTests
             await scope.Cache.SetAsync(key, "present", cancellationToken: Token);
         }
 
-        using var trace = new Activity("Retire partitions").Start();
+        using var trace = new Activity("Retire partitions");
+        trace.Start();
         var error = await Assert.ThrowsAsync<IOException>(() => service.InvalidatePermissionCacheAsync(Subject, Token));
         Assert.Same(failure, error);
         removals.AssertTargets(Selected, home, Unscoped);
@@ -53,7 +54,8 @@ public sealed class PermissionEvictionBoundaryTests
         var service = ActivatorUtilities.CreateInstance<UserPermissionService>(scope.Services, removals);
         await scope.Cache.SetAsync(Unscoped, "present", cancellationToken: Token);
 
-        using var trace = new Activity("Retire ambiguous grants").Start();
+        using var trace = new Activity("Retire ambiguous grants");
+        trace.Start();
         var failure = await Assert.ThrowsAsync<AggregateException>(() => service.InvalidatePermissionCacheAsync(Subject, Token));
         Assert.Equal(2, failure.InnerExceptions.Count);
         Assert.Contains(keyFailure, failure.InnerExceptions);
@@ -71,11 +73,11 @@ public sealed class PermissionEvictionBoundaryTests
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var removals = new RemovalBoundary(scope.Cache);
         CancellationToken observed = default;
-        ValueTask Interrupt(CancellationToken token)
+        async ValueTask Interrupt(CancellationToken token)
         {
             observed = token;
-            stop.Cancel();
-            return ValueTask.FromException(new IOException("Interrupted by the caller."));
+            await stop.CancelAsync();
+            throw new IOException("Interrupted by the caller.");
         }
 
         removals.Failures.Add(Selected, Interrupt);
