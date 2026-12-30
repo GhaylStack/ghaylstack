@@ -10,32 +10,18 @@ public class PasswordHistoryConfiguration : IEntityTypeConfiguration<PasswordHis
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder
-            .ToTable("PasswordHistory", IdentityModuleConstants.SchemaName)
-            .HasKey(ph => ph.Id);
+        builder.ToTable(nameof(PasswordHistory), IdentityModuleConstants.SchemaName);
+        builder.HasKey(entry => entry.Id);
+        builder.Property(entry => entry.UserId).HasMaxLength(256).IsRequired();
+        builder.Property(entry => entry.PasswordHash).IsRequired();
+        builder.Property(entry => entry.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-        builder
-            .Property(ph => ph.UserId)
-            .IsRequired()
-            .HasMaxLength(256);
-
-        builder
-            .Property(ph => ph.PasswordHash)
-            .IsRequired();
-
-        builder
-            .Property(ph => ph.CreatedAt)
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-        // Configure the foreign key relationship
-        builder
-            .HasOne(ph => ph.User)
-            .WithMany((GhaylUser u) => u.PasswordHistories)
-            .HasForeignKey(ph => ph.UserId)
+        builder.HasOne(entry => entry.User)
+            .WithMany(user => user.PasswordHistories)
+            .HasForeignKey(entry => entry.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Add index for efficient lookups
-        builder.HasIndex(ph => ph.UserId);
-        builder.HasIndex(ph => new { ph.UserId, ph.CreatedAt });
+        builder.HasIndex(entry => entry.UserId);
+        builder.HasIndex(entry => new { entry.UserId, entry.CreatedAt });
     }
 }

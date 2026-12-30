@@ -1,4 +1,3 @@
-using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Multitenancy.Provisioning;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -9,6 +8,7 @@ public class TenantProvisioningStepConfiguration : IEntityTypeConfiguration<Tena
 {
     public void Configure(EntityTypeBuilder<TenantProvisioningStep> builder)
     {
-        builder.ToTable("TenantProvisioningSteps", MultitenancyConstants.Schema);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.ToTable(nameof(TenantDbContext.TenantProvisioningSteps), TenantDbContext.Schema);
     }
 }
