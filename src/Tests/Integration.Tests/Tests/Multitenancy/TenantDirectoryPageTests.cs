@@ -157,7 +157,7 @@ public sealed class TenantDirectoryPageTests(GhaylWebApplicationFactory host)
         Assert.NotNull(assigned);
         Assert.Contains(claim, assigned);
 
-        var search = Uri.EscapeDataString($"  {term.ToLowerInvariant()}  ");
+        var search = Uri.EscapeDataString($"  mixed-{key} %_ تجربة  ");
         var path = $"{RolesPath}?search={search}&sort=-Name&pageSize=1&pageNumber=";
         var listed = Assert.Single((await PageAsync<RoleDto>(admin, path + "1", claim, 1, 2)).Items);
         var other = await PageAsync<RoleDto>(root, path + "1", claim, 1, 1);
@@ -173,11 +173,12 @@ public sealed class TenantDirectoryPageTests(GhaylWebApplicationFactory host)
         async Task<HttpClient> LoginAsync()
         {
             // The new admin may become visible just after provisioning reports completion.
-            for (int attempt = 1; ; attempt++)
+            for (int attempt = 1; attempt < 10; attempt++)
             {
                 try { return await auth.CreateAuthenticatedClientAsync(email, TestConstants.DefaultPassword, id, _ct); }
-                catch (HttpRequestException) when (attempt < 10) { await Task.Delay(1000, _ct); }
+                catch (HttpRequestException) { await Task.Delay(1000, _ct); }
             }
+            return await auth.CreateAuthenticatedClientAsync(email, TestConstants.DefaultPassword, id, _ct);
         }
     }
 
