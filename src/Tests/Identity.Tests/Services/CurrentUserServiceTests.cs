@@ -1,15 +1,207 @@
+using System.Security.Claims;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Modules.Identity.Services;
-using System.Security.Claims;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Services;
 
-/// <summary>
-/// Tests for CurrentUserService - handles current user context.
-/// </summary>
 public sealed class CurrentUserServiceTests
 {
+    private readonly CurrentUserService _current = new();
+
+    [Fact]
+    public void GetUserId_Should_ReturnGuid_When_Authenticated()
+    {
+        var original = Guid.NewGuid();
+        _current.SetCurrentUser(CreateAuthenticatedPrincipal(original.ToString()));
+
+        _current.GetUserId().ShouldBe(original);
+    }
+
+    [Fact]
+    public void GetUserId_Should_ReturnStoredId_When_NotAuthenticated()
+    {
+        var stored = Guid.NewGuid();
+        _current.SetCurrentUserId(stored.ToString());
+
+        _current.GetUserId().ShouldBe(stored);
+    }
+
+    [Fact]
+    public void GetUserId_Should_ReturnEmptyGuid_When_NoSource()
+    {
+        _current.GetUserId().ShouldBe(Guid.Empty);
+    }
+
+    [Fact]
+    public void GetUserEmail_Should_ReturnEmail_When_Authenticated()
+    {
+        const string email = "test@example.com";
+        _current.SetCurrentUser(CreateAuthenticatedPrincipal(Guid.NewGuid().ToString(), email: email));
+
+        _current.GetUserEmail().ShouldBe(email);
+    }
+
+    [Fact]
+    public void GetUserEmail_Should_ReturnEmpty_When_NotAuthenticated()
+    {
+        _current.SetCurrentUser(CreateUnauthenticatedPrincipal());
+
+        _current.GetUserEmail().ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public void IsAuthenticated_Should_ReturnTrue_When_UserAuthenticated()
+    {
+        _current.SetCurrentUser(CreateAuthenticatedPrincipal(Guid.NewGuid().ToString()));
+
+        _current.IsAuthenticated().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsAuthenticated_Should_ReturnFalse_When_UserNotAuthenticated()
+    {
+        _current.SetCurrentUser(CreateUnauthenticatedPrincipal());
+
+        _current.IsAuthenticated().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IsAuthenticated_Should_ReturnFalse_When_NoPrincipalSet()
+    {
+        _current.IsAuthenticated().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IsInRole_Should_ReturnTrue_When_UserHasRole()
+    {
+        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString(), null, null, null, "Admin", "User");
+        _current.SetCurrentUser(principal);
+
+        _current.IsInRole("Admin").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsInRole_Should_ReturnFalse_When_UserLacksRole()
+    {
+        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString(), null, null, null, "User");
+        _current.SetCurrentUser(principal);
+
+        _current.IsInRole("Admin").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IsInRole_Should_ReturnFalse_When_NoPrincipal()
+    {
+        _current.IsInRole("Admin").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void GetUserClaims_Should_ReturnAllClaims_When_Authenticated()
+    {
+        const string email = "test@example.com";
+        const string name = "Test User";
+        _current.SetCurrentUser(CreateAuthenticatedPrincipal(Guid.NewGuid().ToString(), email, name));
+
+        var claims = _current.GetUserClaims();
+
+        claims.ShouldNotBeNull();
+        claims.ShouldContain(claim => claim.Type == ClaimTypes.Email && claim.Value == email);
+        claims.ShouldContain(claim => claim.Type == ClaimTypes.Name && claim.Value == name);
+    }
+
+    [Fact]
+    public void GetUserClaims_Should_ReturnNull_When_NoPrincipal()
+    {
+        _current.GetUserClaims().ShouldBeNull();
+    }
+
+    [Fact]
+    public void GetTenant_Should_ReturnTenant_When_Authenticated()
+    {
+        const string tenant = "tenant-1";
+        _current.SetCurrentUser(CreateAuthenticatedPrincipal(Guid.NewGuid().ToString(), tenant: tenant));
+
+        _current.GetTenant().ShouldBe(tenant);
+    }
+
+    [Fact]
+    public void GetTenant_Should_ReturnEmpty_When_NotAuthenticated()
+    {
+        _current.SetCurrentUser(CreateUnauthenticatedPrincipal());
+
+        _current.GetTenant().ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public void SetCurrentUser_Should_Throw_When_CalledTwice()
+    {
+        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString());
+        _current.SetCurrentUser(principal);
+
+        Should.Throw<CustomException>(() => _current.SetCurrentUser(principal));
+    }
+
+    [Fact]
+    public void SetCurrentUser_Should_StorePrincipal()
+    {
+        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString());
+
+        _current.SetCurrentUser(principal);
+
+        _current.IsAuthenticated().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void SetCurrentUserId_Should_Throw_When_CalledTwice()
+    {
+        var value = Guid.NewGuid().ToString();
+        _current.SetCurrentUserId(value);
+
+        Should.Throw<CustomException>(() => _current.SetCurrentUserId(value));
+    }
+
+    [Fact]
+    public void SetCurrentUserId_Should_NotThrow_When_NullOrEmpty()
+    {
+        // Deliberately exercise a null argument at the non-nullable API boundary.
+        Should.NotThrow(() => _current.SetCurrentUserId(null!));
+        Should.NotThrow(() => _current.SetCurrentUserId(string.Empty));
+    }
+
+    [Fact]
+    public void SetCurrentUserId_Should_ParseAndStoreGuid()
+    {
+        var identifier = Guid.NewGuid();
+
+        _current.SetCurrentUserId(identifier.ToString());
+
+        _current.GetUserId().ShouldBe(identifier);
+    }
+
+    [Fact]
+    public void Name_Should_ReturnIdentityName_When_Set()
+    {
+        const string displayName = "John Doe";
+        Claim[] entries =
+        [
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(ClaimTypes.Name, displayName)
+        ];
+        var identity = new ClaimsIdentity(entries, "TestAuthType", ClaimTypes.Name, ClaimTypes.Role);
+        _current.SetCurrentUser(new ClaimsPrincipal(identity));
+
+        _current.Name.ShouldBe(displayName);
+    }
+
+    [Fact]
+    public void Name_Should_ReturnNull_When_NoPrincipal()
+    {
+        _current.Name.ShouldBeNull();
+    }
+
     private static ClaimsPrincipal CreateAuthenticatedPrincipal(
         string userId,
         string? email = null,
@@ -17,397 +209,27 @@ public sealed class CurrentUserServiceTests
         string? tenant = null,
         params string[] roles)
     {
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, userId)
-        };
-
-        if (email != null)
-            claims.Add(new Claim(ClaimTypes.Email, email));
-        if (name != null)
-            claims.Add(new Claim(ClaimTypes.Name, name));
-        if (tenant != null)
-            claims.Add(new Claim(CustomClaims.Tenant, tenant));
+        var identity = new ClaimsIdentity("TestAuthType");
+        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, userId));
+        AddOptionalClaim(ClaimTypes.Email, email);
+        AddOptionalClaim(ClaimTypes.Name, name);
+        AddOptionalClaim(CustomClaims.Tenant, tenant);
 
         foreach (var role in roles)
         {
-            claims.Add(new Claim(ClaimTypes.Role, role));
+            identity.AddClaim(new Claim(ClaimTypes.Role, role));
         }
 
-        var identity = new ClaimsIdentity(claims, "TestAuthType");
         return new ClaimsPrincipal(identity);
-    }
 
-    private static ClaimsPrincipal CreateUnauthenticatedPrincipal()
-    {
-        return new ClaimsPrincipal(new ClaimsIdentity());
-    }
-
-    #region GetUserId Tests
-
-    [Fact]
-    public void GetUserId_Should_ReturnGuid_When_Authenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var userId = Guid.NewGuid();
-        var principal = CreateAuthenticatedPrincipal(userId.ToString());
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.GetUserId();
-
-        // Assert
-        result.ShouldBe(userId);
-    }
-
-    [Fact]
-    public void GetUserId_Should_ReturnStoredId_When_NotAuthenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var userId = Guid.NewGuid();
-        service.SetCurrentUserId(userId.ToString());
-
-        // Act
-        var result = service.GetUserId();
-
-        // Assert
-        result.ShouldBe(userId);
-    }
-
-    [Fact]
-    public void GetUserId_Should_ReturnEmptyGuid_When_NoSource()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-
-        // Act
-        var result = service.GetUserId();
-
-        // Assert
-        result.ShouldBe(Guid.Empty);
-    }
-
-    #endregion
-
-    #region GetUserEmail Tests
-
-    [Fact]
-    public void GetUserEmail_Should_ReturnEmail_When_Authenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(
-            Guid.NewGuid().ToString(),
-            email: "test@example.com");
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.GetUserEmail();
-
-        // Assert
-        result.ShouldBe("test@example.com");
-    }
-
-    [Fact]
-    public void GetUserEmail_Should_ReturnEmpty_When_NotAuthenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateUnauthenticatedPrincipal();
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.GetUserEmail();
-
-        // Assert
-        result.ShouldBe(string.Empty);
-    }
-
-    #endregion
-
-    #region IsAuthenticated Tests
-
-    [Fact]
-    public void IsAuthenticated_Should_ReturnTrue_When_UserAuthenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString());
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.IsAuthenticated();
-
-        // Assert
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void IsAuthenticated_Should_ReturnFalse_When_UserNotAuthenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateUnauthenticatedPrincipal();
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.IsAuthenticated();
-
-        // Assert
-        result.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void IsAuthenticated_Should_ReturnFalse_When_NoPrincipalSet()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-
-        // Act
-        var result = service.IsAuthenticated();
-
-        // Assert
-        result.ShouldBeFalse();
-    }
-
-    #endregion
-
-    #region IsInRole Tests
-
-    [Fact]
-    public void IsInRole_Should_ReturnTrue_When_UserHasRole()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(
-            Guid.NewGuid().ToString(),
-            null, null, null,
-            "Admin", "User");
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.IsInRole("Admin");
-
-        // Assert
-        result.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void IsInRole_Should_ReturnFalse_When_UserLacksRole()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(
-            Guid.NewGuid().ToString(),
-            null, null, null,
-            "User");
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.IsInRole("Admin");
-
-        // Assert
-        result.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void IsInRole_Should_ReturnFalse_When_NoPrincipal()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-
-        // Act
-        var result = service.IsInRole("Admin");
-
-        // Assert
-        result.ShouldBeFalse();
-    }
-
-    #endregion
-
-    #region GetUserClaims Tests
-
-    [Fact]
-    public void GetUserClaims_Should_ReturnAllClaims_When_Authenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(
-            Guid.NewGuid().ToString(),
-            email: "test@example.com",
-            name: "Test User");
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.GetUserClaims();
-
-        // Assert
-        result.ShouldNotBeNull();
-        result.ShouldContain(c => c.Type == ClaimTypes.Email && c.Value == "test@example.com");
-        result.ShouldContain(c => c.Type == ClaimTypes.Name && c.Value == "Test User");
-    }
-
-    [Fact]
-    public void GetUserClaims_Should_ReturnNull_When_NoPrincipal()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-
-        // Act
-        var result = service.GetUserClaims();
-
-        // Assert
-        result.ShouldBeNull();
-    }
-
-    #endregion
-
-    #region GetTenant Tests
-
-    [Fact]
-    public void GetTenant_Should_ReturnTenant_When_Authenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(
-            Guid.NewGuid().ToString(),
-            tenant: "tenant-1");
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.GetTenant();
-
-        // Assert
-        result.ShouldBe("tenant-1");
-    }
-
-    [Fact]
-    public void GetTenant_Should_ReturnEmpty_When_NotAuthenticated()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateUnauthenticatedPrincipal();
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.GetTenant();
-
-        // Assert
-        result.ShouldBe(string.Empty);
-    }
-
-    #endregion
-
-    #region SetCurrentUser Tests
-
-    [Fact]
-    public void SetCurrentUser_Should_Throw_When_CalledTwice()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString());
-        service.SetCurrentUser(principal);
-
-        // Act & Assert
-        Should.Throw<CustomException>(() =>
-            service.SetCurrentUser(principal));
-    }
-
-    [Fact]
-    public void SetCurrentUser_Should_StorePrincipal()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var principal = CreateAuthenticatedPrincipal(Guid.NewGuid().ToString());
-
-        // Act
-        service.SetCurrentUser(principal);
-
-        // Assert
-        service.IsAuthenticated().ShouldBeTrue();
-    }
-
-    #endregion
-
-    #region SetCurrentUserId Tests
-
-    [Fact]
-    public void SetCurrentUserId_Should_Throw_When_CalledTwice()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var userId = Guid.NewGuid().ToString();
-        service.SetCurrentUserId(userId);
-
-        // Act & Assert
-        Should.Throw<CustomException>(() =>
-            service.SetCurrentUserId(userId));
-    }
-
-    [Fact]
-    public void SetCurrentUserId_Should_NotThrow_When_NullOrEmpty()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-
-        // Act & Assert - Should not throw
-        Should.NotThrow(() => service.SetCurrentUserId(null!));
-        Should.NotThrow(() => service.SetCurrentUserId(string.Empty));
-    }
-
-    [Fact]
-    public void SetCurrentUserId_Should_ParseAndStoreGuid()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var userId = Guid.NewGuid();
-
-        // Act
-        service.SetCurrentUserId(userId.ToString());
-
-        // Assert
-        service.GetUserId().ShouldBe(userId);
-    }
-
-    #endregion
-
-    #region Name Property Tests
-
-    [Fact]
-    public void Name_Should_ReturnIdentityName_When_Set()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-        var claims = new List<Claim>
+        void AddOptionalClaim(string type, string? value)
         {
-            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
-            new(ClaimTypes.Name, "John Doe")
-        };
-        var identity = new ClaimsIdentity(claims, "TestAuthType", ClaimTypes.Name, ClaimTypes.Role);
-        var principal = new ClaimsPrincipal(identity);
-        service.SetCurrentUser(principal);
-
-        // Act
-        var result = service.Name;
-
-        // Assert
-        result.ShouldBe("John Doe");
+            if (value is not null)
+            {
+                identity.AddClaim(new Claim(type, value));
+            }
+        }
     }
 
-    [Fact]
-    public void Name_Should_ReturnNull_When_NoPrincipal()
-    {
-        // Arrange
-        var service = new CurrentUserService();
-
-        // Act
-        var result = service.Name;
-
-        // Assert
-        result.ShouldBeNull();
-    }
-
-    #endregion
+    private static ClaimsPrincipal CreateUnauthenticatedPrincipal() => new(new ClaimsIdentity());
 }
