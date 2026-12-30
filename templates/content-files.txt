@@ -2793,6 +2793,7 @@ src/Tests/Chat.Tests/GlobalUsings.cs
 src/Tests/Chat.Tests/Localization/ChatResourcesTests.cs
 src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
 src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
+src/Tests/Files.Tests/Acceptance/PublicFolderBoundaryTests.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
 src/Tests/Files.Tests/DownloadOriginTests.cs
@@ -2928,6 +2929,7 @@ src/Tests/Identity.Tests/Acceptance/ClientHintBoundaryTests.cs
 src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityMetadataContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
+src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
