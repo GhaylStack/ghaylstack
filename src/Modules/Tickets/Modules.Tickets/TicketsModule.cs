@@ -1,17 +1,11 @@
-using GhaylStack.Modules.Reporting.Contracts;
-using GhaylStack.Modules.Tickets.Reporting;
-using Hangfire;
-using GhaylStack.Modules.Tickets.Sla;
-using GhaylStack.Modules.Organizations.Contracts;
-using GhaylStack.Modules.Tickets.Features.v1.Tickets.SaveSlaPolicy;
-using GhaylStack.Modules.Tickets.Features.v1.Tickets.ListSlaPolicies;
-using GhaylStack.Modules.Tickets.Features.v1.Tickets.ListSlaUnits;
-using GhaylStack.Modules.Tickets.Features.v1.Tickets.GetSlaMetrics;
-using GhaylStack.Modules.Tickets.Features.v1.Tickets.GetSlaHistory;
 using Asp.Versioning;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Web.Modules;
+using GhaylStack.Modules.Files.Contracts;
+using GhaylStack.Modules.Organizations.Contracts;
+using GhaylStack.Modules.Reporting.Contracts;
+using GhaylStack.Modules.Tickets;
 using GhaylStack.Modules.Tickets.Contracts.Authorization;
 using GhaylStack.Modules.Tickets.Data;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.AddTicketComment;
@@ -19,14 +13,22 @@ using GhaylStack.Modules.Tickets.Features.v1.Tickets.AssignTicket;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.CloseTicket;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.CreateTicket;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.DeleteTicket;
+using GhaylStack.Modules.Tickets.Features.v1.Tickets.GetSlaHistory;
+using GhaylStack.Modules.Tickets.Features.v1.Tickets.GetSlaMetrics;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.GetTicketById;
+using GhaylStack.Modules.Tickets.Features.v1.Tickets.ListSlaPolicies;
+using GhaylStack.Modules.Tickets.Features.v1.Tickets.ListSlaUnits;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.ListTicketComments;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.ListTrashedTickets;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.ReopenTicket;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.ResolveTicket;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.RestoreTicket;
+using GhaylStack.Modules.Tickets.Features.v1.Tickets.SaveSlaPolicy;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.SearchTickets;
 using GhaylStack.Modules.Tickets.Features.v1.Tickets.UpdateTicket;
+using GhaylStack.Modules.Tickets.Reporting;
+using GhaylStack.Modules.Tickets.Sla;
+using Hangfire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -34,7 +36,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 
-[assembly: GhaylModule(typeof(GhaylStack.Modules.Tickets.TicketsModule), 700)]
+[assembly: GhaylModule(typeof(TicketsModule), order: 700)]
 
 namespace GhaylStack.Modules.Tickets;
 
@@ -43,70 +45,75 @@ public sealed class TicketsModule : IModule
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddScoped<IReportDataProvider, TicketReportProvider>();
-
         PermissionConstants.Register(TicketsPermissions.All);
 
-        builder.Services.AddScoped<GhaylStack.Modules.Files.Contracts.IFileAccessPolicy, TicketFileAccessPolicy>();
-        builder.Services.AddScoped<TicketServiceLevels>();
-        builder.Services.AddScoped<TicketSlaScanner>();
-        builder.Services.AddScoped<TicketSlaJob>();
-        builder.Services.AddSingleton<IOrganizationScopePermissions, TicketScopePermissions>();
-        builder.Services.AddOptions<TicketSlaOptions>().BindConfiguration("Tickets:Sla")
-            .Validate(o => o.BatchSize is >= 1 and <= 500 && o.RetryMinutes is >= 1 and <= 1440).ValidateOnStart();
-        builder.Services.AddGhaylDbContext<TicketsDbContext>();
-        builder.Services.AddScoped<IDbInitializer, TicketsDbInitializer>();
+        var services = builder.Services;
+        services.AddScoped<IReportDataProvider, TicketReportProvider>();
+        services.AddScoped<IFileAccessPolicy, TicketFileAccessPolicy>();
+        services.AddSingleton<IOrganizationScopePermissions, TicketScopePermissions>();
 
-        builder.Services.AddHealthChecks()
-            .AddDbContextCheck<TicketsDbContext>(
-                name: "db:tickets",
-                failureStatus: HealthStatus.Unhealthy);
+        services.AddOptions<TicketSlaOptions>()
+            .Bind(builder.Configuration.GetSection("Tickets:Sla"))
+            .Validate(static sla => sla.BatchSize is >= 1 and <= 500,
+                "Tickets:Sla:BatchSize must be between 1 and 500.")
+            .Validate(static sla => sla.RetryMinutes is >= 1 and <= 1440,
+                "Tickets:Sla:RetryMinutes must be between 1 and 1440.")
+            .ValidateOnStart();
+        services.AddScoped<TicketServiceLevels>();
+        services.AddScoped<TicketSlaScanner>();
+        services.AddScoped<TicketSlaJob>();
+
+        services.AddGhaylDbContext<TicketsDbContext>();
+        services.AddScoped<IDbInitializer, TicketsDbInitializer>();
+        services.AddHealthChecks()
+            .AddDbContextCheck<TicketsDbContext>("db:tickets", HealthStatus.Unhealthy);
     }
 
     public void ConfigureMiddleware(IApplicationBuilder app)
     {
-        // No custom middleware needed
+        // Tickets uses the host middleware pipeline.
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var versionSet = endpoints.NewApiVersionSet()
+        var versions = endpoints.NewApiVersionSet()
             .HasApiVersion(new ApiVersion(1))
             .ReportApiVersions()
             .Build();
 
-        var group = endpoints
-            .MapGroup("api/v{version:apiVersion}")
+        // Each ticket helper includes the tickets segment in its own template.
+        var api = endpoints.MapGroup("api/v{version:apiVersion}")
+            .WithApiVersionSet(versions)
             .WithTags("Tickets")
-            .WithApiVersionSet(versionSet)
             .RequireAuthorization();
 
-        // Trash + comment routes register before the catch-all `{ticketId:guid}` GET so literal
-        // segments win — minimal APIs match the first compatible pattern, so order matters.
-        group.MapListTrashedTicketsEndpoint();
-        group.MapAddTicketCommentEndpoint();
-        group.MapListTicketCommentsEndpoint();
+        api.MapListTrashedTicketsEndpoint();
+        api.MapAddTicketCommentEndpoint();
+        api.MapListTicketCommentsEndpoint();
+        api.MapRestoreTicketEndpoint();
+        api.MapAssignTicketEndpoint();
+        api.MapResolveTicketEndpoint();
+        api.MapReopenTicketEndpoint();
+        api.MapCloseTicketEndpoint();
 
-        group.MapRestoreTicketEndpoint();
-        group.MapAssignTicketEndpoint();
-        group.MapResolveTicketEndpoint();
-        group.MapReopenTicketEndpoint();
-        group.MapCloseTicketEndpoint();
+        api.MapCreateSlaPolicyVersionEndpoint();
+        api.MapListSlaPoliciesEndpoint();
+        api.MapListSlaUnitsEndpoint();
+        api.MapGetSlaMetricsEndpoint();
+        api.MapGetSlaHistoryEndpoint();
 
-        group.MapCreateSlaPolicyVersionEndpoint();
-        group.MapListSlaPoliciesEndpoint();
-        group.MapListSlaUnitsEndpoint();
-        group.MapGetSlaMetricsEndpoint();
-        group.MapGetSlaHistoryEndpoint();
         endpoints.ServiceProvider.GetService<IRecurringJobManager>()?.AddOrUpdate<TicketSlaJob>(
-            "tickets-sla-scan", job => job.RunAsync(CancellationToken.None), "* * * * *",
+            "tickets-sla-scan",
+            job => job.RunAsync(CancellationToken.None),
+            Cron.Minutely(),
             new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-        group.MapCreateTicketEndpoint();
-        group.MapSearchTicketsEndpoint();
-        group.MapUpdateTicketEndpoint();
-        group.MapDeleteTicketEndpoint();
-        group.MapGetTicketByIdEndpoint();
+
+        api.MapCreateTicketEndpoint();
+        api.MapSearchTicketsEndpoint();
+        api.MapUpdateTicketEndpoint();
+        api.MapDeleteTicketEndpoint();
+        api.MapGetTicketByIdEndpoint();
     }
 }
