@@ -1,83 +1,79 @@
 using GhaylStack.Framework.Core.Context;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Contracts.v1.DTOs;
 using GhaylStack.Modules.Chat.Data;
 using GhaylStack.Modules.Chat.Domain;
-using GhaylStack.Modules.Chat.Localization;
+using GhaylStack.Modules.Chat.Features.v1.Internal;
+using GhaylStack.Modules.Identity.Contracts.Services;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Channels.FindOrCreateDm;
 
-public sealed class FindOrCreateDmCommandHandler(
-    ChatDbContext db,
-    IHubContext<AppHub> hub,
-    ICurrentUser currentUser)
+public sealed class FindOrCreateDmCommandHandler(ChatDbContext db, IHubContext<AppHub> hub, ICurrentUser currentUser)
     : ICommandHandler<FindOrCreateDmCommand, Guid>
 {
+    private readonly IUserService? directory;
+
+    public FindOrCreateDmCommandHandler(ChatDbContext db, IHubContext<AppHub> hub,
+        ICurrentUser currentUser, IUserService directory)
+        : this(db, hub, currentUser) => this.directory = directory;
+
     public async ValueTask<Guid> Handle(FindOrCreateDmCommand cmd, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
-        var currentUserId = userId.ToString();
-        var audienceTenant = db.TenantInfo?.Id;
-        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
-
-        var otherIds = cmd.UserIds.Distinct(StringComparer.Ordinal).ToList();
-        if (otherIds.Any(id => string.Equals(id, currentUserId, StringComparison.Ordinal)))
+        var action = new ChatAction(db, currentUser, hub, cancellationToken);
+        var recipients = ChatAction.Recipients(cmd.UserIds);
+        if (recipients.Contains(action.UserId, StringComparer.Ordinal))
         {
-            throw new CustomException("Cannot DM yourself.", (IEnumerable<string>?)null, System.Net.HttpStatusCode.BadRequest)
-                .Localized<ChatResources>("Chat.CannotDmYourself");
+            throw ChatAction.InvalidMessage("Chat.CannotDmYourself");
         }
 
-        if (otherIds.Count == 1)
+        var result = await action.PersistAsync(async ct =>
         {
-            // Two-person DM — deterministic lookup via DirectKey.
-            var (lo, hi) = string.CompareOrdinal(currentUserId, otherIds[0]) < 0
-                ? (currentUserId, otherIds[0])
-                : (otherIds[0], currentUserId);
-            var directKey = $"{lo}:{hi}";
+            await action.CheckUsersAsync(recipients, directory, ct).ConfigureAwait(false);
+            ChatChannel channel;
+            if (recipients.Length == 1)
+            {
+                var peer = recipients[0];
+                var key = string.CompareOrdinal(peer, action.UserId) < 0
+                    ? $"{peer}:{action.UserId}" : $"{action.UserId}:{peer}";
+                var existing = await action.Channels.AsNoTracking().Include(c => c.Members)
+                    .SingleOrDefaultAsync(c => c.Type == ChannelType.DirectMessage && c.DirectKey == key, ct)
+                    .ConfigureAwait(false);
+                if (existing is not null)
+                {
+                    ChannelAuthorization.RequireMember(existing, action.UserId);
+                    if (existing.Members.Count != 2 || !existing.Members.Any(m => m.UserId == peer))
+                    {
+                        throw ChatAction.Forbidden();
+                    }
 
-            var existing = await db.Channels
-                .FirstOrDefaultAsync(c => c.Type == ChannelType.DirectMessage && c.DirectKey == directKey, cancellationToken)
-                .ConfigureAwait(false);
-            if (existing is not null) return existing.Id;
+                    return (existing.Id, Created: false);
+                }
 
-            var dm = ChatChannel.CreateDirect(currentUserId, otherIds[0]);
-            db.Channels.Add(dm);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await NotifyChannelAddedAsync(audienceTenant, dm.Id, otherIds, cancellationToken).ConfigureAwait(false);
-            return dm.Id;
+                channel = ChatChannel.CreateDirect(action.UserId, peer);
+            }
+            else
+            {
+                channel = ChatChannel.CreateGroupDm([action.UserId, .. recipients], action.UserId);
+            }
+
+            db.Channels.Add(channel);
+            return (channel.Id, Created: true);
+        }, cancellationToken).ConfigureAwait(false);
+
+        if (result.Created)
+        {
+            foreach (var userId in recipients)
+            {
+                await action.UserAudience(userId).SendAsync("ChatChannelAdded",
+                    new { channelId = result.Id }, cancellationToken).ConfigureAwait(false);
+            }
         }
 
-        // Group DM (3+ total members including the caller). Always created fresh.
-        var allUserIds = new List<string>(otherIds.Count + 1) { currentUserId };
-        allUserIds.AddRange(otherIds);
-        var group = ChatChannel.CreateGroupDm(allUserIds, currentUserId);
-        db.Channels.Add(group);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await NotifyChannelAddedAsync(audienceTenant, group.Id, otherIds, cancellationToken).ConfigureAwait(false);
-        return group.Id;
-    }
-
-    /// <summary>
-    /// Tell every other participant's open tabs that a new conversation exists so their channel rail
-    /// refreshes without a reload. Targets each user's <c>user:{id}</c> group — always joined on connect
-    /// (see <see cref="AppHub.OnConnectedAsync"/>) — because their live sockets aren't in the new
-    /// <c>channel:{id}</c> group yet; the client joins that on demand when it opens the conversation.
-    /// The caller's own rail refreshes via the mutation's <c>onSuccess</c> on the client.
-    /// </summary>
-    private async Task NotifyChannelAddedAsync(string audienceTenant, Guid channelId, IEnumerable<string> otherUserIds, CancellationToken cancellationToken)
-    {
-        foreach (var uid in otherUserIds)
-        {
-            await hub.Clients.Group(RealtimeGroups.User(audienceTenant, uid))
-                .SendAsync("ChatChannelAdded", new { channelId }, cancellationToken)
-                .ConfigureAwait(false);
-        }
+        return result.Id;
     }
 }

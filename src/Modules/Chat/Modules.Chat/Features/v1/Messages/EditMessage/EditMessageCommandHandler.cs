@@ -1,47 +1,29 @@
 using GhaylStack.Framework.Core.Context;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Web.Realtime;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Data;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
-using GhaylStack.Modules.Chat.Localization;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Messages.EditMessage;
 
-public sealed class EditMessageCommandHandler(
-    ChatDbContext db,
-    ICurrentUser currentUser,
-    IHubContext<AppHub> hub)
+public sealed class EditMessageCommandHandler(ChatDbContext db, ICurrentUser currentUser, IHubContext<AppHub> hub)
     : ICommandHandler<EditMessageCommand, Unit>
 {
     public async ValueTask<Unit> Handle(EditMessageCommand cmd, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
-        var userId = currentUser.GetUserId();
-        if (userId == Guid.Empty) throw new UnauthorizedException("no current user").Localized("Error.NoCurrentUser");
-        var currentUserId = userId.ToString();
-        var audienceTenant = db.TenantInfo?.Id;
-        ArgumentException.ThrowIfNullOrWhiteSpace(audienceTenant);
+        var action = new ChatAction(db, currentUser, hub, cancellationToken);
+        var edited = await action.PersistAsync(async ct =>
+        {
+            var message = await action.MemberMessageAsync(cmd.MessageId, ct).ConfigureAwait(false);
+            message.Edit(cmd.Body, action.UserId);
+            return message;
+        }, cancellationToken).ConfigureAwait(false);
 
-        var message = await db.Messages.FirstOrDefaultAsync(m => m.Id == cmd.MessageId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("Message not found.").Localized<ChatResources>("Chat.MessageNotFound");
-
-        // Verify membership through the parent channel (don't leak existence to non-members).
-        var channel = await db.Channels.FirstOrDefaultAsync(c => c.Id == message.ChannelId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new NotFoundException("Message not found.").Localized<ChatResources>("Chat.MessageNotFound");
-        channel.RequireMember(currentUserId);
-
-        message.Edit(cmd.Body, currentUserId); // domain enforces author-only
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        await hub.Clients.Group(RealtimeGroups.Channel(audienceTenant, channel.Id))
-            .SendAsync("ChatMessageEdited", message.ToDto(), cancellationToken)
-            .ConfigureAwait(false);
-        return Unit.Value;
+        await action.ChannelAudience(edited.ChannelId).SendAsync("ChatMessageEdited",
+            ChatMappers.ToDto(edited), cancellationToken).ConfigureAwait(false);
+        return default;
     }
 }
