@@ -1,95 +1,112 @@
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
+import { expect, test } from '@playwright/test'
 
-// en-US is the source catalog; translated catalogs may lag behind it. A
-// key (or a whole namespace file) a translation lacks is fine: it renders in English at
-// runtime (fallback-chain.spec.ts). What breaks the UI is a translated key nothing
-// renders (an orphan, usually a renamed or deleted en-US key) and a translation
-// whose placeholders drift from the English, so those two fail here.
-const localeDir = (locale: string) =>
-  path.resolve(process.cwd(), "src/locales", locale);
+const locales = fileURLToPath(new URL('../../src/locales/', import.meta.url))
+const namespaces = [
+  'activity',
+  'audits',
+  'auth',
+  'catalog',
+  'chat',
+  'commandPalette',
+  'common',
+  'files',
+  'health',
+  'identity',
+  'notifications',
+  'organizations',
+  'overview',
+  'reports',
+  'settings',
+  'subscription',
+  'system',
+  'tickets',
+  'workflows',
+]
 
-const load = (locale: string, ns: string): Record<string, string> =>
-  JSON.parse(readFileSync(`${localeDir(locale)}/${ns}.json`, "utf8"));
+function stems(locale: string) {
+  return readdirSync(join(locales, locale), { withFileTypes: true })
+    .filter(file => file.isFile() && file.name.endsWith('.json'))
+    .map(file => file.name.slice(0, -5))
+    .sort()
+}
 
-// A contributor who adds a namespace without a translation ships no translation file at all.
-const loadTranslation = (locale: string, ns: string): Record<string, string> => {
+function dictionary(locale: string, name: string) {
+  const file = join(locales, locale, name + '.json')
+  let raw: string
   try {
-    return load(locale, ns);
+    raw = readFileSync(file, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw error;
-  }
-};
-
-const catalogFiles = (locale: string): string[] =>
-  readdirSync(localeDir(locale))
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => f.replace(/\.json$/, ""))
-    .sort();
-
-// One entry per shipped namespace. Add new namespaces here as each wave lands.
-const NAMESPACES = ["common", "auth", "settings", "identity", "overview", "subscription", "activity", "catalog", "tickets", "files", "audits", "commandPalette", "notifications", "system", "chat", "health", "organizations", "workflows", "reports"];
-const translatedLocales = ["pt-BR", "ar-OM"];
-const PLURAL_SUFFIXES = ["zero", "one", "two", "few", "many", "other"] as const;
-
-const isLegitimatePluralVariant = (key: string, en: Record<string, string>): boolean => {
-  const m = key.match(/^(.*)_(zero|one|two|few|many|other)$/);
-  if (!m) return false;
-  const base = m[1];
-  return PLURAL_SUFFIXES.some((suffix) => `${base}_${suffix}` in en);
-};
-
-test.describe("i18n catalog parity", () => {
-  test("the namespace list covers every catalog file on disk", () => {
-    expect(catalogFiles("en-US")).toEqual([...NAMESPACES].sort());
-  });
-
-  for (const locale of translatedLocales) {
-    test(`every ${locale} catalog file has an en-US counterpart`, () => {
-      expect(catalogFiles(locale).filter((ns) => !NAMESPACES.includes(ns))).toEqual([]);
-    });
-  }
-
-  for (const locale of translatedLocales) {
-    for (const ns of NAMESPACES) {
-      test(`${ns}: ${locale} has no key en-US lacks (except legitimate plural forms)`, () => {
-        const en = load("en-US", ns);
-        const orphans = Object.keys(loadTranslation(locale, ns)).filter(
-          (key) => !(key in en) && !isLegitimatePluralVariant(key, en),
-        );
-        expect(orphans).toEqual([]);
-      });
+    // Only an absent translation can defer the entire namespace to English.
+    if (locale !== 'en-US' && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return new Map<string, string>()
     }
+    throw error
   }
 
-  const placeholders = (value: string): string[] =>
-    [...value.matchAll(/{{\s*([^},]+?)\s*(?:,[^}]*)?}}/g)].map((m) => m[1]).sort();
-
-  for (const locale of translatedLocales) {
-    for (const ns of NAMESPACES) {
-      test(`${ns}: en-US and ${locale} interpolate the same variables`, () => {
-        const en = load("en-US", ns);
-        const tr = loadTranslation(locale, ns);
-        const divergent: Array<{ key: string; en: string[]; tr: string[] }> = [];
-
-        for (const key of Object.keys(tr)) {
-          if (typeof tr[key] !== "string") continue;
-          let refKey = key;
-          if (!(key in en)) {
-            if (!isLegitimatePluralVariant(key, en)) continue;
-            const base = key.replace(/_(zero|one|two|few|many|other)$/, "");
-            refKey = [`${base}_other`, `${base}_one`, `${base}_many`].find((k) => k in en) ?? key;
-          }
-          if (!(refKey in en) || typeof en[refKey] !== "string") continue;
-          const a = placeholders(en[refKey]);
-          const b = placeholders(tr[key]);
-          if (a.join("|") !== b.join("|")) divergent.push({ key, en: a, tr: b });
-        }
-
-        expect(divergent).toEqual([]);
-      });
-    }
+  const data: unknown = JSON.parse(raw)
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error(`Expected a flat dictionary in ${file}`)
   }
-});
+  const result = new Map<string, string>()
+  for (const [key, text] of Object.entries(data)) {
+    if (typeof text !== 'string') throw new Error(`Expected text for ${key} in ${file}`)
+    result.set(key, text)
+  }
+  return result
+}
+
+function pluralStem(key: string) {
+  return /^(.+)_(zero|one|two|few|many|other)$/.exec(key)?.[1]
+}
+
+function referenceFor(key: string, english: Map<string, string>) {
+  if (english.has(key)) return english.get(key)
+  const stem = pluralStem(key)
+  if (!stem) return undefined
+  return english.get(stem + '_other') ?? english.get(stem + '_one') ?? english.get(stem + '_many')
+}
+
+function variables(value: string) {
+  // Keep repeated substitutions. Formatters and the unescaped marker do not rename the input.
+  return Array.from(value.matchAll(/{{\s*-?\s*([^,{}]+)(?:,[^{}]*)?}}/g), part => part[1].trim()).sort()
+}
+
+test('English contains the complete set of dashboard namespaces', () => {
+  expect(stems('en-US')).toEqual(namespaces)
+})
+
+for (const locale of ['ar-OM', 'pt-BR']) {
+  test(`${locale} contains no standalone namespaces`, () => {
+    const reference = new Set(stems('en-US'))
+    expect(stems(locale).filter(name => !reference.has(name))).toEqual([])
+  })
+
+  for (const name of namespaces) {
+    test(`${locale}/${name} uses English keys or plural variants of English counts`, () => {
+      const english = dictionary('en-US', name)
+      const translation = dictionary(locale, name)
+      const plurals = new Set(Array.from(english.keys(), pluralStem).filter(Boolean))
+      const unknown = Array.from(translation.keys()).filter(key =>
+        !english.has(key) && !plurals.has(pluralStem(key)),
+      )
+      expect(unknown).toEqual([])
+    })
+
+    test(`${locale}/${name} preserves every interpolation variable and its frequency`, () => {
+      const english = dictionary('en-US', name)
+      const mismatches = []
+      for (const [key, translation] of dictionary(locale, name)) {
+        const reference = referenceFor(key, english)
+        if (reference === undefined) continue
+        const expected = variables(reference)
+        const actual = variables(translation)
+        if (!isDeepStrictEqual(expected, actual)) mismatches.push({ key, expected, actual })
+      }
+      expect(mismatches).toEqual([])
+    })
+  }
+}
