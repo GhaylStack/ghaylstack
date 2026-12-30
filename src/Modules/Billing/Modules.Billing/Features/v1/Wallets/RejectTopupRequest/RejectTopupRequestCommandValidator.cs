@@ -5,9 +5,14 @@ namespace GhaylStack.Modules.Billing.Features.v1.Wallets.RejectTopupRequest;
 
 public sealed class RejectTopupRequestCommandValidator : AbstractValidator<RejectTopupRequestCommand>
 {
+    private const int MaximumReasonLength = 512;
+
     public RejectTopupRequestCommandValidator()
     {
-        RuleFor(static command => command.Id).NotEmpty();
-        RuleFor(static command => command.Reason).MaximumLength(512);
+        RuleFor(command => command.Id)
+            .NotEmpty();
+
+        RuleFor(command => command.Reason)
+            .MaximumLength(MaximumReasonLength);
     }
 }
