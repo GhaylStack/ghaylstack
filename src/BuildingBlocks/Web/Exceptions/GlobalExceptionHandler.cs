@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System;
 using System.Globalization;
-using System.Net;
+using System.Resources;
+using FluentValidation;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Core.Localization;
 using Microsoft.AspNetCore.Diagnostics;
@@ -11,258 +11,198 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
-using Serilog.Context;
 
 namespace GhaylStack.Framework.Web.Exceptions;
 
-public class GlobalExceptionHandler(
+public partial class GlobalExceptionHandler(
     ILogger<GlobalExceptionHandler> logger,
     IStringLocalizer<SharedResources> localizer,
     IStringLocalizerFactory localizerFactory) : IExceptionHandler
 {
-    // Returns null for a status with no title of its own. Deliberately NOT a catch-all
-    // "Error.Unexpected": that key exists, so ResourceNotFound would be false and a 409 would
-    // report "An unexpected error occurred" alongside Status 409 and a Detail describing a
-    // perfectly ordinary business-rule conflict — a title contradicting its own status code.
-    // A null key keeps the pre-localization behaviour (the exception type name) for every
-    // status not translated here, which is at least status-consistent.
-    private static string? TitleKeyFor(HttpStatusCode statusCode) => statusCode switch
-    {
-        HttpStatusCode.NotFound => "Error.NotFound",
-        HttpStatusCode.Unauthorized => "Error.Unauthorized",
-        HttpStatusCode.Forbidden => "Error.Forbidden",
-        HttpStatusCode.BadRequest => "Error.BadRequest",
-        HttpStatusCode.Conflict => "Error.Conflict",
-        HttpStatusCode.PreconditionFailed => "Error.PreconditionFailed",
-        _ => null,
-    };
-
-    // Resolves the localized Detail for an exception carrying a MessageKey, under the request culture.
-    // The [key, args] indexer runs string.Format; a stray '{' in the resx would throw FormatException
-    // from inside the handler, so fall back to the (English) message on a format error or a missing key.
-    // A null key keeps the literal message. Shared by the CustomException, Unauthorized and NotFound
-    // branches so a localized BCL subclass (ILocalizableMessage) translates the same way.
-    private string LocalizeDetail(ILocalizableMessage localizable, string fallbackMessage)
-    {
-        if (localizable.MessageKey is null)
-        {
-            return fallbackMessage;
-        }
-
-        var moduleLocalizer = localizerFactory.Create(localizable.ResourceSource ?? typeof(SharedResources));
-        try
-        {
-            var message = localizable.MessageArgs.Count == 0
-                ? moduleLocalizer[localizable.MessageKey]
-                : moduleLocalizer[localizable.MessageKey, LocalizeArguments(localizable.MessageArgs, moduleLocalizer)];
-            return message.ResourceNotFound ? fallbackMessage : message.Value;
-        }
-        catch (FormatException)
-        {
-            return fallbackMessage;
-        }
-    }
-
-    // An enum argument would otherwise reach the user as its C# member name, leaving a translated
-    // sentence ending in an English word ("um chamado no status Closed"). Each member is looked up as
-    // "{EnumType}.{Member}" in the same catalog as the message itself. A member with no entry keeps
-    // ToString(), which is what every argument does today.
-    private static object[] LocalizeArguments(IReadOnlyList<object> args, IStringLocalizer localizer)
-    {
-        var localized = new object[args.Count];
-        for (var i = 0; i < args.Count; i++)
-        {
-            if (args[i] is Enum member)
-            {
-                var entry = localizer[$"{member.GetType().Name}.{member}"];
-                localized[i] = entry.ResourceNotFound ? member.ToString() : entry.Value;
-            }
-            else
-            {
-                localized[i] = args[i];
-            }
-        }
-
-        return localized;
-    }
-
-    // Writes the localized Detail and, when the exception carries a MessageKey, surfaces that key as a
-    // stable machine-readable "code". Detail is prose under the request culture, so a client that needs
-    // to branch on a specific error (a terminal state, a dedicated screen, a retry) keys off the code
-    // instead of matching text that changes with Accept-Language.
-    private void ApplyLocalizedDetail(ProblemDetails problemDetails, ILocalizableMessage localizable, string fallbackMessage)
-    {
-        problemDetails.Detail = LocalizeDetail(localizable, fallbackMessage);
-
-        if (localizable.MessageKey is not null)
-        {
-            problemDetails.Extensions["code"] = localizable.MessageKey;
-        }
-    }
-
-    // UseExceptionHandler sits ABOVE UseGhaylLocalization in the pipeline, and
-    // RequestLocalizationMiddleware assigns CultureInfo.CurrentUICulture inside its own async frame —
-    // an assignment that belongs to that frame's ExecutionContext and is already gone by the time an
-    // exception unwinds up to this handler. Every localizer below would therefore resolve under the
-    // culture of the host process (the invariant one in a container with no LANG), and answer from the
-    // neutral resx no matter what the client asked for. The negotiated culture survives on the request
-    // itself, so take it from there and restore the ambient one afterwards.
-    //
-    // CurrentUICulture only: AddGhaylLocalization pins CurrentCulture to invariant on purpose, so that
-    // no request can shift numeric or date formatting anywhere in the pipeline.
-    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    public async ValueTask<bool> TryHandleAsync(
+        HttpContext httpContext,
+        Exception exception,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(exception);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var requestUiCulture = httpContext.Features.Get<IRequestCultureFeature>()?.RequestCulture.UICulture;
-
-        // No feature means the exception escaped before localization ran (CORS, security headers,
-        // forwarded headers). Nothing was negotiated, so the ambient culture is all there is.
-        if (requestUiCulture is null)
-        {
-            return await WriteProblemDetailsAsync(httpContext, exception, requestUiCulture: null, cancellationToken).ConfigureAwait(false);
-        }
-
-        var previousUiCulture = CultureInfo.CurrentUICulture;
-        CultureInfo.CurrentUICulture = requestUiCulture;
+        var previous = CultureInfo.CurrentUICulture;
         try
         {
-            return await WriteProblemDetailsAsync(httpContext, exception, requestUiCulture, cancellationToken).ConfigureAwait(false);
+            var culture = httpContext.Features.Get<IRequestCultureFeature>()?.RequestCulture.UICulture;
+            if (culture is not null)
+            {
+                CultureInfo.CurrentUICulture = culture;
+                if (culture.Name.Length > 0)
+                {
+                    httpContext.Response.Headers.ContentLanguage = culture.Name;
+                }
+            }
+
+            var problem = Describe(exception);
+            var status = problem.Status ?? StatusCodes.Status500InternalServerError;
+            var requestId = Identifier(httpContext.TraceIdentifier) ?? Guid.NewGuid().ToString("N");
+            var severity = status >= 500 ? LogLevel.Error : LogLevel.Warning;
+            if (logger.IsEnabled(severity))
+            {
+                var route = (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+                var exceptionType = exception.GetType().Name;
+                ReportFailure(logger, severity, route ?? "(unmatched)", status, exceptionType, requestId);
+            }
+
+            problem.Instance = httpContext.Request.Path.Value;
+            var trace = Activity.Current?.TraceId;
+            problem.Extensions["traceId"] = trace.HasValue && trace.Value != default
+                ? trace.Value.ToString()
+                : requestId;
+            var correlation = httpContext.Request.Headers["X-Correlation-ID"].FirstOrDefault();
+            problem.Extensions["correlationId"] = Identifier(correlation) ?? requestId;
+
+            httpContext.Response.StatusCode = status;
+            await httpContext.Response.WriteAsJsonAsync(
+                problem, options: null, contentType: "application/problem+json", cancellationToken)
+                .ConfigureAwait(false);
+            return true;
         }
         finally
         {
-            CultureInfo.CurrentUICulture = previousUiCulture;
+            CultureInfo.CurrentUICulture = previous;
         }
     }
 
-    private async ValueTask<bool> WriteProblemDetailsAsync(HttpContext httpContext, Exception exception, CultureInfo? requestUiCulture, CancellationToken cancellationToken)
+    private ProblemDetails Describe(Exception exception)
     {
-        var problemDetails = new ProblemDetails
+        switch (exception)
         {
-            Instance = httpContext.Request.Path
+            case ValidationException validation:
+                var invalid = SharedProblem(400, "Error.Validation");
+                invalid.Type = "https://tools.ietf.org/html/rfc7231#section-6.5.1";
+                invalid.Extensions["errors"] = validation.Errors
+                    .GroupBy(failure => failure.PropertyName, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.Select(failure => failure.ErrorMessage).ToArray(),
+                        StringComparer.Ordinal);
+                return invalid;
+
+            case CustomException custom:
+                int status = (int)custom.StatusCode;
+                var problem = ClientProblem(custom, status, TitleKey(status));
+                if (custom.ErrorMessages is { Count: > 0 } errors)
+                {
+                    problem.Extensions["errors"] = errors;
+                }
+
+                return problem;
+
+            case UnauthorizedAccessException:
+                return ClientProblem(exception, 401, "Error.Unauthorized");
+
+            case KeyNotFoundException:
+                return ClientProblem(exception, 404, "Error.NotFound");
+
+            case BadHttpRequestException badRequest:
+                return ClientProblem(badRequest, badRequest.StatusCode, "Error.BadRequest");
+
+            default:
+                return SharedProblem(500, "Error.Unexpected");
+        }
+    }
+
+    private ProblemDetails SharedProblem(int status, string key) => new()
+    {
+        Status = status,
+        Title = localizer[key].Value,
+        Detail = localizer[key + ".Detail"].Value
+    };
+
+    private static string? TitleKey(int status) => status switch
+    {
+        400 => "Error.BadRequest",
+        401 => "Error.Unauthorized",
+        403 => "Error.Forbidden",
+        404 => "Error.NotFound",
+        409 => "Error.Conflict",
+        412 => "Error.PreconditionFailed",
+        _ => null
+    };
+
+    private ProblemDetails ClientProblem(Exception exception, int status, string? titleKey)
+    {
+        var title = titleKey is null ? null : localizer[titleKey];
+        var problem = new ProblemDetails
+        {
+            Status = status,
+            Title = title is { ResourceNotFound: false } ? title.Value : exception.GetType().Name
         };
 
-        var statusCode = StatusCodes.Status500InternalServerError;
-
-        if (exception is FluentValidation.ValidationException fluentException)
+        if (exception is ILocalizableMessage message && !string.IsNullOrWhiteSpace(message.MessageKey))
         {
-            statusCode = StatusCodes.Status400BadRequest;
-
-            problemDetails.Status = statusCode;
-            problemDetails.Title = localizer["Error.Validation"];
-            problemDetails.Detail = localizer["Error.Validation.Detail"];
-            problemDetails.Type = "https://tools.ietf.org/html/rfc7231#section-6.5.1";
-
-            var errors = fluentException.Errors
-                .GroupBy(e => e.PropertyName)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(e => e.ErrorMessage).ToArray());
-
-            problemDetails.Extensions["errors"] = errors;
-        }
-        else if (exception is CustomException e)
-        {
-            statusCode = (int)e.StatusCode;
-            problemDetails.Status = statusCode;
-
-            var titleKey = TitleKeyFor(e.StatusCode);
-            var title = titleKey is null ? null : localizer[titleKey];
-            problemDetails.Title = title is null || title.ResourceNotFound ? e.GetType().Name : title.Value;
-
-            ApplyLocalizedDetail(problemDetails, e, e.Message);
-
-            if (e.ErrorMessages is { Count: > 0 })
-            {
-                problemDetails.Extensions["errors"] = e.ErrorMessages;
-            }
-        }
-        else if (exception is UnauthorizedAccessException)
-        {
-            statusCode = StatusCodes.Status401Unauthorized;
-            problemDetails.Status = statusCode;
-            problemDetails.Title = localizer["Error.Unauthorized"];
-            if (exception is ILocalizableMessage unauthorizedLoc)
-            {
-                ApplyLocalizedDetail(problemDetails, unauthorizedLoc, exception.Message);
-            }
-            else
-            {
-                problemDetails.Detail = exception.Message;
-            }
-        }
-        else if (exception is KeyNotFoundException)
-        {
-            statusCode = StatusCodes.Status404NotFound;
-            problemDetails.Status = statusCode;
-            problemDetails.Title = localizer["Error.NotFound"];
-            if (exception is ILocalizableMessage notFoundLoc)
-            {
-                ApplyLocalizedDetail(problemDetails, notFoundLoc, exception.Message);
-            }
-            else
-            {
-                problemDetails.Detail = exception.Message;
-            }
-        }
-        else if (exception is BadHttpRequestException badRequest)
-        {
-            // BadHttpRequestException = malformed request (missing required header/param, unreadable/oversized body).
-            // Client error carrying the correct status (usually 400) — honour it instead of falling through to a generic 500.
-            statusCode = badRequest.StatusCode;
-            problemDetails.Status = statusCode;
-            problemDetails.Title = localizer["Error.BadRequest"];
-            problemDetails.Detail = badRequest.Message;
-        }
-        else
-        {
-            statusCode = StatusCodes.Status500InternalServerError;
-            problemDetails.Status = statusCode;
-            problemDetails.Title = localizer["Error.Unexpected"];
-            problemDetails.Detail = localizer["Error.Unexpected.Detail"];
+            problem.Extensions["code"] = message.MessageKey;
+            problem.Detail = Translate(message, message.MessageKey);
         }
 
-        httpContext.Response.StatusCode = statusCode;
-
-        // ExceptionHandlerMiddleware clears the response before re-executing, which drops the
-        // Content-Language RequestLocalizationMiddleware had already written. Put it back, so a client
-        // can tell which culture the prose in this body is in. The invariant culture has an empty name
-        // and is not a valid header value.
-        if (requestUiCulture is not null && requestUiCulture.Name.Length > 0)
-        {
-            httpContext.Response.Headers.ContentLanguage = requestUiCulture.Name;
-        }
-
-        // Surface trace and correlation IDs so clients/support can correlate errors to traces
-        var traceId = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
-        problemDetails.Extensions["traceId"] = traceId;
-
-        var correlationId = httpContext.Request.Headers["X-Correlation-ID"].FirstOrDefault()
-            ?? httpContext.TraceIdentifier;
-        problemDetails.Extensions["correlationId"] = correlationId;
-
-        // Log route metadata and the server trace ID without recording request values
-        // or exception messages, which can contain sensitive data from a request.
-        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? httpContext.GetEndpoint();
-        var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText;
-        var serverTraceId = httpContext.TraceIdentifier;
-        var exceptionType = exception.GetType().Name;
-        using (LogContext.PushProperty("exception_type", exceptionType))
-        using (LogContext.PushProperty("exception_statusCode", statusCode))
-        {
-            if (statusCode >= StatusCodes.Status500InternalServerError)
-            {
-                using (LogContext.PushProperty("exception_stackTrace", new StackTrace(exception, false).ToString()))
-                    logger.LogError("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, serverTraceId);
-            }
-            else
-            {
-                logger.LogWarning("Exception at {Route} - {StatusCode} {Type} ({TraceId})", route, statusCode, exceptionType, serverTraceId);
-            }
-        }
-
-        await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken).ConfigureAwait(false);
-        return true;
+        problem.Detail ??= ClientText(exception.Message) ?? problem.Title;
+        return problem;
     }
+
+    private string? Translate(ILocalizableMessage message, string key)
+    {
+        try
+        {
+            var catalog = message.ResourceSource is { } source && source != typeof(SharedResources)
+                ? localizerFactory.Create(source)
+                : localizer;
+            var args = message.MessageArgs?.Select(value =>
+                value is Enum member ? TranslateMember(catalog, member) : value).ToArray();
+            var text = args is { Length: > 0 } ? catalog[key, args] : catalog[key];
+            return text.ResourceNotFound ? null : text.Value;
+        }
+        catch (Exception error) when (error is FormatException or MissingManifestResourceException
+            or MissingSatelliteAssemblyException)
+        {
+            return null;
+        }
+    }
+
+    private static object TranslateMember(IStringLocalizer catalog, Enum member)
+    {
+        var label = catalog[$"{member.GetType().Name}.{member}"];
+        return label.ResourceNotFound ? member : label.Value;
+    }
+
+    // Recognized exceptions may provide a short client-facing sentence as a fallback.
+    // Exclude structured data, paths, addresses, stack frames and credential-like text.
+    private static string? ClientText(string message)
+    {
+        if (message.Length is 0 or > 256 || string.IsNullOrWhiteSpace(message)
+            || message.Any(c => !(char.IsLetter(c) || char.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark
+                || c is ' ' or '-' or '.' or ',' or '!' or '?' or '،' or '؟')))
+        {
+            return null;
+        }
+
+        ReadOnlySpan<string> diagnostics = ["Bearer ", "Authorization", "password", "secret", "token",
+            "Exception", "System.", "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "Redis "];
+        foreach (var marker in diagnostics)
+        {
+            if (message.Contains(marker, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+        }
+
+        return message;
+    }
+
+    private static string? Identifier(string? value) =>
+        value is { Length: > 0 and <= 128 }
+        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':')
+            ? value
+            : null;
+
+    [LoggerMessage(EventId = 1, SkipEnabledCheck = true,
+        Message = "HTTP {Route} returned {Status} for {ExceptionType} (trace {TraceId})")]
+    private static partial void ReportFailure(ILogger logger, LogLevel level,
+        string route, int status, string exceptionType, string traceId);
 }
