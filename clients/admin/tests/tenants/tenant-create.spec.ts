@@ -1,228 +1,124 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-  // Tenant creation is now a dialog launched from the list page, so every test
-  // lands on /tenants first — keep the list query satisfied so the page (and
-  // its "New tenant" trigger) renders.
-  await page.route("**/api/v1/tenants/?*", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(paged([])),
-    }),
-  );
-  // The dialog loads active billing plans on open (to populate the plan picker
-  // and preselect the trial plan). Mock it so the query resolves cleanly — an
-  // unmocked call would 401 against a real dev backend and log the session out
-  // mid-test.
-  await page.route("**/api/v1/billing/plans**", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify([
-        {
-          id: "plan-free",
-          key: "free",
-          name: "Free",
-          currency: "USD",
-          monthlyBasePrice: 0,
-          overageRates: {},
-          isActive: true,
-          interval: "Monthly",
-          annualPrice: null,
-        },
-      ]),
-    }),
-  );
-});
+const company = {
+  name: 'Acme Corp',
+  id: 'acme-corp',
+  adminEmail: 'local-admin@acme.example',
+}
 
-test.describe("tenant create dialog", () => {
-  test("renders the core fields and tucks issuer/database behind Advanced", async ({ page }) => {
-    await page.goto("/tenants");
+function isCreation(request: Request) {
+  return request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/tenants/'
+}
 
-    // Open the create dialog from the list-page trigger. `exact` keeps this off
-    // the dialog's own "Create tenant" submit button.
-    await page
-      .getByRole("button", { name: "New tenant", exact: true })
-      .click();
+async function startOnboarding(page: Page) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  await page.route(url => url.pathname === '/api/v1/tenants/', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: paged([]) })
+    if (isCreation(route.request())) return route.fulfill({ status: 201, json: { id: company.id } })
+    return route.fallback()
+  })
+  await mockJsonResponse(page, '**/api/v1/billing/plans**', [{
+    key: 'free', name: 'Free', isTrial: true, isActive: true,
+    interval: 'Monthly', currency: 'OMR', monthlyBasePrice: 0,
+  }], { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1/tenants/${company.id}/status`, {
+    ...company, plan: 'free', isActive: true, expiryState: 'Active',
+    validUpto: '2030-02-01T00:00:00Z', graceEndsUtc: '2030-02-08T00:00:00Z',
+    hasConnectionString: false, issuer: company.id,
+  })
+  await mockJsonResponse(page, `**/api/v1/tenants/${company.id}/provisioning`, {
+    tenantId: company.id, status: 'Completed', currentStep: 'CacheWarm', steps: [],
+  })
+  await mockJsonResponse(page, '**/api/v1/identity/impersonation/grants**', [])
+  await mockJsonResponse(page, '**/api/v1/tenants/theme', { isDefault: true })
 
-    const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: "New tenant", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
+  await page.goto('/tenants')
+  await page.getByRole('button', { name: 'New tenant', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'New tenant' })
+  const field = (name: string) => dialog.getByLabel(name, { exact: true })
+  return {
+    dialog,
+    displayName: field('Display name'),
+    identifier: field('Identifier'),
+    email: field('Admin email'),
+    password: field('Initial admin password'),
+    generate: dialog.getByRole('button', { name: 'Generate strong password' }),
+    submit: dialog.getByRole('button', { name: 'Create tenant' }),
+  }
+}
 
-    await expect(dialog.getByLabel(/^Display name/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Identifier/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Admin email/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Initial admin password/)).toBeVisible();
+test('the onboarding dialog reserves issuer and database settings for Advanced', async ({ page }) => {
+  const { dialog, displayName, identifier, email, password, submit } = await startOnboarding(page)
+  await expect(dialog.getByRole('heading', { name: 'New tenant' })).toBeVisible()
+  await expect(displayName).toBeVisible()
+  await expect(identifier).toBeVisible()
+  await expect(email).toBeVisible()
+  await expect(password).toBeVisible()
+  await expect(submit).toBeVisible()
+  const issuer = dialog.getByLabel('JWT issuer', { exact: true })
+  await expect(issuer).toBeHidden()
+  await dialog.getByRole('button', { name: /^Advanced/ }).click()
+  await expect(issuer).toBeVisible()
+  await expect(dialog.getByLabel('Connection string', { exact: true })).toBeVisible()
+})
 
-    // JWT issuer + connection string now live under a collapsed "Advanced" section.
-    await expect(dialog.getByLabel(/^JWT issuer/)).toBeHidden();
-    await dialog.getByRole("button", { name: /^Advanced/ }).click();
-    await expect(dialog.getByLabel(/^JWT issuer/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Connection string/)).toBeVisible();
+test('creation submits the derived identifier as issuer and the entered admin data', async ({ page }) => {
+  const { displayName, identifier, email, password, generate, submit } = await startOnboarding(page)
+  await displayName.fill(company.name)
+  await expect(identifier).toHaveValue(company.id)
+  await email.fill(company.adminEmail)
+  await generate.click()
+  const generated = await password.inputValue()
+  const [request] = await Promise.all([page.waitForRequest(isCreation), submit.click()])
+  const { name, id, issuer, adminEmail, adminPassword } = request.postDataJSON()
+  expect({ name, id, issuer, adminEmail }).toEqual({ ...company, issuer: company.id })
+  // Keep the local generated value out of assertion diagnostics.
+  expect(adminPassword === generated).toBe(true)
+})
 
-    await expect(
-      dialog.getByRole("button", { name: "Create tenant", exact: true }),
-    ).toBeVisible();
-  });
+test('manual editing can be reversed to resume automatic slug generation', async ({ page }) => {
+  const { displayName, identifier, dialog } = await startOnboarding(page)
+  await displayName.fill(company.name)
+  await expect(identifier).toHaveValue(company.id)
+  await expect(identifier).toHaveAttribute('readonly', '')
+  await dialog.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(identifier).toBeEditable()
+  await identifier.fill('acme-emea')
+  await expect(identifier).toHaveValue('acme-emea')
+  await dialog.getByRole('button', { name: 'Auto', exact: true }).click()
+  await expect(identifier).toHaveValue(company.id)
+  await expect(identifier).toHaveAttribute('readonly', '')
+})
 
-  test("auto-derives the identifier (and issuer) from the display name", async ({ page }) => {
-    await page.route("**/api/v1/tenants/", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: "acme-corp", status: "Queued" }),
-      });
-    });
-    // The create handler navigates to the detail page on success; mock its loads.
-    await page.route("**/api/v1/tenants/*/status", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "acme-corp",
-          name: "Acme Corp",
-          adminEmail: "admin@acme.example",
-          isActive: true,
-          validUpto: "2027-01-01T00:00:00Z",
-          issuer: "acme-corp",
-        }),
-      }),
-    );
-    await page.route("**/api/v1/tenants/*/provisioning", (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "Running", steps: [], correlationId: "x" }),
-      }),
-    );
-    await page.route("**/api/v1/tenants/theme", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "{}" }),
-    );
-    await page.route("**/api/v1/identity/impersonation/grants**", (route) =>
-      route.fulfill({ status: 200, headers: { "Content-Type": "application/json" }, body: "[]" }),
-    );
+test('generating a password reveals at least twelve characters', async ({ page }) => {
+  const { password, generate } = await startOnboarding(page)
+  await expect(password).toBeVisible()
+  await expect(password).toHaveAttribute('type', 'password')
+  await generate.click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await expect(password).toBeVisible()
+  const length = await password.evaluate((input: HTMLInputElement) => input.value.length)
+  expect(length).toBeGreaterThanOrEqual(12)
+})
 
-    await page.goto("/tenants");
-    await page
-      .getByRole("button", { name: "New tenant", exact: true })
-      .click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^Display name/)).toBeVisible({ timeout: 10_000 });
-
-    // Typing the display name fills the identifier automatically — the operator
-    // never has to type the slug by hand.
-    await dialog.getByLabel(/^Display name/).fill("Acme Corp");
-    await expect(dialog.getByLabel(/^Identifier/)).toHaveValue("acme-corp");
-
-    await dialog.getByLabel(/^Admin email/).fill("admin@acme.example");
-    await dialog.getByLabel(/^Initial admin password/).fill("Sup3rSecret!");
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/tenants/") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: "Create tenant", exact: true }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    // Identifier and issuer are both derived from the display name.
-    expect(body).toMatchObject({
-      id: "acme-corp",
-      name: "Acme Corp",
-      adminEmail: "admin@acme.example",
-      adminPassword: "Sup3rSecret!",
-      issuer: "acme-corp",
-    });
-  });
-
-  test("unlocking the identifier lets you type a custom slug", async ({ page }) => {
-    await page.goto("/tenants");
-    await page
-      .getByRole("button", { name: "New tenant", exact: true })
-      .click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^Display name/)).toBeVisible({ timeout: 10_000 });
-
-    await dialog.getByLabel(/^Display name/).fill("Acme Corp");
-    await expect(dialog.getByLabel(/^Identifier/)).toHaveValue("acme-corp");
-
-    // Auto-derived identifier is read-only until unlocked.
-    await expect(dialog.getByLabel(/^Identifier/)).toHaveAttribute("readonly", "");
-    await dialog.getByRole("button", { name: "Edit" }).click();
-    await dialog.getByLabel(/^Identifier/).fill("acme-emea");
-    await expect(dialog.getByLabel(/^Identifier/)).toHaveValue("acme-emea");
-
-    // Re-locking snaps it back to the slug derived from the display name.
-    await dialog.getByRole("button", { name: "Auto" }).click();
-    await expect(dialog.getByLabel(/^Identifier/)).toHaveValue("acme-corp");
-  });
-
-  test("the password generator fills a strong value and reveals it", async ({ page }) => {
-    await page.goto("/tenants");
-    await page
-      .getByRole("button", { name: "New tenant", exact: true })
-      .click();
-
-    const dialog = page.getByRole("dialog");
-    const password = dialog.getByLabel(/^Initial admin password/);
-    await expect(password).toBeVisible({ timeout: 10_000 });
-
-    await expect(password).toHaveAttribute("type", "password");
-    await dialog.getByRole("button", { name: "Generate strong password" }).click();
-
-    // Generating reveals the field and writes a non-trivial secret.
-    await expect(password).toHaveAttribute("type", "text");
-    const value = await password.inputValue();
-    expect(value.length).toBeGreaterThanOrEqual(12);
-  });
-
-  test("client-side validation blocks submit on an invalid identifier", async ({ page }) => {
-    let posted = false;
-    await page.route("**/api/v1/tenants/", async (route) => {
-      if (route.request().method() === "POST") posted = true;
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: "x" }),
-      });
-    });
-
-    await page.goto("/tenants");
-    await page
-      .getByRole("button", { name: "New tenant", exact: true })
-      .click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^Display name/)).toBeVisible({ timeout: 10_000 });
-
-    // Drive an invalid identifier by unlocking the field and typing a bad slug.
-    // We leave the email blank so the browser's native <input type=email>
-    // constraint doesn't pre-empt react-hook-form's submit handler — that lets
-    // zod report the field-level errors we assert on.
-    await dialog.getByLabel(/^Display name/).fill("Acme Corp");
-    await dialog.getByRole("button", { name: "Edit" }).click();
-    await dialog.getByLabel(/^Identifier/).fill("A");
-    await dialog.getByLabel(/^Initial admin password/).fill("short");
-
-    await dialog.getByRole("button", { name: "Create tenant", exact: true }).click();
-
-    // Zod messages surface and no POST is fired.
-    await expect(
-      dialog.getByText(/Lowercase letters, digits, hyphens/i),
-    ).toBeVisible();
-    await expect(dialog.getByText(/At least 8 characters\./i)).toBeVisible();
-    expect(posted).toBe(false);
-  });
-});
+test('invalid slug and password both show feedback and prevent submission', async ({ page }) => {
+  let posts = 0
+  page.on('request', request => {
+    if (isCreation(request)) posts++
+  })
+  const { dialog, displayName, identifier, email, password, submit } = await startOnboarding(page)
+  await displayName.fill(company.name)
+  await dialog.getByRole('button', { name: 'Edit', exact: true }).click()
+  await identifier.fill('acme_bad')
+  await email.fill(company.adminEmail)
+  await password.fill('x')
+  await submit.click()
+  const alerts = dialog.getByRole('alert')
+  await expect(alerts.filter({ hasText: 'Lowercase letters, digits, hyphens.' })).toBeVisible()
+  await expect(alerts.filter({ hasText: 'At least 8 characters.' })).toBeVisible()
+  expect(posts).toBe(0)
+})
