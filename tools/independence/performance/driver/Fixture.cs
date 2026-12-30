@@ -72,7 +72,12 @@ internal static class Fixture
             o.Assemblies = [typeof(IdentityModule), typeof(GetCurrentUserPermissionsQuery),
                             typeof(MultitenancyModule), typeof(GetTenantStatusQuery)];
         });
+        // Only the registration API differs between these two source generations.
+#if FROZEN_CONTROL
         builder.AddHeroPlatform(o =>
+#else
+        builder.AddGhaylPlatform(o =>
+#endif
         {
             o.EnableCaching = true;
             o.EnableMailing = true;
@@ -96,8 +101,13 @@ internal static class Fixture
         UseMemory<EventingDbContext>(services);
 
         var app = builder.Build();
+#if FROZEN_CONTROL
         app.UseHeroMultiTenantDatabases();
         app.UseHeroPlatform(o =>
+#else
+        app.UseGhaylMultiTenantDatabases();
+        app.UseGhaylPlatform(o =>
+#endif
         {
             o.ServeStaticFiles = false;
             o.UseOpenApi = false;

@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
+    <DefineConstants Condition="'$(ProbeControl)' == 'true'">$(DefineConstants);FROZEN_CONTROL</DefineConstants>
     <NoWarn>$(NoWarn);MSG0005</NoWarn>
   </PropertyGroup>
   <ItemGroup>

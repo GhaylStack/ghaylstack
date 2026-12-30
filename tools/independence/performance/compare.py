@@ -18,7 +18,7 @@ from statistics import median
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
-CANDIDATE = "231b250b03f6b0f499128fc181f5382b2e0604d5"
+CANDIDATE = "04f935680ffe548524ad43b73cb23a041b54ee4e"
 PATHS = ("global.json", "src/Directory.Packages.props", "src/Directory.Build.props",
          "src/.editorconfig", "src/BuildingBlocks", "src/Modules", "src/ThirdParty")
 CASES = {"tenant_status": 1, "user_permissions": 1, "permission_catalog": 1,
@@ -92,7 +92,7 @@ def environment(scratch):
     return env
 
 
-def build(target, public):
+def build(target, public, revision):
     env = environment(target)
     cache = os.environ.get("NUGET_PACKAGES") or Path.home() / ".nuget" / "packages"
     env["NUGET_PACKAGES"] = str(Path(cache).resolve())
@@ -103,7 +103,8 @@ def build(target, public):
     restore = ["dotnet", "restore", project, "--disable-parallel", "--configfile", "probe.config"]
     if not public:
         restore.append("-p:NuGetAudit=false")
-    for cmd in (restore, ["dotnet", "build", project, "--no-restore", "-c", "Release",
+    adapter = ["-p:ProbeControl=true"] if revision == BASE else []
+    for cmd in (restore, ["dotnet", "build", project, "--no-restore", "-c", "Release", *adapter,
                           "-warnaserror", "-m:2", "-v:q"]):
         subprocess.run(cmd, env=env, cwd=target, stdout=sys.stderr, check=True, timeout=900)
     return subprocess.check_output(["dotnet", "--version"], cwd=target, env=env, text=True).strip()
@@ -232,7 +233,7 @@ def main():
         versions = []
         for label, target in subjects.items():
             export(refs[label], Path(scratch) / target.name)
-            versions.append(build(target, args.restore_public))
+            versions.append(build(target, args.restore_public, refs[label]))
         if versions[0] != versions[1]:
             raise ValueError("SDK mismatch")
         emit("inputs", **refs, pairs=args.pairs, sdk=versions[0], runner=platform.platform(),
