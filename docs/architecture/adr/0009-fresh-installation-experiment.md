@@ -14,7 +14,7 @@ An explicit alias, a permissive CORS switch or an unsafe allowlist prevents endp
 
 ## Containment
 
-The API denies direct executable startup and requires the development fixture's database ownership check before configuring tenant databases. The integration fixture creates PostgreSQL and RustFS containers and supplies the match against its own connection string in memory. Settings alone cannot grant that authorization. This is a development guard against accidental operation. It does not protect against an actor who can change the code or its in-process registrations.
+The API denies direct executable startup and requires the development fixture's database ownership check before configuring tenant databases. The API and middleware suites each start their own disposable PostgreSQL and RustFS containers. Each fixture compares its own live connection string with the configured target in memory. Missing and reconfigured targets are rejected. Settings alone cannot grant that authorization. This is a development guard against accidental operation. It does not protect against an actor who can change the code or its in-process registrations.
 
 The standalone migrator refuses entry. Host build targets refuse packaging and publication. Do not use the template, deployment scripts, binaries or host projects from this branch for distribution. Do not apply this experiment to customer backups or production. No migration, snapshot or prior attribution is modified. Discard the disposable fixture after validation.
 

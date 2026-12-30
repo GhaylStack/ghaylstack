@@ -197,6 +197,10 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
 
         builder.ConfigureServices(services =>
         {
+            // Match the container started by this host, independently of the API test suite.
+            services.AddKeyedSingleton<Func<string?, bool>>("FreshInstallationDatabase",
+                (string? candidate) => string.Equals(_postgres.GetConnectionString(), candidate, StringComparison.Ordinal));
+
             // Remove hosted services that need unavailable infra or race migrations: RolePermissionSync,
             // OutboxDispatcher (query tables pre-migration), and Hangfire server/cleanup (InMemory below).
             var hostedServicesToRemove = services

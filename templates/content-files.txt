@@ -3012,6 +3012,7 @@ src/Tests/Integration.Middleware.Tests/Infrastructure/NoOpMailService.cs
 src/Tests/Integration.Middleware.Tests/Infrastructure/TestConstants.cs
 src/Tests/Integration.Middleware.Tests/Integration.Middleware.Tests.csproj
 src/Tests/Integration.Middleware.Tests/Tests/ChallengeLocalizationTests.cs
+src/Tests/Integration.Middleware.Tests/Tests/FixtureOwnershipTests.cs
 src/Tests/Integration.Middleware.Tests/Tests/GlobalExceptionHandlerTests.cs
 src/Tests/Integration.Middleware.Tests/Tests/RateLimitingTests.cs
 src/Tests/Integration.Middleware.Tests/Tests/SecurityHeadersTests.cs
