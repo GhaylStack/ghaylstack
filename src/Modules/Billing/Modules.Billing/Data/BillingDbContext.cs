@@ -4,22 +4,20 @@ using Microsoft.EntityFrameworkCore;
 namespace GhaylStack.Modules.Billing.Data;
 
 /// <summary>
-/// Billing data lives in the main application database rather than per-tenant databases because
-/// invoices and subscriptions are an administrative concern that needs cross-tenant visibility.
-/// Tenant ownership is represented as an explicit <c>TenantId</c> column and filtered in query
-/// services.
+/// Billing shares one ledger. Callers must authorize and scope each tenant operation explicitly.
+/// Plans are available across tenants.
 /// </summary>
-public sealed class BillingDbContext : DbContext
+public sealed class BillingDbContext(DbContextOptions<BillingDbContext> options) : DbContext(options)
 {
     public const string Schema = "billing";
 
-    public BillingDbContext(DbContextOptions<BillingDbContext> options) : base(options) { }
-
     public DbSet<BillingPlan> Plans => Set<BillingPlan>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
+    public DbSet<UsageSnapshot> UsageSnapshots => Set<UsageSnapshot>();
+
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLineItem> InvoiceLineItems => Set<InvoiceLineItem>();
-    public DbSet<UsageSnapshot> UsageSnapshots => Set<UsageSnapshot>();
+
     public DbSet<Wallet> Wallets => Set<Wallet>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
     public DbSet<TopupRequest> TopupRequests => Set<TopupRequest>();
@@ -28,7 +26,6 @@ public sealed class BillingDbContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         base.OnModelCreating(modelBuilder);
-        modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BillingDbContext).Assembly);
     }
 }
