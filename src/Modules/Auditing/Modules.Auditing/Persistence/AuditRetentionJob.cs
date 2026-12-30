@@ -1,4 +1,3 @@
-using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Auditing.Contracts;
@@ -8,122 +7,142 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Auditing.Persistence;
 
-/// <summary>
-/// Daily Hangfire job that prunes the audit table per
-/// <see cref="AuditRetentionOptions"/>, in every tenant. Uses <c>ExecuteDeleteAsync</c> with
-/// a bounded batch size so a single run doesn't take a long-held lock on
-/// the table â€” each event-type sweep loops until fewer than batch-size
-/// rows are deleted.
-/// </summary>
-public sealed class AuditRetentionJob
+public sealed class AuditRetentionJob(
+    IServiceScopeFactory scopeFactory,
+    AuditRetentionOptions opts,
+    TimeProvider timeProvider,
+    ILogger<AuditRetentionJob> logger)
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly AuditRetentionOptions _opts;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<AuditRetentionJob> _logger;
-
-    public AuditRetentionJob(
-        IServiceScopeFactory scopeFactory,
-        AuditRetentionOptions opts,
-        TimeProvider timeProvider,
-        ILogger<AuditRetentionJob> logger)
-    {
-        _scopeFactory = scopeFactory;
-        _opts = opts;
-        _timeProvider = timeProvider;
-        _logger = logger;
-    }
+    private static readonly Action<ILogger, int, Exception?> LogIncompleteTenant = LoggerMessage.Define<int>(
+        LogLevel.Error,
+        new EventId(1, nameof(LogIncompleteTenant)),
+        "Audit retention failed for tenant entry {Ordinal}. The run requires a retry.");
 
     public async Task RunAsync(CancellationToken ct)
     {
-        if (!_opts.Enabled)
+        if (!opts.Enabled)
         {
-            _logger.LogInformation("[Auditing] retention job skipped (Enabled=false).");
             return;
         }
 
-        // The recurring job is registered without a tenant, so none is resolved and the default-on
-        // tenant filter on AuditRecords has nothing to compare against (it throws). Each tenant is
-        // purged inside its own context, which also points AuditDbContext at a tenant's dedicated
-        // database when it has one.
-        IReadOnlyList<AppTenantInfo> tenants;
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
-        }
+        ct.ThrowIfCancellationRequested();
+        var tenants = await ReadTenantsAsync(ct).ConfigureAwait(false);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
 
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        long total = 0;
-        foreach (var tenant in tenants)
+        // Validate the entire policy before deleting the first row. A missing
+        // category must never implicitly mean that its retention period is zero.
+        var policy = new (AuditEventType Type, DateTime Cutoff)[]
+        {
+            (AuditEventType.Activity, Cutoff(now, opts.ActivityRetentionDays)),
+            (AuditEventType.EntityChange, Cutoff(now, opts.EntityChangeRetentionDays)),
+            (AuditEventType.Security, Cutoff(now, opts.SecurityRetentionDays)),
+            (AuditEventType.Exception, Cutoff(now, opts.ExceptionRetentionDays))
+        };
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.DeleteBatchSize);
+        var batchSize = Math.Max(100, opts.DeleteBatchSize);
+        var incomplete = false;
+        for (var index = 0; index < tenants.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
-            total += await PurgeTenantAsync(tenant, now, ct).ConfigureAwait(false);
+            try
+            {
+                await PruneTenantAsync(tenants[index], policy, batchSize, ct).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException)
+            {
+                ct.ThrowIfCancellationRequested();
+                // Provider failures can include sensitive connection and row data.
+                LogIncompleteTenant(logger, index + 1, null);
+                incomplete = true;
+            }
         }
 
-        if (_logger.IsEnabled(LogLevel.Information))
+        ct.ThrowIfCancellationRequested();
+        if (incomplete)
         {
-            _logger.LogInformation("[Auditing] retention job purged {Total} rows across {TenantCount} tenants.",
-                total, tenants.Count);
+            throw new InvalidOperationException("Audit retention is incomplete. Retry the remaining work.");
         }
     }
 
-    private async Task<long> PurgeTenantAsync(AppTenantInfo tenant, DateTime now, CancellationToken ct)
+    private static DateTime Cutoff(DateTime now, int days)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(days);
+        return now.AddDays(-days);
+    }
+
+    private async Task<IReadOnlyList<AppTenantInfo>> ReadTenantsAsync(CancellationToken ct)
     {
         try
         {
-            using var scope = _scopeFactory.CreateScope();
-            scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-                .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-
-            var db = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
-            long total = 0;
-            total += await SweepAsync(db, tenant.Id, AuditEventType.Activity, now.AddDays(-_opts.ActivityRetentionDays), ct).ConfigureAwait(false);
-            total += await SweepAsync(db, tenant.Id, AuditEventType.EntityChange, now.AddDays(-_opts.EntityChangeRetentionDays), ct).ConfigureAwait(false);
-            total += await SweepAsync(db, tenant.Id, AuditEventType.Security, now.AddDays(-_opts.SecurityRetentionDays), ct).ConfigureAwait(false);
-            total += await SweepAsync(db, tenant.Id, AuditEventType.Exception, now.AddDays(-_opts.ExceptionRetentionDays), ct).ConfigureAwait(false);
-            return total;
+            var scope = scopeFactory.CreateAsyncScope();
+            await using var lifetime = scope.ConfigureAwait(false);
+            var store = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
+            var descriptors = await store.GetAllAsync().WaitAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return TenantEnumeration.MaterializeTenants(descriptors);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            // One tenant's database being unreachable must not keep the other tenants' audit rows around.
-            _logger.LogError(ex, "[Auditing] retention purge failed for tenant {TenantId}.", tenant.Id);
-            return 0;
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("The audit retention tenant list is unavailable.");
         }
     }
 
-    private async Task<long> SweepAsync(
-        AuditDbContext db, string? tenantId, AuditEventType eventType, DateTime cutoffUtc, CancellationToken ct)
+    private async Task PruneTenantAsync(
+        AppTenantInfo tenant,
+        (AuditEventType Type, DateTime Cutoff)[] policy,
+        int batchSize,
+        CancellationToken ct)
     {
-        long swept = 0;
-        var typeId = (int)eventType;
-        var batchSize = Math.Max(100, _opts.DeleteBatchSize);
-
-        while (!ct.IsCancellationRequested)
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenant.Id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenant.Identifier);
+        var scope = scopeFactory.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var services = scope.ServiceProvider;
+        var accessor = services.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>();
+        var setter = services.GetRequiredService<IMultiTenantContextSetter>();
+        var prior = accessor.MultiTenantContext;
+        try
         {
-            // Sub-query trick: ExecuteDeleteAsync doesn't support TOP/LIMIT
-            // directly, so we filter to a bounded id-set first.
-            var deleted = await db.AuditRecords
-                .Where(a => a.EventType == typeId
-                    && a.OccurredAtUtc < cutoffUtc
-                    && db.AuditRecords
-                        .Where(b => b.EventType == typeId && b.OccurredAtUtc < cutoffUtc)
-                        .OrderBy(b => b.OccurredAtUtc)
-                        .Select(b => b.Id)
-                        .Take(batchSize)
-                        .Contains(a.Id))
-                .ExecuteDeleteAsync(ct)
-                .ConfigureAwait(false);
+            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            RequireTenant(tenant.Id, accessor.MultiTenantContext.TenantInfo);
+            var database = services.GetRequiredService<AuditDbContext>();
+            foreach (var (type, cutoff) in policy)
+            {
+                var eligible = database.AuditRecords.Where(row =>
+                    row.TenantId == tenant.Id && row.EventType == (int)type && row.OccurredAtUtc < cutoff &&
+                    (row.Tags & (long)AuditTag.RetainedLong) == 0);
+                var oldest = eligible.OrderBy(row => row.OccurredAtUtc)
+                    .ThenBy(row => row.Id)
+                    .Take(batchSize)
+                    .Select(row => row.Id);
 
-            swept += deleted;
-            if (deleted < batchSize) break;
+                int affected;
+                do
+                {
+                    ct.ThrowIfCancellationRequested();
+                    RequireTenant(tenant.Id, accessor.MultiTenantContext.TenantInfo);
+                    RequireTenant(tenant.Id, database.TenantInfo);
+
+                    // Keep the authorization and cutoff predicates on the delete
+                    // as well as on the bounded subquery. Only row IDs are selected.
+                    affected = await eligible.Where(row => oldest.Contains(row.Id))
+                        .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                }
+                while (affected == batchSize);
+            }
         }
-
-        if (swept > 0 && _logger.IsEnabled(LogLevel.Information))
+        finally
         {
-            _logger.LogInformation("[Auditing] purged {Count} {EventType} events older than {Cutoff:o} for tenant {TenantId}.",
-                swept, eventType, cutoffUtc, tenantId);
+            setter.MultiTenantContext = prior;
         }
-        return swept;
+    }
+
+    private static void RequireTenant(string expected, ITenantInfo? bound)
+    {
+        if (!string.Equals(expected, bound?.Id, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Audit retention requires a matching tenant scope.");
+        }
     }
 }

@@ -1,28 +1,18 @@
+using System.Globalization;
+
 namespace GhaylStack.Modules.Auditing.Contracts;
 
-/// <summary>
-/// Result of running a masking pass over a payload. Carries the masked
-/// payload and a count of how many fields were redacted, so the caller
-/// can tag the envelope with <see cref="AuditTag.PiiMasked"/> only when
-/// masking actually applied (and audit consumers can show a "redacted"
-/// indicator with confidence).
-/// </summary>
+/// <summary>A protected payload and the number of replacements made during this pass.</summary>
 public readonly record struct MaskingResult(object Payload, int MaskedFieldCount)
 {
+    /// <summary>This indicator reports replacements only. It cannot authorize storage.</summary>
     public bool Masked => MaskedFieldCount > 0;
+
+    // Formatting the result for diagnostics must never format the payload.
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"Masked fields = {MaskedFieldCount}");
 }
 
-/// <summary>
-/// Masks or hashes sensitive fields before persistence or externalization.
-/// </summary>
 public interface IAuditMaskingService
 {
-    /// <summary>
-    /// Returns the masked payload along with a count of redacted fields.
-    /// Implementations must return the original payload reference unchanged
-    /// (and <c>MaskedFieldCount = 0</c>) when no fields matched the masking
-    /// rules — callers rely on the count to decide whether to tag the
-    /// envelope with <see cref="AuditTag.PiiMasked"/>.
-    /// </summary>
     MaskingResult ApplyMasking(object payload);
 }

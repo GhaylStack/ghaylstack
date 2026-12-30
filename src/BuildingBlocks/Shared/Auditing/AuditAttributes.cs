@@ -1,18 +1,21 @@
+#pragma warning disable CA1716 // The public Shared namespace is part of the cross-module contract.
 namespace GhaylStack.Framework.Shared.Auditing;
+#pragma warning restore CA1716
 
-/// <summary>Marks a property that should be excluded from audit diffs and payloads.</summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-public sealed class AuditIgnoreAttribute : Attribute { }
+/// <summary>Exclude this member from audit snapshots, including both sides of a change.</summary>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
+public sealed class AuditIgnoreAttribute : Attribute;
 
 /// <summary>
-/// Marks a property as sensitive (to be masked or hashed when serialized).
+/// Signals a protected value. A consumer that cannot honor the requested treatment
+/// must keep the original value out of the audit stream.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-public sealed class AuditSensitiveAttribute : Attribute
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
+public sealed class AuditSensitiveAttribute(bool hash = false, bool redact = false) : Attribute
 {
-    public bool Hash { get; init; }
-    public bool Redact { get; init; }
+#pragma warning disable CA1019 // Existing consumers use both positional and named init-only attribute arguments.
+    public bool Hash { get; init; } = hash;
 
-    public AuditSensitiveAttribute(bool hash = false, bool redact = false)
-        => (Hash, Redact) = (hash, redact);
+    public bool Redact { get; init; } = redact;
+#pragma warning restore CA1019
 }
