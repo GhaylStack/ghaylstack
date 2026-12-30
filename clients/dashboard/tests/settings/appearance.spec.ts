@@ -1,77 +1,59 @@
-import { expect, test } from "@playwright/test";
-import { installShellMocks } from "../helpers/shell-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
+import { expect, test } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// Appearance is entirely client-side — the ThemeProvider toggles the
-// `dark` class on <html> and persists choices to localStorage. No API
-// is hit beyond the shell defaults, so installShellMocks is enough.
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
-});
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await page.goto('/settings/appearance')
+})
 
-test.describe("settings/appearance — theme + accent (client-side)", () => {
-  test("renders the theme, accent, font, and density sections", async ({ page }) => {
-    await page.goto("/settings/appearance");
+test('the appearance panel groups personal display choices', async ({ page }) => {
+  for (const name of ['Theme', 'Accent', 'Font', 'Density']) {
+    const section = page.getByRole('region', { name, exact: true })
+    await expect(section).toBeVisible()
+    await expect(section.getByRole('heading', { name, exact: true })).toBeVisible()
+  }
+  const theme = page.getByRole('region', { name: 'Theme', exact: true })
+  for (const name of ['Light theme', 'System theme', 'Dark theme']) {
+    await expect(theme.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+})
 
-    // CardTitle is a styled <div>, not a heading — assert on the text.
-    await expect(page.getByText("Theme", { exact: true })).toBeVisible();
-    await expect(page.getByText("Accent", { exact: true })).toBeVisible();
-    await expect(page.getByText("Font", { exact: true })).toBeVisible();
-    await expect(page.getByText("Density", { exact: true })).toBeVisible();
+test('dark and light choices update the page and the selected button together', async ({ page }) => {
+  const root = page.locator('html')
+  const dark = page.getByRole('button', { name: 'Dark theme', exact: true })
+  const light = page.getByRole('button', { name: 'Light theme', exact: true })
 
-    // The three theme swatches are buttons with descriptive aria-labels.
-    await expect(page.getByRole("button", { name: "Light theme" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "System theme" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Dark theme" })).toBeVisible();
-  });
+  await dark.click()
+  await expect(root).toContainClass('dark')
+  await expect(dark).toHaveAttribute('aria-pressed', 'true')
 
-  test("selecting Dark applies dark mode; Light reverts it", async ({ page }) => {
-    await page.goto("/settings/appearance");
-    const html = page.locator("html");
+  await light.click()
+  await expect(root).not.toContainClass('dark')
+  await expect(light).toHaveAttribute('aria-pressed', 'true')
+  await expect(dark).toHaveAttribute('aria-pressed', 'false')
+})
 
-    await page.getByRole("button", { name: "Dark theme" }).click();
-    await expect(html).toHaveClass(/dark/);
-    // The chosen mode is the active swatch (aria-pressed).
-    await expect(page.getByRole("button", { name: "Dark theme" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+test('the browser remembers a dark theme selection across reloads', async ({ page }) => {
+  const dark = page.getByRole('button', { name: 'Dark theme', exact: true })
+  await dark.click()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('GhaylStack.theme'))).toBe('dark')
+  await page.reload()
+  await expect(dark).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('html')).toContainClass('dark')
+})
 
-    await page.getByRole("button", { name: "Light theme" }).click();
-    await expect(html).not.toHaveClass(/dark/);
-    await expect(page.getByRole("button", { name: "Light theme" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-
-  test("persists the selected mode to localStorage", async ({ page }) => {
-    await page.goto("/settings/appearance");
-
-    await page.getByRole("button", { name: "Dark theme" }).click();
-    const stored = await page.evaluate(() => window.localStorage.getItem("GhaylStack.theme"));
-    expect(stored).toBe("dark");
-  });
-
-  test("opens the custom accent dialog and applies a brand colour", async ({ page }) => {
-    await page.goto("/settings/appearance");
-
-    await page.getByRole("button", { name: "Custom accent" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: /pick your brand colour/i }),
-    ).toBeVisible();
-    await expect(dialog.getByLabel("Hue")).toBeVisible();
-    await expect(dialog.getByLabel("Saturation")).toBeVisible();
-
-    await dialog.getByRole("button", { name: /apply accent/i }).click();
-    await expect(page.getByRole("dialog")).not.toBeVisible();
-    // The custom accent is now the active swatch.
-    await expect(page.getByRole("button", { name: "Custom accent" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  });
-});
+test('applying a custom colour closes the picker and selects its swatch', async ({ page }) => {
+  const custom = page.getByRole('button', { name: 'Custom accent' })
+  await custom.click()
+  const picker = page.getByRole('dialog', { name: 'Pick your brand colour' })
+  await expect(picker).toBeVisible()
+  const hue = picker.getByRole('slider', { name: 'Hue' })
+  await expect(hue).toBeVisible()
+  await expect(picker.getByRole('slider', { name: 'Saturation' })).toBeVisible()
+  await hue.press('ArrowRight')
+  await picker.getByRole('button', { name: 'Apply accent' }).click()
+  await expect(picker).toBeHidden()
+  await expect(custom).toHaveAttribute('aria-pressed', 'true')
+})

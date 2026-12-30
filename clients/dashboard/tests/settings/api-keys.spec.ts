@@ -1,63 +1,58 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { expect, test } from "@playwright/test";
-import { installShellMocks } from "../helpers/shell-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
+import { readFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// The API-keys backend (/api/v1/identity/api-keys) isn't built yet — the
-// page renders an honest "coming soon" state so existing nav-links don't
-// 404. There's no list/create/regenerate/delete to exercise. Specs assert
-// the placeholder copy + the "View roadmap" affordance instead.
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
-});
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await page.goto('/settings/api-keys')
+})
 
-test.describe("settings/api-keys — placeholder", () => {
-  test("renders the API keys section and the placeholder copy", async ({ page }) => {
-    await page.goto("/settings/api-keys");
+test('the API keys panel explains why personal and service credentials are unavailable', async ({ page }) => {
+  const panel = page.getByRole('region', { name: 'API keys' })
+  await expect(panel.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible()
+  const status = panel.getByRole('status')
+  await expect(status.getByRole('heading', {
+    name: "API keys aren't available yet.",
+    exact: true,
+  })).toBeVisible()
+  await expect(status.getByText(/personal access tokens and service-to-service API keys/i)).toBeVisible()
+})
 
-    // "API keys" also appears in the page masthead (<h1>) and the sidebar
-    // nav — match the section <h3> exactly so the assertion is unambiguous.
-    await expect(
-      page.getByRole("heading", { name: "API keys", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: /api keys aren't available yet/i }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/personal access tokens and service-to-service api keys/i),
-    ).toBeVisible();
-  });
+test('the English panel has a roadmap button', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'View roadmap', exact: true })).toBeVisible()
+})
 
-  test("exposes a 'View roadmap' button", async ({ page }) => {
-    await page.goto("/settings/api-keys");
+for (const [locale, language, label] of [
+  ['en-US', 'en', 'View roadmap'],
+  ['ar-OM', 'ar', 'عرض خارطة الطريق'],
+] as const) {
+  test.describe(locale, () => {
+    test.use({ locale })
 
-    await expect(page.getByRole("button", { name: /view roadmap/i })).toBeVisible();
-  });
+    test('the roadmap opens the matching document without access to its opener', async ({ page, context }) => {
+      const doc = `docs/${language}/roadmap.md`
+      const markdown = await readFile(resolve(dirname(test.info().file), '../../../..', doc), 'utf8')
+      const [title] = markdown.split(/\r?\n/, 1)
+      expect(title).toMatch(/^# \S/)
+      const target = `https://github.com/GhaylStack/ghaylstack/blob/main/${doc}`
+      const origin = new URL(page.url()).origin
 
-  for (const [culture, locale, caption] of [
-    ["en-US", "en", "View roadmap"],
-    ["ar-OM", "ar", "عرض خارطة الطريق"],
-  ] as const) {
-    test("View roadmap opens the project document in " + culture, async ({ page, context }) => {
-      const url = "https://github.com/GhaylStack/ghaylstack/blob/main/docs/" + locale + "/roadmap.md";
-      const file = path.resolve(process.cwd(), "../../docs", locale, "roadmap.md");
-      const title = readFileSync(file, "utf8").split(/\r?\n/)[0];
-      expect(title).toMatch(/^# .+/);
-      // Resolve the real document locally. The target and HTTP navigation must still agree.
-      await context.route("https://github.com/**", async (route) => {
-        if (route.request().url() !== url) return route.abort();
-        await route.fulfill({ path: file, contentType: "text/plain; charset=utf-8" });
-      });
-      await page.goto("/settings/api-keys?culture=" + culture);
-      const popupPromise = context.waitForEvent("page");
-      await page.getByRole("button", { name: caption, exact: true }).click();
-      const popup = await popupPromise;
-      await expect(popup).toHaveURL(url);
-      await expect(popup.locator("body")).toContainText(title);
-      expect(await popup.evaluate(() => window.opener === null)).toBe(true);
-      await popup.close();
-    });
-  }
-});
+      // A new tab's first navigation is intercepted at the context level.
+      await context.route('**/*', route => {
+        const url = route.request().url()
+        if (new URL(url).origin === origin) return route.fallback()
+        if (url !== target) return route.abort()
+        return route.fulfill({ contentType: 'text/plain; charset=utf-8', body: title })
+      })
+      const opened = page.waitForEvent('popup')
+      await page.getByRole('button', { name: label, exact: true }).click()
+      const popup = await opened
+      await expect(popup).toHaveURL(target)
+      await expect(popup.locator('body')).toContainText(title)
+      expect(await popup.evaluate(() => window.opener === null)).toBe(true)
+    })
+  })
+}
