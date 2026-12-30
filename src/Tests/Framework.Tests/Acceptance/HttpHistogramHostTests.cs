@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using GhaylStack.Framework.Caching;
 using GhaylStack.Framework.Caching.Telemetry;
@@ -123,8 +124,16 @@ public sealed class HttpHistogramHostTests(ITestOutputHelper output)
             app.MapGet("/healthier", NoContent);
             app.MapGet("/aliveagain", NoContent);
             var token = TestContext.Current.CancellationToken;
-            await app.StartAsync(token);
+            var traces = app.Services.GetRequiredService<TracerProvider>();
             var provider = app.Services.GetRequiredService<MeterProvider>();
+            await app.StartAsync(token);
+            var source = app.Services.GetRequiredService<ActivitySource>();
+            output.WriteLine($"Application source {source.Name}, listener present {source.HasListeners()}");
+            using (var witness = source.StartActivity("test.tracing.ready"))
+            {
+                Assert.NotNull(witness);
+            }
+
             foreach (var path in new[] { "/reports/private-id", "/health", "/HEALTH/ready",
                 "/alive", "/alive/ping", "/healthier", "/aliveagain" })
             {
@@ -144,9 +153,20 @@ public sealed class HttpHistogramHostTests(ITestOutputHelper output)
                 Assert.NotEqual(new[] { 0.02, 0.4, 1, double.PositiveInfinity }, point.Bounds);
             });
 
+            Assert.True(traces.ForceFlush(10_000));
+            foreach (var activity in spans.Finished)
+            {
+                output.WriteLine($"Exported {activity.Source.Name} / {activity.Kind} / {activity.OperationName}");
+            }
+
+            Assert.Single(spans.Finished, span => span.OperationName == "test.tracing.ready");
+            // The host may use its application-specific ActivitySource. Identify
+            // server requests by the hosting operation, independently of its source.
+            var requests = spans.Finished.Where(span =>
+                span.OperationName == "Microsoft.AspNetCore.Hosting.HttpRequestIn").ToArray();
             Assert.Equal([route, "/healthier", "/aliveagain"],
-                spans.Finished.Select(span => span.GetTagItem("http.route") as string));
-            Assert.All(spans.Finished, AssertRedacted);
+                requests.Select(span => span.GetTagItem("http.route") as string));
+            Assert.All(requests, AssertRedacted);
             await app.StopAsync(token);
         }
 
@@ -161,6 +181,7 @@ public sealed class HttpHistogramHostTests(ITestOutputHelper output)
 
     private static void AssertRedacted(Activity span)
     {
+        Assert.Equal(ActivityKind.Server, span.Kind);
         Assert.Equal("GET", span.GetTagItem("http.request.method"));
         Assert.Equal(204, span.GetTagItem("http.response.status_code"));
         Assert.Equal("[redacted]", span.GetTagItem("http.host"));
@@ -174,16 +195,13 @@ public sealed class HttpHistogramHostTests(ITestOutputHelper output)
 
     private sealed class ServerSpans : BaseExporter<Activity>
     {
-        internal List<Activity> Finished { get; } = [];
+        internal ConcurrentQueue<Activity> Finished { get; } = new();
 
         public override ExportResult Export(in Batch<Activity> batch)
         {
             foreach (var activity in batch)
             {
-                if (activity.Source.Name == "Microsoft.AspNetCore" && activity.Kind == ActivityKind.Server)
-                {
-                    Finished.Add(activity);
-                }
+                Finished.Enqueue(activity);
             }
 
             return ExportResult.Success;
