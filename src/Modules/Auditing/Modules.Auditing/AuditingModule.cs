@@ -30,50 +30,60 @@ public class AuditingModule : IModule
     public void ConfigureServices(IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+
         PermissionConstants.Register(AuditingPermissions.All);
+
         var services = builder.Services;
-        var section = builder.Configuration.GetSection("Auditing");
-        services.AddAuditingCore(builder.Configuration, options => section.Bind(options));
-        services.AddSingleton(section.GetSection("Retention").Get<AuditRetentionOptions>() ?? new AuditRetentionOptions());
-        services.AddTransient<AuditRetentionJob>();
+        var auditing = builder.Configuration.GetSection("Auditing");
+        services.AddAuditingCore(builder.Configuration, options => auditing.Bind(options));
         services.AddScoped<IDbInitializer, AuditDbInitializer>();
         services.AddScoped<IAuditMaskingService, JsonMaskingService>();
         services.AddScoped<ISaveChangesInterceptor, AuditingSaveChangesInterceptor>();
-        services.AddHostedService<AuditingConfigurator>();
         services.AddValidatorsFromAssemblyContaining<AuditingModule>();
-        services.AddHealthChecks().AddDbContextCheck<AuditDbContext>(
-            "db:auditing", failureStatus: HealthStatus.Unhealthy);
+        services.AddHostedService<AuditingConfigurator>();
+        services.AddHealthChecks().AddDbContextCheck<AuditDbContext>("db:auditing", HealthStatus.Unhealthy);
+
+        var retention = auditing.GetSection("Retention").Get<AuditRetentionOptions>();
+        services.AddSingleton(retention ?? new AuditRetentionOptions());
+        services.AddTransient<AuditRetentionJob>();
     }
 
     public void ConfigureMiddleware(IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
         app.UseAuditHttp();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        var versions = endpoints.NewApiVersionSet().HasApiVersion(new ApiVersion(1, 0))
-            .ReportApiVersions().Build();
-        var group = endpoints.MapGroup("api/v{version:apiVersion}/audits")
+
+        var version = new ApiVersion(1, 0);
+        var versions = endpoints.NewApiVersionSet().HasApiVersion(version).ReportApiVersions().Build();
+        var audits = endpoints.MapGroup("api/v{version:apiVersion}/audits")
             .WithTags("Audits")
             .WithApiVersionSet(versions)
-            .MapToApiVersion(new ApiVersion(1, 0));
+            .MapToApiVersion(version);
 
-        group.MapGetAuditsEndpoint();
-        group.MapGetAuditsByCorrelationEndpoint();
-        group.MapGetAuditsByTraceEndpoint();
-        group.MapGetExceptionAuditsEndpoint();
-        group.MapGetSecurityAuditsEndpoint();
-        group.MapGetAuditSummaryEndpoint();
-        group.MapGetAuditByIdEndpoint();
+        audits.MapGetAuditsEndpoint();
+        audits.MapGetAuditsByCorrelationEndpoint();
+        audits.MapGetAuditsByTraceEndpoint();
+        audits.MapGetExceptionAuditsEndpoint();
+        audits.MapGetSecurityAuditsEndpoint();
+        audits.MapGetAuditSummaryEndpoint();
+        audits.MapGetAuditByIdEndpoint();
 
-        var services = endpoints.ServiceProvider;
-        if (services.GetService<IRecurringJobManager>() is { } jobs
-            && services.GetService<AuditRetentionOptions>() is { } retention)
+        RegisterRetention(endpoints.ServiceProvider);
+    }
+
+    private static void RegisterRetention(IServiceProvider services)
+    {
+        // The job checks Enabled on execution, so switching retention off keeps the schedule intact.
+        if (services.GetService<IRecurringJobManager>() is { } scheduler &&
+            services.GetService<AuditRetentionOptions>() is { } retention)
         {
-            jobs.AddOrUpdate<AuditRetentionJob>(
+            scheduler.AddOrUpdate<AuditRetentionJob>(
                 "auditing-retention",
                 job => job.RunAsync(CancellationToken.None),
                 retention.Cron,
