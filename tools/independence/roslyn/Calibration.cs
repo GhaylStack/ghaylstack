@@ -54,6 +54,22 @@ internal static class Calibration
         var cut = index.Find(Read("class Other { static int M(int[] x) " +
             renamed[start..].Replace("numbers", "x")));
         Check(cut.Clones.Count == 1, "copied method detected in a different declaration");
+        Check(cut.Clones.Single() is { DistinctOrigins: 1, SemanticVariants: 1, RevisionPaths: 1, MatchedOccurrences: 1 },
+            "a repeated ingestion is counted once");
+        var replay = new Comparison();
+        var witness = original.File;
+        replay.Add(original);
+        replay.Add(original with { File = witness with { Commit = "another", Operations = "bound-differently" } });
+        replay.Add(original with { File = witness with { Path = "Elsewhere.cs" } });
+        Check(replay.Find(original).Clones.Single() is
+            { DistinctOrigins: 1, MatchedOccurrences: 3, SemanticVariants: 2, RevisionPaths: 3 },
+            "identical blob and line do not gain origins when compilation or revision changes");
+        var repeated = new Comparison();
+        var body = witness.Bodies.Single();
+        repeated.Add(original with { File = witness with { Bodies = [body, body with { FirstLine = body.FirstLine + 20 }] } });
+        Check(repeated.Find(original).Clones.Single() is
+            { DistinctOrigins: 2, MatchedOccurrences: 2, SemanticVariants: 1, RevisionPaths: 1 },
+            "two positions in one blob remain separate");
         var small = index.Find(Read("class Empty { }"));
         Check(small is { Signal: "UNVERIFIED", Clones.Count: 0 }, "unrelated small type stays unverified");
         Check(Read("class Broken { void M( }").File.ParseErrors > 0, "record parser errors");
