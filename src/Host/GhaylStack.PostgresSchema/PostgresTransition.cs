@@ -111,6 +111,15 @@ internal abstract class PostgresTransition : Migration
         }, owner);
     }
 
+    // A second history outside the search path is still evidence of ambiguous routing.
+    internal const string OtherHistory = """
+        EXISTS (
+            SELECT FROM pg_catalog.pg_class
+            WHERE relname = '__EFMigrationsHistory'
+              AND relnamespace <> 'public'::pg_catalog.regnamespace
+        )
+        """;
+
     // The provider writes two non-null strings to a permanent public table. A
     // matching name alone does not establish uniqueness, visibility or safety.
     internal const string ValidHistory = """
@@ -152,7 +161,7 @@ internal abstract class PostgresTransition : Migration
     private string HistoryGuard(int prefix) => string.Create(CultureInfo.InvariantCulture, $"""
         DO $gs_history$
         BEGIN
-            IF NOT {ValidHistory} THEN
+            IF {OtherHistory} OR NOT {ValidHistory} THEN
                 RAISE EXCEPTION 'Invalid history target for {owner}.';
             END IF;
 
