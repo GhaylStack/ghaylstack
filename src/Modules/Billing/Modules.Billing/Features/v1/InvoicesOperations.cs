@@ -47,17 +47,21 @@ namespace GhaylStack.Modules.Billing.Features.v1.Invoices.GetInvoicePdf
 {
     public static class GetInvoicePdfEndpoint
     {
-        internal static RouteHandlerBuilder MapGetInvoicePdfEndpoint(this IEndpointRouteBuilder endpoints) =>
-            endpoints.MapGet("/invoices/{invoiceId:guid}/pdf",
-                static async Task<IResult> (Guid invoiceId, IMediator mediator, CancellationToken ct) =>
-                {
-                    var pdf = await mediator.Send(new GetInvoicePdfQuery(invoiceId), ct).ConfigureAwait(false);
-                    return Results.File(pdf.Content, "application/pdf", pdf.FileName);
-                })
-                .RequirePermission(BillingPermissions.View)
-                .DescribeOperation("GetInvoicePdf", "Download an invoice as a PDF")
-                .Produces(200, contentType: "application/pdf")
-                .Reports(404);
+        internal static RouteHandlerBuilder MapGetInvoicePdfEndpoint(this IEndpointRouteBuilder endpoints)
+        {
+            const string PdfMediaType = "application/pdf";
+
+            var download = endpoints.MapGet("/invoices/{invoiceId:guid}/pdf", DownloadAsync);
+            download.RequirePermission(BillingPermissions.View);
+            download.DescribeOperation("GetInvoicePdf", "Download an invoice as a PDF");
+            return download.Produces(200, contentType: PdfMediaType).Reports(404);
+
+            static async Task<IResult> DownloadAsync(Guid invoiceId, IMediator mediator, CancellationToken ct)
+            {
+                var (content, fileName) = await mediator.Send(new GetInvoicePdfQuery(invoiceId), ct);
+                return Results.File(content, contentType: PdfMediaType, fileDownloadName: fileName);
+            }
+        }
     }
 }
 
