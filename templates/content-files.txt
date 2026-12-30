@@ -2825,6 +2825,11 @@ src/Tests/Framework.Tests/Framework.Tests.csproj
 src/Tests/Framework.Tests/GlobalUsings.cs
 src/Tests/Framework.Tests/IndependentIntegrationOptionsTests.cs
 src/Tests/Framework.Tests/IndependentReservationTests.cs
+src/Tests/Framework.Tests/Jobs/GhaylJobActivatorTests.cs
+src/Tests/Framework.Tests/Jobs/GhaylJobFilterTests.cs
+src/Tests/Framework.Tests/Jobs/HangfireTelemetryFilterTests.cs
+src/Tests/Framework.Tests/Jobs/JobContexts.cs
+src/Tests/Framework.Tests/Jobs/LogJobFilterTests.cs
 src/Tests/Framework.Tests/Localization/FallbackProbeResources.cs
 src/Tests/Framework.Tests/Localization/FallbackProbeResources.pt-BR.resx
 src/Tests/Framework.Tests/Localization/FallbackProbeResources.resx
