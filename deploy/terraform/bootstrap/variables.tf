@@ -1,36 +1,36 @@
 variable "region" {
-  type        = string
-  description = "AWS region where the state bucket is created."
+    description = "Region in which to create the state bucket."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-z]{2}-[a-z]+-\\d$", var.region))
-    error_message = "Region must be a valid AWS region identifier (e.g., us-east-1)."
-  }
+    validation {
+        condition     = can(regex("^[a-z]{2}-[a-z]+-[0-9]$", var.region))
+        error_message = "Use a region with two lowercase letters, a lowercase location and one digit, separated by hyphens."
+    }
 }
 
 variable "bucket_name" {
-  type        = string
-  description = "Name of the S3 bucket for Terraform remote state (must be globally unique)."
+    description = "Globally unique state bucket name. Renaming requires a separate state migration."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.bucket_name))
-    error_message = "Bucket name must contain only lowercase letters, numbers, hyphens, and periods."
-  }
+    validation {
+        condition     = can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.bucket_name))
+        error_message = "Use at least two lowercase letters or digits. Dots and hyphens may appear between them."
+    }
 }
 
 variable "kms_key_arn" {
-  type        = string
-  description = "KMS key ARN for encryption. Uses AWS-managed key if not specified."
-  default     = null
+    description = "Existing KMS key for state objects. Null selects S3-managed encryption."
+    type        = string
+    default     = null
 }
 
 variable "state_version_retention_days" {
-  type        = number
-  description = "Number of days to retain non-current state file versions."
-  default     = 90
+    description = "Number of days to retain a superseded version of a state object."
+    type        = number
+    default     = 90
 
-  validation {
-    condition     = var.state_version_retention_days >= 1
-    error_message = "State version retention must be at least 1 day."
-  }
+    validation {
+        condition     = var.state_version_retention_days >= 1
+        error_message = "Retain noncurrent state versions for at least one day."
+    }
 }

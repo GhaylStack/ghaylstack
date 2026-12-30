@@ -1,192 +1,160 @@
-################################################################################
-# Required Variables
-################################################################################
-
 variable "name" {
-  type        = string
-  description = "Bucket name (must be globally unique)."
+    description = "Bucket name used by clients and by the optional CloudFront origin."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.name))
-    error_message = "Bucket name must contain only lowercase letters, numbers, hyphens, and periods, and must start and end with a letter or number."
-  }
+    validation {
+        condition     = can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.name))
+        error_message = "Use at least two lowercase letters or digits. Dots and hyphens may appear between them."
+    }
 }
 
-################################################################################
-# Bucket Configuration
-################################################################################
-
 variable "force_destroy" {
-  type        = bool
-  description = "Allow bucket destruction even if not empty."
-  default     = false
+    description = "Allow deletion of the bucket even if it contains objects."
+    type        = bool
+    default     = false
 }
 
 variable "versioning_enabled" {
-  type        = bool
-  description = "Enable versioning."
-  default     = true
+    description = "Keep new versions when objects are overwritten. Disabling suspends versioning."
+    type        = bool
+    default     = true
 }
 
 variable "kms_key_arn" {
-  type        = string
-  description = "KMS key ARN for server-side encryption. Uses AES256 if not specified."
-  default     = null
+    description = "Existing KMS key for default object encryption. Null selects S3-managed encryption."
+    type        = string
+    default     = null
 }
 
-################################################################################
-# Public Access Configuration
-################################################################################
-
 variable "enable_public_read" {
-  type        = bool
-  description = "Set to true to allow public read on the specified prefix via bucket policy."
-  default     = false
+    description = "Permit direct anonymous reads of objects under a nonempty public prefix."
+    type        = bool
+    default     = false
 }
 
 variable "public_read_prefix" {
-  type        = string
-  description = "Key prefix that is publicly readable: anonymously when enable_public_read is true, and through CloudFront when enable_cloudfront is true. Leave empty to disable the anonymous policy and let CloudFront read the whole bucket."
-  default     = "public/"
+    description = "Key prefix for direct and CloudFront reads. An empty prefix exposes all keys through an enabled distribution."
+    type        = string
+    default     = "public/"
 }
 
-################################################################################
-# Lifecycle Rules
-################################################################################
-
 variable "enable_intelligent_tiering" {
-  type        = bool
-  description = "Enable automatic transition to Intelligent-Tiering."
-  default     = false
+    description = "Add a bucket-wide transition to intelligent tiering."
+    type        = bool
+    default     = false
 }
 
 variable "lifecycle_rules" {
-  type = list(object({
-    id                                     = string
-    enabled                                = optional(bool, true)
-    prefix                                 = optional(string, "")
-    expiration_days                        = optional(number)
-    noncurrent_version_expiration_days     = optional(number)
-    abort_incomplete_multipart_upload_days = optional(number, 7)
-    transitions = optional(list(object({
-      days          = number
-      storage_class = string
-    })), [])
-    noncurrent_version_transitions = optional(list(object({
-      days          = number
-      storage_class = string
-    })), [])
-  }))
-  description = "List of lifecycle rules."
-  default     = []
+    description = "Per-prefix retention, storage transitions and multipart cleanup rules."
+    type        = list(object({
+        id                                     = string
+        enabled                                = optional(bool, true)
+        prefix                                 = optional(string, "")
+        expiration_days                        = optional(number)
+        noncurrent_version_expiration_days     = optional(number)
+        abort_incomplete_multipart_upload_days = optional(number, 7)
+        transitions = optional(list(object({
+            days          = number
+            storage_class = string
+        })), [])
+        noncurrent_version_transitions = optional(list(object({
+            days          = number
+            storage_class = string
+        })), [])
+    }))
+    default     = []
 }
-
-################################################################################
-# CORS Configuration
-################################################################################
 
 variable "cors_rules" {
-  type = list(object({
-    allowed_headers = optional(list(string), ["*"])
-    allowed_methods = list(string)
-    allowed_origins = list(string)
-    expose_headers  = optional(list(string), [])
-    max_age_seconds = optional(number, 3000)
-  }))
-  description = "List of CORS rules."
-  default     = []
+    description = "Browser request rules for the bucket, independent of retention and viewer access."
+    type        = list(object({
+        allowed_headers = optional(list(string), ["*"])
+        allowed_methods = list(string)
+        allowed_origins = list(string)
+        expose_headers  = optional(list(string), [])
+        max_age_seconds = optional(number, 3000)
+    }))
+    default     = []
 }
 
-################################################################################
-# CloudFront Configuration
-################################################################################
-
 variable "enable_cloudfront" {
-  type        = bool
-  description = "Set to true to provision a CloudFront distribution in front of the bucket."
-  default     = false
+    description = "Serve the selected prefix through a distribution with signed origin requests."
+    type        = bool
+    default     = false
 }
 
 variable "cloudfront_price_class" {
-  type        = string
-  description = "CloudFront price class."
-  default     = "PriceClass_100"
+    description = "Edge location price class for the distribution."
+    type        = string
+    default     = "PriceClass_100"
 
-  validation {
-    condition     = contains(["PriceClass_All", "PriceClass_200", "PriceClass_100"], var.cloudfront_price_class)
-    error_message = "Price class must be PriceClass_All, PriceClass_200, or PriceClass_100."
-  }
+    validation {
+        condition     = contains(["PriceClass_100", "PriceClass_200", "PriceClass_All"], var.cloudfront_price_class)
+        error_message = "Choose PriceClass_100, PriceClass_200 or PriceClass_All."
+    }
 }
 
 variable "cloudfront_comment" {
-  type        = string
-  description = "Optional comment for the CloudFront distribution."
-  default     = ""
+    description = "Optional distribution description. An empty value derives the comment from the bucket."
+    type        = string
+    default     = ""
 }
 
 variable "cloudfront_default_root_object" {
-  type        = string
-  description = "Default root object for CloudFront."
-  default     = ""
+    description = "Object returned for requests at the distribution root."
+    type        = string
+    default     = ""
 }
 
 variable "cloudfront_aliases" {
-  type        = list(string)
-  description = "Alternative domain names (CNAMEs) for CloudFront."
-  default     = []
+    description = "Alternate viewer hostnames. Manage the associated DNS records separately."
+    type        = list(string)
+    default     = []
 }
 
 variable "cloudfront_acm_certificate_arn" {
-  type        = string
-  description = "ACM certificate ARN for CloudFront (required if using aliases)."
-  default     = null
+    description = "Viewer certificate ARN. Null selects the CloudFront default certificate."
+    type        = string
+    default     = null
 }
 
 variable "cloudfront_cache_policy_id" {
-  type        = string
-  description = "CloudFront cache policy ID. Uses default if not specified."
-  default     = null
+    description = "Cache policy ID. Null disables query and cookie forwarding through the legacy settings."
+    type        = string
+    default     = null
 }
 
 variable "cloudfront_origin_request_policy_id" {
-  type        = string
-  description = "CloudFront origin request policy ID."
-  default     = null
+    description = "Optional policy ID controlling request fields sent to the origin."
+    type        = string
+    default     = null
 }
 
 variable "cloudfront_geo_restriction_type" {
-  type        = string
-  description = "CloudFront geo restriction type (none, whitelist, blacklist)."
-  default     = "none"
+    description = "Country restriction mode for viewer requests."
+    type        = string
+    default     = "none"
 
-  validation {
-    condition     = contains(["none", "whitelist", "blacklist"], var.cloudfront_geo_restriction_type)
-    error_message = "Geo restriction type must be none, whitelist, or blacklist."
-  }
+    validation {
+        condition     = contains(["none", "whitelist", "blacklist"], var.cloudfront_geo_restriction_type)
+        error_message = "Choose none, whitelist or blacklist."
+    }
 }
 
 variable "cloudfront_geo_restriction_locations" {
-  type        = list(string)
-  description = "Country codes for geo restriction."
-  default     = []
+    description = "Country codes to evaluate in the selected restriction mode."
+    type        = list(string)
+    default     = []
 }
-
-################################################################################
-# Additional Bucket Policy
-################################################################################
 
 variable "additional_bucket_policy_statements" {
-  type        = any
-  description = "Additional bucket policy statements."
-  default     = []
+    description = "Additional IAM statements appended verbatim. Review their scope before use."
+    type        = any
+    default     = []
 }
 
-################################################################################
-# Tags
-################################################################################
-
 variable "tags" {
-  type        = map(string)
-  description = "Tags to apply to the bucket."
-  default     = {}
+    description = "Tags shared by the resources in this module."
+    type        = map(string)
+    default     = {}
 }

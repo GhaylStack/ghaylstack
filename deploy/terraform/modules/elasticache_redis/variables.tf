@@ -1,243 +1,206 @@
-################################################################################
-# Required Variables
-################################################################################
-
 variable "name" {
-  type        = string
-  description = "Name identifier for the Redis replication group."
+    description = "Stable identifier used to name the service and its network resources."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]*$", var.name))
-    error_message = "Name must start with a letter and contain only lowercase letters, numbers, and hyphens."
-  }
+    validation {
+        condition     = can(regex("^[a-z][a-z0-9-]*$", var.name))
+        error_message = "Start with a lowercase letter and use only lowercase letters, digits or hyphens."
+    }
 }
 
 variable "vpc_id" {
-  type        = string
-  description = "VPC ID."
+    description = "VPC containing the service security group."
+    type        = string
 }
 
 variable "subnet_ids" {
-  type        = list(string)
-  description = "Subnets for ElastiCache."
+    description = "Subnets for the private subnet group."
+    type        = list(string)
 
-  validation {
-    condition     = length(var.subnet_ids) >= 1
-    error_message = "At least one subnet must be specified."
-  }
+    validation {
+        condition     = length(var.subnet_ids) >= 1
+        error_message = "Provide at least one subnet."
+    }
 }
 
 variable "allowed_security_group_ids" {
-  type        = list(string)
-  description = "Security groups allowed to access Redis (use when SG IDs are known at plan time)."
-  default     = []
+    description = "Client security groups. Duplicate IDs share one ingress rule."
+    type        = list(string)
+    default     = []
 }
 
 variable "allowed_cidr_blocks" {
-  type        = list(string)
-  description = "CIDR blocks allowed to access Redis (use when security groups are not yet created)."
-  default     = []
+    description = "IPv4 client ranges. Each list position has a distinct ingress rule."
+    type        = list(string)
+    default     = []
 }
 
 variable "vpc_cidr_block" {
-  type        = string
-  description = "VPC CIDR block (used to restrict egress to VPC only)."
+    description = "Destination range for the VPC egress rule."
+    type        = string
 }
 
-################################################################################
-# Engine Configuration
-################################################################################
-
 variable "engine" {
-  type        = string
-  description = "ElastiCache engine: 'valkey' (default, Redis-compatible) or 'redis'."
-  default     = "valkey"
+    description = "Engine used by the replication group."
+    type        = string
+    default     = "valkey"
 
-  validation {
-    condition     = contains(["valkey", "redis"], var.engine)
-    error_message = "engine must be 'valkey' or 'redis'."
-  }
+    validation {
+        condition     = contains(["valkey", "redis"], var.engine)
+        error_message = "Select valkey or redis."
+    }
 }
 
 variable "engine_version" {
-  type        = string
-  description = "Engine version. Valkey defaults to 9.1. Redis (legacy): tops out at 7.1 on ElastiCache."
-  default     = "9.1"
+    description = "Engine version used by the group and its parameter family."
+    type        = string
+    default     = "9.1"
 }
 
 variable "node_type" {
-  type        = string
-  description = "Node instance type."
-  default     = "cache.t4g.micro"
+    description = "Instance type of each node in the replication group."
+    type        = string
+    default     = "cache.t4g.micro"
 }
 
 variable "description" {
-  type        = string
-  description = "Description of the replication group."
-  default     = ""
+    description = "Replication group description. An empty string derives a label from the name."
+    type        = string
+    default     = ""
 }
 
-################################################################################
-# Cluster Configuration
-################################################################################
-
 variable "num_cache_clusters" {
-  type        = number
-  description = "Number of cache clusters (nodes)."
-  default     = 1
+    description = "Total number of cache nodes, including the primary."
+    type        = number
+    default     = 1
 
-  validation {
-    condition     = var.num_cache_clusters >= 1 && var.num_cache_clusters <= 6
-    error_message = "Number of cache clusters must be between 1 and 6."
-  }
+    validation {
+        condition     = var.num_cache_clusters >= 1 && var.num_cache_clusters <= 6
+        error_message = "Choose from 1 to 6 cache nodes."
+    }
 }
 
 variable "automatic_failover_enabled" {
-  type        = bool
-  description = "Enable automatic failover (requires num_cache_clusters >= 2)."
-  default     = false
+    description = "Allow automatic promotion of a replica after primary failure."
+    type        = bool
+    default     = false
 }
 
 variable "multi_az_enabled" {
-  type        = bool
-  description = "Enable Multi-AZ (requires automatic_failover_enabled)."
-  default     = false
+    description = "Request placement across multiple availability zones."
+    type        = bool
+    default     = false
 }
 
-################################################################################
-# Security Configuration
-################################################################################
-
 variable "transit_encryption_enabled" {
-  type        = bool
-  description = "Enable encryption in transit."
-  default     = true
+    description = "Enable TLS for cache traffic. The connection output always requests SSL."
+    type        = bool
+    default     = true
 }
 
 variable "auth_token" {
-  type        = string
-  description = "Auth token for Redis AUTH (requires transit_encryption_enabled)."
-  default     = null
-  sensitive   = true
+    description = "Optional authentication token. Changes after creation are ignored."
+    type        = string
+    default     = null
+    sensitive   = true
 }
 
 variable "kms_key_id" {
-  type        = string
-  description = "KMS key ID for at-rest encryption. Uses default AWS key if not specified."
-  default     = null
+    description = "Existing encryption key for cache storage and selected log groups."
+    type        = string
+    default     = null
 }
 
-################################################################################
-# Maintenance Configuration
-################################################################################
-
 variable "auto_minor_version_upgrade" {
-  type        = bool
-  description = "Enable automatic minor version upgrades."
-  default     = true
+    description = "Allow automatic minor engine upgrades."
+    type        = bool
+    default     = true
 }
 
 variable "apply_immediately" {
-  type        = bool
-  description = "Apply changes immediately instead of during maintenance window."
-  default     = false
+    description = "Request pending changes immediately, which can interrupt client connections."
+    type        = bool
+    default     = false
 }
 
 variable "maintenance_window" {
-  type        = string
-  description = "Maintenance window (UTC)."
-  default     = "sun:05:00-sun:06:00"
+    description = "Weekly maintenance window in UTC."
+    type        = string
+    default     = "sun:05:00-sun:06:00"
 }
 
-################################################################################
-# Snapshot Configuration
-################################################################################
-
 variable "snapshot_retention_limit" {
-  type        = number
-  description = "Days to retain snapshots (0 to disable)."
-  default     = 7
+    description = "Days to keep automatic snapshots. Zero disables automatic snapshots."
+    type        = number
+    default     = 7
 
-  validation {
-    condition     = var.snapshot_retention_limit >= 0 && var.snapshot_retention_limit <= 35
-    error_message = "Snapshot retention must be between 0 and 35 days."
-  }
+    validation {
+        condition     = var.snapshot_retention_limit >= 0 && var.snapshot_retention_limit <= 35
+        error_message = "Choose a snapshot retention limit from 0 to 35 days."
+    }
 }
 
 variable "snapshot_window" {
-  type        = string
-  description = "Daily snapshot window (UTC)."
-  default     = "03:00-04:00"
+    description = "Daily snapshot window in UTC."
+    type        = string
+    default     = "03:00-04:00"
 }
 
 variable "skip_final_snapshot" {
-  type        = bool
-  description = "Skip final snapshot on destroy."
-  default     = false
+    description = "Skip creation of a final snapshot when deleting the service."
+    type        = bool
+    default     = false
 }
 
-################################################################################
-# Parameter Group Configuration
-################################################################################
-
 variable "create_parameter_group" {
-  type        = bool
-  description = "Create a custom parameter group."
-  default     = false
+    description = "Attach a custom parameter group derived from the engine major version."
+    type        = bool
+    default     = false
 }
 
 variable "parameters" {
-  type = list(object({
-    name  = string
-    value = string
-  }))
-  description = "List of Redis parameters to apply."
-  default     = []
+    description = "Cache settings for the custom parameter group."
+    type        = list(object({
+        name  = string
+        value = string
+    }))
+    default     = []
 }
 
-################################################################################
-# Logging
-################################################################################
-
 variable "enable_slow_log" {
-  type        = bool
-  description = "Enable slow log delivery to CloudWatch Logs."
-  default     = false
+    description = "Deliver slow operations to a dedicated CloudWatch log group."
+    type        = bool
+    default     = false
 }
 
 variable "enable_engine_log" {
-  type        = bool
-  description = "Enable engine log delivery to CloudWatch Logs."
-  default     = false
+    description = "Deliver engine events to a dedicated CloudWatch log group."
+    type        = bool
+    default     = false
 }
 
 variable "log_retention_in_days" {
-  type        = number
-  description = "CloudWatch log retention in days."
-  default     = 30
+    description = "CloudWatch log retention in days. Zero keeps logs indefinitely."
+    type        = number
+    default     = 30
 
-  validation {
-    condition     = contains([0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_in_days)
-    error_message = "Log retention must be a valid CloudWatch Logs retention value."
-  }
+    validation {
+        condition     = contains([
+            0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545,
+            731, 1096, 1827, 2192, 2557, 2922, 3288, 3653
+        ], var.log_retention_in_days)
+        error_message = "Choose a supported CloudWatch retention period in days."
+    }
 }
-
-################################################################################
-# Notifications
-################################################################################
 
 variable "notification_topic_arn" {
-  type        = string
-  description = "SNS topic ARN for notifications."
-  default     = null
+    description = "Optional SNS topic ARN for replication group notifications."
+    type        = string
+    default     = null
 }
 
-################################################################################
-# Tags
-################################################################################
-
 variable "tags" {
-  type        = map(string)
-  description = "Tags to apply to Redis resources."
-  default     = {}
+    description = "Tags shared by the resources in this module."
+    type        = map(string)
+    default     = {}
 }
