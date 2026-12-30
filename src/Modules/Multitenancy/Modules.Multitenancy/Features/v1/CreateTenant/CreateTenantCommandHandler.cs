@@ -5,6 +5,7 @@ using GhaylStack.Modules.Multitenancy.Contracts;
 using GhaylStack.Modules.Multitenancy.Contracts.Events;
 using GhaylStack.Modules.Multitenancy.Contracts.v1.CreateTenant;
 using GhaylStack.Modules.Multitenancy.Provisioning;
+using GhaylStack.Modules.Multitenancy.Services;
 using Mediator;
 using Microsoft.Extensions.Options;
 
@@ -44,8 +45,8 @@ public sealed class CreateTenantCommandHandler(
             command.Issuer, term.Key, end, cancellationToken).ConfigureAwait(false);
 
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        passwordBuffer.Store(owner, command.AdminPassword);
-        var run = await provisioningService.StartAsync(owner, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var run = await StartAsync(owner, command.AdminPassword, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(owner, run.TenantId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(run.CorrelationId))
         {
             throw new InvalidOperationException("Multitenancy.InvalidProvisioningRun");
@@ -64,5 +65,29 @@ public sealed class CreateTenantCommandHandler(
         await outbox.AddAsync(subscription, cancellationToken).ConfigureAwait(false);
 
         return new CreateTenantCommandResponse(owner, run.CorrelationId, run.Status.ToString());
+    }
+
+    private Task<Provisioning.TenantProvisioning> StartAsync(string owner, string password, CancellationToken ct)
+    {
+        if (passwordBuffer is TenantInitialPasswordBuffer buffer && provisioningService is TenantProvisioningService service)
+        {
+            var enrollment = buffer.Prepare(owner, password);
+            return StartWithEnrollmentAsync(service, owner, enrollment, ct);
+        }
+
+        // Legacy adapters have no reservation boundary or generation handle.
+        // An exception alone does not prove that a worker was never accepted.
+        passwordBuffer.Store(owner, password);
+        return provisioningService.StartAsync(owner, ct);
+    }
+
+    private static async Task<Provisioning.TenantProvisioning> StartWithEnrollmentAsync(
+        TenantProvisioningService service, string owner, TenantInitialPasswordBuffer.Enrollment enrollment,
+        CancellationToken ct)
+    {
+        using (enrollment)
+        {
+            return await service.StartCoreAsync(owner, enrollment, ct).ConfigureAwait(false);
+        }
     }
 }
