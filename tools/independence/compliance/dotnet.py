@@ -7,6 +7,7 @@ import posixpath
 import re
 import xml.etree.ElementTree as ET
 
+from graph import observe_dependencies
 from model import LEGACY, check, encode, read_local, safe_relative, sha, sri, strict, table
 
 
@@ -110,17 +111,69 @@ def declared(report):
 
 def normalized_path(root, value):
     path = Path(value)
-    check(path.is_absolute(), "unexpected restore path")
+    check(path.is_absolute() and ".." not in path.parts, "unexpected restore path")
     return path.absolute().relative_to(root.absolute()).as_posix()
 
 
-def load_restore(root, proj, refs, links, central):
+def expected_projects(tree, projects):
+    """Read the literal project properties used here. Never evaluate arbitrary build inputs."""
+    result = {}
+    for project in projects:
+        props = next((str(d / "Directory.Build.props") for d in PurePosixPath(project).parents
+                      if str(d / "Directory.Build.props") in tree.files), None)
+        values = {}
+        for path in (props, project):
+            if path:
+                for group in xml(tree.files[path]).findall("PropertyGroup"):
+                    for node in group:
+                        if node.tag in {"PackageVersion", "Version", "TargetFramework", "TargetFrameworks"}:
+                            value = (node.text or "").strip()
+                            if "Condition" in group.attrib or "Condition" in node.attrib or "$" in value:
+                                value = ""
+                            values[node.tag] = value
+        version = values.get("PackageVersion", values.get("Version"))
+        targets = values.get("TargetFrameworks", values.get("TargetFramework", ""))
+        result[project] = version, set(targets.split(";")) if targets else set()
+    return result
+
+
+def verify_spec(recorded_root, path, entry, refs, links, central, expected):
+    """Check each nested restore specification against its own tracked project and versions."""
+    project = normalized_path(recorded_root, path)
+    check(project in central, "untracked-input")
+    restore = entry["restore"]
+    check(restore["projectPath"] == path, "nested-project-path-mismatch")
+    check(entry["frameworks"] and set(entry["frameworks"]) == set(restore["frameworks"]),
+          "restore-framework-mismatch")
+    if expected is not None:
+        version, frameworks = expected[project]
+        check(frameworks == set(entry["frameworks"]), "target-framework-mismatch")
+        check(entry.get("version") and (version is None or version == entry["version"]), "project-version-mismatch")
+    for tfm, detail in entry["frameworks"].items():
+        direct = {k.lower(): item for k, item in detail.get("dependencies", {}).items()
+                  if item.get("target") == "Package" and not item.get("autoReferenced")}
+        wanted = {k.lower(): v for k, v in refs[project].items()}
+        check(set(direct) == set(wanted), "direct-reference-mismatch")
+        for name, version in wanted.items():
+            check(version and direct[name]["version"] in {version, "[" + version + ", )", "[" + version + "]"},
+                  "requested-version-mismatch")
+        recorded = {k.lower(): v for k, v in detail.get("centralPackageVersions", {}).items()}
+        check(recorded == central[project], "central-version-mismatch")
+        paths = restore["frameworks"][tfm].get("projectReferences", {})
+        check({normalized_path(recorded_root, p) for p in paths} == links[project], "linked-project-mismatch")
+    return project
+
+
+def load_restore(root, proj, refs, links, central, expected=None, artifacts=None):
     folder = str(PurePosixPath(proj).parent / "obj") + "/"
     try:
-        assets = strict(read_local(root, folder + "project.assets.json"))
-        spec = strict(read_local(root, folder + posixpath.basename(proj) + ".nuget.dgspec.json"))
+        raw_assets = read_local(root, folder + "project.assets.json")
+        raw_spec = read_local(root, folder + posixpath.basename(proj) + ".nuget.dgspec.json")
     except FileNotFoundError:
         return None, "missing-assets"
+    if artifacts is not None:
+        artifacts.append((proj, sha(raw_assets), sha(raw_spec)))
+    assets, spec = strict(raw_assets), strict(raw_spec)
     project = assets["project"]
     restore = project["restore"]
     try:
@@ -132,25 +185,25 @@ def load_restore(root, proj, refs, links, central):
         relocated = recorded_root != root.absolute()
         check(spec["projects"].get(restore["projectPath"]) == project, "restore-spec-mismatch")
         check(not any(i.get("level") == "Error" for i in assets.get("logs", [])), "restore-errors")
-        for path in spec["projects"]:
-            check(normalized_path(recorded_root, path) in central, "untracked-input")
-        for tfm, detail in project["frameworks"].items():
-            direct = {k.lower(): item for k, item in detail.get("dependencies", {}).items()
-                      if item.get("target") == "Package" and not item.get("autoReferenced")}
-            wanted = {k.lower(): v for k, v in refs[proj].items()}
-            check(set(direct) == set(wanted), "direct-reference-mismatch")
-            for name, version in wanted.items():
-                check(version and direct[name]["version"] in {version, "[" + version + ", )", "[" + version + "]"},
-                      "requested-version-mismatch")
-            recorded = {k.lower(): v for k, v in detail.get("centralPackageVersions", {}).items()}
-            check(recorded == central[proj], "central-version-mismatch")
-            paths = restore["frameworks"][tfm].get("projectReferences", {}).keys()
-            check({normalized_path(recorded_root, path) for path in paths} == links[proj], "linked-project-mismatch")
-        for item in assets["libraries"].values():
+        specs = {}
+        for path, entry in spec["projects"].items():
+            key = verify_spec(recorded_root, path, entry, refs, links, central, expected)
+            check(key not in specs, "duplicate-project-spec")
+            specs[key] = entry
+        linked = set()
+        for identity, item in assets["libraries"].items():
             if item["type"] == "project":
-                check(project_path(proj, item["msbuildProject"]) in central, "unknown-project-library")
+                path = project_path(proj, item["msbuildProject"])
+                check(path in specs and path != proj, "unknown-project-library")
+                check(identity.rsplit("/", 1)[1] == specs[path]["version"], "linked-version-mismatch")
+                linked.add(path)
+        check(set(specs) == linked | {proj} and all(links[p] <= linked for p in specs), "project-closure-mismatch")
         check(bool(assets["targets"]), "empty-restore-targets")
-    except (KeyError, ValueError) as err:
+        check({target.split("/", 1)[0] for target in assets["targets"]} == set(project["frameworks"]),
+              "asset-target-mismatch")
+        check({key for target in assets["targets"].values() for key in target} == set(assets["libraries"]),
+              "asset-library-mismatch")
+    except (KeyError, ValueError, IndexError) as err:
         message = str(err)
         return None, message if re.fullmatch("[a-z-]+", message) else "unmatched-restore-input"
     return assets, "matched-relocated-spec" if relocated else "matched-inputs-and-spec"
@@ -160,22 +213,25 @@ def nuget_graph(assets, project):
     out = {}
     for tfm, graph in assets["targets"].items():
         fw = tfm.split("/", 1)[0]
-        deps = assets["project"]["frameworks"][fw].get("dependencies", {})
+        deps = {k.lower(): v for k, v in assets["project"]["frameworks"][fw].get("dependencies", {}).items()}
         projrefs = assets["project"]["restore"]["frameworks"][fw].get("projectReferences", {})
         origin = Path(assets["project"]["restore"]["projectPath"])
         recorded_root = origin.parents[len(PurePosixPath(project).parts) - 1]
         direct_projects = {normalized_path(recorded_root, path).lower() for path in projrefs}
-        each = {}
+        each, seen = {}, set()
         for key, node in graph.items():
             name, version = key.rsplit("/", 1)
+            check(name.lower() not in seen, "ambiguous NuGet target")
+            seen.add(name.lower())
             lib = assets["libraries"][key]
+            check(lib["type"] in {"package", "project"} and node["type"] == lib["type"], "invalid NuGet target type")
             local = lib["type"] == "project"
             link = project_path(project, lib["msbuildProject"]) if local else ""
-            direct = link.lower() in direct_projects if local else name in deps
+            direct = link.lower() in direct_projects if local else name.lower() in deps
             each[name] = {
                 "type": "Project" if local else "Direct" if direct else "Transitive",
                 "direct": direct, "resolved": version, "dependencies": node.get("dependencies", {}),
-                "requested": deps.get(name, {}).get("version", ""), "contentHash": lib.get("sha512", ""),
+                "requested": deps.get(name.lower(), {}).get("version", ""), "contentHash": lib.get("sha512", ""),
                 "project": link,
             }
         out[tfm] = each
@@ -276,12 +332,18 @@ class Metadata:
 
 def dotnet(report, restore_root=None, cache=None):
     refs, links, central = declared(report)
-    if not central:
+    lock_paths = {str(PurePosixPath(proj).with_name("packages.lock.json")) for proj in central}
+    for path in report.t.files:
+        if posixpath.basename(path) == "packages.lock.json" and path not in lock_paths:
+            report.gap("orphan-nuget-lock", path)
+    if not central and not any(path.endswith("dotnet-tools.json") for path in report.t.files):
         return
+    expected = expected_projects(report.t, central)
     ledger = {(r["package"].lower(), r["version"]): r for r in report.t.records("licenses/nuget-licenses.csv")}
     meta = Metadata(report, cache, ledger)
     matched = compare_inputs(report, restore_root)
     observed = defaultdict(lambda: [set(), set(), set()])
+    artifacts = []
     project_refs = {}
     aliases = defaultdict(set)
     source_complete = True
@@ -298,11 +360,16 @@ def dotnet(report, restore_root=None, cache=None):
         graphs = {}
         status = "no-restore-root" if restore_root is None else "input-drift"
         if lock in report.t.files:
-            graphs = strict(report.t.files[lock])["dependencies"]
+            locked = strict(report.t.files[lock])
+            check(locked["version"] in (1, 2), "unsupported NuGet lockfile")
+            graphs = locked["dependencies"]
             status = "tracked-lock"
+            targets = {target.split("/", 1)[0] for target in graphs}
+            if expected[proj][1] and targets != expected[proj][1]:
+                graphs, status = {}, "lock-target-mismatch"
             report.counts["nugetLockfiles"] += 1
         elif matched:
-            assets, status = load_restore(restore_root, proj, refs, links, central)
+            assets, status = load_restore(restore_root, proj, refs, links, central, expected, artifacts)
             if assets:
                 graphs = nuget_graph(assets, proj)
         scope = "src" if proj.startswith("src/") else "auxiliary"
@@ -316,21 +383,23 @@ def dotnet(report, restore_root=None, cache=None):
                     report.gap("unresolved-project-reference", proj, path)
             if scope == "src":
                 source_complete = False
-            if refs[proj]:
-                report.gap("nuget-graph-unverified", proj, status)
+            report.gap("nuget-graph-unverified", proj, status)
             for name, version in refs[proj].items():
                 lic, src = meta.lookup(name, version)
                 ref = report.node("nuget", name, version, proj, proj, "declared", "unresolved", lic, src)
                 report.edge(proj, top, ref, "requested", name, version)
             continue
         report.counts[scope + "Graphs"] += 1
+        matched_project = True
+        basis = "nuget-lock" if status == "tracked-lock" else "nuget-restore"
         for target, graph in graphs.items():
             context = proj + "#" + target
             resolved = {}
-            directs = {k.lower() for k in refs[proj]}
+            directs = {k.lower(): v for k, v in refs[proj].items()}
             direct_links = set(links[proj])
             for name, item in graph.items():
-                version = item.get("resolved", "")
+                version = item.get("resolved") or ""
+                check(isinstance(version, str), "invalid NuGet version type")
                 kind = item["type"].lower()
                 if kind == "project":
                     # A referenced assembly may bind to different dependencies in different consumers.
@@ -339,22 +408,29 @@ def dotnet(report, restore_root=None, cache=None):
                     candidates = aliases.get(name.lower(), set())
                     if not target_proj and len(candidates) == 1:
                         target_proj = next(iter(candidates))
-                    if not target_proj:
+                    if target_proj not in project_refs:
                         report.gap("ambiguous-project-link", context, name)
+                        matched_project = False
                     direct = target_proj in links[proj]
                     ref = report.node("local-project", name, version, context, target_proj or lock,
                                       "direct" if direct else "transitive")
+                    if target_proj in project_refs:
+                        observe_dependencies(report, ref, basis)
                     if direct:
                         report.edge(context, top, ref, "project-reference", target_proj)
                         direct_links.discard(target_proj)
                 else:
                     check(kind in {"direct", "transitive", "centraltransitive"}, "unhandled NuGet lock type")
+                    if not version:
+                        report.gap("missing-nuget-version", context, name)
+                        matched_project = False
                     hash_value = item.get("contentHash", "")
                     lic, src = meta.lookup(name, version, hash_value)
                     direct = kind == "direct"
                     relation = "direct" if direct else "transitive"
                     ref = report.node("nuget", name, version, context, lock if status == "tracked-lock" else proj,
                                       relation, kind, lic, src, sri("sha512-" + hash_value) if hash_value else "")
+                    observe_dependencies(report, ref, basis)
                     report.counts["nuget" + relation.title() + "Occurrences"] += 1
                     if scope == "src":
                         record = observed[name.lower(), version]
@@ -362,23 +438,39 @@ def dotnet(report, restore_root=None, cache=None):
                         record[1].add(relation)
                         record[2].add(proj)
                     if direct:
-                        report.edge(context, top, ref, "nuget-direct", name, item.get("requested", ""))
-                        directs.discard(name.lower())
+                        requested = item.get("requested", "")
+                        report.edge(context, top, ref, "nuget-direct", name, requested)
+                        wanted = directs.pop(name.lower(), None)
+                        if status == "tracked-lock" and (wanted is None or (wanted and requested not in
+                                {wanted, "[" + wanted + ", )", "[" + wanted + "]"})):
+                            report.gap("nuget-lock-request-drift", context, name)
+                            matched_project = False
                 check(name.lower() not in resolved, "ambiguous NuGet target")
                 resolved[name.lower()] = ref
             for missing in sorted(directs):
                 report.gap("missing-direct-nuget", context, missing)
+                report.edge(context, top, "", "nuget-direct", missing, directs[missing])
             for missing in sorted(direct_links):
                 report.gap("missing-project-link", context, missing)
+                report.edge(context, top, "", "project-reference", missing)
+            if directs or direct_links:
+                matched_project = False
             for name, item in graph.items():
                 for child, value in item.get("dependencies", {}).items():
                     dest = resolved.get(child.lower(), "")
                     report.edge(context, resolved[name.lower()], dest, "nuget-dependency", child, value)
                     if not dest:
                         report.gap("missing-nuget-edge", context, child)
+                        matched_project = False
                     if LEGACY.search(child):
                         report.legacy("nuget-edge", context, child)
+        if matched_project:
+            observe_dependencies(report, top, basis)
+        elif scope == "src":
+            source_complete = False
 
+    if artifacts:
+        report.extra["restore-artifacts.csv"] = table("project assets_sha256 spec_sha256".split(), artifacts)
     report.checks["srcNuGet"] = "observed" if source_complete else "incomplete"
     for name, version in observed:
         if name == "finbuckle.multitenant" and version not in report.t.text("THIRD-PARTY-NOTICES.md"):
@@ -391,11 +483,11 @@ def dotnet(report, restore_root=None, cache=None):
         for name, version in ledger.keys() - observed.keys():
             report.add("ledger-diff", "nuget", "outside-observed-graph", "src", name, version, "")
     if observed:
-        details = {r[:2]: r[2:] for r in report.rows["metadata"]}
+        details = {(r[0].lower(), r[1]): r[2:] for r in report.rows["metadata"]}
         rows = []
         for (_, version), (names, relations, projects) in observed.items():
             name = sorted(names)[0]
-            values = details[name, version]
+            values = details[name.lower(), version]
             rows.append((name, version, *values, ",".join(sorted(relations)), ",".join(sorted(projects))))
         report.extra["nuget-observed.csv"] = table(
             "package version declaration license_or_path nuspec_sha256 license_sha256 hash_comparison relationship projects".split(),

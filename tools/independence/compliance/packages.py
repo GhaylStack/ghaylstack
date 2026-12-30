@@ -9,6 +9,7 @@ from urllib.parse import unquote
 from zipfile import ZipFile
 
 from dotnet import strip_cr, xml
+from graph import observe_dependencies
 from model import LEGACY, MAIN, check, read_local, safe_relative, sha, strict, table
 
 CLI = "GhaylStack.CLI"
@@ -40,7 +41,7 @@ def compare(data, source):
     return "different"
 
 
-def cli_graph(report, files, bundle, package_ref, runtime, cache):
+def cli_graph(report, files, bundle, package_ref, package_version, runtime, cache):
     manifests = [k for k in files if k.endswith("/" + CLI + ".deps.json")]
     check(len(manifests) == 1, "expected one CLI runtime manifest")
     path = manifests[0]
@@ -48,6 +49,9 @@ def cli_graph(report, files, bundle, package_ref, runtime, cache):
     data = strict(files[path])
     target = data["runtimeTarget"]["name"]
     graph = data["targets"][target]
+    check([identity for identity in graph if identity.rsplit("/", 1)[0] == CLI] == [CLI + "/" + package_version],
+          "CLI runtime identity differs from package")
+    check(set(data["libraries"]) == set(graph), "CLI runtime libraries differ from target")
     refs, physical = {}, {}
     for identity, item in graph.items():
         name, ver = identity.rsplit("/", 1)
@@ -55,12 +59,13 @@ def cli_graph(report, files, bundle, package_ref, runtime, cache):
             ref = package_ref
         else:
             found = [row for row in report.rows["licenses"] if row[1] == "nuget" and row[2] == name
-                     and row[3] == ver and row[4].startswith("src/Tools/CLI/")]
+                     and row[3] == ver and row[4].startswith("src/Tools/CLI/") and row[6] in {"direct", "transitive"}]
             lic = found[0][8] if found else ""
             origin = found[0][9] if found else ""
             if not found:
                 report.gap("cli-runtime-without-restore-match", path, name)
             ref = report.node("nuget", name, ver, context, identity, "packaged", "runtime", lic, origin)
+            observe_dependencies(report, ref, "cli-runtime-manifest")
             license_path = "licenses/" + name.lower() + ".LICENSE"
             notice_status = "separate-notice-missing"
             if license_path in files:
@@ -147,7 +152,16 @@ def packages(report, directory, cache):
             for path in report.t.files:
                 if path.startswith("src/Tools/CLI/") and path.endswith(".LICENSE"):
                     sources["licenses/" + posixpath.basename(path)] = path
-            physical = cli_graph(report, files, bundle, ref, runtime, cache)
+            physical = cli_graph(report, files, bundle, ref, version, runtime, cache)
+        requested = metadata.findall(".//dependency")
+        if requested:
+            for item in requested:
+                dependency, requirement = item.get("id", ""), item.get("version", "")
+                report.add("declarations", bundle, "nuspec-dependency", dependency, requirement)
+                report.edge(bundle, ref, "", "nuspec-dependency", dependency, requirement)
+                report.gap("unverified-package-dependencies", bundle, dependency)
+        else:
+            observe_dependencies(report, ref, "local-package-manifest")
         sources["icon.png"] = ".template.config/icon.png"
         check(sources.keys() <= files.keys(), "missing packaged license or documentation")
         states = Counter()
