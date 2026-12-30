@@ -53,7 +53,7 @@
     <ProjectReference Include="..\..\Modules\Tickets\Modules.Tickets\Modules.Tickets.csproj" />
     <ProjectReference Include="..\..\Modules\Tickets\Modules.Tickets.Contracts\Modules.Tickets.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Webhooks\Modules.Webhooks\Modules.Webhooks.csproj" />
-    <ProjectReference Include="..\GhaylStack.Migrations.PostgreSQL\GhaylStack.Migrations.PostgreSQL.csproj" />
+    <ProjectReference Include="..\GhaylStack.PostgresSchema\GhaylStack.PostgresSchema.csproj" />
   </ItemGroup>
 
   <!-- Share configuration with the API so connection strings + tenant options

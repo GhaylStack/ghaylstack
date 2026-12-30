@@ -80,7 +80,7 @@
   </Folder>
   <!--#endif -->
   <Folder Name="/Host/Migrations/">
-    <Project Path="Host/GhaylStack.Migrations.PostgreSQL/GhaylStack.Migrations.PostgreSQL.csproj" Id="2c21903e-5dfa-47e0-82d9-1a0bd627fcbd" />
+    <Project Path="Host/GhaylStack.PostgresSchema/GhaylStack.PostgresSchema.csproj" Id="2c21903e-5dfa-47e0-82d9-1a0bd627fcbd" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/Architecture.Tests/Architecture.Tests.csproj" />

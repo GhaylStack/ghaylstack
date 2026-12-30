@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>GhaylStack.Migrations.PostgreSQL</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Sql/*.sql" WithCulture="false" LogicalName="Schema.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../BuildingBlocks/Eventing/Eventing.csproj" />
+    <ProjectReference Include="../../Modules/Auditing/Modules.Auditing/Modules.Auditing.csproj" />
+    <ProjectReference Include="../../Modules/Billing/Modules.Billing/Modules.Billing.csproj" />
+    <ProjectReference Include="../../Modules/Catalog/Modules.Catalog/Modules.Catalog.csproj" />
+    <ProjectReference Include="../../Modules/Chat/Modules.Chat/Modules.Chat.csproj" />
+    <ProjectReference Include="../../Modules/Files/Modules.Files/Modules.Files.csproj" />
+    <ProjectReference Include="../../Modules/Identity/Modules.Identity/Modules.Identity.csproj" />
+    <ProjectReference Include="../../Modules/Multitenancy/Modules.Multitenancy/Modules.Multitenancy.csproj" />
+    <ProjectReference Include="../../Modules/Notifications/Modules.Notifications/Modules.Notifications.csproj" />
+    <ProjectReference Include="../../Modules/Organizations/Modules.Organizations/Modules.Organizations.csproj" />
+    <ProjectReference Include="../../Modules/Tickets/Modules.Tickets/Modules.Tickets.csproj" />
+    <ProjectReference Include="../../Modules/Webhooks/Modules.Webhooks/Modules.Webhooks.csproj" />
+    <ProjectReference Include="../../Modules/Workflows/Modules.Workflows/Modules.Workflows.csproj" />
+  </ItemGroup>
+</Project>
