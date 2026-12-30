@@ -82,7 +82,12 @@ class LedgerTests(unittest.TestCase):
         summary = strict(result["summary.json"])
         self.assertEqual(summary["coverage"]["historicalLedgerDiff"], original["ledgerDiff"])
         checks = summary["coverage"]["checks"]
-        self.assertEqual(checks["currentLedgers"], {"collectionGaps": 0, "differences": 0})
+        self.assertEqual(checks["currentLedgers"], {"collectionGaps": 2, "differences": 0})
+        self.assertEqual(summary["coverage"]["gapStages"], {
+            "throughLedgerComparison": 0, "provenance": 2, "buildInputs": 0,
+            "localPackages": 0, "graphFinalization": 0})
+        self.assertEqual({row["code"] for row in rows(result["gaps.csv"])},
+                         {"no-top-level-license", "upstream-notice-or-grant-risk"})
         self.assertTrue(checks["dependencyGraph"]["complete"])
         self.assertIsNone(summary["licenseViolations"])
         self.assertFalse(summary["signed"])
@@ -196,15 +201,35 @@ class LedgerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ledger diff coverage"):
                 validate({**result, path: raw, "summary.json": encode(summary)})
 
-    def test_cli_records_and_replays_drift_or_incomplete_evidence_with_nonzero_status(self):
-        original = self.files[CURRENT["npm"]]
-        for snapshot, diagnostic in ((replace(original, integrity="changed"), "differences 1, collection gaps 0"),
-                                     (original + original.split(b"\n", 1)[1], "differences 0, collection gaps 1")):
-            with self.subTest(diagnostic=diagnostic):
-                self.files[CURRENT["npm"]] = snapshot
-                self.assert_cli_incomplete(diagnostic)
+    def test_checkpoint_cannot_replace_final_gap_count(self):
+        result = self.collect()
+        summary = strict(result["summary.json"])
+        coverage = summary["coverage"]
+        coverage["checks"]["currentLedgers"]["collectionGaps"] = coverage["gapStages"]["throughLedgerComparison"]
+        with self.assertRaisesRegex(ValueError, "invalid ledger gap count"):
+            validate({**result, "summary.json": encode(summary)})
 
-    def assert_cli_incomplete(self, diagnostic):
+    def test_provenance_alone_blocks_record_and_replay_with_or_without_current_snapshots(self):
+        for active in (True, False):
+            with self.subTest(active=active):
+                if not active:
+                    for path in CURRENT.values():
+                        del self.files[path]
+                self.assert_cli_incomplete("2 gap rows", "comparison accounts for 0, provenance for 2",
+                                           active=active)
+
+    def test_cli_records_and_replays_drift_or_incomplete_evidence_with_nonzero_status(self):
+        # Exercise the complete retained notice and isolate drift in the package inventory.
+        self.files["LICENSE"] = (Path(__file__).resolve().parents[3] / "LICENSE").read_bytes()
+        original = self.files[CURRENT["npm"]]
+        for snapshot, differences, gaps in ((replace(original, integrity="changed"), 1, 0),
+                                            (original + original.split(b"\n", 1)[1], 0, 1)):
+            with self.subTest(differences=differences, gaps=gaps):
+                self.files[CURRENT["npm"]] = snapshot
+                self.assert_cli_incomplete(f"Current differences {differences}", f"contains {gaps} gap row",
+                                           f"comparison accounts for {gaps}, provenance for 0")
+
+    def assert_cli_incomplete(self, *diagnostics, active=True):
         tree = mock_tree(self.files)
         with TemporaryDirectory() as folder, patch("audit.Tree.load", return_value=tree), \
                 patch("audit.git", return_value=BASE.encode()):
@@ -216,6 +241,7 @@ class LedgerTests(unittest.TestCase):
                     main()
                 self.assertEqual(failure.exception.code, 2)
                 self.assertIn("License ledger review incomplete", errors.getvalue())
-                self.assertIn(diagnostic, errors.getvalue())
+                for diagnostic in diagnostics:
+                    self.assertIn(diagnostic, errors.getvalue())
                 self.assertNotIn("Dependency graph incomplete", errors.getvalue())
-                self.assertTrue((Path(folder) / tree.commit / "historical-ledger-diff.csv").is_file())
+                self.assertEqual((Path(folder) / tree.commit / "historical-ledger-diff.csv").is_file(), active)
