@@ -80,6 +80,14 @@ def match_metadata(row, catalog, candidate):
            row["target"] == details.get("framework"), "Restored metadata disagrees with catalog")
 
 
+def check_coverage(projects, catalog):
+    restored, missing = set(catalog["projects"]), set(catalog["missingProjects"])
+    ensure(len(missing) == len(catalog["missingProjects"]) and not restored & missing
+           and restored | missing == set(projects), "Project coverage mismatch")
+    for path, detail in catalog["projects"].items():
+        ensure(projects[path]["sha256"] == detail["sourceSha256"], "Catalog project mismatch")
+
+
 def check_snapshot(folder, snapshot, catalog):
     candidate = snapshot["kind"] == "candidate"
     prefix = snapshot["kind"] + "-" + snapshot["commit"]
@@ -89,11 +97,7 @@ def check_snapshot(folder, snapshot, catalog):
                 if row["path"].lower().endswith(".csproj")}
     if candidate:
         ensure(snapshot["commit"] == catalog["revision"], "Wrong candidate for catalog")
-        expected = {p for p in projects if p.startswith("src/") and p.endswith(".csproj")}
-        restored, missing = set(catalog["projects"]), set(catalog["missingProjects"])
-        ensure(not restored & missing and restored | missing == expected, "Project coverage mismatch")
-        for path, detail in catalog["projects"].items():
-            ensure(projects[path]["sha256"] == detail["sourceSha256"], "Catalog project mismatch")
+        check_coverage(projects, catalog)
 
     scopes = list(rows(folder / (prefix + ".scopes.jsonl")))
     by_key = {row["project"]: row for row in scopes}

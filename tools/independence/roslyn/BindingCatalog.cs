@@ -103,8 +103,8 @@ internal sealed class BindingCatalog
     {
         if (candidate.Commit != Inventory.Revision)
             throw new InvalidDataException("The reference inventory is for another revision.");
-        var byPath = graph.Where(x => x.Path.StartsWith("src/", StringComparison.Ordinal)
-            && x.Path.EndsWith(".csproj", StringComparison.Ordinal)).ToDictionary(x => x.Path);
+        var byPath = graph.Where(x => x.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(x => x.Path, StringComparer.Ordinal);
         if (Inventory.MissingProjects.Intersect(Inventory.Projects.Keys).Any() ||
             !byPath.Keys.ToHashSet().SetEquals(Inventory.Projects.Keys.Concat(Inventory.MissingProjects)))
             throw new InvalidDataException("Unexpected project inventory.");

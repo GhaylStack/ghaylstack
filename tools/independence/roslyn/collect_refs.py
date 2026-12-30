@@ -55,13 +55,13 @@ def read_catalog(repo, pin, packages, proxies=None):
         return subprocess.check_output(["git", "--no-replace-objects", "--no-lazy-fetch", "-C", repo, *args])
 
     require(git("rev-parse", "--verify", pin + "^{commit}").decode().strip() == pin, "Wrong revision")
-    require(not git("diff", "--name-only", pin, "--", "*.csproj", "*.props", "*.targets",
-                    "*packages.lock.json", "*nuget.config", "*NuGet.config", "global.json"),
+    inputs = ("*.csproj", "*.props", "*.targets", "*packages.lock.json", "*nuget.config", "global.json")
+    require(not git("diff", "--no-renames", "--name-only", pin, "--", *(":(icase)" + item for item in inputs)),
             "The restored project declarations differ from the pinned snapshot")
 
     projects, missing, assemblies = {}, [], {}
-    for raw in git("ls-tree", "-rz", "--name-only", pin, "--", "src").split(b"\0"):
-        if not raw.endswith(b".csproj"):
+    for raw in git("ls-tree", "--full-tree", "-rz", "--name-only", pin).split(b"\0"):
+        if not raw.lower().endswith(b".csproj"):
             continue
         name = raw.decode("utf-8")
         where = under(repo, name)
