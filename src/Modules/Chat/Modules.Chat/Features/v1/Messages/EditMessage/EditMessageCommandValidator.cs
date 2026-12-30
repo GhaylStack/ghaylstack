@@ -1,4 +1,7 @@
+#nullable enable
+
 using FluentValidation;
+using GhaylStack.Framework.Web.Validation;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Messages.EditMessage;
@@ -7,9 +10,7 @@ public sealed class EditMessageCommandValidator : AbstractValidator<EditMessageC
 {
     public EditMessageCommandValidator()
     {
-        RuleFor(command => command.MessageId).NotEmpty();
-        RuleFor(command => command.Body)
-            .NotEmpty()
-            .MaximumLength(32_768);
+        CommandFields.RequireId(this, static command => command.MessageId);
+        CommandFields.RequireText(this, static command => command.Body, maximumLength: 32768);
     }
 }

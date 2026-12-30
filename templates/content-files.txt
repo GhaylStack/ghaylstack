@@ -1223,6 +1223,7 @@ src/BuildingBlocks/Web/Sse/SseConnectionManager.cs
 src/BuildingBlocks/Web/Sse/SseEvent.cs
 src/BuildingBlocks/Web/Sse/SseTokenService.cs
 src/BuildingBlocks/Web/TrustedProxy/TrustedProxyOptions.cs
+src/BuildingBlocks/Web/Validation/CommandFields.cs
 src/BuildingBlocks/Web/Validation/PagedQueryValidator.cs
 src/BuildingBlocks/Web/Versioning/Extensions.cs
 src/BuildingBlocks/Web/Web.csproj
