@@ -29,13 +29,13 @@ COMPLIANCE_CHECKS = {
             (177, "64f85d31e5d33496c448c31086c620545ffbcb0dc32975993c5b6674c4b5ec19"),
         )),
     "tools/independence/compliance/provenance.py": (
-        "c2dbbbb0a2e4ee82adaadfb75d764511187f238ba643a80c8510e3048cc5b0b2", (
+        "aff0f07d8f1e30d52adb06a8a11836c311a2e004c2cfed71949875b1ce127bad", (
             (300, "df9724688bde4d11b2e6987444ba54d13e46de61f07f4909f5f661dad50816b5"),
             (302, "3027e2b2394576f4f7aec1437399f740fac6826dc6a4100264fa9fdcab0489dc"),
             (314, "8c13319ea5730442bf6778f5eaa54c0d821f252ccef6ae5fe6ed6e2ffb0ee036"),
         )),
     "tools/independence/compliance/test_compliance.py": (
-        "5e9bd6c5ed838f1673c8e86b6e08be428d983dbf44ad13bca7c4f11104127fac", (
+        "daf74f12b4734579178b730f27f42580eaee2286e60291bfa0779eaf3804de64", (
             (147, "7600440047993f618e8ead399f0c59a3d90b8e0c1e2d5b92372af386a9da53c4"),
             (156, "dd6906cf7f702ff59bd73e92ec5bf69a78ccb9c3fba40791ed011a7903adbc1d"),
             (210, "d5268e945c8d921e34cefe723ccc729e4f3807dcd2ffc3a0ee2f1fb90f1aafb1"),
