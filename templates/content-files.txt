@@ -3181,6 +3181,7 @@ src/Tests/Integration.Tests/Tests/Multitenancy/RenewalCommitTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/RetryTenantProvisioningTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantActivationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantCreationTests.cs
+src/Tests/Integration.Tests/Tests/Multitenancy/TenantDirectoryPageTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantExpiryEnforcementTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantExpiryScanJobTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantHeaderOverrideTests.cs
