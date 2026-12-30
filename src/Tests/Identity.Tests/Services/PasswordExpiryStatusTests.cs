@@ -1,115 +1,61 @@
 using GhaylStack.Modules.Identity.Contracts.DTOs;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Services;
 
-/// <summary>
-/// Tests for PasswordExpiryStatusDto - the status object returned by PasswordExpiryService.
-/// </summary>
 public sealed class PasswordExpiryStatusTests
 {
     [Fact]
     public void Status_Should_ReturnExpired_When_IsExpiredTrue()
     {
-        // Arrange
-        var status = new PasswordExpiryStatusDto
-        {
-            IsExpired = true,
-            IsExpiringWithinWarningPeriod = false,
-            DaysUntilExpiry = -10,
-            ExpiryDate = DateTime.UtcNow.AddDays(-10)
-        };
-
-        // Act
-        var result = status.Status;
-
-        // Assert
-        result.ShouldBe("Expired");
+        var expiry = WithDeadline(-10, expired: true, warn: false);
+        expiry.Status.ShouldBe("Expired");
     }
 
     [Fact]
     public void Status_Should_ReturnExpiringSoon_When_WithinWarningPeriod()
     {
-        // Arrange
-        var status = new PasswordExpiryStatusDto
-        {
-            IsExpired = false,
-            IsExpiringWithinWarningPeriod = true,
-            DaysUntilExpiry = 5,
-            ExpiryDate = DateTime.UtcNow.AddDays(5)
-        };
-
-        // Act
-        var result = status.Status;
-
-        // Assert
-        result.ShouldBe("Expiring Soon");
+        var expiry = WithDeadline(5, expired: false, warn: true);
+        expiry.Status.ShouldBe("Expiring Soon");
     }
 
     [Fact]
     public void Status_Should_ReturnValid_When_NotExpiredAndNotExpiringSoon()
     {
-        // Arrange
-        var status = new PasswordExpiryStatusDto
-        {
-            IsExpired = false,
-            IsExpiringWithinWarningPeriod = false,
-            DaysUntilExpiry = 60,
-            ExpiryDate = DateTime.UtcNow.AddDays(60)
-        };
-
-        // Act
-        var result = status.Status;
-
-        // Assert
-        result.ShouldBe("Valid");
+        var expiry = WithDeadline(60, expired: false, warn: false);
+        expiry.Status.ShouldBe("Valid");
     }
 
     [Fact]
     public void Status_Should_PrioritizeExpired_Over_ExpiringSoon()
     {
-        // Arrange - Both flags set (edge case)
-        var status = new PasswordExpiryStatusDto
-        {
-            IsExpired = true,
-            IsExpiringWithinWarningPeriod = true, // Should be ignored
-            DaysUntilExpiry = -1,
-            ExpiryDate = DateTime.UtcNow.AddDays(-1)
-        };
-
-        // Act
-        var result = status.Status;
-
-        // Assert
-        result.ShouldBe("Expired"); // Expired takes priority
+        var expiry = WithDeadline(-1, expired: true, warn: true);
+        expiry.Status.ShouldBe("Expired");
     }
 
     [Fact]
     public void Properties_Should_BeSettableAndGettable()
     {
-        // Arrange
-        var expiryDate = new DateTime(2024, 12, 31, 12, 0, 0, DateTimeKind.Utc);
-
-        // Act
-        var status = new PasswordExpiryStatusDto
+        var deadline = new DateTime(2024, 12, 31, 12, 0, 0, DateTimeKind.Utc);
+        var expiry = new PasswordExpiryStatusDto
         {
             IsExpired = true,
             IsExpiringWithinWarningPeriod = false,
             DaysUntilExpiry = -5,
-            ExpiryDate = expiryDate
+            ExpiryDate = deadline
         };
 
-        // Assert
-        status.IsExpired.ShouldBeTrue();
-        status.IsExpiringWithinWarningPeriod.ShouldBeFalse();
-        status.DaysUntilExpiry.ShouldBe(-5);
-        status.ExpiryDate.ShouldBe(expiryDate);
+        expiry.IsExpired.ShouldBeTrue();
+        expiry.IsExpiringWithinWarningPeriod.ShouldBeFalse();
+        expiry.DaysUntilExpiry.ShouldBe(-5);
+        expiry.ExpiryDate.ShouldBe(deadline);
     }
 
     [Fact]
     public void ExpiryDate_Should_AllowNull()
     {
-        // Arrange & Act
-        var status = new PasswordExpiryStatusDto
+        var expiry = new PasswordExpiryStatusDto
         {
             IsExpired = false,
             IsExpiringWithinWarningPeriod = false,
@@ -117,22 +63,28 @@ public sealed class PasswordExpiryStatusTests
             ExpiryDate = null
         };
 
-        // Assert
-        status.ExpiryDate.ShouldBeNull();
-        status.Status.ShouldBe("Valid");
+        expiry.ExpiryDate.ShouldBeNull();
+        expiry.Status.ShouldBe("Valid");
     }
 
     [Fact]
     public void DefaultValues_Should_BeDefaults()
     {
-        // Arrange & Act
-        var status = new PasswordExpiryStatusDto();
+        var expiry = new PasswordExpiryStatusDto();
 
-        // Assert
-        status.IsExpired.ShouldBeFalse();
-        status.IsExpiringWithinWarningPeriod.ShouldBeFalse();
-        status.DaysUntilExpiry.ShouldBe(0);
-        status.ExpiryDate.ShouldBeNull();
-        status.Status.ShouldBe("Valid");
+        expiry.IsExpired.ShouldBeFalse();
+        expiry.IsExpiringWithinWarningPeriod.ShouldBeFalse();
+        expiry.DaysUntilExpiry.ShouldBe(0);
+        expiry.ExpiryDate.ShouldBeNull();
+        expiry.Status.ShouldBe("Valid");
     }
+
+    private static PasswordExpiryStatusDto WithDeadline(int days, bool expired, bool warn) =>
+        new()
+        {
+            IsExpired = expired,
+            IsExpiringWithinWarningPeriod = warn,
+            DaysUntilExpiry = days,
+            ExpiryDate = DateTime.UtcNow.AddDays(days)
+        };
 }
