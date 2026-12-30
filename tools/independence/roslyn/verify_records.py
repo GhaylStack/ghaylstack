@@ -29,7 +29,24 @@ def reference_key(item):
     return item["commit"], item["path"], item["blob"]
 
 
-def verify_candidate(row, refs):
+def origin_counts(refs):
+    """Reconstruct witnesses independently of the scanner retrieval index."""
+    groups = {}
+    for source in refs.values():
+        for index, body in enumerate(source["bodies"]):
+            group = groups.setdefault(body["alpha"], {
+                "distinctOrigins": set(), "matchedOccurrences": set(),
+                "semanticVariants": set(), "revisionPaths": set(),
+            })
+            key = source["commit"], source["path"]
+            group["distinctOrigins"].add((source["blob"], body["firstLine"]))
+            group["matchedOccurrences"].add((*key, index))
+            group["semanticVariants"].add((source["sha256"], source["operations"]))
+            group["revisionPaths"].add(key)
+    return {alpha: {k: len(v) for k, v in values.items()} for alpha, values in groups.items()}
+
+
+def verify_candidate(row, refs, origins=None):
     exact = {"BYTES": "sha256", "TOKENS": "tokens", "ALPHA": "alpha", "TREE": "tree"}
     signal, best, item = row["signal"], row["best"], row["file"]
     ensure(signal in {*exact, "NEAR", "BODY", "UNVERIFIED"}, "Unknown signal")
@@ -45,16 +62,27 @@ def verify_candidate(row, refs):
         ensure(signal in {"BODY", "UNVERIFIED"}, "Missing comparison target")
     if signal == "BODY":
         ensure(row["clones"], "Missing method origin")
+    if origins is not None:
+        expected = Counter((b["firstLine"], b["tokens"], b["alpha"]) for b in item["bodies"]
+                           if b["alpha"] in origins)
+        found = Counter((h["line"], h["tokens"], h["alpha"]) for h in row["clones"])
+        ensure(found == expected, "Omitted or extra method match")
     for hit in row["clones"]:
         source = refs[reference_key(hit["reference"])]
         def signatures(record, line):
             return {b["alpha"] for b in record["bodies"]
                     if b["firstLine"] == line and b["tokens"] == hit["tokens"]}
-        ensure(signatures(item, hit["line"]) & signatures(source, hit["referenceLine"]),
-               "Method body digest mismatch")
+        matched = signatures(item, hit["line"]) & signatures(source, hit["referenceLine"])
+        ensure(matched, "Method body digest mismatch")
+        if origins is not None:
+            ensure(hit["alpha"] in matched, "Incorrect clone signature")
+            ensure(all(type(hit.get(key)) is int and hit[key] == value
+                       for key, value in origins[hit["alpha"]].items()), "Clone witness counts differ")
+        else:
+            ensure("alpha" not in hit and "matchedOccurrences" not in hit, "Inconsistent scan schema")
 
 
-def verify_snapshot(folder, repo, snapshot, refs):
+def verify_snapshot(folder, repo, snapshot, refs, origins=None):
     sha, kind = snapshot["commit"], snapshot["kind"]
     inventory = {k.decode(): v for k, v in tree(repo, sha).items()
                  if k.lower().endswith((b".cs", b".csproj", b".props", b".targets"))}
@@ -77,7 +105,7 @@ def verify_snapshot(folder, repo, snapshot, refs):
                       disabled=int(item["disabledRegions"] > 0), bodies=len(item["bodies"]),
                       boundApiOccurrences=item["boundApis"], invalidOperations=item["invalidOperations"])
         if candidate:
-            verify_candidate(row, refs)
+            verify_candidate(row, refs, origins)
             signals[row["signal"]] += 1
             counts.update(clones=len(row["clones"]))
         else:
@@ -99,7 +127,7 @@ def verify_snapshot(folder, repo, snapshot, refs):
 
 def verify(folder, manifest):
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
-    ensure(summary["schema"] == 1, "Unknown schema")
+    ensure(type(summary["schema"]) is int and summary["schema"] in (1, 2), "Unknown schema")
     expected = json.loads(manifest.read_text(encoding="utf-8"))
     ensure(set(expected) == {"reference", "candidate"} and all(expected.values()), "Empty manifest")
     ensure(all(re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", oid)
@@ -110,9 +138,10 @@ def verify(folder, manifest):
     ensure(sorted(keys) == sorted(wanted), "Commit inventory differs from manifest")
     refs = {}
     for kind in ("reference", "candidate"):
+        origins = origin_counts(refs) if kind == "candidate" and summary["schema"] == 2 else None
         for item in snapshots:
             if item["kind"] == kind:
-                verify_snapshot(folder, expected[kind][item["commit"]], item, refs)
+                verify_snapshot(folder, expected[kind][item["commit"]], item, refs, origins)
     ensure(len({(f["sha256"], f["operations"]) for f in refs.values()})
            == summary["uniqueReferenceSignatures"], "Deduplication total mismatch")
 
