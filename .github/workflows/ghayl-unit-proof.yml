@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     env:
-      CANDIDATE_SHA: '75719384525d730df0b4e36db27342635a9a01fa'
+      CANDIDATE_SHA: '5f92b6a3a3a5befb438d27d7b5cafc6d4c02be94'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
