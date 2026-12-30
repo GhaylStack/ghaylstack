@@ -201,7 +201,10 @@ internal sealed class UserRegistrationService(
         if (!AccountLinks.TryDecode(code, out var token) ||
             !(await userManager.ConfirmEmailAsync(user, token).ConfigureAwait(false)).Succeeded)
         {
-            throw AccountScope.EmailConfirmationFailedFor(user.Email);
+            // The link is untrusted. A rejection must never echo the stored address or submitted code.
+            throw new CustomException(localizer["Identity.EmailConfirmationFailedFor"].Value,
+                errors: null, System.Net.HttpStatusCode.BadRequest)
+                .Localized<IdentityResources>("Identity.EmailConfirmationFailedFor");
         }
 
         return localizer["Identity.EmailConfirmed", user.Email];
