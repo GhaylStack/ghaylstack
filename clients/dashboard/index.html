@@ -1,105 +1,75 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en" class="h-full">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="license" href="/licenses/bundled-dependencies.txt" title="Bundled dependency notices" />
-    <link rel="license" href="/licenses/lucide-react/LICENSE" title="Lucide and Feather notices" />
-    <link rel="preload" href="/config.json" as="fetch" crossorigin />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/site.webmanifest" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GhaylStack Dashboard</title>
-
-    <!-- Fonts — only the steady-state three are loaded eagerly:
-         Figtree (body), Outfit (display), JetBrains Mono (mono/code).
-         The other nine selectable families are lazy-injected by the
-         theme provider when the user opens Settings → Appearance, so
-         we don't pay 200-400 KB of font CSS on every cold load. -->
-    <link rel="stylesheet" href="/fonts/fonts.css" />
-
-    <!--
-      Theme + appearance bootstrap — runs synchronously before React mounts so
-      first paint matches the user's stored preferences. Any async load
-      reintroduces FOUC, so this MUST stay inline.
-    -->
+    <link rel="preload" href="/config.json" as="fetch" crossorigin="anonymous">
+    <link rel="license" href="/licenses/bundled-dependencies.txt" title="Bundled dependency notices">
+    <link rel="license" href="/licenses/lucide-react/LICENSE" title="Lucide and Feather notices">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
     <script>
-      (function () {
-        var SHARED_FALLBACKS =
-          "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-        var FONT_FAMILIES = {
-          geist: "'Geist', " + SHARED_FALLBACKS,
-          "inter-tight": "'Inter Tight', " + SHARED_FALLBACKS,
-          "dm-sans": "'DM Sans', " + SHARED_FALLBACKS,
-          "ibm-plex": "'IBM Plex Sans', " + SHARED_FALLBACKS,
-          manrope: "'Manrope', " + SHARED_FALLBACKS,
-          "plus-jakarta": "'Plus Jakarta Sans', " + SHARED_FALLBACKS,
-          outfit: "'Outfit', " + SHARED_FALLBACKS,
-          sora: "'Sora', " + SHARED_FALLBACKS,
-          lexend: "'Lexend', " + SHARED_FALLBACKS,
-          figtree: "'Figtree', " + SHARED_FALLBACKS,
-          onest: "'Onest', " + SHARED_FALLBACKS,
-          "roboto-flex": "'Roboto Flex', " + SHARED_FALLBACKS,
-        };
-        // Fonts loaded eagerly in the markup above; everything else is
-        // lazy-injected. If the user has picked a non-eager body font,
-        // we inject the lazy bundle here so first paint doesn't fall
-        // back to the system font.
-        var EAGER_FONTS = { figtree: 1, outfit: 1, "jetbrains-mono": 1 };
-        var LAZY_FONTS_HREF = "/fonts/appearance-fonts.css";
-        var ACCENTS = ["rose", "indigo", "violet", "sky", "emerald", "amber"];
+        (() => {
+            const root = document.documentElement
+            const preference = key => localStorage.getItem('GhaylStack.' + key)
 
-        try {
-          // Theme.
-          var stored = localStorage.getItem("GhaylStack.theme");
-          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          var resolved = stored === "dark" || stored === "light"
-            ? stored
-            : prefersDark ? "dark" : "light";
-          if (resolved === "dark") document.documentElement.classList.add("dark");
+            function applyFont(key) {
+                const families = new Map([
+                    ['figtree', 'Figtree'],
+                    ['outfit', 'Outfit'],
+                    ['geist', 'Geist'],
+                    ['inter-tight', 'Inter Tight'],
+                    ['dm-sans', 'DM Sans'],
+                    ['ibm-plex', 'IBM Plex Sans'],
+                    ['manrope', 'Manrope'],
+                    ['plus-jakarta', 'Plus Jakarta Sans'],
+                    ['sora', 'Sora'],
+                    ['lexend', 'Lexend'],
+                    ['onest', 'Onest'],
+                    ['roboto-flex', 'Roboto Flex'],
+                ])
+                const family = families.get(key)
+                if (!family) return
 
-          // Set the Latin face before paint while preserving the Arabic font stack.
-          var savedFont = localStorage.getItem("GhaylStack.font");
-          if (savedFont && FONT_FAMILIES[savedFont]) {
-            document.documentElement.style.setProperty("--ghayl-latin-sans", FONT_FAMILIES[savedFont]);
-            // Inject the lazy font bundle synchronously if the user has
-            // picked a body font not in the eager set, so the chosen
-            // typeface is available before first paint.
-            if (!EAGER_FONTS[savedFont]) {
-              var lazyLink = document.createElement("link");
-              lazyLink.rel = "stylesheet";
-              lazyLink.id = "ghayl-lazy-fonts";
-              lazyLink.href = LAZY_FONTS_HREF;
-              document.head.appendChild(lazyLink);
+                const fallback = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+                root.style.setProperty('--ghayl-latin-sans', '"' + family + '", ' + fallback)
+                if (key === 'figtree' || key === 'outfit') return
+
+                const link = document.createElement('link')
+                link.rel = 'stylesheet'
+                link.id = 'ghayl-lazy-fonts'
+                link.href = '/fonts/appearance-fonts.css'
+                document.head.appendChild(link)
             }
-          }
 
-          // Sky is the root palette. Restore a saved preset before first paint.
-          var savedAccent = localStorage.getItem("GhaylStack.accent");
-          if (savedAccent && savedAccent !== "sky" && ACCENTS.indexOf(savedAccent) !== -1) {
-            document.documentElement.classList.add("accent-" + savedAccent);
-          }
+            try {
+                const theme = preference('theme')
+                const dark = theme === 'dark' ||
+                    (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+                if (dark) root.classList.add('dark')
+                applyFont(preference('font'))
 
-          // Density — toggle density-compact class on :root.
-          if (localStorage.getItem("GhaylStack.density") === "compact") {
-            document.documentElement.classList.add("density-compact");
-          }
-        } catch (_) {
-          /* localStorage may be unavailable (privacy mode). Fall back to defaults. */
-        }
-        // Mark the document so post-mount transitions are allowed; the
-        // inline class flip above is exempt from animation.
-        requestAnimationFrame(function () {
-          document.documentElement.classList.add("theme-ready");
-        });
-      })();
+                const accent = preference('accent')
+                if (['amber', 'emerald', 'indigo', 'rose', 'violet'].includes(accent)) {
+                    root.classList.add('accent-' + accent)
+                }
+                if (preference('density') === 'compact') root.classList.add('density-compact')
+            } catch {
+                // Storage can be blocked. Leave the page usable with its current palette.
+            } finally {
+                requestAnimationFrame(() => root.classList.add('theme-ready'))
+            }
+        })()
     </script>
-  </head>
-  <body class="h-full bg-background text-foreground antialiased">
+    <link rel="stylesheet" href="/fonts/fonts.css">
+</head>
+<body class="h-full bg-background text-foreground antialiased">
     <div id="root" class="h-full"></div>
     <script type="module" src="/src/main.tsx"></script>
-  </body>
+</body>
 </html>
