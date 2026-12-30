@@ -11,10 +11,10 @@ import tempfile
 import time
 
 from evidence import Backup, RehearsalError, compare, digest, external_counts, migrations, read_snapshot, report, require
+from rotation import DB, KIT, rotation_only, transfer
 
 HERE = Path(__file__).resolve().parent
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
-DB = "ghayl_rehearsal"
 MIGRATOR = "GhaylStack.DbMigrator"
 # Upstream image digests from the frozen deployment files and DbMigrator project.
 POSTGRES = "postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71"
@@ -33,6 +33,7 @@ def guard(environment, args):
     require(not args and not any(name.upper().startswith((
         "DATABASEOPTIONS", "CONNECTIONSTRINGS", "PGHOST", "PGPORT", "PGSERVICE", "PGDATABASE", "PGPASSWORD",
         "POSTGRES_", "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT", "RUSTFS_", "CACHINGOPTIONS",
+        "GS_WEBHOOK_", "PGPASS", "PGUSER", "PGOPTIONS", "PGSSLCERT", "PGSSLKEY",
     )) for name in environment), "No arguments or external connection settings accepted")
     candidate = environment.get("CANDIDATE_SHA", "")
     require(re.fullmatch("[0-9a-f]{40}", candidate) and candidate != BASE, "Pin a distinct full candidate SHA")
@@ -84,6 +85,7 @@ def build(root, product, baseline=False):
         raise RehearsalError("Publish failed: " + ", ".join(c.decode() for c in codes[:20]))
     subprocess.run(["dotnet", "build", HERE / "probe/Probe.csproj", "-c", "Release",
                     "--artifacts-path", product.parent / (root.name + "-probe"), "-o", product,
+                    f"-p:PreviousInstallation={str(baseline).lower()}",
                     f"-p:Product={product}", "--nologo", "-v:minimal"], check=True, timeout=300)
     for library in (MIGRATOR, "GhaylStack.Migrations.PostgreSQL", "Probe"):
         print(root.name, library, digest((product / (library + ".dll")).read_bytes()), flush=True)
@@ -159,10 +161,11 @@ class Cluster:
         """)
         require(result.strip() == b"t", "Expected only the three shared-database fixtures")
 
-    def invoke(self, product, args, variables, label, stdin=b""):
+    def invoke(self, product, args, variables, label, stdin=b"", *, operator=False):
+        identity = f"{os.getuid()}:{os.getgid()}" if operator else "1654:1654"
         return docker("run", "--rm", "-i", "--pull=never", "--log-driver=none",
                       "--network", "container:" + self.server, "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                      "--user", "1654:1654", "--workdir", "/app",
+                      "--user", identity, "--workdir", "/app",
                       "--mount", f"type=bind,src={product},dst=/app,readonly",
                       *image_args(variables), RUNTIME, "dotnet", *args,
                       variables=variables, stdin=stdin, label=label, timeout=300)
@@ -179,7 +182,7 @@ class Cluster:
             "Seed__DefaultAdminPassword": credentials["Seed__DemoPassword"],
         }
         result = self.invoke(product, [MIGRATOR + ".dll", *args], variables, "DbMigrator " + args[0])
-        require(b"[migrator] connected as role=postgres database=ghayl_rehearsal" in result
+        require(f"[migrator] connected as role=postgres database={DB}".encode() in result
                 and b"[migrator] finished successfully." in result, "Missing DbMigrator completion proof")
         if args == ("apply",):
             for name in ("acme", "globex", "root"):
@@ -220,7 +223,7 @@ class Cluster:
         self.probe(product, credentials, "restore", backup.external)
 
 
-def rehearse(old, new, expected):
+def rehearse(old, new, expected, operator):
     credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!", "WITNESS": secrets.token_hex(28)}
     with stack() as source:
         source.migrate(old, credentials, "apply", "--seed")
@@ -236,15 +239,22 @@ def rehearse(old, new, expected):
         with stack() as target:
             target.restore(backup, old, credentials)
             compare(reference, target.observe(old, credentials, expected, "restored before upgrade")[0])
-            for phase in ("upgraded", "second apply"):
-                target.migrate(new, credentials, "apply")
-                observed, files = target.observe(new, credentials, expected, phase)
-                compare(reference, observed)
+            original, changed = transfer(target, operator, backup.external)
+            target.migrate(new, credentials, "apply")
+            candidate, files = target.observe(new, credentials, expected, "upgraded")
+            rotation_only(reference, candidate, original, changed)
+            target.migrate(new, credentials, "apply")
+            observed, files = target.observe(new, credentials, expected, "second apply")
+            compare(candidate, observed)
             upgraded = target.backup(files)
 
         with stack() as recovered:
             recovered.restore(upgraded, new, credentials)
-            compare(reference, recovered.observe(new, credentials, expected, "candidate recovery")[0])
+            compare(candidate, recovered.observe(new, credentials, expected, "candidate recovery")[0])
+            current, reversed_rows = transfer(recovered, operator, upgraded.external, reverse=True)
+            require(current == changed, "Restored ciphertext differs from conversion output")
+            restored, _ = recovered.observe(old, credentials, expected, "operator rollback")
+            rotation_only(candidate, restored, current, reversed_rows)
     finally:
         with stack() as rolled_back:
             rolled_back.restore(backup, old, credentials)
@@ -260,6 +270,7 @@ def main():
     check_revision(workspace / "driver", os.environ["GITHUB_SHA"])
     check_revision(workspace / "baseline", BASE)
     check_revision(workspace / "candidate", candidate)
+    check_revision(workspace / "operator", KIT)
     expected = migrations(workspace / "baseline")
     require(expected == migrations(workspace / "candidate"), "Migration inventory changed. Review the contract first")
     trees = [call(["git", "-C", workspace / revision, "rev-parse",
@@ -269,10 +280,15 @@ def main():
         old, new = Path(directory) / "baseline", Path(directory) / "candidate"
         build(workspace / "baseline", old, baseline=True)
         build(workspace / "candidate", new)
+        operator = Path(directory) / "operator"
+        kit = workspace / "operator/tools/compatibility/webhook-v1/GhaylStack.WebhookUpgrade.csproj"
+        subprocess.run(["dotnet", "publish", kit, "-c", "Release", "-o", operator, "--nologo",
+                        "-v:minimal"], check=True, timeout=300)
+        print("Webhook operator", KIT, digest((operator / "GhaylStack.WebhookUpgrade.dll").read_bytes()), flush=True)
         for image in (POSTGRES, VALKEY, RUSTFS, RUNTIME):
             print("Pulling", image, flush=True)
             docker("pull", image, label="Fetch pinned image", timeout=300)
-        rehearse(old, new, expected)
+        rehearse(old, new, expected, operator)
 
 
 if __name__ == "__main__":

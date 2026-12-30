@@ -65,7 +65,11 @@ internal static class Probe
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(settings);
         services.AddLogging();
+#if PREVIOUS_INSTALLATION
         services.AddHeroCaching(settings);
+#else
+        services.AddGhaylCaching(settings);
+#endif
         using var provider = services.BuildServiceProvider();
         using var redis = provider.GetRequiredService<IConnectionMultiplexer>();
         var cache = redis.GetDatabase();
@@ -91,7 +95,7 @@ internal static class Probe
 
         await using var db = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
         {
-            Host = "127.0.0.1", Port = 5432, Username = "postgres", Database = "ghayl_rehearsal",
+            Host = "127.0.0.1", Port = 5432, Username = "postgres", Database = "gs_snapshot_rehearsal",
             Password = Value("POSTGRES_PASSWORD"), Pooling = false, CommandTimeout = 20
         }.ConnectionString);
         await db.OpenAsync();

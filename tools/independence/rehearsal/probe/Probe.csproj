@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
+    <DefineConstants Condition="'$(PreviousInstallation)' == 'true'">$(DefineConstants);PREVIOUS_INSTALLATION</DefineConstants>
   </PropertyGroup>
   <!-- Compile directly against each published migrator. Run beside its DLL using
        dotnet exec with its own deps and runtimeconfig. No replacement packages. -->

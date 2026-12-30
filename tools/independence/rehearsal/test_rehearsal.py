@@ -35,7 +35,7 @@ class RunnerTests(unittest.TestCase):
             source = launch.return_value.__enter__.return_value
             source.observe.side_effect = RehearsalError("stop after the first snapshot request")
             with self.assertRaisesRegex(RehearsalError, "first snapshot request"):
-                rehearse("base", "subject", ["one"])
+                rehearse("base", "subject", ["one"], "isolated-operator")
         self.assertEqual([c[0] for c in source.method_calls],
                          ["migrate", "migrate", "check_catalog", "probe", "observe"])
         self.assertEqual(source.probe.call_args.args[0::2], ("base", "seed"))
@@ -47,7 +47,8 @@ class RunnerTests(unittest.TestCase):
     def test_no_external_inputs(self):
         for name in ["PGHOST", "PGSERVICE", "PGPASSWORD", "POSTGRES_DB", "DatabaseOptions__ConnectionString",
                      "CachingOptions__Redis", "ConnectionStrings__Default", "RUSTFS_ACCESS_KEY",
-                     "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT"]:
+                     "DATABASE_URL", "DOCKER_HOST", "DOCKER_CONTEXT", "GS_WEBHOOK_SNAPSHOT_PASSWORD",
+                     "PGPASSFILE", "PGOPTIONS", "PGUSER", "PGSSLCERT", "PGSSLKEY"]:
             with self.subTest(name=name), self.assertRaises(RehearsalError):
                 guard({**ENVIRONMENT, name: "untrusted"}, [])
         with self.assertRaises(RehearsalError):
@@ -76,10 +77,13 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("runs-on: ubuntu-latest", workflow)
         self.assertIn("contents: read", workflow)
         self.assertIn(f"BASE_SHA: '{BASE}'", workflow)
-        self.assertEqual(workflow.count("persist-credentials: false"), 3)
-        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 3)
+        from rotation import KIT
+        self.assertEqual(workflow.count("persist-credentials: false"), 4)
+        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 4)
+        self.assertIn(f"ref: '{KIT}'\n          path: operator\n          persist-credentials: false", workflow)
+        self.assertEqual(workflow.count("path: operator"), 1)
         self.assertEqual(workflow.count("uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73"), 1)
-        self.assertEqual(workflow.count("uses:"), 4)
+        self.assertEqual(workflow.count("uses:"), 5)
         for forbidden in ["pull_request", "workflow_dispatch", "secrets.", "vars.", "environment:",
                           "upload-artifact", ": write", "self-hosted"]:
             self.assertNotIn(forbidden, workflow)
