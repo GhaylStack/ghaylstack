@@ -64,7 +64,7 @@ internal sealed record MigratorCommand(string Command, string? Tenant, bool Cata
                 throw InvalidInput();
             }
 
-            int split = argument.IndexOf('=');
+            int split = argument.IndexOf('=', StringComparison.Ordinal);
             string key = split < 0 ? argument : argument[..split];
             if (IsOption(key, "--tenant"))
             {

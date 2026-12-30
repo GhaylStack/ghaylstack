@@ -64,8 +64,7 @@ internal static class PostgresMigratorLock
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(WaitLimit);
-        var connection = Session(connectionString);
-        bool handedOff = false;
+        NpgsqlConnection? connection = Session(connectionString);
         try
         {
             try
@@ -87,7 +86,7 @@ internal static class PostgresMigratorLock
 
             deadline.Token.ThrowIfCancellationRequested();
             var owner = new Lease(connection, logger);
-            handedOff = true;
+            connection = null; // The lease now owns this non-pooled session.
             return owner;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
@@ -97,7 +96,7 @@ internal static class PostgresMigratorLock
         }
         finally
         {
-            if (!handedOff)
+            if (connection is not null)
             {
                 await connection.DisposeAsync().ConfigureAwait(false);
             }

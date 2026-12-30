@@ -91,7 +91,7 @@ internal static class Program
             await Console.Error.WriteLineAsync(failure.Message).ConfigureAwait(false);
             return 1;
         }
-        catch (Exception)
+        catch (Exception error) when (error is not (OutOfMemoryException or AccessViolationException or StackOverflowException))
         {
             // Provider, configuration and Identity exceptions may contain credentials or user data.
             return Fail(
@@ -181,11 +181,12 @@ internal static class Program
         services.AddEventingCore(builder.Configuration);
         builder.AddModules(modules);
         services.RemoveAll<IJobService>();
-        services.AddSingleton<IJobService, NoOpJobService>();
+        services.AddSingleton<IJobService>(_ => new NoOpJobService());
         services.RemoveAll<ITokenService>();
         services.RemoveAll<TokenService>();
-        services.AddSingleton<ITokenService, TokenIssuanceDisabled>();
-        services.AddScoped<DemoSeeder>();
+        services.AddSingleton<ITokenService>(_ => new TokenIssuanceDisabled());
+        services.AddScoped(provider => new DemoSeeder(
+            provider, provider.GetRequiredService<IConfiguration>(), provider.GetRequiredService<ILogger<DemoSeeder>>()));
         services.RemoveAll<IHostedService>();
         builder.Logging.ClearProviders();
     }
@@ -432,5 +433,16 @@ internal static class Program
     }
 }
 
-internal sealed class MigrationRefusedException(string english, string arabic)
-    : InvalidOperationException(MigratorText.Select(english, arabic));
+internal sealed class MigrationRefusedException : InvalidOperationException
+{
+    public MigrationRefusedException()
+        : this("Migration refused.", "رُفض الترحيل.") { }
+
+    public MigrationRefusedException(string message) : base(message) { }
+
+    public MigrationRefusedException(string message, Exception innerException)
+        : base(message, innerException) { }
+
+    internal MigrationRefusedException(string english, string arabic)
+        : this(MigratorText.Select(english, arabic)) { }
+}
