@@ -13,74 +13,66 @@ namespace Identity.Tests.Handlers;
 
 public sealed class ForgotPasswordCommandHandlerTests
 {
-    private readonly IUserService _userService;
-    private readonly IFrontendOriginResolver _originResolver;
-    private readonly ForgotPasswordCommandHandler _sut;
-    private readonly IFixture _fixture;
+    private const string AppOrigin = "https://app.example.com";
+    private readonly Fixture _data = new();
+    private readonly IUserService _users = Substitute.For<IUserService>();
+    private readonly IFrontendOriginResolver _origins = Substitute.For<IFrontendOriginResolver>();
+    private readonly ForgotPasswordCommandHandler _handler;
 
     public ForgotPasswordCommandHandlerTests()
     {
-        _userService = Substitute.For<IUserService>();
-        _originResolver = Substitute.For<IFrontendOriginResolver>();
-        _sut = new ForgotPasswordCommandHandler(_userService, _originResolver);
-        _fixture = new Fixture();
+        _handler = new ForgotPasswordCommandHandler(_users, _origins);
     }
 
     [Fact]
     public async Task Handle_Should_CallForgotPasswordAsync_With_ResolvedFrontendOrigin()
     {
-        // Arrange
-        var command = _fixture.Create<ForgotPasswordCommand>();
-        const string origin = "https://app.example.com";
-        _originResolver.ResolveForCurrentRequest().Returns(origin);
+        var request = _data.Create<ForgotPasswordCommand>();
+        _origins.ResolveForCurrentRequest().Returns(AppOrigin);
 
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
+        var response = await _handler.Handle(request, CancellationToken.None);
 
-        // Assert
-        result.ShouldBe("Password reset email sent.");
-        await _userService.Received(1).ForgotPasswordAsync(command.Email, origin, Arg.Any<CancellationToken>());
+        response.ShouldBe("Password reset email sent.");
+        await _users.Received(1).ForgotPasswordAsync(request.Email, AppOrigin, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_Propagate_When_OriginResolverThrows()
     {
-        // Arrange - a request with a forged Origin header cannot build a reset link. The resolver
-        // signals that with the 400-mapped CustomException, so that is the type the handler must
-        // let through: catching it here would turn a rejected origin into a sent e-mail.
-        var command = _fixture.Create<ForgotPasswordCommand>();
-        _originResolver.ResolveForCurrentRequest().Returns(_ => throw new CustomException(
+        var request = _data.Create<ForgotPasswordCommand>();
+        _origins.ResolveForCurrentRequest().Returns(_ => throw new CustomException(
             "The request origin is not an allowed front-end origin.",
-            errors: null,
+            (IEnumerable<string>?)null,
             HttpStatusCode.BadRequest));
 
-        // Act & Assert
-        var ex = await Should.ThrowAsync<CustomException>(async () =>
-            await _sut.Handle(command, CancellationToken.None));
-        ex.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        await _userService.DidNotReceive().ForgotPasswordAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        var rejection = await Should.ThrowAsync<CustomException>(async () =>
+        {
+            await _handler.Handle(request, CancellationToken.None).ConfigureAwait(true);
+        });
+
+        rejection.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await _users.DidNotReceive().ForgotPasswordAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_ThrowArgumentNullException_When_CommandIsNull()
     {
-        // Act & Assert
         await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _sut.Handle(null!, CancellationToken.None));
+        {
+            await _handler.Handle(null!, CancellationToken.None).ConfigureAwait(true);
+        });
     }
 
     [Fact]
     public async Task Handle_Should_PassCancellationToken_ToUserService()
     {
-        // Arrange
-        var command = _fixture.Create<ForgotPasswordCommand>();
-        _originResolver.ResolveForCurrentRequest().Returns("https://app.example.com");
-        using var cts = new CancellationTokenSource();
+        var request = _data.Create<ForgotPasswordCommand>();
+        _origins.ResolveForCurrentRequest().Returns(AppOrigin);
+        using var cancellation = new CancellationTokenSource();
 
-        // Act
-        await _sut.Handle(command, cts.Token);
+        await _handler.Handle(request, cancellation.Token);
 
-        // Assert
-        await _userService.Received(1).ForgotPasswordAsync(command.Email, Arg.Any<string>(), cts.Token);
+        await _users.Received(1).ForgotPasswordAsync(request.Email, Arg.Any<string>(), cancellation.Token);
     }
 }

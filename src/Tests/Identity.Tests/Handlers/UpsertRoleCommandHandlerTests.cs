@@ -11,74 +11,63 @@ namespace Identity.Tests.Handlers;
 
 public sealed class UpsertRoleCommandHandlerTests
 {
-    private readonly IRoleService _roleService;
-    private readonly UpsertRoleCommandHandler _sut;
-    private readonly IFixture _fixture;
+    private readonly Fixture _data = new();
+    private readonly IRoleService _roles = Substitute.For<IRoleService>();
+    private readonly UpsertRoleCommandHandler _handler;
 
     public UpsertRoleCommandHandlerTests()
     {
-        _roleService = Substitute.For<IRoleService>();
-        _sut = new UpsertRoleCommandHandler(_roleService);
-        _fixture = new Fixture();
+        _handler = new UpsertRoleCommandHandler(_roles);
     }
 
     [Fact]
     public async Task Handle_Should_CallCreateOrUpdateRoleAsync_WithCorrectParameters()
     {
-        // Arrange
-        var command = _fixture.Create<UpsertRoleCommand>();
-        var expectedDto = _fixture.Create<RoleDto>();
-        _roleService.CreateOrUpdateRoleAsync(command.Id, command.Name, command.Description ?? string.Empty, Arg.Any<CancellationToken>())
-            .Returns(expectedDto);
+        var request = _data.Create<UpsertRoleCommand>();
+        var savedRole = _data.Create<RoleDto>();
+        var description = request.Description ?? string.Empty;
+        _roles.CreateOrUpdateRoleAsync(request.Id, request.Name, description, Arg.Any<CancellationToken>())
+            .Returns(savedRole);
 
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
+        var response = await _handler.Handle(request, CancellationToken.None);
 
-        // Assert
-        result.ShouldBe(expectedDto);
-        await _roleService.Received(1).CreateOrUpdateRoleAsync(command.Id, command.Name, command.Description ?? string.Empty, Arg.Any<CancellationToken>());
+        response.ShouldBe(savedRole);
+        await _roles.Received(1).CreateOrUpdateRoleAsync(
+            request.Id, request.Name, description, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_HandleNullDescription_WithEmptyString()
     {
-        // Arrange
-        var command = new UpsertRoleCommand
-        {
-            Id = _fixture.Create<string>(),
-            Name = "Admin",
-            Description = null
-        };
-        var expectedDto = _fixture.Create<RoleDto>();
-        _roleService.CreateOrUpdateRoleAsync(command.Id, "Admin", string.Empty, Arg.Any<CancellationToken>())
-            .Returns(expectedDto);
+        var roleId = _data.Create<string>();
+        var request = new UpsertRoleCommand { Id = roleId, Name = "Admin", Description = null };
+        _roles.CreateOrUpdateRoleAsync(roleId, "Admin", string.Empty, Arg.Any<CancellationToken>())
+            .Returns(_data.Create<RoleDto>());
 
-        // Act
-        await _sut.Handle(command, CancellationToken.None);
+        await _handler.Handle(request, CancellationToken.None);
 
-        // Assert
-        await _roleService.Received(1).CreateOrUpdateRoleAsync(command.Id, "Admin", string.Empty, Arg.Any<CancellationToken>());
+        await _roles.Received(1).CreateOrUpdateRoleAsync(
+            roleId, "Admin", string.Empty, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_ThrowArgumentNullException_When_CommandIsNull()
     {
-        // Act & Assert
         await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _sut.Handle(null!, CancellationToken.None));
+        {
+            await _handler.Handle(null!, CancellationToken.None).ConfigureAwait(true);
+        });
     }
 
     [Fact]
     public async Task Handle_Should_PassCancellationToken_ToRoleService()
     {
-        // Arrange
-        var command = _fixture.Create<UpsertRoleCommand>();
-        using var cts = new CancellationTokenSource();
+        var request = _data.Create<UpsertRoleCommand>();
+        using var cancellation = new CancellationTokenSource();
 
-        // Act
-        await _sut.Handle(command, cts.Token);
+        await _handler.Handle(request, cancellation.Token);
 
-        // Assert
-        await _roleService.Received(1).CreateOrUpdateRoleAsync(command.Id, command.Name, command.Description ?? string.Empty, cts.Token);
+        await _roles.Received(1).CreateOrUpdateRoleAsync(
+            request.Id, request.Name, request.Description ?? string.Empty, cancellation.Token);
     }
 }
