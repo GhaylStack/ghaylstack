@@ -2918,6 +2918,8 @@ src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
+src/Tests/Identity.Tests/Authorization/FileGrantIdentityFixture.cs
+src/Tests/Identity.Tests/Authorization/FileGrantIdentityTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
 src/Tests/Identity.Tests/Authorization/JwtOptionsTests.cs
