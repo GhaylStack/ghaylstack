@@ -63,8 +63,7 @@ public partial class GlobalExceptionHandler(
             problem.Extensions["correlationId"] = Identifier(correlation) ?? requestId;
 
             httpContext.Response.StatusCode = status;
-            await httpContext.Response.WriteAsJsonAsync(
-                problem, options: null, contentType: "application/problem+json", cancellationToken)
+            await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken)
                 .ConfigureAwait(false);
             return true;
         }
