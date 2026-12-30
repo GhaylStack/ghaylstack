@@ -15,6 +15,21 @@ internal static class Program
 
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["registrations"])
+        {
+            try
+            {
+                var registrations = HostRegistration.Inspect(await Console.In.ReadToEndAsync());
+                Console.WriteLine(JsonSerializer.Serialize(registrations));
+                return 0;
+            }
+            catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
+            {
+                Console.Error.WriteLine("Review host assembly discovery before comparing the snapshot.");
+                return 2;
+            }
+        }
+
         if (args.Length != 2 || args[0] is not ("routes" or "behavior"))
         {
             Console.Error.WriteLine("Usage: ContractProbe <routes|behavior> <output.json>");

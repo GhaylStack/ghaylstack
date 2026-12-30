@@ -6,10 +6,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
+    <RoslynBinaries>$(MSBuildToolsPath)/Roslyn/bincore</RoslynBinaries>
     <SubjectRoot Condition="'$(SubjectRoot)' == ''">$(MSBuildThisFileDirectory)../../..</SubjectRoot>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(RoslynBinaries)/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(RoslynBinaries)/Microsoft.CodeAnalysis.CSharp.dll" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="Mediator.Abstractions" />
     <PackageReference Include="Asp.Versioning.Http" />
