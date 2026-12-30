@@ -89,11 +89,9 @@ public sealed class DomainEventInterceptionTests
         var parcel = db.Add(new Parcel()).Entity;
         var first = parcel.Scan();
         parcel.Scan();
-        var interceptor = CreateInterceptor();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        SubstituteExtensions.Returns<ValueTask>(
-            _publisher.Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>()),
-            _ => new ValueTask(stop.CancelAsync()));
+        var deliveries = new CancelAfterDelivery(stop);
+        var interceptor = new DomainEventsInterceptor(deliveries, NullLogger<DomainEventsInterceptor>.Instance);
 
         var error = await Assert.ThrowsAsync<OperationCanceledException>(
             () => interceptor.SavedChangesAsync(Completion(db), 1, stop.Token).AsTask());
@@ -101,7 +99,9 @@ public sealed class DomainEventInterceptionTests
         Assert.Equal(stop.Token, error.CancellationToken);
         Assert.Empty(parcel.DomainEvents);
         Assert.Equal(0, await interceptor.SavedChangesAsync(Completion(db), 0, TestContext.Current.CancellationToken));
-        AssertOnlyPublication(first, stop.Token);
+        var observation = Assert.Single(deliveries.Observed);
+        Assert.Same(first, observation.Event);
+        Assert.Equal(stop.Token, observation.Token);
     }
 
     [Fact]
@@ -151,6 +151,23 @@ public sealed class DomainEventInterceptionTests
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
             modelBuilder.Entity<Parcel>().Ignore(parcel => parcel.DomainEvents);
+    }
+
+    private sealed class CancelAfterDelivery(CancellationTokenSource stop) : IPublisher
+    {
+        public List<(object Event, CancellationToken Token)> Observed { get; } = [];
+
+        public ValueTask Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Observe(notification, cancellationToken);
+
+        public ValueTask Publish(object notification, CancellationToken cancellationToken = default) =>
+            Observe(notification, cancellationToken);
+
+        private ValueTask Observe(object message, CancellationToken token)
+        {
+            Observed.Add((message, token));
+            return new ValueTask(stop.CancelAsync());
+        }
     }
 
     private sealed class SuppressFirstWrite : SaveChangesInterceptor
