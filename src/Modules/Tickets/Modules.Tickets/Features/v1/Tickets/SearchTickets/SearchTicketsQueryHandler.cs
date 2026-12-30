@@ -1,94 +1,109 @@
-using GhaylStack.Modules.Tickets.Sla;
-using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Persistence;
 using GhaylStack.Modules.Tickets.Contracts.Dtos;
 using GhaylStack.Modules.Tickets.Contracts.v1.Tickets;
 using GhaylStack.Modules.Tickets.Data;
 using GhaylStack.Modules.Tickets.Domain;
+using GhaylStack.Modules.Tickets.Sla;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Tickets.Features.v1.Tickets.SearchTickets;
 
-public sealed class SearchTicketsQueryHandler(TicketsDbContext dbContext, TicketServiceLevels sla)
-    : IQueryHandler<SearchTicketsQuery, PagedResponse<TicketDto>>
+public sealed class SearchTicketsQueryHandler(
+    TicketsDbContext dbContext,
+    TicketServiceLevels sla) : IQueryHandler<SearchTicketsQuery, PagedResponse<TicketDto>>
 {
-    public async ValueTask<PagedResponse<TicketDto>> Handle(SearchTicketsQuery query, CancellationToken cancellationToken)
+    public async ValueTask<PagedResponse<TicketDto>> Handle(
+        SearchTicketsQuery query,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        int page = query.PageNumber < 1 ? 1 : query.PageNumber;
-        int size = query.PageSize is < 1 or > 200 ? 20 : query.PageSize;
-
-        var visible = await sla.VisibleAsync(cancellationToken).ConfigureAwait(false);
+        var page = Math.Max(1, query.PageNumber);
+        var size = query.PageSize is >= 1 and <= 200 ? query.PageSize : 20;
+        var offset = (long)(page - 1) * size;
+        var scope = await sla.VisibleAsync(cancellationToken).ConfigureAwait(false);
         var now = sla.Now;
-        var q = visible.AsNoTracking().AsQueryable();
+        var filtered = Filter(scope.AsNoTracking(), query, now);
+        var total = await filtered.LongCountAsync(cancellationToken).ConfigureAwait(false);
 
-        if (query.OverdueOnly)
-            q = q.Where(t => t.SlaTargets.Any(a => a.ActualAtUtc == null && a.DueAtUtc < now));
-
-        if (query.Status is { } status)
+        TicketDto[] items = [];
+        if (offset < total)
         {
-            q = q.Where(t => t.Status == status);
+            var rows = await Sort(filtered, query.SortBy, query.SortDir)
+                .Skip(checked((int)offset)).Take(size)
+                .Include(t => t.SlaTargets)
+                .Select(t => new
+                {
+                    Ticket = t,
+                    CommentCount = dbContext.TicketComments.Count(c => c.TicketId == t.Id)
+                })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            items = rows.Select(r => r.Ticket.ToDto(r.CommentCount, now)).ToArray();
         }
-        if (query.Priority is { } priority)
-        {
-            q = q.Where(t => t.Priority == priority);
-        }
-        if (query.AssignedToUserId is { } assignee)
-        {
-            q = q.Where(t => t.AssignedToUserId == assignee);
-        }
-        if (query.ReporterUserId is { } reporter)
-        {
-            q = q.Where(t => t.ReporterUserId == reporter);
-        }
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            string term = query.Search.Trim();
-            q = q.Where(t =>
-                EF.Functions.ILike(t.Title, $"%{term}%") ||
-                EF.Functions.ILike(t.Number, $"%{term}%") ||
-                (t.Description != null && EF.Functions.ILike(t.Description, $"%{term}%")));
-        }
-
-        q = ApplySort(q, query.SortBy, query.SortDir);
-
-        long total = await q.LongCountAsync(cancellationToken).ConfigureAwait(false);
-
-        // Project with comment count via subquery so we don't have to
-        // materialize the comments collection just to count it.
-        var projected = await q
-            .Skip(PaginationExtensions.GetOffset(page, size))
-            .Take(size)
-            .Select(t => new
-            {
-                Ticket = t,
-                CommentCount = dbContext.TicketComments.Count(c => c.TicketId == t.Id),
-            })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
 
         return new PagedResponse<TicketDto>
         {
-            Items = projected.Select(p => p.Ticket.ToDto(p.CommentCount, now)).ToList(),
+            Items = items,
             PageNumber = page,
             PageSize = size,
             TotalCount = total,
-            TotalPages = (int)Math.Ceiling(total / (double)size)
+            TotalPages = checked((int)Math.Ceiling((decimal)total / size))
         };
     }
 
-    private static IQueryable<Ticket> ApplySort(IQueryable<Ticket> q, string? sortBy, string? sortDir)
+    private static IQueryable<Ticket> Filter(IQueryable<Ticket> tickets, SearchTicketsQuery query, DateTime now)
     {
-        bool desc = !string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
-        return (sortBy?.ToUpperInvariant()) switch
+        if (query.Status is { } status)
         {
-            "TITLE"    => desc ? q.OrderByDescending(t => t.Title)    : q.OrderBy(t => t.Title),
-            "PRIORITY" => desc ? q.OrderByDescending(t => t.Priority) : q.OrderBy(t => t.Priority),
-            "STATUS"   => desc ? q.OrderByDescending(t => t.Status)   : q.OrderBy(t => t.Status),
-            "NUMBER"   => desc ? q.OrderByDescending(t => t.Number)   : q.OrderBy(t => t.Number),
-            _ => desc ? q.OrderByDescending(t => t.CreatedAtUtc) : q.OrderBy(t => t.CreatedAtUtc),
+            tickets = tickets.Where(t => t.Status == status);
+        }
+
+        if (query.Priority is { } priority)
+        {
+            tickets = tickets.Where(t => t.Priority == priority);
+        }
+
+        if (query.AssignedToUserId is { } assignee)
+        {
+            tickets = tickets.Where(t => t.AssignedToUserId == assignee);
+        }
+
+        if (query.ReporterUserId is { } reporter)
+        {
+            tickets = tickets.Where(t => t.ReporterUserId == reporter);
+        }
+
+        if (query.OverdueOnly)
+        {
+            tickets = tickets.Where(t => t.SlaTargets.Any(
+                target => target.ActualAtUtc == null && target.DueAtUtc < now));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var pattern = $"%{query.Search.Trim()}%";
+            tickets = tickets.Where(t =>
+                EF.Functions.ILike(t.Title, pattern) ||
+                EF.Functions.ILike(t.Number, pattern) ||
+                (t.Description != null && EF.Functions.ILike(t.Description, pattern)));
+        }
+
+        return tickets;
+    }
+
+    private static IOrderedQueryable<Ticket> Sort(IQueryable<Ticket> tickets, string? field, string? direction)
+    {
+        var ascending = string.Equals(direction, "asc", StringComparison.OrdinalIgnoreCase);
+        var ordered = field?.ToUpperInvariant() switch
+        {
+            "TITLE" => ascending ? tickets.OrderBy(t => t.Title) : tickets.OrderByDescending(t => t.Title),
+            "PRIORITY" => ascending ? tickets.OrderBy(t => t.Priority) : tickets.OrderByDescending(t => t.Priority),
+            "STATUS" => ascending ? tickets.OrderBy(t => t.Status) : tickets.OrderByDescending(t => t.Status),
+            "NUMBER" => ascending ? tickets.OrderBy(t => t.Number) : tickets.OrderByDescending(t => t.Number),
+            _ => ascending ? tickets.OrderBy(t => t.CreatedAtUtc) : tickets.OrderByDescending(t => t.CreatedAtUtc)
         };
+        return ordered.ThenBy(t => t.Id);
     }
 }

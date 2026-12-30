@@ -7,42 +7,19 @@ using GhaylStack.Modules.Tickets.Localization;
 
 namespace GhaylStack.Modules.Tickets.Domain;
 
-/// <summary>
-/// Ticket aggregate — encapsulates the lifecycle state machine and owns
-/// its comment collection. State transitions are guarded: each public
-/// method throws CustomException when called from an illegal state, so
-/// the API surface returns clean 409s for invalid transitions.
-/// </summary>
 public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 {
     private readonly List<TicketComment> _comments = [];
-
-    public string? Category { get; private set; }
-    public Guid? SlaPolicyId { get; private set; }
-    public Guid? SlaUnitId { get; private set; }
-    public int? SlaVersion { get; private set; }
-    public IReadOnlyCollection<SlaTarget> SlaTargets => _slaTargets.AsReadOnly();
     private readonly List<SlaTarget> _slaTargets = [];
 
-    internal void SetServiceLevel(string category, SlaPolicy? policy)
+    private Ticket()
     {
-        Category = category;
-        if (policy is null) return;
-        SlaPolicyId = policy.Id;
-        SlaUnitId = policy.UnitId;
-        SlaVersion = policy.Version;
-        AddTarget(SlaTarget.Response, policy.FirstResponseMinutes);
-        AddTarget(SlaTarget.Resolution, policy.ResolutionMinutes);
-
-        void AddTarget(string kind, int minutes)
-        {
-            var due = CreatedAtUtc.AddMinutes(minutes);
-            _slaTargets.Add(new SlaTarget { TenantId = policy.TenantId, TicketId = Id, Kind = kind, DueAtUtc = due, NextCheckAtUtc = due });
-        }
+        Comments = _comments.AsReadOnly();
+        SlaTargets = _slaTargets.AsReadOnly();
     }
 
-    public string Number { get; private set; } = default!;
-    public string Title { get; private set; } = default!;
+    public string Number { get; private set; } = string.Empty;
+    public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public TicketStatus Status { get; private set; }
     public TicketPriority Priority { get; private set; }
@@ -53,26 +30,16 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     public DateTime? UpdatedAtUtc { get; private set; }
     public DateTime? ResolvedAtUtc { get; private set; }
     public DateTime? ClosedAtUtc { get; private set; }
-
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedOnUtc { get; private set; }
     public string? DeletedBy { get; private set; }
+    public IReadOnlyCollection<TicketComment> Comments { get; }
 
-    public IReadOnlyCollection<TicketComment> Comments => _comments.AsReadOnly();
-
-    /// <summary>
-    /// Reverses a soft delete. Idempotent.
-    /// </summary>
-    public void Restore()
-    {
-        if (!IsDeleted) return;
-        IsDeleted = false;
-        DeletedOnUtc = null;
-        DeletedBy = null;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    private Ticket() { }
+    public string? Category { get; private set; }
+    public Guid? SlaPolicyId { get; private set; }
+    public Guid? SlaUnitId { get; private set; }
+    public int? SlaVersion { get; private set; }
+    public IReadOnlyCollection<SlaTarget> SlaTargets { get; }
 
     public static Ticket Create(
         string number,
@@ -86,10 +53,6 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
 
-        // A ticket assigned at creation jumps straight to InProgress —
-        // there's no point in flicking through Open for a single tick.
-        var initialStatus = assignedToUserId is not null ? TicketStatus.InProgress : TicketStatus.Open;
-
         var ticket = new Ticket
         {
             Id = Guid.CreateVersion7(),
@@ -97,23 +60,59 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
             Title = title.Trim(),
             Description = description?.Trim(),
             Priority = priority,
-            Status = initialStatus,
             ReporterUserId = reporterUserId,
             AssignedToUserId = assignedToUserId,
-            CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow,
+            Status = ActiveStatus(assignedToUserId),
+            CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow
         };
-
-        ticket.AddDomainEvent(DomainEvent.Create<TicketCreatedDomainEvent>(
-            (id, ts) => new TicketCreatedDomainEvent(
-                ticket.Id, ticket.Number, ticket.Title, ticket.Priority,
-                ticket.ReporterUserId, ticket.AssignedToUserId, id, ts)));
-
+        ticket.AddDomainEvent(new TicketCreatedDomainEvent(
+            ticket.Id, ticket.Number, ticket.Title, priority, reporterUserId, assignedToUserId,
+            Guid.CreateVersion7(), UtcInstant(ticket.CreatedAtUtc)));
         return ticket;
+    }
+
+    internal void SetServiceLevel(string category, SlaPolicy? policy)
+    {
+        // A policy-free decision also belongs to the original ticket.
+        if (Category is not null || SlaPolicyId.HasValue)
+        {
+            return;
+        }
+
+        if (policy is not null)
+        {
+            var response = NewTarget(SlaTarget.Response, policy.FirstResponseMinutes, policy.TenantId);
+            var resolution = NewTarget(SlaTarget.Resolution, policy.ResolutionMinutes, policy.TenantId);
+
+            SlaPolicyId = policy.Id;
+            SlaUnitId = policy.UnitId;
+            SlaVersion = policy.Version;
+            _slaTargets.Add(response);
+            _slaTargets.Add(resolution);
+        }
+
+        Category = category;
+    }
+
+    private SlaTarget NewTarget(string kind, int minutes, string tenantId)
+    {
+        var deadline = CreatedAtUtc.AddMinutes(minutes);
+        return new SlaTarget
+        {
+            TicketId = Id,
+            TenantId = tenantId,
+            Kind = kind,
+            DueAtUtc = deadline,
+            NextCheckAtUtc = deadline
+        };
     }
 
     public void Assign(Guid? assigneeUserId)
     {
-        ThrowIfNotAssignable();
+        if (Status is TicketStatus.Closed or TicketStatus.Resolved)
+        {
+            throw Conflict("Tickets.CannotAssignInStatus").Localized<TicketsResources>("Tickets.CannotAssignInStatus", Status);
+        }
 
         if (assigneeUserId == AssignedToUserId)
         {
@@ -121,89 +120,46 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         }
 
         var previous = AssignedToUserId;
+        var now = DateTime.UtcNow;
         AssignedToUserId = assigneeUserId;
-        UpdatedAtUtc = DateTime.UtcNow;
-
-        // Picking up a ticket implicitly starts it (Open → InProgress); unassigning an InProgress
-        // ticket sends it back to Open since no owner is pushing it forward.
-        if (assigneeUserId is not null && Status == TicketStatus.Open)
-        {
-            TransitionStatus(TicketStatus.InProgress);
-        }
-        else if (assigneeUserId is null && Status == TicketStatus.InProgress)
-        {
-            TransitionStatus(TicketStatus.Open);
-        }
-
-        AddDomainEvent(DomainEvent.Create<TicketAssignedDomainEvent>(
-            (id, ts) => new TicketAssignedDomainEvent(Id, previous, assigneeUserId, id, ts)));
+        ChangeStatus(ActiveStatus(assigneeUserId), now);
+        AddDomainEvent(new TicketAssignedDomainEvent(
+            Id, previous, assigneeUserId, Guid.CreateVersion7(), UtcInstant(now)));
     }
 
     public void Resolve(string? resolutionNote, DateTime? resolvedAtUtc = null)
     {
         if (Status == TicketStatus.Closed)
         {
-            throw new CustomException(
-                "A closed ticket cannot be resolved — reopen it first.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.ClosedCannotResolve");
+            throw Conflict("Tickets.ClosedCannotResolve").Localized<TicketsResources>("Tickets.ClosedCannotResolve");
         }
+
         if (Status == TicketStatus.Resolved)
         {
             return;
         }
 
-        ResolutionNote = string.IsNullOrWhiteSpace(resolutionNote) ? null : resolutionNote.Trim();
-        ResolvedAtUtc = resolvedAtUtc ?? DateTime.UtcNow;
-        UpdatedAtUtc = DateTime.UtcNow;
-        TransitionStatus(TicketStatus.Resolved);
+        var now = resolvedAtUtc ?? DateTime.UtcNow;
+        ResolutionNote = TrimOptional(resolutionNote);
+        ResolvedAtUtc = now;
+        ChangeStatus(TicketStatus.Resolved, now);
     }
 
-    /// <summary>
-    /// Finalizes a resolved ticket (Resolved → Closed). Idempotent when already Closed;
-    /// rejects any other source state with a 409 so the documented state machine holds.
-    /// </summary>
     public void Close()
     {
         if (Status == TicketStatus.Closed)
         {
             return;
         }
+
         if (Status != TicketStatus.Resolved)
         {
-            throw new CustomException(
-                $"Only a resolved ticket can be closed — current status is {Status}. Resolve it first.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
+            throw Conflict("Tickets.OnlyResolvedCanClose").Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
         }
 
-        ClosedAtUtc = DateTime.UtcNow;
-        UpdatedAtUtc = DateTime.UtcNow;
-        TransitionStatus(TicketStatus.Closed);
-    }
-
-    /// <summary>
-    /// Edits the mutable details of an open/in-progress/resolved ticket. A closed ticket is
-    /// frozen — it must be reopened first.
-    /// </summary>
-    public void UpdateDetails(string title, string? description, TicketPriority priority)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        if (Status == TicketStatus.Closed)
-        {
-            throw new CustomException(
-                "A closed ticket cannot be edited — reopen it first.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.ClosedCannotEdit");
-        }
-
-        Title = title.Trim();
-        Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-        Priority = priority;
-        UpdatedAtUtc = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        ClosedAtUtc = now;
+        ChangeStatus(TicketStatus.Closed, now);
     }
 
     public void Reopen()
@@ -213,61 +169,80 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
             return;
         }
 
-        // Clear the close timestamp so a fresh resolution gets its own audit window.
-        ClosedAtUtc = null;
-        ResolvedAtUtc = null;
         ResolutionNote = null;
-        UpdatedAtUtc = DateTime.UtcNow;
-        // Reopened tickets fall back to whatever assignment state they had:
-        // if still assigned, InProgress; if not, Open.
-        TransitionStatus(AssignedToUserId is null ? TicketStatus.Open : TicketStatus.InProgress);
+        ResolvedAtUtc = null;
+        ClosedAtUtc = null;
+        ChangeStatus(ActiveStatus(AssignedToUserId), DateTime.UtcNow);
     }
 
-    public Guid AddComment(Guid authorUserId, string body) => AddComment(authorUserId, body, DateTime.UtcNow);
+    public void UpdateDetails(string title, string? description, TicketPriority priority)
+    {
+        if (Status == TicketStatus.Closed)
+        {
+            throw Conflict("Tickets.ClosedCannotEdit").Localized<TicketsResources>("Tickets.ClosedCannotEdit");
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        Title = title.Trim();
+        Description = TrimOptional(description);
+        Priority = priority;
+        UpdatedAtUtc = DateTime.UtcNow;
+    }
+
+    public Guid AddComment(Guid authorUserId, string body) =>
+        AddComment(authorUserId, body, DateTime.UtcNow);
 
     internal Guid AddComment(Guid authorUserId, string body, DateTime atUtc)
     {
         if (Status == TicketStatus.Closed)
         {
-            throw new CustomException(
-                "A closed ticket cannot accept new comments — reopen it first.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.ClosedCannotComment");
+            throw Conflict("Tickets.ClosedCannotComment").Localized<TicketsResources>("Tickets.ClosedCannotComment");
         }
 
         var comment = TicketComment.Create(Id, authorUserId, body, atUtc);
         _comments.Add(comment);
         UpdatedAtUtc = atUtc;
-
-        AddDomainEvent(DomainEvent.Create<TicketCommentAddedDomainEvent>(
-            (id, ts) => new TicketCommentAddedDomainEvent(Id, comment.Id, authorUserId, id, ts)));
-
+        AddDomainEvent(new TicketCommentAddedDomainEvent(
+            Id, comment.Id, authorUserId, Guid.CreateVersion7(), UtcInstant(atUtc)));
         return comment.Id;
     }
 
-    private void TransitionStatus(TicketStatus next)
+    public void Restore()
     {
-        if (next == Status)
+        if (!IsDeleted)
+        {
+            return;
+        }
+
+        IsDeleted = false;
+        DeletedOnUtc = null;
+        DeletedBy = null;
+        UpdatedAtUtc = DateTime.UtcNow;
+    }
+
+    private void ChangeStatus(TicketStatus next, DateTime atUtc)
+    {
+        UpdatedAtUtc = atUtc;
+        if (Status == next)
         {
             return;
         }
 
         var previous = Status;
         Status = next;
-        AddDomainEvent(DomainEvent.Create<TicketStatusChangedDomainEvent>(
-            (id, ts) => new TicketStatusChangedDomainEvent(Id, previous, next, id, ts)));
+        AddDomainEvent(new TicketStatusChangedDomainEvent(
+            Id, previous, next, Guid.CreateVersion7(), UtcInstant(atUtc)));
     }
 
-    private void ThrowIfNotAssignable()
-    {
-        if (Status is TicketStatus.Closed or TicketStatus.Resolved)
-        {
-            throw new CustomException(
-                $"Cannot assign a ticket in status {Status} — reopen it first.",
-                (IEnumerable<string>?)null,
-                HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.CannotAssignInStatus", Status);
-        }
-    }
+    private static TicketStatus ActiveStatus(Guid? assignee) =>
+        assignee.HasValue ? TicketStatus.InProgress : TicketStatus.Open;
+
+    private static string? TrimOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static DateTimeOffset UtcInstant(DateTime utc) =>
+        new(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+
+    private static CustomException Conflict(string message) =>
+        new(message, errors: [], statusCode: HttpStatusCode.Conflict);
 }

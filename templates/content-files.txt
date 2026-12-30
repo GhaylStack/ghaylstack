@@ -3101,6 +3101,7 @@ src/Tests/Organizations.Tests/Organizations.Tests.csproj
 src/Tests/README.md
 src/Tests/Tickets.Tests/GlobalUsings.cs
 src/Tests/Tickets.Tests/Localization/TicketsResourcesTests.cs
+src/Tests/Tickets.Tests/TicketLifecycleContractTests.cs
 src/Tests/Tickets.Tests/Tickets.Tests.csproj
 src/Tests/Webhooks.Tests/CreateWebhookSubscriptionSsrfValidatorTests.cs
 src/Tests/Webhooks.Tests/Domain/WebhookDeliveryTests.cs
