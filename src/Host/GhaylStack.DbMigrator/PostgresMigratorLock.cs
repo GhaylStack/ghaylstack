@@ -64,29 +64,22 @@ internal static class PostgresMigratorLock
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(WaitLimit);
-        var owner = new Lease(connectionString, logger);
+        await using var candidate = new PendingSession(connectionString);
         try
         {
-            await owner.TakeAsync(deadline.Token).ConfigureAwait(false);
+            await candidate.TakeAsync(deadline.Token).ConfigureAwait(false);
             deadline.Token.ThrowIfCancellationRequested();
-            return owner;
+            return candidate.Transfer(logger);
         }
         catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidCatalogName)
         {
-            await owner.DisposeAsync().ConfigureAwait(false);
             MigratorText.Report(logger, "Database absent. No target lock held.", "قاعدة البيانات غير موجودة. لم يُحجز قفل عليها.");
             return new AbsentDatabase();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {
-            await owner.DisposeAsync().ConfigureAwait(false);
             throw new TimeoutException(MigratorText.Select(
                 "Timed out acquiring the catalog lock.", "انتهت مهلة انتظار قفل السجل."));
-        }
-        catch
-        {
-            await owner.DisposeAsync().ConfigureAwait(false);
-            throw;
         }
     }
 
@@ -115,21 +108,36 @@ internal static class PostgresMigratorLock
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class Lease(string connectionString, ILogger logger) : IAsyncDisposable
+    // Closing an unclaimed session also releases a lock granted just as cancellation arrived.
+    private sealed class PendingSession(string connectionString) : IAsyncDisposable
     {
-        private readonly NpgsqlConnection _connection = Session(connectionString);
-        private int _released;
-        private bool _held;
+        private NpgsqlConnection? _connection = Session(connectionString);
 
         internal async Task TakeAsync(CancellationToken token)
         {
+            ObjectDisposedException.ThrowIf(_connection is null, this);
             await _connection.OpenAsync(token).ConfigureAwait(false);
             await using var take = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", _connection);
             take.CommandTimeout = (int)WaitLimit.TotalSeconds;
             take.Parameters.AddWithValue("key", LockKey);
             await take.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            _held = true;
         }
+
+        internal Lease Transfer(ILogger logger)
+        {
+            ObjectDisposedException.ThrowIf(_connection is null, this);
+            var owner = new Lease(_connection, logger);
+            _connection = null;
+            return owner;
+        }
+
+        public ValueTask DisposeAsync() =>
+            Interlocked.Exchange(ref _connection, null)?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    private sealed class Lease(NpgsqlConnection connection, ILogger logger) : IAsyncDisposable
+    {
+        private int _released;
 
         public async ValueTask DisposeAsync()
         {
@@ -140,12 +148,7 @@ internal static class PostgresMigratorLock
 
             try
             {
-                if (!_held)
-                {
-                    return;
-                }
-
-                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", _connection);
+                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", connection);
                 release.CommandTimeout = 5;
                 release.Parameters.AddWithValue("key", LockKey);
                 if (await release.ExecuteScalarAsync(CancellationToken.None).ConfigureAwait(false) is not true)
@@ -159,7 +162,7 @@ internal static class PostgresMigratorLock
             }
             finally
             {
-                await _connection.DisposeAsync().ConfigureAwait(false);
+                await connection.DisposeAsync().ConfigureAwait(false);
             }
         }
     }
