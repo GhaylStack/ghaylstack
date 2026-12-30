@@ -1,5 +1,6 @@
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Modules.Files.Contracts.Events;
+using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using GhaylStack.Modules.Identity.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,7 +28,7 @@ public sealed class FileStorageKeyChangedAvatarHandler(IdentityDbContext db)
         var account = await db.Users.AsTracking()
             .SingleOrDefaultAsync(user => user.Id == userId && EF.Property<string>(user, "TenantId") == tenantId, ct)
             .ConfigureAwait(false);
-        if (account?.ImageUrl is not Uri current || !HasKey(current, @event.OldStorageKey))
+        if (account?.ImageUrl is not Uri current || !HasKey(current, @event))
         {
             return;
         }
@@ -69,17 +70,54 @@ public sealed class FileStorageKeyChangedAvatarHandler(IdentityDbContext db)
         }
     }
 
-    private static bool HasKey(Uri image, string oldKey)
+    private static bool HasKey(Uri image, FileStorageKeyChangedIntegrationEvent move)
     {
         var path = image.IsAbsoluteUri ? image.AbsolutePath : image.OriginalString;
-        int suffix = path.AsSpan().IndexOfAny('?', '#');
-        if (suffix >= 0)
+        var key = move.OldStorageKey.TrimStart('/');
+        if (key.Length == 0 || image.OriginalString.AsSpan().IndexOfAny('?', '#') >= 0)
         {
-            path = path[..suffix];
+            return false;
         }
 
-        var key = oldKey.TrimStart('/');
-        return key.Length != 0 && string.Equals(path.TrimStart('/'), key, StringComparison.Ordinal);
+        if (string.Equals(path.TrimStart('/'), key, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        // Earlier path-style URLs carry one bucket name between the origin and the key.
+        // Only a verified public move of this exact asset may replace that origin.
+        if (!image.IsAbsoluteUri || image.Scheme is not ("https" or "http") || image.UserInfo.Length != 0 ||
+            image.OriginalString.IndexOf('/', image.Scheme.Length + 3, StringComparison.Ordinal) != image.OriginalString.Length - path.Length ||
+            !image.OriginalString.EndsWith(path, StringComparison.Ordinal) ||
+            !path.EndsWith("/" + key, StringComparison.Ordinal) || !IsPublicMove(move, key))
+        {
+            return false;
+        }
+
+        var bucket = path[1..^(key.Length + 1)];
+        return bucket.Length is >= 3 and <= 63 && bucket is not ("public" or "private" or "staging")
+            && bucket.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.');
+    }
+
+    private static bool IsPublicMove(FileStorageKeyChangedIntegrationEvent move, string key)
+    {
+        if (move.Source != "Files" || move.Visibility != Visibility.Public || move.FileAssetId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(move.NewPublicUrl) || string.IsNullOrEmpty(move.NewStorageKey) ||
+            !key.StartsWith($"tenants/{move.TenantId}/user/", StringComparison.Ordinal) ||
+            !move.NewPublicUrl.EndsWith("/" + move.NewStorageKey, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var directory = key[..(key.LastIndexOf('/', StringComparison.Ordinal) + 1)];
+        return directory.EndsWith($"/{move.FileAssetId:N}/", StringComparison.Ordinal)
+            && move.NewStorageKey.StartsWith("public/" + directory, StringComparison.Ordinal)
+            && IsFileName(move.NewStorageKey.AsSpan("public/".Length + directory.Length));
+    }
+
+    private static bool IsFileName(ReadOnlySpan<char> file)
+    {
+        return !file.IsEmpty && file is not ("." or "..") && file.IndexOfAny("/\\%?#") < 0;
     }
 
     private static bool TryGetImage(string? value, out Uri? image)

@@ -2824,6 +2824,7 @@ src/Tests/Identity.Tests/Authorization/RoleAuthorizationContractTests.cs
 src/Tests/Identity.Tests/Data/IdentityDbContextModelTests.cs
 src/Tests/Identity.Tests/Data/IdentityStoreSelectionTests.cs
 src/Tests/Identity.Tests/Data/PasswordPolicyOptionsTests.cs
+src/Tests/Identity.Tests/Events/AvatarRelocationTests.cs
 src/Tests/Identity.Tests/Events/UserRegisteredEmailHandlerTests.cs
 src/Tests/Identity.Tests/GlobalUsings.cs
 src/Tests/Identity.Tests/Handlers/ChangePasswordCommandHandlerTests.cs
