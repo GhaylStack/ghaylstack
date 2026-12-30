@@ -87,6 +87,39 @@ public sealed class GlobalExceptionHandlerLogLevelTests
         recorded.ShouldContain("server-trace-id");
     }
 
+    [Theory]
+    [InlineData(true, "/files/{id}")]
+    [InlineData(false, "/fallback/{code}")]
+    public async Task RouteDiagnosticsPreferTheFailedEndpointAndNeverUseRawInput(bool captured, string expected)
+    {
+        static RouteEndpoint Route(string template) =>
+            new(_ => Task.CompletedTask, RoutePatternFactory.Parse(template), 0, EndpointMetadataCollection.Empty, null);
+
+        var context = NewContext();
+        using var body = context.Response.Body;
+        context.Request.Path = "/files/private-object-name";
+        context.SetEndpoint(Route("/fallback/{code}"));
+        var failure = new InvalidOperationException("private-server-message");
+        if (captured)
+        {
+            context.Features.Set<IExceptionHandlerFeature>(new ExceptionHandlerFeature
+            {
+                Error = failure,
+                Endpoint = Route("/files/{id}")
+            });
+        }
+
+        var recorder = new RecordingLogger();
+        await NewHandler(recorder).TryHandleAsync(context, failure, TestContext.Current.CancellationToken);
+        var record = Assert.Single(recorder.Messages);
+        Assert.Contains(expected, record, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-", record, StringComparison.Ordinal);
+        if (captured)
+        {
+            Assert.DoesNotContain("/fallback/", record, StringComparison.Ordinal);
+        }
+    }
+
     private static DefaultHttpContext NewContext()
     {
         var context = new DefaultHttpContext();
@@ -112,6 +145,7 @@ public sealed class GlobalExceptionHandlerLogLevelTests
     private sealed class RecordingLogger : ILogger<GlobalExceptionHandler>
     {
         public List<LogLevel> Levels { get; } = [];
+        public List<string> Messages { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -122,6 +156,7 @@ public sealed class GlobalExceptionHandlerLogLevelTests
             Exception? exception, Func<TState, Exception?, string> formatter)
         {
             Levels.Add(logLevel);
+            Messages.Add(formatter(state, exception));
         }
     }
 }
