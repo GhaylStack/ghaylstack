@@ -1,129 +1,78 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { fakeJwt, seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, ADMIN_PROFILE, installAdminShellMocks, paged } from '../helpers/shell-mocks'
+import { mockJsonResponse } from '../helpers/api-mocks'
 
-// These specs cover Task 8 (i18n bootstrap) + Task 9 (Accept-Language header).
-// The dashboard route ("/") renders the AppShell + Topbar; the Topbar's profile
-// menu button is a stable "the app mounted" signal. main.tsx awaits initI18n()
-// before mounting React, so a boot failure there would leave nothing to find.
+const openProfile = (page: Page) => page.getByRole('button', { name: 'Open profile menu', exact: true })
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
+async function boot(page: Page, stored?: string) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  await mockJsonResponse(page, '**/api/v1/tenants/**', paged([]))
+  await mockJsonResponse(page, '**/api/v1/billing/plans**', [])
+  await mockJsonResponse(page, '**/api/v1/billing/invoices**', paged([]))
+  if (stored) {
+    await page.addInitScript(value => localStorage.setItem('GhaylStack.admin.lng', value), stored)
+  }
+  const languages: (string | undefined)[] = []
+  let locale = stored ?? null
+  await page.route('**/api/v1/identity/profile', route => {
+    const request = route.request()
+    if (request.method() === 'GET') languages.push(request.headers()['accept-language'])
+    else if (request.method() === 'PUT') locale = request.postDataJSON().locale
+    else return route.abort()
+    return route.fulfill({
+      json: { ...ADMIN_PROFILE, locale },
+      headers: { ETag: '"startup"', 'Access-Control-Expose-Headers': 'ETag' },
+    })
+  })
+  const iat = Math.floor(Date.now() / 1000)
+  await mockJsonResponse(page, '**/api/v1/identity/token/refresh', {
+    token: fakeJwt({ ...TEST_USER, permissions: ADMIN_PERMS, iat, exp: iat + 3600 }),
+    refreshToken: 'i18n-test-renewal',
+    refreshTokenExpiryTime: new Date(Date.now() + 86_400_000).toISOString(),
+  }, { method: 'POST' })
+  return languages
+}
 
-  // Dashboard load endpoints (page content); topbar renders regardless, but
-  // mocking these keeps the route quiet and deterministic.
-  await mockJsonResponse(page, "**/api/v1/tenants**", paged([], { totalCount: 0 }));
-  await mockJsonResponse(page, "**/api/v1/billing/plans**", []);
-  await mockJsonResponse(page, "**/api/v1/billing/invoices**", paged([], { totalCount: 0 }));
-});
+test('default startup exposes a named English profile control', async ({ page }) => {
+  await boot(page)
+  await page.goto('/')
+  await expect(openProfile(page)).toBeVisible()
+})
 
-test.describe("i18n", () => {
-  test("app boots with i18n initialized", async ({ page }) => {
-    await page.goto("/");
+test('the very first profile read uses the English preference', async ({ page }) => {
+  const languages = await boot(page, 'en-US')
+  await page.goto('/')
+  await expect.poll(() => languages[0]).toBe('en-US')
+})
 
-    // The Topbar (which consumes the i18n instance for the profile-locale sync)
-    // rendered → initI18n() resolved and React mounted.
-    await expect(
-      page.getByRole("button", { name: /open profile menu/i }),
-    ).toBeVisible({ timeout: 10_000 });
-  });
+test('the Arabic culture query is applied before reading the profile', async ({ page }) => {
+  const languages = await boot(page)
+  await page.goto('/?culture=ar-OM')
+  await expect.poll(() => languages[0]).toBe('ar-OM')
+})
 
-  test("apiFetch sends Accept-Language matching the active locale", async ({ page }) => {
+test('document language follows the culture on successive visits', async ({ page }) => {
+  await boot(page)
+  for (const culture of ['ar-OM', 'en-US']) {
+    await page.goto('/?culture=' + culture)
+    await expect(page.getByRole('button', {
+      name: culture === 'ar-OM' ? 'فتح قائمة الملف الشخصي' : 'Open profile menu',
+      exact: true,
+    })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', culture)
+  }
+})
 
-    // Registered AFTER installAdminShellMocks so this handler wins (LIFO) and
-    // can inspect the request header. Return a profile whose locale matches the
-    // default active locale so the sync effect does not switch languages.
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "u-test-1",
-          isActive: true,
-          emailConfirmed: true,
-          locale: "en-US",
-        }),
-      });
-    });
-
-    const profileReq = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "GET",
-      { timeout: 10_000 },
-    );
-    await page.goto("/");
-    // Read off the resolved request, not off a variable the route handler assigns:
-    // waitForRequest resolves at dispatch, before the handler has run.
-    const headers = (await profileReq).headers();
-
-    expect(headers["accept-language"]).toBe("en-US");
-  });
-
-  test("apiFetch sends Accept-Language: ar-OM once the locale is Arabic", async ({ page }) => {
-    // Boot the app in Arabic via the ?culture querystring — the i18n detector gives
-    // querystring top priority (order: ["querystring", ...]), so the active locale is ar-OM
-    // before the first apiFetch runs. A hardcoded "en-US" in apiFetch would fail this.
-
-    // Return a profile whose locale already matches ar-OM so the topbar's sync effect does not
-    // switch the language back.
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "u-test-1",
-          isActive: true,
-          emailConfirmed: true,
-          locale: "ar-OM",
-        }),
-      });
-    });
-
-    const profileReq = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "GET",
-      { timeout: 10_000 },
-    );
-    await page.goto("/?culture=ar-OM");
-    // Read off the resolved request, not off a variable the route handler assigns:
-    // waitForRequest resolves at dispatch, before the handler has run.
-    const headers = (await profileReq).headers();
-
-    expect(headers["accept-language"]).toBe("ar-OM");
-  });
-});
-
-// The `languageChanged` listener that keeps html[lang] in sync had no test: deleting it left the
-// suite green while the PR claimed screen readers and browser translation now see the real
-// language.
-test.describe("document language", () => {
-  test("html[lang] follows the active locale", async ({ page }) => {
-    await page.goto("/?culture=ar-OM");
-    await expect(page.locator("html")).toHaveAttribute("lang", "ar-OM");
-
-    await page.goto("/?culture=en-US");
-    await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-  });
-});
-
-test("a legacy locale cannot override the supported languages or reach API headers", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("GhaylStack.admin.lng", "pt-BR"));
-  const request = page.waitForRequest(request => request.url().includes("/api/v1/identity/profile"));
-  await page.route("**/api/v1/identity/profile", route => route.fulfill({
-    json: { id: "u-test-1", isActive: true, emailConfirmed: true, locale: "pt-BR" },
-  }));
-
-  await page.goto("/?culture=pt-BR");
-  expect((await request).headers()["accept-language"]).toBe("en-US");
-  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-  await page.getByRole("button", { name: /open profile menu/i }).click();
-  await expect(page.getByRole("menuitem", { name: "Português (BR)" })).toHaveCount(0);
-});
+test('a Portuguese query, preference and profile all resolve to English', async ({ page }) => {
+  const languages = await boot(page, 'pt-BR')
+  await page.goto('/?culture=pt-BR')
+  await expect.poll(() => languages[0]).toBe('en-US')
+  await openProfile(page).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+  const menu = page.getByRole('menu')
+  await expect(menu.getByText('Language', { exact: true })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /portugu[eê]s|portuguese|pt-BR/i })).toHaveCount(0)
+  await expect(menu.locator('[lang^="pt"]')).toHaveCount(0)
+})

@@ -1,108 +1,123 @@
-import { expect, test } from "@playwright/test";
-import { fakeJwt, seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { fakeJwt, seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, ADMIN_PROFILE, installAdminShellMocks, paged } from '../helpers/shell-mocks'
+import { mockJsonResponse } from '../helpers/api-mocks'
 
-const labels = (locale: string): Record<string, string> =>
-  JSON.parse(readFileSync(path.resolve("src/locales", locale, "common.json"), "utf8").replace(/^\uFEFF/, ""));
+const arabic = {
+  locale: 'ar-OM', direction: 'rtl', profile: 'فتح قائمة الملف الشخصي', language: 'اللغة',
+  openNavigation: 'فتح قائمة التنقل', navigation: 'التنقل الرئيسي', option: 'العربية (عُمان)',
+} as const
+const english = {
+  locale: 'en-US', direction: 'ltr', profile: 'Open profile menu', language: 'Language',
+  openNavigation: 'Open navigation menu', navigation: 'Primary navigation', option: 'English (US)',
+} as const
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-  await mockJsonResponse(page, "**/api/v1/tenants**", paged([], { totalCount: 0 }));
-  await mockJsonResponse(page, "**/api/v1/billing/plans**", []);
-  await mockJsonResponse(page, "**/api/v1/billing/invoices**", paged([], { totalCount: 0 }));
-});
+type Labels = typeof arabic | typeof english
 
-for (const [locale, dir] of [["ar-OM", "rtl"], ["en-US", "ltr"]] as const) {
-  test(`${locale}: document, desktop navigation and portal menu use the same direction`, async ({ page }) => {
-    const l = labels(locale);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/?culture=${locale}`);
-    await expect(page.locator("html")).toHaveAttribute("lang", locale);
-    await expect(page.locator("html")).toHaveAttribute("dir", dir);
-    // The aside's label is an exact, localized accessible name.
-    const nav = page.locator(`aside[aria-label="${l["shell.primaryNav"]}"]`);
-    await expect(nav).toBeVisible();
-    const box = await nav.boundingBox();
-    expect(box).not.toBeNull();
-    if (dir === "rtl") expect(box!.x + box!.width).toBeGreaterThan(1400);
-    else expect(box!.x).toBeLessThan(10);
-    await page.getByRole("button", { name: l["shell.openProfileMenu"] }).click();
-    const dropdown = page.locator('[data-slot="dropdown-menu-content"]');
-    await expect(dropdown).toBeVisible();
-    await expect(dropdown).toHaveCSS("direction", dir);
-    // The menu offers Arabic and English.
-    const languageItems = dropdown.getByRole("menuitem", { name: /^(العربية \(عُمان\)|English \(US\)|Português \(BR\))$/ });
-    await expect(languageItems).toHaveText([l["language.arOM"], l["language.enUS"]]);
-    await expect(dropdown.getByRole("menuitem", { name: l["language.ptBR"], exact: true })).toHaveCount(0);
-    const language = dropdown.getByRole("menuitem", { name: l["language.arOM"], exact: true });
-    await expect(language).toBeVisible();
-    const icon = await language.locator("svg").first().boundingBox();
-    const label = await language.getByText(l["language.arOM"], { exact: true }).boundingBox();
-    expect(icon).not.toBeNull();
-    expect(label).not.toBeNull();
-    if (dir === "rtl") expect(icon!.x).toBeGreaterThan(label!.x);
-    else expect(icon!.x).toBeLessThan(label!.x);
-  });
-
-  test(`${locale}: mobile drawer opens at inline start`, async ({ page }) => {
-    const l = labels(locale);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/?culture=${locale}`);
-    await expect(page.locator("html")).toHaveAttribute("dir", dir);
-    await page.getByRole("button", { name: l["shell.openNavMenu"] }).click();
-    const drawer = page.getByRole("dialog", { name: l["shell.primaryNav"] });
-    await expect(drawer).toBeVisible();
-    await expect.poll(async () => {
-      const rect = await drawer.boundingBox();
-      if (!rect) return Number.POSITIVE_INFINITY;
-      return dir === "rtl" ? Math.abs(390 - rect.x - rect.width) : Math.abs(rect.x);
-    }).toBeLessThan(3);
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-  });
+async function home(page: Page, labels: Labels) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  await mockJsonResponse(page, '**/api/v1/tenants/**', paged([]))
+  await mockJsonResponse(page, '**/api/v1/billing/plans**', [])
+  await mockJsonResponse(page, '**/api/v1/billing/invoices**', paged([]))
+  let locale: string = labels.locale
+  const saved: string[] = []
+  await page.addInitScript(value => localStorage.setItem('GhaylStack.admin.lng', value), locale)
+  await page.route('**/api/v1/identity/profile', route => {
+    if (route.request().method() === 'PUT') {
+      locale = route.request().postDataJSON().locale
+      saved.push(locale)
+    }
+    return route.fulfill({
+      json: { ...ADMIN_PROFILE, locale },
+      headers: { ETag: '"layout-' + saved.length + '"', 'Access-Control-Expose-Headers': 'ETag' },
+    })
+  })
+  const iat = Math.floor(Date.now() / 1000)
+  await mockJsonResponse(page, '**/api/v1/identity/token/refresh', {
+    token: fakeJwt({ ...TEST_USER, permissions: ADMIN_PERMS, iat, exp: iat + 3600 }),
+    refreshToken: 'rtl-layout-test-renewal',
+    refreshTokenExpiryTime: new Date(Date.now() + 86_400_000).toISOString(),
+  }, { method: 'POST' })
+  await page.goto('/?culture=' + labels.locale)
+  await expect(page.getByRole('button', { name: labels.profile, exact: true })).toBeVisible()
+  await verifyDocument(page, labels)
+  return saved
 }
 
-// Switching language in an already-mounted app must update Radix's portal context too.
-test("live switch: English -> Arabic -> English", async ({ page }) => {
-  let locale = "en-US";
-  await page.route("**/api/v1/identity/profile", async (route) => {
-    if (route.request().method() === "PUT") {
-      locale = route.request().postDataJSON().locale;
-      await route.fulfill({ status: 200 });
-      return;
+async function verifyDocument(page: Page, labels: Labels) {
+  await expect(page.locator('html')).toHaveAttribute('lang', labels.locale)
+  await expect(page.locator('html')).toHaveAttribute('dir', labels.direction)
+}
+
+async function measure(locator: Locator) {
+  await expect(locator).toBeVisible()
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('No visible bounds for ' + locator)
+  expect(box.width).toBeGreaterThan(0)
+  expect(box.height).toBeGreaterThan(0)
+  return box
+}
+
+for (const labels of [arabic, english]) {
+  const rtl = labels.direction === 'rtl'
+  test(labels.locale + ' desktop navigation and profile menu mirror their contents', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await home(page, labels)
+    // The named sidebar is the region docked against the viewport. Its links are inset.
+    const sidebar = page.getByRole('complementary', { name: labels.navigation, exact: true })
+    const nav = await measure(sidebar)
+    const links = await measure(sidebar.getByRole('navigation', { name: labels.navigation, exact: true }))
+    expect(links.x).toBeGreaterThanOrEqual(nav.x)
+    expect(links.x + links.width).toBeLessThanOrEqual(nav.x + nav.width)
+    if (rtl) expect(nav.x + nav.width).toBeGreaterThan(1400)
+    else expect(nav.x).toBeLessThan(10)
+
+    await page.getByRole('button', { name: labels.profile }).click()
+    const menu = page.getByRole('menu', { name: labels.profile })
+    await expect(menu).toHaveCSS('direction', labels.direction)
+    await expect(menu.getByText(labels.language, { exact: true })).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: /portugu[eê]s|portuguese|pt-BR/i })).toHaveCount(0)
+    const choices = menu.getByRole('menuitem').filter({ has: page.locator('[lang]') })
+    await expect(choices).toHaveText([arabic.option, english.option])
+    for (const choice of [arabic, english]) {
+      const item = menu.getByRole('menuitem', { name: choice.option, exact: true })
+      const icon = await measure(item.locator('svg'))
+      const text = await measure(item.getByText(choice.option, { exact: true }))
+      if (rtl) expect(icon.x).toBeGreaterThan(text.x + text.width)
+      else expect(icon.x + icon.width).toBeLessThan(text.x)
     }
-    if (route.request().method() !== "GET") {
-      await route.fallback();
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json", "ETag": '"rtl-profile"', "Access-Control-Expose-Headers": "ETag" },
-      body: JSON.stringify({ id: TEST_USER.sub, email: TEST_USER.email,
-        firstName: TEST_USER.firstName, lastName: TEST_USER.lastName, phoneNumber: "",
-        isActive: true, emailConfirmed: true, locale }),
-    });
-  });
-  await page.route("**/api/v1/identity/token/refresh", async (route) => {
-    const token = fakeJwt({ sub: TEST_USER.sub, email: TEST_USER.email, tenant: TEST_USER.tenant,
-      given_name: TEST_USER.firstName, family_name: TEST_USER.lastName,
-      name: `${TEST_USER.firstName} ${TEST_USER.lastName}`, locale, permissions: [...ADMIN_PERMS],
-      exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(Date.now() / 1000) });
-    await route.fulfill({ status: 200, json: { token, refreshToken: "rtl-test-refresh" } });
-  });
-  await page.goto("/?culture=en-US");
-  await page.getByRole("button", { name: labels("en-US")["shell.openProfileMenu"] }).click();
-  const dropdown = page.locator('[data-slot="dropdown-menu-content"]');
-  for (const [tag, key, dir] of [["ar-OM", "language.arOM", "rtl"], ["en-US", "language.enUS", "ltr"]] as const) {
-    const label = labels(locale)[key];
-    await dropdown.getByRole("menuitem", { name: label, exact: true }).click();
-    await expect(page.locator("html")).toHaveAttribute("lang", tag);
-    await expect(page.locator("html")).toHaveAttribute("dir", dir);
-    await expect(dropdown).toHaveCSS("direction", dir);
-    await expect.poll(() => locale).toBe(tag);
+  })
+
+  test(labels.locale + ' mobile drawer rests on the leading edge and closes on Escape', async ({ page }) => {
+    const width = 390
+    await page.setViewportSize({ width, height: 844 })
+    await home(page, labels)
+    await page.getByRole('button', { name: labels.openNavigation }).click()
+    const drawer = page.getByRole('dialog', { name: labels.navigation, exact: true })
+    await expect(drawer).toBeVisible()
+    await expect.poll(async () => {
+      const box = await drawer.boundingBox()
+      if (!box || box.width <= 0) return Infinity
+      return Math.abs(rtl ? width - box.x - box.width : box.x)
+    }).toBeLessThan(3)
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+  })
+}
+
+test('the mounted dropdown tracks both changes of direction during a round trip', async ({ page }) => {
+  const saved = await home(page, english)
+  await page.getByRole('button', { name: english.profile }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toHaveCSS('direction', english.direction)
+  const portal = await menu.elementHandle()
+  for (const labels of [arabic, english]) {
+    await menu.getByRole('menuitem', { name: labels.option, exact: true }).click()
+    await verifyDocument(page, labels)
+    await expect(menu).toHaveCSS('direction', labels.direction)
+    await expect(menu.getByText(labels.language, { exact: true })).toBeVisible()
+    expect(await portal.evaluate(node => node.isConnected)).toBe(true)
+    await expect.poll(() => saved.at(-1)).toBe(labels.locale)
   }
-});
+})
