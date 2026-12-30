@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
 namespace GhaylStack.Modules.Identity.Authorization.Jwt;
@@ -12,33 +14,34 @@ public class JwtOptions : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (string.IsNullOrEmpty(SigningKey))
-        {
-            yield return new ValidationResult("No Key defined in JwtOptions config", [nameof(SigningKey)]);
-        }
-        else
-        {
-            if (SigningKey.Length < 32)
-            {
-                yield return new ValidationResult("SigningKey must be at least 32 characters long.", [nameof(SigningKey)]);
-            }
+        static ValidationResult Error(string member, string message) => new(message, [member]);
 
-            if (SigningKey.Contains("replace-with", StringComparison.OrdinalIgnoreCase))
-            {
-                yield return new ValidationResult(
-                    "SigningKey looks like a sample placeholder ('replace-with-…'). Set a real secret via environment variable or user-secrets before starting the host.",
-                    [nameof(SigningKey)]);
-            }
+        // Presence here permits whitespace. The production host applies its own policy.
+        var key = SigningKey;
+        if (string.IsNullOrEmpty(key))
+        {
+            yield return Error(nameof(SigningKey), "No Key defined in JwtOptions config");
+        }
+        else if (key.Length < 32)
+        {
+            yield return Error(nameof(SigningKey), "SigningKey must be at least 32 characters long.");
+        }
+
+        // A short key can also contain the marker. Report both problems in order.
+        if (key?.Contains("replace-with", StringComparison.OrdinalIgnoreCase) is true)
+        {
+            yield return Error(nameof(SigningKey),
+                "SigningKey looks like a sample placeholder ('replace-with-…'). Set a real secret via environment variable or user-secrets before starting the host.");
         }
 
         if (string.IsNullOrEmpty(Issuer))
         {
-            yield return new ValidationResult("No Issuer defined in JwtOptions config", [nameof(Issuer)]);
+            yield return Error(nameof(Issuer), "No Issuer defined in JwtOptions config");
         }
 
         if (string.IsNullOrEmpty(Audience))
         {
-            yield return new ValidationResult("No Audience defined in JwtOptions config", [nameof(Audience)]);
+            yield return Error(nameof(Audience), "No Audience defined in JwtOptions config");
         }
     }
 }
