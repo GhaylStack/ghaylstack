@@ -1,32 +1,23 @@
 using GhaylStack.Modules.Identity.Contracts.v1.Roles.UpdatePermissions;
 using GhaylStack.Modules.Identity.Features.v1.Roles.UpdateRolePermissions;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Validators;
 
-/// <summary>
-/// Tests for UpdatePermissionsCommandValidator - validates role permission update requests.
-/// </summary>
 public sealed class UpdatePermissionsCommandValidatorTests
 {
-    private readonly UpdatePermissionsCommandValidator _sut = new();
+    private readonly UpdatePermissionsCommandValidator _validator = new();
 
-    #region RoleId Validation
+    private static UpdatePermissionsCommand ForRole(string roleId, List<string> permissions) =>
+        new() { RoleId = roleId, Permissions = permissions };
 
     [Fact]
     public void RoleId_Should_Pass_When_Valid()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "admin-role",
-            Permissions = ["read", "write"]
-        };
+        var result = _validator.Validate(ForRole("admin-role", ["read", "write"]));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "RoleId");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "RoleId");
     }
 
     [Theory]
@@ -35,95 +26,46 @@ public sealed class UpdatePermissionsCommandValidatorTests
     [InlineData(null)]
     public void RoleId_Should_Fail_When_Empty(string? roleId)
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = roleId!,
-            Permissions = ["read"]
-        };
+        var result = _validator.Validate(ForRole(roleId!, ["read"]));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "RoleId");
+        result.Errors.ShouldContain(error => error.PropertyName == "RoleId");
     }
-
-    #endregion
-
-    #region Permissions Validation
 
     [Fact]
     public void Permissions_Should_Pass_When_ValidList()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "admin-role",
-            Permissions = ["Users.View", "Users.Create", "Users.Update"]
-        };
+        var command = ForRole("admin-role", ["Users.View", "Users.Create", "Users.Update"]);
 
-        // Act
-        var result = _sut.Validate(command);
+        var result = _validator.Validate(command);
 
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Permissions");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Permissions");
     }
 
     [Fact]
     public void Permissions_Should_Pass_When_EmptyList()
     {
-        // Arrange - Empty list is valid (removing all permissions)
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "admin-role",
-            Permissions = []
-        };
+        var result = _validator.Validate(ForRole("admin-role", []));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Permissions");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Permissions");
     }
 
     [Fact]
     public void Permissions_Should_Fail_When_Null()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "admin-role",
-            Permissions = null!
-        };
+        var result = _validator.Validate(ForRole("admin-role", null!));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Permissions");
+        result.Errors.ShouldContain(error => error.PropertyName == "Permissions");
     }
-
-    #endregion
-
-    #region Combined Validation
 
     [Fact]
     public void Validate_Should_Pass_When_AllFieldsValid()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "manager-role",
-            Permissions = ["Reports.View", "Reports.Export", "Dashboard.View"]
-        };
+        var command = ForRole("manager-role", ["Reports.View", "Reports.Export", "Dashboard.View"]);
 
-        // Act
-        var result = _sut.Validate(command);
+        var result = _validator.Validate(command);
 
-        // Assert
         result.IsValid.ShouldBeTrue();
         result.Errors.ShouldBeEmpty();
     }
@@ -131,17 +73,8 @@ public sealed class UpdatePermissionsCommandValidatorTests
     [Fact]
     public void Validate_Should_Fail_When_AllFieldsInvalid()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "",
-            Permissions = null!
-        };
+        var result = _validator.Validate(ForRole("", null!));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
         result.Errors.Count.ShouldBe(2);
     }
@@ -149,36 +82,18 @@ public sealed class UpdatePermissionsCommandValidatorTests
     [Fact]
     public void Validate_Should_Pass_WithSinglePermission()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "basic-role",
-            Permissions = ["Dashboard.View"]
-        };
+        var result = _validator.Validate(ForRole("basic-role", ["Dashboard.View"]));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeTrue();
     }
 
     [Fact]
     public void Validate_Should_Pass_WithManyPermissions()
     {
-        // Arrange
-        var command = new UpdatePermissionsCommand
-        {
-            RoleId = "super-admin",
-            Permissions = Enumerable.Range(1, 50).Select(i => $"Permission.{i}").ToList()
-        };
+        var permissions = Enumerable.Range(1, 50).Select(i => $"Permission.{i}").ToList();
 
-        // Act
-        var result = _sut.Validate(command);
+        var result = _validator.Validate(ForRole("super-admin", permissions));
 
-        // Assert
         result.IsValid.ShouldBeTrue();
     }
-
-    #endregion
 }
