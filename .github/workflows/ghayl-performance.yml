@@ -30,4 +30,4 @@ jobs:
           test -z "$(git status --porcelain)"
           python3 -B -m unittest discover -s tools/independence/performance -v
       - name: Measure pinned revisions on this runner
-        run: python3 -B -u tools/independence/performance/compare.py --restore-public --scratch-parent "$RUNNER_TEMP"
+        run: python3 -B -u tools/independence/performance/compare.py --candidate 04f935680ffe548524ad43b73cb23a041b54ee4e --restore-public --scratch-parent "$RUNNER_TEMP"
