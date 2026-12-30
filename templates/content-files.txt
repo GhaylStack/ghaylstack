@@ -2730,6 +2730,7 @@ src/Tests/Architecture.Tests/ModuleAssemblyDiscovery.cs
 src/Tests/Architecture.Tests/NamespaceConventionsTests.cs
 src/Tests/Architecture.Tests/PublicContractDefaultsTests.cs
 src/Tests/Architecture.Tests/TenantIsolationTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditEmissionContractTests.cs
 src/Tests/Auditing.Tests/Auditing.Tests.csproj
 src/Tests/Auditing.Tests/Contracts/AuditEnvelopeTests.cs
 src/Tests/Auditing.Tests/Contracts/ExceptionSeverityClassifierTests.cs
@@ -2911,6 +2912,7 @@ src/Tests/Generic.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
+src/Tests/Identity.Tests/Acceptance/IdentityMetadataContractTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationSessionAcceptanceTests.cs
