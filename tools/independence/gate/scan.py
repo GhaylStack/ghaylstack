@@ -29,17 +29,17 @@ COMPLIANCE_CHECKS = {
             (177, "64f85d31e5d33496c448c31086c620545ffbcb0dc32975993c5b6674c4b5ec19"),
         )),
     "tools/independence/compliance/provenance.py": (
-        "daa7771939491cdc8842ba4851f33eac33530d5599d25c535cccd8c71b698514", (
+        "aff0f07d8f1e30d52adb06a8a11836c311a2e004c2cfed71949875b1ce127bad", (
             (300, "df9724688bde4d11b2e6987444ba54d13e46de61f07f4909f5f661dad50816b5"),
             (302, "3027e2b2394576f4f7aec1437399f740fac6826dc6a4100264fa9fdcab0489dc"),
             (314, "8c13319ea5730442bf6778f5eaa54c0d821f252ccef6ae5fe6ed6e2ffb0ee036"),
         )),
     "tools/independence/compliance/test_compliance.py": (
-        "264214f50cb9d16ad3770839b15123ccb6f4dc0de53ad202cfc5d0323cb012f4", (
-            (109, "7600440047993f618e8ead399f0c59a3d90b8e0c1e2d5b92372af386a9da53c4"),
-            (118, "dd6906cf7f702ff59bd73e92ec5bf69a78ccb9c3fba40791ed011a7903adbc1d"),
-            (172, "d5268e945c8d921e34cefe723ccc729e4f3807dcd2ffc3a0ee2f1fb90f1aafb1"),
-            (173, "d9c344fa8d2d6d7be45e0b555a7a25d503139622070b6586f86d07de91c2dad1"),
+        "daf74f12b4734579178b730f27f42580eaee2286e60291bfa0779eaf3804de64", (
+            (147, "7600440047993f618e8ead399f0c59a3d90b8e0c1e2d5b92372af386a9da53c4"),
+            (156, "dd6906cf7f702ff59bd73e92ec5bf69a78ccb9c3fba40791ed011a7903adbc1d"),
+            (210, "d5268e945c8d921e34cefe723ccc729e4f3807dcd2ffc3a0ee2f1fb90f1aafb1"),
+            (211, "d9c344fa8d2d6d7be45e0b555a7a25d503139622070b6586f86d07de91c2dad1"),
         )),
 }
 # Existing public extension methods are compatibility debt even if they are still needed in a draft.

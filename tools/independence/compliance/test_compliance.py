@@ -39,6 +39,44 @@ def sample_npm():
 
 
 class CompositionTests(unittest.TestCase):
+    def test_plural_notices_in_source_history_and_template(self):
+        name = "THIRD-PARTY-NOTICES.md"
+        prior = b"Original contribution notice\n"
+        content = b"Revised distribution notes\n\n" + prior
+        files = {
+            name: content, "NOTICE": "Root attribution", "src/vendor/Notices.txt": "Vendor notice",
+            "src/NoticesBuilder.cs": "Unrelated source", "src/AddTenantExpiryNotices.Designer.cs": "Generated code",
+            "templates/content-files.txt": name + "\nNOTICE\nsrc/vendor/Notices.txt\n",
+            ".template.config/template.json": encode({"sources": [{"copyOnly": [name, "NOTICE"]}]}),
+        }
+        report = Report(mock_tree(files))
+        provenance(report, mock_tree({name: prior}))
+        self.assertEqual({row[0] for row in report.rows["notices"]},
+                         {name, "NOTICE", "src/vendor/Notices.txt"})
+        self.assertIn(f"{name},changed,{sha(prior)},{sha(content)}".encode(),
+                      report.extra["notice-comparison.csv"])
+        self.assertIn(f"{name},1,1,{sha(content)}".encode(), report.extra["template-notices.csv"])
+        self.assertNotIn(("baseline-notice-change", name), {tuple(row[:2]) for row in report.rows["gaps"]})
+
+    def test_distribution_supplement_must_preserve_historical_notice(self):
+        name = "THIRD-PARTY-NOTICES.md"
+        prior = mock_tree({name: "Author A\nAuthor B\n"})
+        for remaining, expected in (({}, "baseline-notice-removed"),
+                                    ({name: "New supplement\nAuthor A\n"}, "baseline-notice-change")):
+            with self.subTest(expected=expected):
+                report = Report(mock_tree(remaining))
+                provenance(report, prior)
+                self.assertIn((expected, name), {tuple(row[:2]) for row in report.rows["gaps"]})
+
+    def test_missing_third_party_notice_in_template_is_reported(self):
+        name = "THIRD-PARTY-NOTICES.md"
+        report = Report(mock_tree({
+            name: "Attribution", "templates/content-files.txt": "",
+            ".template.config/template.json": encode({"sources": [{"copyOnly": [name]}]}),
+        }))
+        provenance(report, None)
+        self.assertIn(("notice-outside-template", name), {tuple(row[:2]) for row in report.rows["gaps"]})
+
     def test_archive_paths_and_duplicate_aliases(self):
         for paths in [("../file",), ("a%2fb", "a/b"), ("README", "readme"), ("file",)]:
             content = io.BytesIO()

@@ -11,7 +11,7 @@ import re
 from model import LEGACY, MAIN, sha, strict, table
 
 NOTICES = re.compile(
-    r"(?:^|/)(?:legal|licenses)(?:/|$)|(?:licen[cs]e|copyright|attribution|ofl|notice|copying|provenance|credits)"
+    r"(?:^|/)(?:legal|licenses)(?:/|$)|(?:licen[cs]e|copyright|attribution|ofl|notice|(?<![a-z0-9])(?:thirdparty)?notices|copying|provenance|credits)"
     r"(?:[_\-.]|$)|/fonts/(?:appearance|default)-sources\.md|/SOURCE-SHA256\.txt$", re.I)
 EXTENSIONS = {
     "font": "woff woff2 ttf otf eot",
@@ -329,7 +329,10 @@ def provenance(report, baseline=None):
                 elif data != files[path]:
                     status = "changed"
                     report.counts["updatedNoticeCandidates"] += 1
-                    if path in ("LICENSE", "NOTICE") or (mit(baseline.text(path)) and not mit(t.text(path))):
+                    # The distribution supplement can precede or follow the complete historical record.
+                    lost_attribution = path == "THIRD-PARTY-NOTICES.md" and data not in files[path]
+                    if (path in ("LICENSE", "NOTICE") or lost_attribution
+                            or (mit(baseline.text(path)) and not mit(t.text(path)))):
                         report.gap("baseline-notice-change", path)
                 comparison.append((path, status, sha(data), sha(files[path]) if path in files else ""))
             for path in files.keys() - baseline.files.keys():
