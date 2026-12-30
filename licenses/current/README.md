@@ -1,7 +1,9 @@
 # Dependency observations for the starter
 
-The two files in this directory describe the complete starter at Git commit
-`c8780ec07052d93353fd1e8463885aa9fc0d9f75`, before selecting template options.
+The two inventories were reconciled against the restored projects and package locks at
+`eb6ae24da5e0fa9416495c9b8b40553a80da23d4`, before selecting template options.
+This check includes the test-only SQLite provider used by Files.Tests. The earlier
+inventory at `c8780ec07052d93353fd1e8463885aa9fc0d9f75` predates that dependency.
 They include development and test dependencies. A generated project may contain
 a subset and can resolve different versions after an update. Recheck the actual
 packages, images, binaries and assets before distributing a project.
