@@ -3,6 +3,7 @@ using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Eventing.Outbox;
 using GhaylStack.Framework.Eventing.Serialization;
 using GhaylStack.Framework.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -22,30 +23,27 @@ public class EfCoreOutboxStoreTests
     [Fact]
     public async Task AddAsync_Persists_Message_With_Event_Identity()
     {
-        await using var context = EventingTestContext.CreateSqlite();
-        var store = new EfCoreOutboxStore(
-            context,
-            new JsonEventSerializer(),
-            NullLogger<EfCoreOutboxStore>.Instance,
-            TimeProvider.System,
-            Options.Create(new EventingOptions()),
-            new AmbientDbTransactionRegistry());
-
-        var evt = new SampleEvent(
+        await using var db = EventingTestContext.CreateSqlite();
+        var defaults = Options.Create(new EventingOptions());
+        var outbox = new EfCoreOutboxStore(
+            db, new JsonEventSerializer(), NullLogger<EfCoreOutboxStore>.Instance,
+            TimeProvider.System, defaults, new AmbientDbTransactionRegistry());
+        var sample = new SampleEvent(
             Guid.CreateVersion7(),
             new DateTime(2026, 8, 6, 12, 0, 0, DateTimeKind.Utc),
-            "acme",
-            "corr-1",
-            "Tests");
+            TenantId: "acme",
+            CorrelationId: "corr-1",
+            Source: "Tests");
 
-        await store.AddAsync(evt, CancellationToken.None);
+        await outbox.AddAsync(sample, CancellationToken.None);
 
-        var saved = context.OutboxMessages.Single();
-        saved.Id.ShouldBe(evt.Id);
-        saved.TenantId.ShouldBe("acme");
-        saved.CorrelationId.ShouldBe("corr-1");
-        saved.ProcessedOnUtc.ShouldBeNull();
-        saved.IsDead.ShouldBeFalse();
-        saved.Type.ShouldContain(nameof(SampleEvent));
+        // Read the stored values even if EF is still tracking the object passed to the store.
+        var message = await db.OutboxMessages.AsNoTracking().SingleAsync(CancellationToken.None);
+        message.Id.ShouldBe(sample.Id);
+        message.TenantId.ShouldBe(sample.TenantId);
+        message.CorrelationId.ShouldBe(sample.CorrelationId);
+        message.ProcessedOnUtc.ShouldBeNull();
+        message.IsDead.ShouldBeFalse();
+        message.Type.ShouldContain(nameof(SampleEvent));
     }
 }
