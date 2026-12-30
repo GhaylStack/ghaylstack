@@ -7,7 +7,7 @@ public sealed class ListMessageRepliesQueryValidator : AbstractValidator<ListMes
 {
     public ListMessageRepliesQueryValidator()
     {
-        RuleFor(static query => query.ParentMessageId).NotEmpty();
-        RuleFor(static query => query.PageSize).InclusiveBetween(1, 200);
+        RuleFor(query => query.ParentMessageId).NotEmpty();
+        RuleFor(query => query.PageSize).WithinChatPageSizeLimits();
     }
 }
