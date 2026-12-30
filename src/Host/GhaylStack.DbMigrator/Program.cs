@@ -225,7 +225,10 @@ internal static class Program
                 ? await ProvisionAsync(catalog, target, logger, cancellationToken).ConfigureAwait(false)
                 : null;
             await CheckIdentityAsync(target, logger, cancellationToken).ConfigureAwait(false);
-            await ApplyAsync(scope.ServiceProvider, catalog, command, cancellationToken).ConfigureAwait(false);
+            var checks = new UpgradeChecks(target);
+            await checks.VerifyPlatformAsync(command.CatalogOnly, complete: false, cancellationToken)
+                .ConfigureAwait(false);
+            await ApplyAsync(scope.ServiceProvider, catalog, command, checks, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -324,7 +327,8 @@ internal static class Program
     }
 
     private static async Task ApplyAsync(
-        IServiceProvider services, TenantDbContext catalog, MigratorCommand command, CancellationToken cancellationToken)
+        IServiceProvider services, TenantDbContext catalog, MigratorCommand command,
+        UpgradeChecks checks, CancellationToken cancellationToken)
     {
         if (command.Command is not ("apply" or "seed" or "seed-demo"))
         {
@@ -345,6 +349,7 @@ internal static class Program
         }
 
         await catalog.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        await checks.VerifyCatalogAsync(cancellationToken).ConfigureAwait(false);
         var tenants = await catalog.TenantInfo.AsNoTracking().OrderBy(item => item.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (command.Command == "seed-demo")
@@ -369,11 +374,14 @@ internal static class Program
 
         if (command.Command == "seed-demo")
         {
+            await checks.VerifyPlatformAsync(catalogOnly: false, complete: true, cancellationToken).ConfigureAwait(false);
             await services.GetRequiredService<DemoSeeder>().RunAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        foreach (var tenant in SelectTenants(tenants, command.Tenant))
+        var selection = SelectTenants(tenants, command.Tenant);
+        await checks.VerifySelectionAsync(selection, command.Command == "seed", cancellationToken).ConfigureAwait(false);
+        foreach (var tenant in selection)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await using var scope = services.CreateAsyncScope();
@@ -381,6 +389,7 @@ internal static class Program
             if (command.Command == "apply")
             {
                 await operations.MigrateTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
+                await checks.VerifyAppliedAsync(tenant, cancellationToken).ConfigureAwait(false);
                 // Opt-in receipts are operator data. They deliberately omit names, addresses and connection details.
                 if (services.GetRequiredService<IConfiguration>().GetValue<bool>("Migration:TenantReceipts"))
                 {
