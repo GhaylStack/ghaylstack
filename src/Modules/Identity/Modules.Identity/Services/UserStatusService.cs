@@ -173,9 +173,6 @@ internal static class AccountScope
     internal static CustomException EmailConfirmationError() =>
         Rejected("Identity.EmailConfirmationError").Localized<IdentityResources>("Identity.EmailConfirmationError");
 
-    internal static CustomException EmailConfirmationFailedFor(string address) =>
-        Rejected("Identity.EmailConfirmationFailedFor").Localized<IdentityResources>("Identity.EmailConfirmationFailedFor", address);
-
     internal static CustomException EmailConfirmationFailedWithErrors(string address, string details) =>
         Rejected("Identity.EmailConfirmationFailedWithErrors").Localized<IdentityResources>("Identity.EmailConfirmationFailedWithErrors", address, details);
 
