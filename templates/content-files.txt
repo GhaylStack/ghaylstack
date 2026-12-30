@@ -3018,8 +3018,10 @@ src/Tests/Webhooks.Tests/Support/TestUiCulture.cs
 src/Tests/Webhooks.Tests/Support/WebhooksResourcesLocalizerFactory.cs
 src/Tests/Webhooks.Tests/Validators/WebhookValidatorTests.cs
 src/Tests/Webhooks.Tests/WebhookBoundaryContractTests.cs
+src/Tests/Webhooks.Tests/WebhookDeliveryProtectionTests.cs
 src/Tests/Webhooks.Tests/WebhookExecutionContractTests.cs
 src/Tests/Webhooks.Tests/WebhookFailureScopeTests.cs
+src/Tests/Webhooks.Tests/WebhookSecretProtectionTests.cs
 src/Tests/Webhooks.Tests/Webhooks.Tests.csproj
 src/Tests/Workflows.Tests/WorkflowValidationTests.cs
 src/Tests/Workflows.Tests/Workflows.Tests.csproj

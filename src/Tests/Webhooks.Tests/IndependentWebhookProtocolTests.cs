@@ -101,7 +101,7 @@ public sealed class IndependentWebhookProtocolTests
     public void ProtectionIsBidirectionallyCompatibleAndRejectsUntrustedCiphertext()
     {
         var ring = new EphemeralDataProtectionProvider();
-        var oldReader = ring.CreateProtector("FSH.Webhooks.SubscriptionSecret.v1");
+        var oldReader = ring.CreateProtector("GhaylStack.Webhooks.SubscriptionSecret.v2");
         var service = new WebhookSecretProtector(ring);
         var plaintext = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
