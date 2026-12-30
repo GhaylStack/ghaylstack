@@ -9,11 +9,11 @@ public sealed class GetTenantSessionsValidator : AbstractValidator<GetTenantSess
 {
     public GetTenantSessionsValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(sessions => sessions.PageNumber)
-            .GreaterThanOrEqualTo(1)
-            .WithMessage(_ => localizer["Validation.PageNumberMinimum"]);
-        RuleFor(sessions => sessions.PageSize)
-            .GreaterThanOrEqualTo(1)
-            .WithMessage(_ => localizer["Validation.PageSizeMinimum"]);
+        // The session handler owns the fallback for large page sizes.
+        IdentityPageRules.Apply(
+            RuleFor(query => query.PageNumber),
+            RuleFor(query => query.PageSize),
+            static field => field.GreaterThanOrEqualTo(1),
+            localizer);
     }
 }
