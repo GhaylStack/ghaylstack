@@ -2802,6 +2802,7 @@ src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
 src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
 src/Tests/Files.Tests/Acceptance/FilesValidationContractTests.cs
 src/Tests/Files.Tests/Acceptance/PublicFolderBoundaryTests.cs
+src/Tests/Files.Tests/Acceptance/RestoreFileContractTests.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
 src/Tests/Files.Tests/DownloadOriginTests.cs
