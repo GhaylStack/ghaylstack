@@ -34,12 +34,35 @@ public class FileAccessPolicyRegistryTests
     [Fact]
     public void Resolve_Should_TakeLastWinsOnDuplicateOwnerType()
     {
-        var first = Substitute.For<IFileAccessPolicy>();
-        first.OwnerType.Returns("Product");
-        var second = Substitute.For<IFileAccessPolicy>();
-        second.OwnerType.Returns("Product");
+        var first = new OwnerPolicy(false);
+        var second = new OwnerPolicy(false);
 
         var reg = new FileAccessPolicyRegistry([first, second]);
         reg.Resolve("Product").ShouldBe(second);
+    }
+
+    [Fact]
+    public void A_later_registration_cannot_relax_private_storage()
+    {
+        var restricted = new OwnerPolicy(true);
+        var registry = new FileAccessPolicyRegistry([new OwnerPolicy(false), restricted, new OwnerPolicy(false)]);
+        registry.Resolve("product").ShouldBeSameAs(restricted);
+        registry.ForGenericListing("Product").ShouldBeNull();
+        registry.GetPrivateOwners().ShouldBe(["Product"]);
+    }
+
+    private sealed class OwnerPolicy(bool requiresPrivate) : IFileAccessPolicy
+    {
+        public string OwnerType => "Product";
+        public bool RequiresPrivateFiles => requiresPrivate;
+
+        public Task<bool> CanAttachAsync(Guid? ownerId, string currentUserId, CancellationToken cancellationToken)
+            => Task.FromResult(false);
+
+        public Task<bool> CanReadAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken)
+            => Task.FromResult(false);
+
+        public Task<bool> CanDeleteAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken)
+            => Task.FromResult(false);
     }
 }
