@@ -2783,6 +2783,7 @@ src/Tests/Caching.Tests/GlobalUsings.cs
 src/Tests/Caching.Tests/HybridCacheBehaviorTests.cs
 src/Tests/Caching.Tests/ObservableHybridCacheTests.cs
 src/Tests/Caching.Tests/ScopedAddressTests.cs
+src/Tests/Catalog.Tests/Acceptance/BrandCreationContractTests.cs
 src/Tests/Catalog.Tests/Acceptance/CatalogValidationContractTests.cs
 src/Tests/Catalog.Tests/Acceptance/ProductModelContractTests.cs
 src/Tests/Catalog.Tests/Catalog.Tests.csproj
