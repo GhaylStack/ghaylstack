@@ -1,115 +1,97 @@
-import type { Page, Route } from "@playwright/test";
+import type { Page } from '@playwright/test'
 
-/**
- * Shared API mocking helpers. Tests use page.route() to intercept fetch
- * calls to the dashboard's API and respond deterministically — no real
- * backend required, no DB seeding, no flake.
- *
- * Convention: pass the URL pattern as a substring (Playwright accepts
- * string|RegExp|Predicate); we use simple URL.includes() matching via
- * a glob pattern so tests stay readable.
- */
+type ResponseOptions = {
+  method?: string
+  status?: number
+}
 
-const JSON_HEADERS = { "Content-Type": "application/json" } as const;
+type Problem = {
+  title?: string
+  detail?: string
+  errors?: Record<string, string[]>
+  code?: string
+}
 
-/**
- * Respond to any matching request with 200 OK + JSON body.
- *
- * @example
- *   await mockJsonResponse(page, "**\/api/v1/identity/forgot-password", "");
- */
 export async function mockJsonResponse<T>(
   page: Page,
   urlGlob: string,
   body: T,
-  options: { method?: string; status?: number } = {},
-) {
-  await page.route(urlGlob, async (route: Route) => {
-    if (options.method && route.request().method() !== options.method) {
-      await route.fallback();
-      return;
+  { method, status = 200 }: ResponseOptions = {},
+): Promise<void> {
+  const verb = method?.toUpperCase()
+  await page.route(urlGlob, route => {
+    if (verb !== undefined && route.request().method().toUpperCase() !== verb) {
+      return route.fallback()
     }
-    await route.fulfill({
-      status: options.status ?? 200,
-      headers: JSON_HEADERS,
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    });
-  });
+
+    return route.fulfill({
+      status,
+      contentType: 'application/json',
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+  })
 }
 
-/**
- * Respond with an RFC 7807 ProblemDetails-shaped error matching the
- * backend's exception handler output. The dashboard's apiFetch parses
- * this into ApiRequestError.problem.
- */
 export async function mockProblemDetails(
   page: Page,
   urlGlob: string,
   status: number,
-  problem: {
-    title?: string;
-    detail?: string;
-    errors?: Record<string, string[]>;
-    /** The server's MessageKey — culture-independent, so clients branch on it, not on `detail`. */
-    code?: string;
-  },
-) {
-  await page.route(urlGlob, async (route: Route) => {
-    await route.fulfill({
-      status,
-      headers: { "Content-Type": "application/problem+json" },
-      body: JSON.stringify({
-        type: `https://httpstatuses.io/${status}`,
-        title: problem.title ?? "Error",
-        status,
-        detail: problem.detail,
-        errors: problem.errors,
-        code: problem.code,
-      }),
-    });
-  });
+  { title, detail, errors, code }: Problem,
+): Promise<void> {
+  const body = JSON.stringify({
+    type: `https://httpstatuses.io/${status}`,
+    status,
+    title: title ?? 'Error',
+    detail,
+    errors,
+    code,
+  })
+  await page.route(urlGlob, route =>
+    route.fulfill({ status, contentType: 'application/problem+json', body }),
+  )
 }
 
-/**
- * Capture the request body sent to a given URL so tests can assert what
- * the UI actually posted. Returns a getter that resolves once the call
- * has been made.
- *
- * @example
- *   const sentBody = captureRequest(page, "**\/forgot-password");
- *   await page.getByRole("button", { name: /send/i }).click();
- *   expect(await sentBody.value()).toMatchObject({ email: "...@..." });
- */
-export function captureRequest(page: Page, urlGlob: string) {
-  let resolved: { body: unknown; headers: Record<string, string> } | null = null;
-  const waiters: Array<(v: { body: unknown; headers: Record<string, string> }) => void> = [];
+type Captured = {
+  body: unknown
+  headers: Record<string, string>
+}
 
-  void page.route(urlGlob, async (route: Route) => {
-    const req = route.request();
-    const raw = req.postData();
-    const body: unknown = raw ? JSON.parse(raw) : undefined;
-    const headers = req.headers();
-    resolved = { body, headers };
-    for (const w of waiters) w(resolved);
-    waiters.length = 0;
-    await route.fulfill({ status: 200, headers: JSON_HEADERS, body: '""' });
-  });
+export function captureRequest(page: Page, urlGlob: string) {
+  let latest: Captured | undefined
+  const pending = new Set<(request: Captured) => void>()
+
+  const registered = page.route(urlGlob, route => {
+    const request = route.request()
+    latest = {
+      headers: request.headers(),
+      body: request.postData() ? request.postDataJSON() : undefined,
+    }
+    for (const receive of pending) receive(latest)
+    pending.clear()
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '""' })
+  })
 
   return {
-    async value(timeoutMs = 5_000) {
-      if (resolved) return resolved;
-      return await new Promise<{ body: unknown; headers: Record<string, string> }>(
-        (resolve, reject) => {
-          const t = setTimeout(
-            () => reject(new Error(`captureRequest timed out waiting for ${urlGlob}`)),
-            timeoutMs,
-          );
-          waiters.push((v) => {
-            clearTimeout(t);
-            resolve(v);
-          });
-        },
-      );
+    value(timeoutMs = 5000): Promise<Captured> {
+      if (latest) return Promise.resolve(latest)
+
+      // Subscribe synchronously so consecutive sends cannot overtake a waiting reader.
+      return new Promise<Captured>((resolve, reject) => {
+        const receive = (request: Captured) => {
+          clearTimeout(timer)
+          resolve(request)
+        }
+        const timer = setTimeout(() => {
+          pending.delete(receive)
+          reject(new Error(`Timed out after ${timeoutMs} ms waiting for ${urlGlob}`))
+        }, timeoutMs)
+        pending.add(receive)
+        registered.catch(error => {
+          clearTimeout(timer)
+          pending.delete(receive)
+          reject(error)
+        })
+      })
     },
-  };
+  }
 }
