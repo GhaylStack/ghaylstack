@@ -17,6 +17,8 @@ public sealed class UploadFilenamePolicyTests
     public async Task LongDisplayNamesRetainTheirExactTextAndApprovedMedia(
         int units, string label, string extension, string category, string media, long maximum)
     {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(extension);
         using var scope = new UploadRequestScope();
         await scope.InitializeAsync();
         var name = label.PadRight(units - extension.Length, 'x') + extension;
@@ -75,6 +77,7 @@ public sealed class UploadFilenamePolicyTests
     [InlineData(".PdF.")]
     public async Task OverflowDoesNotReassignTheCategoryOrRepairADisallowedEnding(string ending)
     {
+        ArgumentNullException.ThrowIfNull(ending);
         using var scope = new UploadRequestScope();
         await scope.InitializeAsync();
         var name = new string('a', 260 - ending.Length) + ending;
