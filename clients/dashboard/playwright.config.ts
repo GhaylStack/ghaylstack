@@ -59,6 +59,8 @@ export default defineConfig({
   // server (faster local iteration).
   webServer: {
     command: "npm run dev",
+    // The intercepted sign-in flow needs a short-lived fixture, never a developer password.
+    env: { GHAYL_LOCAL_DEMO_PASSWORD: crypto.randomUUID() },
     url: "http://localhost:5174",
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

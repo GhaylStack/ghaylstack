@@ -13,7 +13,9 @@ import { env } from "@/env"
 import { ApiRequestError, describeError } from "@/lib/api-client"
 import { useLabels } from "@/lib/text"
 
-const DemoDialog = import.meta.env.DEV
+declare const __GHAYL_LOCAL_SIGNIN__: boolean
+
+const DemoDialog = import.meta.env.DEV && __GHAYL_LOCAL_SIGNIN__
   ? lazy(() => import("@/components/auth/demo-accounts-dialog").then(module => ({ default: module.DemoAccountsDialog })))
   : null
 
