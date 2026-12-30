@@ -64,9 +64,10 @@ internal static class PostgresMigratorLock
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(WaitLimit);
-        NpgsqlConnection? connection = Session(connectionString);
+        NpgsqlConnection? connection = null;
         try
         {
+            connection = Session(connectionString);
             try
             {
                 await connection.OpenAsync(deadline.Token).ConfigureAwait(false);
