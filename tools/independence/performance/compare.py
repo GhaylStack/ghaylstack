@@ -87,7 +87,7 @@ def environment(scratch):
         "UseSharedCompilation": "false", "DOTNET_CLI_HOME": str(scratch),
         "TEMP": str(scratch), "TMP": str(scratch), "TMPDIR": str(scratch),
         "HOME": str(scratch), "USERPROFILE": str(scratch), "LOCALAPPDATA": str(scratch),
-        "APPDATA": str(scratch)
+        "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false", "APPDATA": str(scratch)
     })
     return env
 
@@ -100,9 +100,8 @@ def build(target, public, revision):
     (target / "probe.config").write_text(
         f"<configuration><packageSources><clear />{feed}</packageSources></configuration>", encoding="utf-8")
     project = "driver/Measure.csproj"
-    restore = ["dotnet", "restore", project, "--disable-parallel", "--configfile", "probe.config"]
-    if not public:
-        restore.append("-p:NuGetAudit=false")
+    restore = ["dotnet", "restore", project, "--disable-parallel", "--configfile", "probe.config",
+               "-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-p:NuGetAuditLevel=low", "-warnaserror"]
     adapter = ["-p:ProbeControl=true"] if revision == BASE else []
     for cmd in (restore, ["dotnet", "build", project, "--no-restore", "-c", "Release", *adapter,
                           "-warnaserror", "-m:2", "-v:q"]):

@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -22,6 +23,23 @@ def fixture():
 
 
 class MeasurementGuards(unittest.TestCase):
+    def test_restore_always_requires_the_complete_audit(self):
+        for public in (True, False):
+            with self.subTest(public=public), tempfile.TemporaryDirectory() as scratch:
+                target = Path(scratch)
+                with patch.object(compare.subprocess, 'run') as runner, patch.object(
+                        compare.subprocess, 'check_output', return_value="11.0.101"):
+                    compare.build(target, public, compare.BASE)
+                self.assertEqual(2, runner.call_count)
+                restore, build = runner.call_args_list
+                self.assertEqual(restore.args[0][:2], ['dotnet', 'restore'])
+                for flag in ('-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low', '-warnaserror'):
+                    self.assertIn(flag, restore.args[0])
+                self.assertTrue(restore.kwargs['check'])
+                self.assertIn('--no-restore', build.args[0])
+                self.assertEqual("false", restore.kwargs['env']['DOTNET_GENERATE_ASPNET_CERTIFICATE'])
+                self.assertEqual(public, "api.nuget.org" in (target / "probe.config").read_text(encoding='utf-8'))
+
     def test_commit_rejects_aliases_rev_syntax_and_options(self):
         for ref in ["HEAD", "8ba1565", "0" * 39, "-h", "b" * 40 + "^", "f" * 40 + "\n"]:
             with self.subTest(ref=ref), self.assertRaises(ValueError):
