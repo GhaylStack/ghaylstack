@@ -58,6 +58,16 @@ public sealed class GlobalExceptionHandlerTests
     }
 
     [Fact]
+    public async Task UnhandledExceptionsPreserveTheJsonMediaType()
+    {
+        var context = await HandleAsync(new InvalidOperationException("test"));
+
+        var content = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(context.Response.ContentType!);
+        content.MediaType.ShouldBe("application/json");
+        content.CharSet.ShouldBe("utf-8");
+    }
+
+    [Fact]
     public async Task TryHandleAsync_Should_Default_To_500_For_UnknownException()
     {
         var context = await HandleAsync(new InvalidOperationException("boom"));

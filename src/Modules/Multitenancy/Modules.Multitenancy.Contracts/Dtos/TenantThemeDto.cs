@@ -1,7 +1,10 @@
+using System.ComponentModel;
 using GhaylStack.Framework.Shared.Storage;
 
 namespace GhaylStack.Modules.Multitenancy.Contracts.Dtos;
 
+// HybridCache shares the read model. Its mapper supplies URLs only, never mutable upload requests.
+[ImmutableObject(true)]
 public sealed record TenantThemeDto
 {
     public static TenantThemeDto Default => new();
@@ -15,6 +18,7 @@ public sealed record TenantThemeDto
     public bool IsDefault { get; init; }
 }
 
+[ImmutableObject(true)]
 public sealed record PaletteDto
 {
     public string Primary { get; init; } = "#2563EB";
@@ -43,6 +47,7 @@ public sealed record PaletteDto
     };
 }
 
+[ImmutableObject(true)]
 public sealed record BrandAssetsDto
 {
     public string? LogoUrl { get; init; }
@@ -58,6 +63,7 @@ public sealed record BrandAssetsDto
     public bool DeleteFavicon { get; init; }
 }
 
+[ImmutableObject(true)]
 public sealed record TypographyDto
 {
     private const string DefaultFont = "Inter, sans-serif";
@@ -86,6 +92,7 @@ public sealed record TypographyDto
     ]);
 }
 
+[ImmutableObject(true)]
 public sealed record LayoutDto
 {
     public string BorderRadius { get; init; } = "4px";
