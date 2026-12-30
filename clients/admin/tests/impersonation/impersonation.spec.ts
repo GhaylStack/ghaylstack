@@ -1,94 +1,86 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks } from '../helpers/shell-mocks'
 
-const ACTIVE_GRANT = {
-  id: "g-active-1",
-  jti: "jti-active-1",
-  actorUserId: "u-actor",
-  actorUserName: "rootadmin",
-  actorTenantId: "root",
-  impersonatedUserId: "u-target",
-  impersonatedUserName: "alice@acme.com",
-  impersonatedTenantId: "acme",
-  reason: "Investigating a support ticket",
-  startedAtUtc: "2026-05-23T10:00:00Z",
-  expiresAtUtc: "2026-05-23T11:00:00Z",
-  status: "Active",
-};
+const permissions = ['Permissions.Impersonation.View', 'Permissions.Impersonation.Revoke']
+const activeAddress = 'hazel@example.test'
 
-const REVOKED_GRANT = {
-  ...ACTIVE_GRANT,
-  id: "g-revoked-1",
-  jti: "jti-revoked-1",
-  impersonatedUserName: "bob@acme.com",
-  status: "Revoked",
-  revokedAtUtc: "2026-05-23T10:30:00Z",
-  revokedByUserName: "rootadmin",
-  revokeReason: "Done",
-};
+function grants() {
+  const now = Date.now()
+  const minutes = (offset: number) => new Date(now + offset * 60_000).toISOString()
+  const grant = (status: string, address: string, start: number) => ({
+    id: `grant-${status}`,
+    actorUserId: TEST_USER.sub,
+    actorUserName: TEST_USER.email,
+    actorTenantId: TEST_USER.tenant,
+    impersonatedUserId: `member-${status}`,
+    impersonatedUserName: address,
+    impersonatedTenantId: 'acme',
+    reason: 'Verify the member overview',
+    startedAtUtc: minutes(start),
+    expiresAtUtc: minutes(start + 15),
+    status,
+  })
+  return [
+    grant('Active', activeAddress, -2),
+    { ...grant('Ended', 'birch@example.test', -6), endedAtUtc: minutes(-4) },
+    {
+      ...grant('Revoked', 'juniper@example.test', -10),
+      revokedAtUtc: minutes(-7), revokedBy: TEST_USER.sub, revokeReason: 'Operator review',
+    },
+    grant('Expired', 'cedar@example.test', -25),
+  ]
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+async function openGrants(page: Page, records = grants()) {
+  await page.route('**/api/v1/**', route => {
+    const request = route.request()
+    throw new Error(`Unexpected API call: ${request.method()} ${new URL(request.url()).pathname}`)
+  })
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  await page.route('**/api/v1/identity/impersonation/grants**', route => {
+    const request = route.request()
+    expect(request.method()).toBe('GET')
+    expect(request.headers().tenant).toBe(TEST_USER.tenant)
+    const status = new URL(request.url()).searchParams.get('Status')
+    const json = status ? records.filter(record => record.status === status) : records
+    return route.fulfill({ json })
+  })
+  await page.goto('/impersonation')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Impersonation', level: 1, exact: true })).toBeVisible()
+  return main
+}
 
-test.describe("impersonation grants list", () => {
-  test("renders the heading, KPI strip, and an active grant row", async ({ page }) => {
-    // Filtered list (default Status=Active) and the unfiltered KPI "all" query
-    // share the same endpoint glob — one mock returning both grants serves both.
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/impersonation/grants*",
-      [ACTIVE_GRANT, REVOKED_GRANT],
-    );
+test('the grant overview explains each outcome and identifies its subject', async ({ page }) => {
+  const records = grants()
+  const main = await openGrants(page, records)
+  await expect(main.getByRole('article').getByText(activeAddress, { exact: true })).toBeVisible()
+  await main.getByRole('combobox', { name: 'All statuses' }).selectOption({ label: 'All statuses' })
+  await expect(main.getByRole('article')).toHaveCount(4)
+  for (const caption of ['in-flight tokens', 'operator clicked End', 'forcibly invalidated', 'reached natural TTL']) {
+    await expect(main.getByText(caption, { exact: true })).toBeVisible()
+  }
+  for (const record of records) {
+    const subject = page.getByText(record.impersonatedUserName, { exact: true })
+    const row = main.getByRole('article').filter({ has: subject })
+    await expect(row.getByText(record.status, { exact: true })).toBeVisible()
+    if (record.status !== 'Active') await expect(row.getByRole('button', { name: 'Revoke' })).toHaveCount(0)
+  }
+})
 
-    await page.goto("/impersonation");
+test('historical grants alone leave the active list empty', async ({ page }) => {
+  const history = grants().filter(record => record.status !== 'Active')
+  const main = await openGrants(page, history)
+  await expect(main.getByRole('heading', { name: 'No active impersonations.', exact: true })).toBeVisible()
+  await expect(main.getByRole('article')).toHaveCount(0)
+})
 
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Impersonation", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // KPI strip — assert via the unique per-Stat hint copy so we don't collide
-    // with the status filter option / row badge that also read "Active" etc.
-    await expect(main.getByText("in-flight tokens", { exact: true })).toBeVisible();
-    await expect(main.getByText("operator clicked End", { exact: true })).toBeVisible();
-    await expect(main.getByText("forcibly invalidated", { exact: true })).toBeVisible();
-    await expect(main.getByText("reached natural TTL", { exact: true })).toBeVisible();
-
-    // Active grant row — actor → impersonated. Default filter is Active, so
-    // only the active grant appears in the list.
-    await expect(main.getByText("alice@acme.com", { exact: true })).toBeVisible();
-  });
-
-  test("shows the empty state when there are no active grants", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/impersonation/grants*", []);
-
-    await page.goto("/impersonation");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByText("No active impersonations.", { exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-  });
-
-  test("the Revoke action is offered on an active grant", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/impersonation/grants*",
-      [ACTIVE_GRANT],
-    );
-
-    await page.goto("/impersonation");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Impersonation", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // canRevoke needs Impersonation.Revoke (granted) + status Active.
-    await expect(main.getByRole("button", { name: /revoke/i }).first()).toBeVisible();
-  });
-});
+test('the active subject’s own card offers Revoke', async ({ page }) => {
+  const main = await openGrants(page)
+  const row = main.getByRole('article').filter({ has: page.getByText(activeAddress, { exact: true }) })
+  await expect(row).toBeVisible()
+  await expect(row.getByText('Active', { exact: true })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Revoke', exact: true })).toBeVisible()
+})
