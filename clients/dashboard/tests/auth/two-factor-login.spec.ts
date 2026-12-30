@@ -1,166 +1,137 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
-import { fakeJwt } from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+import { randomInt, randomUUID } from 'node:crypto'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { fakeJwt, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// Two-step sign-in (#1446). When the account has 2FA on, POST /token/issue
-// without a code answers 401 with ProblemDetails `code: Identity.TwoFactorRequired`;
-// the login card swaps to a code step and repeats the call with `twoFactorCode`.
-// A wrong code answers `code: Identity.TwoFactorInvalid`.
-
-const VALID_CODE = "123456";
-const EMAIL = "alice@acme.com";
-const PASSWORD = "Password123!";
-
-function tokenResponse() {
-  const now = Math.floor(Date.now() / 1000);
+function successfulSession(email: string) {
+  const iat = Math.floor(Date.now() / 1000)
+  const exp = iat + 3600
   return {
     accessToken: fakeJwt({
-      sub: "u-2fa",
-      email: EMAIL,
-      given_name: "Alice",
-      family_name: "Nguyen",
-      tenant: "acme",
-      exp: now + 3600,
-      iat: now,
+      sub: TEST_USER.sub,
+      email,
+      given_name: TEST_USER.firstName,
+      family_name: TEST_USER.lastName,
+      name: TEST_USER.firstName + ' ' + TEST_USER.lastName,
+      tenant: 'acme',
+      permissions: [],
+      iat,
+      exp,
     }),
-    refreshToken: "refresh",
-    accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    refreshTokenExpiresAt: new Date(Date.now() + 7_200_000).toISOString(),
-  };
+    refreshToken: 'test-' + randomUUID(),
+    accessTokenExpiresAt: new Date(exp * 1000).toISOString(),
+    refreshTokenExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  }
 }
 
-function problem(route: Route, code: string, detail: string) {
-  return route.fulfill({
-    status: 401,
-    headers: { "Content-Type": "application/problem+json" },
-    body: JSON.stringify({
-      type: "https://httpstatuses.io/401",
-      title: "Unauthorized",
-      status: 401,
-      detail,
-      code,
-    }),
-  });
-}
-
-type IssueBody = { email: string; password: string; twoFactorCode?: string };
-
-/**
- * Mock the token endpoint as the API behaves for a user with (or without)
- * 2FA enabled, recording every body the page posts.
- */
-async function mockTokenIssue(page: Page, opts: { twoFactorEnabled: boolean }) {
-  const bodies: IssueBody[] = [];
-  await page.route("**/api/v1/identity/token/issue", async (route) => {
-    const body = JSON.parse(route.request().postData() ?? "{}") as IssueBody;
-    bodies.push(body);
-    if (!opts.twoFactorEnabled) {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(tokenResponse()) });
-      return;
+async function beginLogin(page: Page, challenge = true) {
+  const pair = { email: 'auth+' + randomUUID() + '@example.test', password: randomUUID() }
+  const valid = String(randomInt(100000, 1000000))
+  const attempts: Request[] = []
+  await installShellMocks(page)
+  await page.route('**/api/v1/identity/token/issue', route => {
+    const request = route.request()
+    attempts.push(request)
+    if (request.method() !== 'POST') return route.fallback()
+    const { twoFactorCode } = request.postDataJSON()
+    if (challenge && twoFactorCode !== valid) {
+      const code = twoFactorCode === undefined ? 'Identity.TwoFactorRequired' : 'Identity.TwoFactorInvalid'
+      return route.fulfill({
+        status: 401,
+        contentType: 'application/problem+json',
+        json: { status: 401, type: 'about:blank', title: 'Authentication challenge', code },
+      })
     }
-    if (!body.twoFactorCode) {
-      await problem(route, "Identity.TwoFactorRequired", "two_factor_required: An authenticator code is required to complete sign-in.");
-      return;
-    }
-    if (body.twoFactorCode !== VALID_CODE) {
-      await problem(route, "Identity.TwoFactorInvalid", "two_factor_invalid: The authenticator code is invalid or expired.");
-      return;
-    }
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(tokenResponse()) });
-  });
-  return bodies;
+    return route.fulfill({ json: successfulSession(pair.email) })
+  })
+
+  await page.goto('/login')
+  await page.getByLabel('Tenant', { exact: true }).fill('acme')
+  await page.getByLabel('Email', { exact: true }).fill(pair.email)
+  await page.getByLabel('Password', { exact: true }).fill(pair.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+  return {
+    pair,
+    valid,
+    heading: page.getByRole('heading', { name: 'Two-step verification', exact: true }),
+    field: page.getByRole('textbox', { name: 'Authentication code' }),
+    submit: page.getByRole('button', { name: 'Verify', exact: true }),
+    bodies() {
+      return attempts.map(request => {
+        expect(request.method()).toBe('POST')
+        expect(request.headers().tenant).toBe('acme')
+        expect(request.headers()['x-ghayl-app']).toBe('dashboard')
+        return request.postDataJSON()
+      })
+    },
+  }
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.route("**/config.json", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ apiBase: "", defaultTenant: "acme", demoMode: false }),
-    }),
-  );
-  // After sign-in the app shell boots on "/". Answer anything it fetches with
-  // an empty 200 so no stray 401 logs the fresh session out mid-test.
-  await page.route("**/api/v1/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
-  );
-  await installShellMocks(page);
-});
-
-async function submitPassword(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(EMAIL);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: /^sign in$/i }).click();
+async function expectSignedIn(page: Page) {
+  await expect(page).not.toHaveURL(/\/login/)
+  await expect(page.getByRole('button', { name: 'Open profile menu' })).toBeVisible()
 }
 
-test.describe("login — two-factor step", () => {
-  test("asks for the code, then signs in with it", async ({ page }) => {
-    const bodies = await mockTokenIssue(page, { twoFactorEnabled: true });
-    await submitPassword(page);
+test('verification accepts a complete code without persisting the password', async ({ page }) => {
+  const { pair, valid, heading, field, submit, bodies } = await beginLogin(page)
+  await expect(heading).toBeVisible()
+  await expect(field).toBeVisible()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveAttribute('inputmode', 'numeric')
+  await expect(field).toHaveAttribute('autocomplete', 'one-time-code')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(submit).toBeDisabled()
+  await field.fill(valid.slice(0, 5))
+  await expect(submit).toBeDisabled()
+  await field.fill(valid)
+  await expect(submit).toBeEnabled()
+  await submit.click()
+  await expectSignedIn(page)
+  expect(bodies()).toStrictEqual([pair, { ...pair, twoFactorCode: valid }])
+  const retained = await page.evaluate(value => {
+    return [localStorage, sessionStorage].some(storage => JSON.stringify(storage).includes(value))
+  }, pair.password)
+  expect(retained).toBe(false)
+})
 
-    await expect(page.getByRole("heading", { name: /two-step verification/i })).toBeVisible();
-    const codeInput = page.getByLabel("Authentication code");
-    await expect(codeInput).toBeFocused();
-    await expect(codeInput).toHaveAttribute("autocomplete", "one-time-code");
-    await expect(codeInput).toHaveAttribute("inputmode", "numeric");
-    // No error surfaces for the expected 2FA challenge.
-    await expect(page.getByRole("alert")).toHaveCount(0);
+test('a rejected code clears the field and permits a successful retry', async ({ page }) => {
+  const { pair, valid, heading, field, submit, bodies } = await beginLogin(page)
+  const wrong = valid.slice(0, -1) + ((Number(valid.at(-1)) + 1) % 10)
+  await expect(heading).toBeVisible()
+  await field.fill(wrong)
+  await submit.click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText("That code didn't work.")
+  expect(bodies()).toStrictEqual([pair, { ...pair, twoFactorCode: wrong }])
+  await expect(heading).toBeVisible()
+  await expect(page).toHaveURL('/login')
+  await expect(field).toHaveValue('')
 
-    const verify = page.getByRole("button", { name: /^verify$/i });
-    await expect(verify).toBeDisabled();
-    await codeInput.fill(VALID_CODE);
-    await verify.click();
+  await field.fill(valid)
+  await submit.click()
+  await expectSignedIn(page)
+  expect(bodies()).toStrictEqual([
+    pair,
+    { ...pair, twoFactorCode: wrong },
+    { ...pair, twoFactorCode: valid },
+  ])
+})
 
-    await expect(page).not.toHaveURL(/\/login/);
-    expect(bodies).toHaveLength(2);
-    expect(bodies[0]).toEqual({ email: EMAIL, password: PASSWORD });
-    expect(bodies[1]).toEqual({ email: EMAIL, password: PASSWORD, twoFactorCode: VALID_CODE });
+test('returning from verification preserves only the email in the sign-in form', async ({ page }) => {
+  const { field, pair, bodies } = await beginLogin(page)
+  await expect(field).toBeVisible()
+  await page.getByRole('button', { name: 'Back to sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue(pair.email)
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+  await expect(field).toHaveCount(0)
+  expect(bodies()).toStrictEqual([pair])
+})
 
-    // The password never lands in browser storage.
-    const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-    expect(stored).not.toContain(PASSWORD);
-  });
-
-  test("a wrong code shows an error and stays on the code step", async ({ page }) => {
-    const bodies = await mockTokenIssue(page, { twoFactorEnabled: true });
-    await submitPassword(page);
-
-    const codeInput = page.getByLabel("Authentication code");
-    await codeInput.fill("000000");
-    await page.getByRole("button", { name: /^verify$/i }).click();
-
-    await expect(page.getByRole("alert")).toContainText(/that code didn't work/i);
-    await expect(page.getByRole("heading", { name: /two-step verification/i })).toBeVisible();
-    await expect(page).toHaveURL(/\/login/);
-    await expect(codeInput).toHaveValue("");
-    expect(bodies[1]).toMatchObject({ twoFactorCode: "000000" });
-
-    // A second attempt with the right code still works from here.
-    await codeInput.fill(VALID_CODE);
-    await page.getByRole("button", { name: /^verify$/i }).click();
-    await expect(page).not.toHaveURL(/\/login/);
-  });
-
-  test("back returns to the password step with the password cleared", async ({ page }) => {
-    await mockTokenIssue(page, { twoFactorEnabled: true });
-    await submitPassword(page);
-
-    await expect(page.getByLabel("Authentication code")).toBeVisible();
-    await page.getByRole("button", { name: /back to sign in/i }).click();
-
-    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
-    await expect(page.getByLabel("Email")).toHaveValue(EMAIL);
-    await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
-    await expect(page.getByLabel("Authentication code")).toHaveCount(0);
-  });
-
-  test("a user without 2FA still signs in in one step", async ({ page }) => {
-    const bodies = await mockTokenIssue(page, { twoFactorEnabled: false });
-    await submitPassword(page);
-
-    await expect(page).not.toHaveURL(/\/login/);
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toEqual({ email: EMAIL, password: PASSWORD });
-  });
-});
+test('an unchallenged sign-in uses exactly one email and password request', async ({ page }) => {
+  const { pair, bodies } = await beginLogin(page, false)
+  await expectSignedIn(page)
+  expect(bodies()).toStrictEqual([pair])
+})

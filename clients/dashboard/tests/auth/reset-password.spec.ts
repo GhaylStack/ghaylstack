@@ -1,126 +1,121 @@
-import { expect, test } from "@playwright/test";
-import { captureRequest, mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// Helper — builds the URL the email link would produce.
-const VALID_LINK =
-  "/reset-password?token=ABC123def&email=alice@acme.com&tenant=acme";
+const reset = '**/api/v1/identity/reset-password'
 
-test.describe("reset-password page", () => {
-  test("guards against malformed links (missing token/email/tenant)", async ({ page }) => {
-    await page.goto("/reset-password");
-    await expect(page.getByRole("heading", { name: /this link is incomplete/i })).toBeVisible();
-    // Should offer a recovery path, not a dead-end.
-    await expect(page.getByRole("link", { name: /request a new link/i })).toBeVisible();
-  });
+async function openReset(page: Page) {
+  const email = 'change+' + randomUUID() + '@example.test'
+  const token = 'reset+/' + randomUUID() + '='
+  const tenant = 'acme'
+  const query = new URLSearchParams({ email, token, tenant })
+  const url = '/reset-password?' + query
+  await page.goto(url)
+  return {
+    url,
+    email,
+    tenant,
+    token,
+    password: 'Tq7!' + randomUUID(),
+    first: page.getByLabel('New password', { exact: true }),
+    second: page.getByLabel('Confirm password', { exact: true }),
+    submit: page.getByRole('button', { name: 'Set new password', exact: true }),
+  }
+}
 
-  test("renders the form when token + email + tenant are present", async ({ page }) => {
-    await page.goto(VALID_LINK);
+async function enterMatchingPair(form: Awaited<ReturnType<typeof openReset>>) {
+  await form.first.fill(form.password)
+  await form.second.fill(form.password)
+}
 
-    // The redesigned AuthShell drops the editorial eyebrow — assert on
-    // the visible headline + echoed email/tenant + field labels.
-    await expect(page.getByRole("heading", { name: /set a new password/i })).toBeVisible();
-    await expect(page.getByText("alice@acme.com")).toBeVisible();
-    await expect(page.getByText(/on acme/i)).toBeVisible();
-    await expect(page.getByLabel("New password")).toBeVisible();
-    await expect(page.getByLabel("Confirm password")).toBeVisible();
-  });
+test.beforeEach(async ({ page }) => {
+  await installShellMocks(page)
+})
 
-  test("password strength meter reflects what the user types", async ({ page }) => {
-    await page.goto(VALID_LINK);
+test('an incomplete link offers another reset request', async ({ page }) => {
+  await page.goto('/reset-password')
+  await expect(page.getByRole('heading', { name: 'This link is incomplete' })).toBeVisible()
+  const request = page.getByRole('link', { name: 'Request a new link' })
+  await expect(request).toBeVisible()
+  await expect(request).toHaveAttribute('href', '/forgot-password')
+})
 
-    const newPw = page.getByLabel("New password");
+test('the reset form identifies the address and tenant from the link', async ({ page }) => {
+  const { email, tenant, first, second } = await openReset(page)
+  await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible()
+  await expect(page.getByText('Resetting password for ' + email + ' on ' + tenant + '.')).toBeVisible()
+  await expect(first).toBeVisible()
+  await expect(second).toBeVisible()
+})
 
-    await newPw.fill("short");
-    await expect(page.getByText(/^Weak$/)).toBeVisible();
+test('the strength indicator updates as length and character classes change', async ({ page }) => {
+  const { first, password } = await openReset(page)
+  await first.fill(randomUUID().slice(0, 3))
+  await expect(page.getByText('Weak', { exact: true })).toBeVisible()
+  await first.fill('Tq7' + randomUUID().slice(0, 5))
+  await expect(page.getByText('Fair', { exact: true })).toBeVisible()
+  await first.fill(password)
+  await expect(page.getByText('Strong', { exact: true })).toBeVisible()
+})
 
-    await newPw.fill("Abcdefg1");
-    await expect(page.getByText(/^Fair$/)).toBeVisible();
+test('matching strong entries enable the initially disabled submit action', async ({ page }) => {
+  const form = await openReset(page)
+  await expect(form.submit).toBeDisabled()
+  await enterMatchingPair(form)
+  await expect(form.submit).toBeEnabled()
+})
 
-    await newPw.fill("VeryStrong!Passw0rd");
-    await expect(page.getByText(/^Strong$/)).toBeVisible();
-  });
+test('the reset posts the link data and new password before returning to login', async ({ page }) => {
+  await mockJsonResponse(page, reset, '""', { method: 'POST' })
+  const form = await openReset(page)
+  await enterMatchingPair(form)
+  const [request] = await Promise.all([page.waitForRequest(reset), form.submit.click()])
+  expect(request.method()).toBe('POST')
+  expect(request.headers().tenant).toBe(form.tenant)
+  expect(request.postDataJSON()).toMatchObject({
+    email: form.email,
+    password: form.password,
+    token: form.token,
+  })
+  await expect(page).toHaveURL('/login')
+})
 
-  test("match indicator turns green when confirm matches", async ({ page }) => {
-    await page.goto(VALID_LINK);
+test('an expired link keeps the reset URL and reports expiry inline', async ({ page }) => {
+  const detail = 'Your reset link has expired. Request another link.'
+  await mockProblemDetails(page, reset, 400, { detail })
+  const form = await openReset(page)
+  await enterMatchingPair(form)
+  await form.submit.click()
+  const alert = page.getByRole('main').getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(detail)
+  await expect(page).toHaveURL(form.url)
+})
 
-    await page.getByLabel("New password").fill("VeryStrong!Passw0rd");
-    await page.getByLabel("Confirm password").fill("VeryStrong!Pas");
-    await expect(page.getByText(/doesn't match yet/i)).toBeVisible();
+test('correcting a mismatch replaces the warning with positive confirmation', async ({ page }) => {
+  const { first, second, password } = await openReset(page)
+  const mismatch = page.getByText("Doesn't match yet", { exact: true })
+  const match = page.getByText('Passwords match', { exact: true })
+  await first.fill(password)
+  await second.fill(password.slice(0, -1))
+  await expect(mismatch).toBeVisible()
+  await expect(match).toBeHidden()
+  await second.fill(password)
+  await expect(mismatch).toBeHidden()
+  await expect(match).toBeVisible()
+})
 
-    await page.getByLabel("Confirm password").fill("VeryStrong!Passw0rd");
-    await expect(page.getByText(/passwords match/i)).toBeVisible();
-  });
-
-  test("disables submit until the form is valid", async ({ page }) => {
-    await page.goto(VALID_LINK);
-    const submit = page.getByRole("button", { name: /set new password/i });
-
-    await expect(submit).toBeDisabled();
-
-    // Strong + matching unlocks submit.
-    await page.getByLabel("New password").fill("VeryStrong!Passw0rd");
-    await page.getByLabel("Confirm password").fill("VeryStrong!Passw0rd");
-    await expect(submit).toBeEnabled();
-  });
-
-  test("posts to /reset-password and redirects to /login on success", async ({ page }) => {
-    const captured = captureRequest(page, "**/api/v1/identity/reset-password");
-
-    await page.goto(VALID_LINK);
-    await page.getByLabel("New password").fill("VeryStrong!Passw0rd");
-    await page.getByLabel("Confirm password").fill("VeryStrong!Passw0rd");
-    await page.getByRole("button", { name: /set new password/i }).click();
-
-    const { body, headers } = await captured.value();
-    expect(body).toMatchObject({
-      email: "alice@acme.com",
-      password: "VeryStrong!Passw0rd",
-      token: "ABC123def",
-    });
-    expect(headers.tenant).toBe("acme");
-
-    // Redirects to /login on success.
-    await expect(page).toHaveURL(/\/login$/);
-  });
-
-  test("surfaces a token-expired error inline without leaving the page", async ({ page }) => {
-    await mockProblemDetails(page, "**/api/v1/identity/reset-password", 400, {
-      title: "Invalid token",
-      detail: "The reset token has expired or already been used.",
-    });
-
-    await page.goto(VALID_LINK);
-    await page.getByLabel("New password").fill("VeryStrong!Passw0rd");
-    await page.getByLabel("Confirm password").fill("VeryStrong!Passw0rd");
-    await page.getByRole("button", { name: /set new password/i }).click();
-
-    const alert = page.getByRole("alert");
-    await expect(alert).toBeVisible();
-    await expect(alert).toContainText(/token has expired/i);
-
-    // Still on the reset form.
-    await expect(page).toHaveURL(/\/reset-password/);
-  });
-
-  test("typing after an error clears the alert (avoids stale messages)", async ({ page }) => {
-    await mockProblemDetails(page, "**/api/v1/identity/reset-password", 400, {
-      title: "Invalid token",
-      detail: "The reset token has expired or already been used.",
-    });
-
-    await page.goto(VALID_LINK);
-    await page.getByLabel("New password").fill("VeryStrong!Passw0rd");
-    await page.getByLabel("Confirm password").fill("VeryStrong!Passw0rd");
-    await page.getByRole("button", { name: /set new password/i }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
-
-    // Any keystroke in either password field should clear the alert.
-    await page.getByLabel("New password").fill("VeryStrong!Passw0rd2");
-    await expect(page.getByRole("alert")).not.toBeVisible();
-
-    // Avoid unused-variable lint by ensuring mockJsonResponse is also
-    // available; not asserted, just imported so this file demonstrates
-    // both helper patterns.
-    void mockJsonResponse;
-  });
-});
+test('editing a rejected password dismisses the stale server error', async ({ page }) => {
+  const detail = 'Choose a password you have not used recently.'
+  await mockProblemDetails(page, reset, 400, { detail })
+  const form = await openReset(page)
+  await enterMatchingPair(form)
+  await form.submit.click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(detail)
+  await form.first.fill(form.password + 'x')
+  await expect(alert).toBeHidden()
+  await expect(page.getByText(detail)).toBeHidden()
+})
