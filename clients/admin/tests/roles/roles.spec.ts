@@ -1,226 +1,141 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks } from '../helpers/shell-mocks'
 
-// listRoles hits the paged roles endpoint (`PagedResponse<RoleDto>`) and unwraps
-// `.items`. System roles Admin/Basic sort first.
-const ROLES = [
-  { id: "role-manager", name: "Manager", description: "Manages a team" },
-  { id: "role-admin", name: "Admin", description: "Full system access" },
-  { id: "role-basic", name: "Basic", description: "Default authenticated role" },
-];
+const roleAccess = [
+  'Permissions.Roles.View',
+  'Permissions.Roles.Create',
+  'Permissions.Roles.Update',
+  'Permissions.RoleClaims.View',
+  'Permissions.RoleClaims.Update',
+]
+const manager = {
+  id: 'bundle-manager',
+  name: 'Manager',
+  description: 'Review the membership directory and its roles',
+  isSystem: false,
+  permissions: ['Permissions.Users.View', 'Permissions.Roles.View'],
+}
+const roles = [
+  { id: 'bundle-admin', name: 'Admin', description: 'Administration', isSystem: true },
+  { id: 'bundle-basic', name: 'Basic', description: 'Standard access', isSystem: true },
+  manager,
+]
+const registry = '/api/v1/identity/roles'
+const grants = `/api/v1/identity/${manager.id}/permissions`
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+  await page.route('**/api/v1/**', route => {
+    const request = route.request()
+    throw new Error(`Unexpected API call: ${request.method()} ${new URL(request.url()).pathname}`)
+  })
+  await seedAuthedSession(page, { ...TEST_USER, permissions: roleAccess })
+  await installAdminShellMocks(page, roleAccess)
+  await mockJsonResponse(page, `**${registry}`, roles, { method: 'GET' })
+  await mockJsonResponse(page, `**${grants}`, manager, { method: 'GET' })
+  await mockJsonResponse(page, '**/api/v1/identity/role-support/permissions', [
+    ...manager.permissions, 'Permissions.Users.Create', 'Permissions.Sessions.View',
+  ], { method: 'GET' })
+})
 
-test.describe("roles list", () => {
-  test("renders the Roles heading and a role row from the mock data", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/roles", paged(ROLES));
+async function newRole(page: Page) {
+  const creations: Request[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === registry) {
+      creations.push(request)
+    }
+  })
+  await mockJsonResponse(page, `**${registry}`, JSON.stringify('bundle-created'), { method: 'POST' })
+  await page.goto('/roles')
+  await page.getByRole('button', { name: 'New role', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'New role', exact: true })
+  return {
+    creations,
+    dialog,
+    name: dialog.getByRole('textbox', { name: 'Name', exact: true }),
+    description: dialog.getByRole('textbox', { name: /^Description\b/ }),
+    submit: dialog.getByRole('button', { name: 'Create role', exact: true }),
+  }
+}
 
-    await page.goto("/roles");
+test('the registry distinguishes system roles from the custom Manager', async ({ page }) => {
+  await page.goto('/roles')
+  await expect(page.getByRole('heading', { name: 'Roles', level: 1, exact: true })).toBeVisible()
+  const table = page.getByRole('table', { name: 'Roles' })
+  await expect(table.getByRole('button', { name: 'Manager', exact: true })).toBeVisible()
+  for (const name of ['Admin', 'Basic']) {
+    const button = table.getByRole('button', { name: new RegExp(`^${name}\\b`) })
+    await expect(button).toBeVisible()
+    const row = table.getByRole('row').filter({ has: page.getByRole('button', { name }) })
+    await expect(row.getByText('System', { exact: true })).toBeVisible()
+  }
+})
 
-    const main = page.getByRole("main");
-    await expect(main.getByRole("heading", { name: "Roles", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-    // Each role renders in both a mobile card (hidden at desktop width) and a
-    // desktop row button whose accessible name starts with the role name
-    // ("Manager Manages a team —"). The mobile button is labelled "Open role …",
-    // so a name anchored to the start uniquely targets the visible desktop row.
-    await expect(main.getByRole("button", { name: /^Manager\b/ })).toBeVisible();
-    await expect(main.getByRole("button", { name: /^Admin\b/ })).toBeVisible();
-    await expect(main.getByRole("button", { name: /^Basic\b/ })).toBeVisible();
-    // System roles (Admin/Basic) get a "System" badge — scope to the visible
-    // desktop Admin row so we don't match the hidden mobile-card duplicate.
-    await expect(
-      main.getByRole("button", { name: /^Admin\b/ }).getByText("System", { exact: true }),
-    ).toBeVisible();
-  });
+test('an empty registry explains how to bundle the first permissions', async ({ page }) => {
+  await mockJsonResponse(page, `**${registry}`, [], { method: 'GET' })
+  await page.goto('/roles')
+  await expect(page.getByRole('heading', { name: 'No roles defined yet.', exact: true })).toBeVisible()
+  await expect(page.getByText('Create your first role to start bundling permissions.', { exact: true })).toBeVisible()
+})
 
-  test("shows the empty state when no roles are defined", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/roles", paged([]));
+test('the new role dialog names its fields and submit action', async ({ page }) => {
+  const { dialog, name, description, submit } = await newRole(page)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'New role', exact: true })).toBeVisible()
+  await expect(name).toBeVisible()
+  await expect(description).toBeVisible()
+  await expect(submit).toBeVisible()
+})
 
-    await page.goto("/roles");
+test('creating a role submits the supplied profile with an empty id', async ({ page }) => {
+  const form = await newRole(page)
+  const role = { name: 'Observer', description: 'Read the quarterly review queue' }
+  await form.name.fill(role.name)
+  await form.description.fill(role.description)
+  await form.submit.click()
+  await expect.poll(() => form.creations.length).toBe(1)
+  const [request] = form.creations
+  expect(request.headers().tenant).toBe(TEST_USER.tenant)
+  expect(request.postDataJSON()).toMatchObject({ id: '', ...role })
+})
 
-    const main = page.getByRole("main");
-    await expect(main.getByText("No roles defined yet.", { exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(main.getByText("Create your first role to start bundling permissions.")).toBeVisible();
-  });
-});
+test('a single character triggers validation without creating a role', async ({ page }) => {
+  const form = await newRole(page)
+  await form.name.fill('Z')
+  await form.submit.click()
+  await expect(form.dialog.getByRole('alert')).toHaveText('At least 2 characters.')
+  await expect(form.name).toHaveAttribute('aria-invalid', 'true')
+  expect(form.creations).toHaveLength(0)
+})
 
-test.describe("roles create form", () => {
-  // Creation is now a Radix dialog opened from the "New role" button on the
-  // /roles list page — the old /roles/new route just redirects to /roles.
-  // Mock a populated list so the empty-state's own "New role" button doesn't
-  // collide with the header trigger.
-  test("renders the name + description fields and the create action", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/roles", paged(ROLES), { method: "GET" });
+test('Manager displays its profile and checked grants in the permission groups', async ({ page }) => {
+  await page.goto(`/roles/${manager.id}`)
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: manager.name, level: 1 })).toBeVisible()
+  await expect(main.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(manager.name)
+  await expect(main.getByRole('heading', { name: 'Permissions', level: 2, exact: true })).toBeVisible()
+  for (const name of ['Users', 'Roles', 'Sessions']) {
+    await expect(main.getByRole('heading', { name, level: 3, exact: true })).toBeVisible()
+  }
+  await expect(main.getByText('Permissions.Users.View', { exact: true })).toBeVisible()
+  await expect(main.getByRole('checkbox', { name: 'View users Permissions.Users.View', exact: true })).toBeChecked()
+  await expect(main.getByRole('checkbox', { name: 'View roles Permissions.Roles.View', exact: true })).toBeChecked()
+})
 
-    await page.goto("/roles");
-
-    const main = page.getByRole("main");
-    await main.getByRole("button", { name: "New role" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: "New role", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    await expect(dialog.getByLabel(/^Name/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Description/)).toBeVisible();
-
-    await expect(
-      dialog.getByRole("button", { name: "Create role", exact: true }),
-    ).toBeVisible();
-  });
-
-  test("filling the form and submitting POSTs to /identity/roles with an empty id", async ({ page }) => {
-    // GET roles list (registered first so the POST handler's fallback reaches it).
-    await mockJsonResponse(page, "**/api/v1/identity/roles", paged(ROLES), { method: "GET" });
-    await page.route("**/api/v1/identity/roles", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: "role-support", name: "Support agent", description: "Inbound support" }),
-      });
-    });
-    // Success navigates to the role detail page — mock its permissions load.
-    await mockJsonResponse(page, "**/api/v1/identity/role-support/permissions", {
-      id: "role-support",
-      name: "Support agent",
-      description: "Inbound support",
-      permissions: [],
-    });
-
-    await page.goto("/roles");
-    const main = page.getByRole("main");
-    await main.getByRole("button", { name: "New role" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^Name/)).toBeVisible({ timeout: 10_000 });
-
-    await dialog.getByLabel(/^Name/).fill("Support agent");
-    await dialog.getByLabel(/^Description/).fill("Inbound support");
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/identity/roles") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: "Create role", exact: true }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body).toMatchObject({
-      id: "",
-      name: "Support agent",
-      description: "Inbound support",
-    });
-  });
-
-  test("client-side validation blocks submit when the name is too short", async ({ page }) => {
-    let posted = false;
-    await page.route("**/api/v1/identity/roles", async (route) => {
-      if (route.request().method() === "POST") {
-        posted = true;
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: "x", name: "x" }),
-        });
-        return;
-      }
-      // GET roles list — keep the list populated so only the header trigger exists.
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged(ROLES)),
-      });
-    });
-
-    await page.goto("/roles");
-    const main = page.getByRole("main");
-    await main.getByRole("button", { name: "New role" }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^Name/)).toBeVisible({ timeout: 10_000 });
-
-    await dialog.getByLabel(/^Name/).fill("A");
-    await dialog.getByRole("button", { name: "Create role", exact: true }).click();
-
-    await expect(dialog.getByText(/At least 2 characters\./i)).toBeVisible();
-    expect(posted).toBe(false);
-  });
-});
-
-test.describe("role detail permission matrix", () => {
-  const ROLE = {
-    id: "role-manager",
-    name: "Manager",
-    description: "Manages a team",
-    permissions: ["Permissions.Users.View", "Permissions.Roles.View"],
-  };
-
-  test("loads the role and renders the profile + permission catalog groups", async ({ page }) => {
-    // NOTE: path is /identity/{id}/permissions — NO /roles/ segment.
-    await mockJsonResponse(page, `**/api/v1/identity/${ROLE.id}/permissions`, ROLE);
-
-    await page.goto(`/roles/${ROLE.id}`);
-
-    const main = page.getByRole("main");
-    // PageHeader title shows the role name.
-    await expect(main.getByRole("heading", { name: "Manager", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-
-    // Hydrated profile name field.
-    await expect(main.getByLabel(/^Name/)).toHaveValue("Manager");
-
-    // Section heading + catalog groups (rendered client-side from PERMISSION_CATALOG).
-    // SettingsSection renders the title as a plain <h2>Permissions</h2>.
-    await expect(
-      main.getByRole("heading", { name: "Permissions", exact: true }),
-    ).toBeVisible();
-    await expect(main.getByRole("heading", { name: "Users", exact: true })).toBeVisible();
-    await expect(main.getByRole("heading", { name: "Roles", exact: true })).toBeVisible();
-    await expect(main.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
-
-    // A specific permission entry from the catalog.
-    await expect(main.getByText("Permissions.Users.View", { exact: true })).toBeVisible();
-  });
-
-  test("toggling a permission and saving PUTs to /identity/{id}/permissions", async ({ page }) => {
-    await mockJsonResponse(page, `**/api/v1/identity/${ROLE.id}/permissions`, ROLE);
-
-    await page.goto(`/roles/${ROLE.id}`);
-    const main = page.getByRole("main");
-    await expect(main.getByRole("heading", { name: "Manager", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-
-    // Toggle a not-yet-granted permission ("Create users").
-    await main.getByText("Create users", { exact: true }).click();
-
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().endsWith(`/api/v1/identity/${ROLE.id}/permissions`) && r.method() === "PUT",
-      { timeout: 5_000 },
-    );
-    await main.getByRole("button", { name: /save permissions/i }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.roleId).toBe(ROLE.id);
-    expect(body.permissions).toContain("Permissions.Users.Create");
-    // Pre-existing grants are preserved.
-    expect(body.permissions).toContain("Permissions.Users.View");
-  });
-});
+test('saving Create users preserves both existing Manager grants', async ({ page }) => {
+  await mockJsonResponse(page, `**${grants}`, JSON.stringify(manager.id), { method: 'PUT' })
+  await page.goto(`/roles/${manager.id}`)
+  const create = page.getByRole('checkbox', { name: 'Create users Permissions.Users.Create', exact: true })
+  await expect(create).not.toBeChecked()
+  await create.check()
+  const [save] = await Promise.all([
+    page.waitForRequest(request => request.method() === 'PUT' && new URL(request.url()).pathname === grants),
+    page.getByRole('button', { name: 'Save permissions', exact: true }).click(),
+  ])
+  expect(save.headers().tenant).toBe(TEST_USER.tenant)
+  const body = save.postDataJSON()
+  expect(body.roleId).toBe(manager.id)
+  expect(body.permissions).toHaveLength(3)
+  expect(body.permissions).toEqual(expect.arrayContaining([...manager.permissions, 'Permissions.Users.Create']))
+})

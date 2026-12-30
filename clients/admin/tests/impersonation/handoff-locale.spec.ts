@@ -1,126 +1,139 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { fakeJwt, seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks } from '../helpers/shell-mocks'
 
-// The PRODUCER half of the cross-app impersonation handoff.
-//
-// The dashboard side is pinned by clients/dashboard/tests/impersonation/handoff-locale.spec.ts,
-// but nothing asserted that this app actually PUTS the operator's locale in the URL —
-// dropping `params.set("locale", …)` left every suite green. The dashboard cannot recover
-// the operator's language on its own: the server strips the target's `locale` claim, and
-// the two apps normally sit on different origins, and each persists its language under its own
-// key (`GhaylStack.admin.lng` / `GhaylStack.dashboard.lng`), so neither can read the other's.
-//
-// window.open is stubbed rather than allowed to open a tab: the handoff URL is the thing
-// under test, and the real dashboard origin is not served in this suite.
+test.use({ locale: 'en-US' })
 
-/** An Active grant whose actor IS the seeded operator — required for Re-open to render. */
-const OWN_ACTIVE_GRANT = {
-  id: "g-active-1",
-  jti: "jti-active-1",
+const languages = {
+  'ar-OM': {
+    item: 'العربية (عُمان)', direction: 'rtl', reopen: 'إعادة فتح', reason: /^السبب\s/,
+    duration: '15 دقائق', start: 'بدء انتحال شخصية لمدة 15 دقيقة',
+  },
+  'en-US': {
+    item: 'English (US)', direction: 'ltr', reopen: 'Re-open', reason: /^Reason\s/,
+    duration: '15 minutes', start: 'Start 15-min impersonation',
+  },
+}
+const permissions = ['Permissions.Impersonation.View', 'Permissions.Users.Impersonate']
+const parties = {
   actorUserId: TEST_USER.sub,
-  actorUserName: "rootadmin",
-  actorTenantId: "root",
-  impersonatedUserId: "u-target",
-  impersonatedUserName: "alice@acme.com",
-  impersonatedTenantId: "acme",
-  reason: "Investigating a support ticket",
-  startedAtUtc: "2026-05-23T10:00:00Z",
-  expiresAtUtc: "2026-05-23T11:00:00Z",
-  status: "Active",
-};
+  actorTenantId: TEST_USER.tenant,
+  impersonatedUserId: 'local-violet',
+  impersonatedTenantId: 'acme',
+}
+const subject = 'violet@example.test'
+const startPath = '/api/v1/identity/impersonation/start'
 
-declare global {
-  interface Window {
-    __openedUrls?: string[];
+async function prepareOperator(page: Page) {
+  await page.route('**/api/v1/**', route => {
+    const request = route.request()
+    throw new Error(`Unexpected API call: ${request.method()} ${new URL(request.url()).pathname}`)
+  })
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  const now = Date.now()
+  const grant = {
+    ...parties,
+    id: 'violet-review',
+    actorUserName: TEST_USER.email,
+    impersonatedUserName: subject,
+    reason: 'Inspect the member workspace',
+    status: 'Active',
+    startedAtUtc: new Date(now - 120_000).toISOString(),
+    expiresAtUtc: new Date(now + 300_000).toISOString(),
   }
+  await mockJsonResponse(page, '**/api/v1/identity/impersonation/grants**', [grant], { method: 'GET' })
+
+  // Changing the language from the menu can renew the operator's local session.
+  const iat = Math.floor(now / 1000)
+  await mockJsonResponse(page, '**/api/v1/identity/token/refresh', {
+    token: fakeJwt({
+      sub: TEST_USER.sub, tenant: TEST_USER.tenant, email: TEST_USER.email,
+      given_name: TEST_USER.firstName, family_name: TEST_USER.lastName,
+      name: `${TEST_USER.firstName} ${TEST_USER.lastName}`, permissions, iat, exp: iat + 3600,
+    }),
+    refreshToken: 'local-operator-marker',
+    refreshTokenExpiryTime: new Date(now + 86_400_000).toISOString(),
+  }, { method: 'POST' })
+
+  const started = {
+    ...parties,
+    accessToken: 'opaque-local-violet-marker',
+    accessTokenExpiresAt: new Date(now + 900_000).toISOString(),
+  }
+  await mockJsonResponse(page, `**${startPath}`, started, { method: 'POST' })
+  return started
 }
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-  await mockJsonResponse(page, "**/api/v1/identity/impersonation/grants*", [OWN_ACTIVE_GRANT]);
+type RecordedWindow = typeof window & { openedForTest: string[] }
 
-  await page.route("**/api/v1/identity/impersonation/start", async (route) => {
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        accessToken: "header.payload.sig",
-        accessTokenExpiresAt: "2026-05-23T11:00:00Z",
-      }),
-    });
-  });
-
+async function checkHandoff(page: Page, culture: keyof typeof languages) {
+  const labels = languages[culture]
+  const started = await prepareOperator(page)
+  // Record the actual browser call without opening a dashboard or contacting its origin.
   await page.addInitScript(() => {
-    window.__openedUrls = [];
-    window.open = (url?: string | URL) => {
-      window.__openedUrls!.push(String(url ?? ""));
-      return null;
-    };
-  });
-});
-
-/**
- * Drives Re-open → reason → start. Re-open pre-fills the user so the picker step is
- * skipped, which keeps this focused on the handoff instead of the search flow.
- */
-async function startImpersonationViaReopen(
-  page: import("@playwright/test").Page,
-  labels: { reopen: string; reason: string; start: string },
-) {
-  const main = page.getByRole("main");
-  await expect(main.getByText("alice@acme.com", { exact: true })).toBeVisible({ timeout: 10_000 });
-
-  await main.getByRole("button", { name: labels.reopen }).first().click();
-
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel(labels.reason).fill("Customer ticket 4821");
-  await dialog.getByRole("button", { name: labels.start }).click();
+    const recorded = window as RecordedWindow
+    recorded.openedForTest = []
+    window.open = url => {
+      recorded.openedForTest.push(String(url))
+      return null
+    }
+  })
+  await page.goto('/impersonation')
+  const html = page.locator('html')
+  const row = page.getByRole('article').filter({ has: page.getByText(subject, { exact: true }) })
+  await expect(row.getByText(subject, { exact: true })).toBeVisible()
+  await expect(html).toHaveAttribute('lang', 'en-US')
+  await page.getByRole('button', { name: 'Language', exact: true }).click()
+  const select = page.getByRole('menuitem', { name: labels.item, exact: true })
+  if (culture === 'ar-OM') {
+    // Let the language change finish refreshing the shell before opening the dialog.
+    const [refresh] = await Promise.all([
+      page.waitForResponse('**/api/v1/identity/token/refresh'),
+      select.click(),
+    ])
+    await refresh.finished()
+  } else {
+    await select.click()
+  }
+  await expect(html).toHaveAttribute('lang', culture)
+  await expect(html).toHaveAttribute('dir', labels.direction)
+  await row.getByRole('button', { name: labels.reopen, exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText(subject, { exact: true })).toBeVisible()
+  const reason = 'Check the tenant navigation with the selected locale'
+  await dialog.getByRole('textbox', { name: labels.reason }).fill(reason)
+  await expect(dialog.getByRole('radio', { name: labels.duration, exact: true })).toBeChecked()
+  const [request] = await Promise.all([
+    page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === startPath),
+    dialog.getByRole('button', { name: labels.start, exact: true }).click(),
+  ])
+  expect(request.headers().tenant).toBe(TEST_USER.tenant)
+  expect(request.postDataJSON()).toMatchObject({
+    targetUserId: parties.impersonatedUserId,
+    targetTenantId: parties.impersonatedTenantId,
+    durationMinutes: 15,
+    reason,
+  })
+  await expect(dialog).toBeHidden()
+  const opened = await page.evaluate(() => (window as RecordedWindow).openedForTest)
+  expect(opened).toHaveLength(1)
+  const handoff = new URL(opened[0])
+  expect(handoff.search).toBe('')
+  const marker = '#impersonate?'
+  expect(handoff.hash.startsWith(marker)).toBe(true)
+  const fields = new URLSearchParams(handoff.hash.slice(marker.length))
+  expect(fields.getAll('locale')).toEqual([culture])
+  expect(fields.getAll('token')).toEqual([started.accessToken])
+  expect(fields.getAll('tenant')).toEqual([started.impersonatedTenantId])
+  expect(fields.getAll('expiresAt')).toEqual([started.accessTokenExpiresAt])
 }
 
-function handoffParams(url: string): URLSearchParams {
-  const marker = "#impersonate?";
-  const at = url.indexOf(marker);
-  expect(at, `handoff URL is not an #impersonate hash handoff: ${url}`).toBeGreaterThan(-1);
-  return new URLSearchParams(url.slice(at + marker.length));
-}
+test('an Arabic operator reopens the subject in ar-OM from an English default', async ({ page }) => {
+  await checkHandoff(page, 'ar-OM')
+})
 
-test.describe("impersonation handoff carries the operator locale", () => {
-  test("sends the operator's selected language, not the deployment default", async ({ page }) => {
-    // `?culture=` is first in the detection order (lookupQuerystring: "culture"), so this
-    // boots the app in Arabic without touching localStorage.
-    await page.goto("/impersonation?culture=ar-OM");
-
-    await startImpersonationViaReopen(page, {
-      reopen: "إعادة فتح",
-      reason: "السبب",
-      start: "بدء انتحال شخصية لمدة 15 دقيقة",
-    });
-
-    await expect.poll(() => page.evaluate(() => window.__openedUrls?.length ?? 0)).toBe(1);
-    const opened = (await page.evaluate(() => window.__openedUrls![0]))!;
-    const params = handoffParams(opened);
-
-    expect(params.get("locale")).toBe("ar-OM");
-    // The pre-existing contract must survive the added parameter.
-    expect(params.get("token")).toBe("header.payload.sig");
-    expect(params.get("tenant")).toBe("acme");
-    expect(params.get("expiresAt")).toBe("2026-05-23T11:00:00Z");
-  });
-
-  test("sends en-US when the operator is reading in English", async ({ page }) => {
-    await page.goto("/impersonation?culture=en-US");
-
-    await startImpersonationViaReopen(page, {
-      reopen: "Re-open",
-      reason: "Reason",
-      start: "Start 15-min impersonation",
-    });
-
-    await expect.poll(() => page.evaluate(() => window.__openedUrls?.length ?? 0)).toBe(1);
-    const opened = (await page.evaluate(() => window.__openedUrls![0]))!;
-    expect(handoffParams(opened).get("locale")).toBe("en-US");
-  });
-});
+test('an English operator reopens the subject in en-US', async ({ page }) => {
+  await checkHandoff(page, 'en-US')
+})
