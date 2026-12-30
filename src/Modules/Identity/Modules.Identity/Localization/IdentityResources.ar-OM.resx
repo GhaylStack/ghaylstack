@@ -59,22 +59,22 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Identity.GroupNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ???????? {0}.</value>
+    <value>لم يُعثر على مجموعة بالمعرّف «{0}».</value>
   </data>
   <data name="Identity.UsersNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ????????: {0}.</value>
+    <value>لم يُعثر على المستخدمين ({0}).</value>
   </data>
   <data name="Identity.GroupNameAlreadyExists" xml:space="preserve">
-    <value>???? ??? ?????? {0} ??????.</value>
+    <value>توجد بالفعل مجموعة باسم «{0}».</value>
   </data>
   <data name="Identity.RolesNotFoundWithIds" xml:space="preserve">
-    <value>?? ??? ?????? ??? ????? ??????????: {0}.</value>
+    <value>لم يُعثر على الأدوار ({0}).</value>
   </data>
   <data name="Identity.SystemGroupsCannotBeDeleted" xml:space="preserve">
     <value>لا يمكن حذف مجموعات النظام.</value>
   </data>
   <data name="Identity.UserNotMemberOfGroup" xml:space="preserve">
-    <value>???????? {0} ??? ????? ?? ???????? {1}.</value>
+    <value>المستخدم «{0}» ليس عضوًا في المجموعة «{1}».</value>
   </data>
   <data name="Identity.CannotRemoveFromDefaultGroup" xml:space="preserve">
     <value>لا يمكن الإزالة من المجموعة الافتراضية.</value>
@@ -89,187 +89,187 @@
     <value>لم يتم العثور على الأدوار.</value>
   </data>
   <data name="Identity.SystemRoleCannotBeModified" xml:space="preserve">
-    <value>System roles cannot be modified.</value>
+    <value>لا يمكن تعديل أدوار النظام.</value>
   </data>
   <data name="Identity.CannotRenameToSystemRole" xml:space="preserve">
-    <value>Cannot rename a role to a system role's name.</value>
+    <value>لا يمكن تغيير اسم الدور إلى اسم أحد أدوار النظام.</value>
   </data>
   <data name="Identity.CannotCreateWithSystemRoleName" xml:space="preserve">
-    <value>Cannot create a role using a system role's name.</value>
+    <value>لا يمكن إنشاء دور باسم أحد أدوار النظام.</value>
   </data>
   <data name="Identity.SystemRolesCannotBeDeleted" xml:space="preserve">
     <value>لا يمكن حذف أدوار النظام.</value>
   </data>
   <data name="Identity.SystemRolePermissionsManaged" xml:space="preserve">
-    <value>System role permissions are managed by the framework and cannot be modified.</value>
+    <value>يدير إطار العمل صلاحيات أدوار النظام ولا يمكن تعديلها.</value>
   </data>
   <data name="Identity.OperationFailed" xml:space="preserve">
-    <value>Operation failed.</value>
+    <value>فشلت العملية.</value>
   </data>
   <data name="Identity.NotAnImpersonationSession" xml:space="preserve">
-    <value>Current session is not an impersonation session.</value>
+    <value>الجلسة الحالية ليست جلسة انتحال هوية.</value>
   </data>
   <data name="Identity.OriginalActorNotFound" xml:space="preserve">
-    <value>Original actor not found.</value>
+    <value>لم يُعثر على منفّذ العملية الأصلي.</value>
   </data>
   <data name="Identity.ImpersonationGrantNotFound" xml:space="preserve">
-    <value>Impersonation grant not found.</value>
+    <value>لم يُعثر على تفويض انتحال الهوية.</value>
   </data>
   <data name="Identity.CrossTenantImpersonationRestricted" xml:space="preserve">
-    <value>Cross-tenant impersonation is restricted to platform operators.</value>
+    <value>يقتصر انتحال الهوية بين المؤسسات على مشغّلي المنصة.</value>
   </data>
   <data name="Identity.CannotImpersonateYourself" xml:space="preserve">
-    <value>Cannot impersonate yourself.</value>
+    <value>لا يمكنك انتحال هويتك.</value>
   </data>
   <data name="Identity.EndImpersonationFirst" xml:space="preserve">
-    <value>End current impersonation before starting a new one.</value>
+    <value>أنهِ جلسة انتحال الهوية الحالية قبل بدء جلسة جديدة.</value>
   </data>
   <data name="Identity.TargetUserNotFound" xml:space="preserve">
-    <value>Target user not found.</value>
+    <value>لم يُعثر على المستخدم المستهدف.</value>
   </data>
   <data name="Identity.UserNotFound" xml:space="preserve">
     <value>لم يتم العثور على المستخدم.</value>
   </data>
   <data name="Identity.UserNotFoundById" xml:space="preserve">
-    <value>User {0} not found.</value>
+    <value>لم يُعثر على المستخدم «{0}».</value>
   </data>
   <data name="Identity.CurrentPasswordIncorrect" xml:space="preserve">
-    <value>Current password is incorrect.</value>
+    <value>كلمة المرور الحالية غير صحيحة.</value>
   </data>
   <data name="Identity.FailedToGenerateAuthenticatorKey" xml:space="preserve">
-    <value>Failed to generate authenticator key.</value>
+    <value>تعذّر إنشاء مفتاح تطبيق المصادقة.</value>
   </data>
   <data name="Identity.AuthenticatorCodeInvalid" xml:space="preserve">
-    <value>The authenticator code is invalid.</value>
+    <value>رمز تطبيق المصادقة غير صالح.</value>
   </data>
   <data name="Identity.InvalidRefreshToken" xml:space="preserve">
-    <value>Invalid refresh token.</value>
+    <value>رمز التحديث غير صالح.</value>
   </data>
   <data name="Identity.SessionRevoked" xml:space="preserve">
-    <value>Session has been revoked.</value>
+    <value>أُلغيت الجلسة.</value>
   </data>
   <data name="Identity.AccessTokenSubjectMismatch" xml:space="preserve">
-    <value>Access token subject mismatch.</value>
+    <value>لا تتطابق هوية صاحب رمز الوصول مع الهوية المتوقعة.</value>
   </data>
   <data name="Identity.TwoFactorRequired" xml:space="preserve">
-    <value>two_factor_required: An authenticator code is required to complete sign-in.</value>
+    <value>two_factor_required: أدخل رمز تطبيق المصادقة لإكمال تسجيل الدخول.</value>
   </data>
   <data name="Identity.TwoFactorInvalid" xml:space="preserve">
-    <value>two_factor_invalid: The authenticator code is invalid or expired.</value>
+    <value>two_factor_invalid: رمز تطبيق المصادقة غير صالح أو منتهي الصلاحية.</value>
   </data>
   <data name="Identity.AccountLocked" xml:space="preserve">
-    <value>Account is temporarily locked due to too many failed login attempts. Try again later.</value>
+    <value>قُفل الحساب مؤقتًا لكثرة محاولات تسجيل الدخول الفاشلة. حاول مجددًا لاحقًا.</value>
   </data>
   <data name="Identity.RefreshTokenInvalidOrExpired" xml:space="preserve">
-    <value>Refresh token is invalid or expired.</value>
+    <value>رمز التحديث غير صالح أو منتهي الصلاحية.</value>
   </data>
   <data name="Identity.UserDeactivated" xml:space="preserve">
-    <value>User is deactivated.</value>
+    <value>حساب المستخدم معطّل.</value>
   </data>
   <data name="Identity.EmailNotConfirmed" xml:space="preserve">
     <value>البريد الإلكتروني غير مؤكد.</value>
   </data>
   <data name="Identity.TenantDeactivated" xml:space="preserve">
-    <value>Tenant {0} is deactivated.</value>
+    <value>المؤسسة «{0}» معطّلة.</value>
   </data>
   <data name="Identity.TenantValidityExpired" xml:space="preserve">
-    <value>Tenant {0} validity has expired.</value>
+    <value>انتهت صلاحية المؤسسة «{0}».</value>
   </data>
   <data name="Identity.ErrorResettingPassword" xml:space="preserve">
-    <value>Error resetting password.</value>
+    <value>حدث خطأ أثناء إعادة تعيين كلمة المرور.</value>
   </data>
   <data name="Identity.FailedToChangePassword" xml:space="preserve">
-    <value>Failed to change password.</value>
+    <value>تعذّر تغيير كلمة المرور.</value>
   </data>
   <data name="Identity.UpdateProfileFailed" xml:space="preserve">
-    <value>Update profile failed.</value>
+    <value>تعذّر تحديث الملف الشخصي.</value>
   </data>
   <data name="Identity.ProfileChangedSinceLoaded" xml:space="preserve">
-    <value>The profile changed since you loaded it. Reload it and apply your changes again.</value>
+    <value>تغيّر الملف الشخصي منذ تحميله. أعد تحميله ثم طبّق تغييراتك مجددًا.</value>
   </data>
   <data name="Identity.UpdateProfileImageFailed" xml:space="preserve">
-    <value>Update profile image failed.</value>
+    <value>تعذّر تحديث صورة الملف الشخصي.</value>
   </data>
   <data name="Identity.ProfileImageUrlNotAllowed" xml:space="preserve">
-    <value>That image URL points at a stored upload. Upload a new image instead.</value>
+    <value>يشير عنوان الصورة (URL) إلى ملف مرفوع ومحفوظ مسبقًا. ارفع صورة جديدة.</value>
   </data>
   <data name="Identity.EmailConfirmationError" xml:space="preserve">
-    <value>An error occurred while confirming E-Mail.</value>
+    <value>حدث خطأ أثناء تأكيد البريد الإلكتروني.</value>
   </data>
   <data name="Identity.EmailConfirmationFailedFor" xml:space="preserve">
     <value>حدث خطأ أثناء تأكيد عنوان البريد الإلكتروني.</value>
   </data>
   <data name="Identity.EmailConfirmed" xml:space="preserve">
-    <value>Your email {0} is confirmed. You can now sign in.</value>
+    <value>تم تأكيد عنوان بريدك الإلكتروني «{0}». يمكنك الآن تسجيل الدخول.</value>
   </data>
   <data name="Identity.EmailConfirmationFailedWithErrors" xml:space="preserve">
-    <value>An error occurred while confirming the email for {0}: {1}</value>
+    <value>حدث خطأ أثناء تأكيد البريد الإلكتروني لـ«{0}». {1}</value>
   </data>
   <data name="Identity.EmailAlreadyConfirmed" xml:space="preserve">
-    <value>The email for {0} is already confirmed.</value>
+    <value>البريد الإلكتروني لـ«{0}» مؤكّد بالفعل.</value>
   </data>
   <data name="Identity.PhoneConfirmationError" xml:space="preserve">
-    <value>An error occurred while confirming phone number.</value>
+    <value>حدث خطأ أثناء تأكيد رقم الهاتف.</value>
   </data>
   <data name="Identity.PhoneConfirmationFailedFor" xml:space="preserve">
-    <value>An error occurred while confirming phone number {0}.</value>
+    <value>حدث خطأ أثناء تأكيد رقم الهاتف «{0}».</value>
   </data>
   <data name="Identity.EmailClaimRequired" xml:space="preserve">
-    <value>Email claim is required for external authentication.</value>
+    <value>تتطلب المصادقة الخارجية مطالبة تتضمّن عنوان البريد الإلكتروني.</value>
   </data>
   <data name="Identity.FailedToCreateUserFromPrincipal" xml:space="preserve">
-    <value>Failed to create user from external principal.</value>
+    <value>تعذّر إنشاء مستخدم من هوية المصادقة الخارجية.</value>
   </data>
   <data name="Identity.PasswordsDoNotMatch" xml:space="preserve">
-    <value>Passwords do not match.</value>
+    <value>كلمتا المرور غير متطابقتين.</value>
   </data>
   <data name="Identity.UnableToRegisterUser" xml:space="preserve">
-    <value>Unable to register the user.</value>
+    <value>تعذّر تسجيل المستخدم.</value>
   </data>
   <data name="Identity.AdminCannotRemoveOwnRole" xml:space="preserve">
-    <value>Administrators cannot remove their own admin role.</value>
+    <value>لا يمكن للمسؤول إزالة دور المسؤول من حسابه.</value>
   </data>
   <data name="Identity.RootAdminCannotBeDemoted" xml:space="preserve">
-    <value>The root tenant administrator cannot be demoted.</value>
+    <value>لا يمكن خفض رتبة مسؤول المؤسسة الجذرية.</value>
   </data>
   <data name="Identity.TenantMustRetainOneAdmin" xml:space="preserve">
-    <value>Tenant must retain at least one administrator.</value>
+    <value>يجب أن يبقى للمؤسسة مسؤول واحد على الأقل.</value>
   </data>
   <data name="Identity.OnlyAdminsCanChangeStatus" xml:space="preserve">
-    <value>Only administrators can change user status.</value>
+    <value>يقتصر تغيير حالة المستخدم على المسؤولين.</value>
   </data>
   <data name="Identity.CannotDeactivateSelf" xml:space="preserve">
-    <value>Users cannot deactivate themselves.</value>
+    <value>لا يمكن للمستخدم تعطيل حسابه بنفسه.</value>
   </data>
   <data name="Identity.AdminsCannotBeDeactivated" xml:space="preserve">
-    <value>Administrators cannot be deactivated.</value>
+    <value>لا يمكن تعطيل حسابات المسؤولين.</value>
   </data>
   <data name="Identity.TenantMustHaveActiveAdmin" xml:space="preserve">
-    <value>Tenant must have at least one active administrator.</value>
+    <value>يجب أن يكون للمؤسسة مسؤول واحد نشط على الأقل.</value>
   </data>
   <data name="Identity.ToggleStatusFailed" xml:space="preserve">
-    <value>Toggle status failed.</value>
+    <value>تعذّر تغيير الحالة.</value>
   </data>
   <data name="Identity.InvalidCredentials" xml:space="preserve">
     <value>بيانات الاعتماد غير صالحة.</value>
   </data>
   <data name="Identity.CannotViewOthersSessions" xml:space="preserve">
-    <value>Cannot view sessions for another user</value>
+    <value>لا يمكنك عرض جلسات مستخدم آخر.</value>
   </data>
   <data name="Identity.CannotRevokeOthersSession" xml:space="preserve">
-    <value>Cannot revoke session for another user</value>
+    <value>لا يمكنك إلغاء جلسة مستخدم آخر.</value>
   </data>
   <data name="Identity.CannotRevokeOthersSessions" xml:space="preserve">
-    <value>Cannot revoke sessions for another user</value>
+    <value>لا يمكنك إلغاء جلسات مستخدم آخر.</value>
   </data>
   <data name="Identity.RoleManagerNotResolved" xml:space="preserve">
-    <value>RoleManager&lt;GhaylRole&gt; not resolved. Check Identity registration.</value>
+    <value>تعذّر الحصول على خدمة RoleManager&lt;GhaylRole&gt;. تحقّق من تسجيل خدمات Identity.</value>
   </data>
   <data name="Identity.RoleStoreNotConfigured" xml:space="preserve">
-    <value>Role store not configured. Ensure .AddRoles&lt;GhaylRole&gt;() and EF stores.</value>
+    <value>لم يُهيّأ مخزن الأدوار. تأكّد من استدعاء .AddRoles&lt;GhaylRole&gt;() وتهيئة مخازن EF.</value>
   </data>
   <data name="Identity.InScopeInitializationOnly" xml:space="preserve">
-    <value>Method reserved for in-scope initialization</value>
+    <value>هذه الدالة مخصّصة للتهيئة داخل النطاق فقط.</value>
   </data>
   <data name="Identity.PhoneConfirmed" xml:space="preserve">
     <value>تم تأكيد رقم الهاتف {0} بنجاح.</value>

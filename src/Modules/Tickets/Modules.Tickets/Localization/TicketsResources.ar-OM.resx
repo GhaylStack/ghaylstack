@@ -59,13 +59,13 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Tickets.TicketNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ??????? {0}.</value>
+    <value>لم يُعثر على التذكرة {0}.</value>
   </data>
   <data name="Tickets.ClosedCannotResolve" xml:space="preserve">
     <value>لا يمكن حل تذكرة مغلقة.</value>
   </data>
   <data name="Tickets.OnlyResolvedCanClose" xml:space="preserve">
-    <value>???? ????? ??????? ???????? ???. ?????? ???????: {0}.</value>
+    <value>لا يمكن إغلاق التذكرة إلا بعد حلّها. حالتها الحالية «{0}». حلّ التذكرة أولًا.</value>
   </data>
   <data name="Tickets.ClosedCannotEdit" xml:space="preserve">
     <value>لا يمكن تعديل تذكرة مغلقة.</value>
@@ -74,7 +74,7 @@
     <value>لا يمكن التعليق على تذكرة مغلقة.</value>
   </data>
   <data name="Tickets.CannotAssignInStatus" xml:space="preserve">
-    <value>?? ???? ????? ??????? ?? ?????? {0}.</value>
+    <value>لا يمكن إسناد تذكرة في حالة «{0}». أعد فتحها أولًا.</value>
   </data>
   <data name="Tickets.CommentAuthorRequired" xml:space="preserve">
     <value>كاتب التعليق مطلوب.</value>
