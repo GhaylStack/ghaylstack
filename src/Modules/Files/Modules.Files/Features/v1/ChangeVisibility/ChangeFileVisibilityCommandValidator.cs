@@ -14,6 +14,6 @@ public sealed class ChangeFileVisibilityCommandValidator : AbstractValidator<Cha
         RuleFor(static command => command.FileAssetId).NotEmpty();
         RuleFor(static command => command.Visibility)
             .IsInEnum()
-            .WithMessage(_ => localizer["Files.VisibilityInvalid"]);
+            .WithMessage(_ => localizer["Files.VisibilityInvalid"].Value);
     }
 }
