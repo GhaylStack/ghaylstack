@@ -5,6 +5,7 @@ import contextlib
 from collections import Counter
 import csv
 import io
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 from audit import generate, main, validate
 from dotnet import load_restore, nuget_graph
-from graph import Inventory
+from graph import DEPENDENCY_EVIDENCE, Inventory
 from model import encode, sha, strict
 from packages import CLI, cli_graph
 from test_compliance import mock_tree, sample_npm
@@ -67,6 +68,10 @@ class GraphTests(unittest.TestCase):
         self.assertTrue(stats(files)["complete"])
         self.assertEqual(stats(files)["states"], {"leaf": 1, "observed": 2})
         self.assertEqual(len(bom["dependencies"]), 3)
+        extra = strict(files[DEPENDENCY_EVIDENCE])
+        self.assertEqual(extra["incompleteSets"], [])
+        self.assertEqual(extra["rootReachability"], {
+            "sbom": sorted(c["bom-ref"] for c in bom["components"]), "additionalVia": {}, "unreachable": []})
         self.assertEqual(next(r["version"] for r in rows(files, "licenses") if r["relation"] == "project"),
                          tree.commit)
         self.assertEqual(bom["compositions"][0]["aggregate"], "incomplete")
@@ -75,6 +80,82 @@ class GraphTests(unittest.TestCase):
             evidence.validate_bom(*synthetic_documents(bom))
         with self.assertRaisesRegex(ValueError, "adjacency"):
             validate(replacement(files, "sbom.cdx.json", encode(bom)))
+
+    def test_supplement_traces_partial_sets_through_cycles_and_shared_children(self):
+        tree = self.complete()
+        lock = strict(tree.files["package-lock.json"])
+        packages = lock["packages"]
+        package = dict(packages["node_modules/sample"])
+        # The two requests for b are one known edge. Both a and b reach shared at the same depth.
+        packages["node_modules/sample"].update(dependencies={"a": "1", "b": "1"},
+                                              peerDependencies={"absent": "*", "b": "1"},
+                                              peerDependenciesMeta={"absent": {"optional": True}})
+        packages["node_modules/a"] = {**package, "dependencies": {"shared": "1"},
+                                     "optionalDependencies": {"other": "*"}}
+        packages["node_modules/b"] = {**package, "dependencies": {"shared": "1"}}
+        packages["node_modules/shared"] = {**package, "dependencies": {"sample": "1", "tail": "1"}}
+        packages["node_modules/tail"] = package
+        packages["node_modules/orphan"] = {**package, "dependencies": {"orphan": "1"}}
+
+        def collect(items):
+            return inventory(mock_tree({**tree.files, "package-lock.json": json.dumps(dict(lock, packages=items)),
+                                        "Dockerfile": "FROM unknown:1.0\n"}))
+
+        files = collect(packages)
+        data = strict(files[DEPENDENCY_EVIDENCE])
+        refs = {r["name"]: r["ref"] for r in rows(files, "licenses") if r["ecosystem"] == "npm"}
+        first, second = sorted([refs["a"], refs["b"]])
+        partial = {entry["ref"]: entry for entry in data["incompleteSets"]}
+        self.assertEqual(partial[refs["sample"]]["knownTargets"], [first, second])
+        self.assertEqual(partial[refs["sample"]]["unresolvedByRelation"], {"peerDependencies-optional": 1})
+        self.assertEqual(partial[refs["a"]]["knownTargets"], [refs["shared"]])
+        external, = [row for row in partial.values() if row["status"] == "unverified"]
+        self.assertNotIn("knownTargets", external)
+        coverage = data["rootReachability"]
+        self.assertEqual(coverage["additionalVia"], {first: refs["sample"], second: refs["sample"],
+                         refs["shared"]: first, refs["tail"]: refs["shared"]})
+        self.assertEqual(coverage["unreachable"], [refs["orphan"]])
+        self.assertIn(refs["sample"], coverage["sbom"])
+        self.assertIn(external["ref"], coverage["sbom"])
+        self.assertFalse(stats(files)["complete"])
+        dependencies = strict(files["sbom.cdx.json"])["dependencies"]
+        self.assertTrue(partial.keys().isdisjoint(row["ref"] for row in dependencies))
+        self.assertIn(b"records 3 distinct edges", files["opinion.md"])
+        self.assertIn(b"reaches 4 additional components", files["opinion.md"])
+        self.assertIn(b"outside all observed paths is 1", files["opinion.md"])
+        self.assertEqual(collect(dict(reversed(packages.items())))[DEPENDENCY_EVIDENCE], files[DEPENDENCY_EVIDENCE])
+
+    def test_unknown_targets_and_rehashed_supplement_changes_are_rejected(self):
+        files = inventory(sample_npm())
+        extra = strict(files[DEPENDENCY_EVIDENCE])
+        partial, = extra["incompleteSets"]
+        child = partial["knownTargets"][0]
+        bad = files["edges.csv"].replace(child.encode(), b"unknown")
+        with self.assertRaisesRegex(ValueError, "edge outside component inventory"):
+            validate(replacement(files, "edges.csv", bad))
+        for section, key, value in ((partial, "knownTargets", ["unknown"]), (partial, "status", "observed"),
+                                    (partial, "unresolvedByRelation", {}),
+                                    (extra["rootReachability"], "additionalVia", {})):
+            with self.subTest(field=key), patch.dict(section, {key: value}), \
+                    self.assertRaisesRegex(ValueError, "dependency supplement"):
+                validate(replacement(files, DEPENDENCY_EVIDENCE, encode(extra, pretty=True)))
+        summary = strict(files["summary.json"])
+        del summary["files"][DEPENDENCY_EVIDENCE], files[DEPENDENCY_EVIDENCE]
+        with self.assertRaisesRegex(ValueError, "dependency supplement"):
+            validate({**files, "summary.json": encode(summary)})
+
+    def test_unverified_root_keeps_observations_without_declaring_a_complete_set(self):
+        files = inventory(mock_tree({**self.complete().files, "orphan/package-lock.json": "{}"}))
+        extra = strict(files[DEPENDENCY_EVIDENCE])
+        root = extra["root"]
+        refs = {r["ecosystem"]: r["ref"] for r in rows(files, "licenses")}
+        partial, = extra["incompleteSets"]
+        self.assertEqual(partial["ref"], root)
+        self.assertEqual(partial["status"], "unverified")
+        self.assertEqual(partial["knownTargets"], [refs["npm-manifest"]])
+        self.assertEqual(extra["rootReachability"], {"sbom": [], "unreachable": [], "additionalVia": {
+            refs["npm-manifest"]: root, refs["npm"]: refs["npm-manifest"]}})
+        self.assertFalse(stats(files)["complete"])
 
     def test_unresolved_optional_is_not_a_leaf_or_a_complete_partial_set(self):
         files = inventory(sample_npm())
@@ -113,6 +194,10 @@ class GraphTests(unittest.TestCase):
             "optionalDependencies-optional": {"requests": 1, "parents": 1},
             "peerDependencies": {"requests": 1, "parents": 1}})
         self.assertEqual(graph["missingAdjacencies"], 3)
+        missing, = [entry for entry in strict(files[DEPENDENCY_EVIDENCE])["incompleteSets"]
+                    if entry["status"] == "missing-version"]
+        self.assertEqual(missing["unresolvedByRelation"], {"peerDependencies-optional": 1})
+        self.assertEqual(len(missing["knownTargets"]), 1)
         self.assertEqual(graph["ids"] - graph["adjacencies"], 3)
         self.assertIn(b"3 (1 unresolved, 1 unverified, 1 missing a version)", files["opinion.md"])
         self.assertIn(b"4 optional npm peer requests across 2 distinct parents", files["opinion.md"])
@@ -186,6 +271,9 @@ class GraphTests(unittest.TestCase):
                 state = "missing-version" if missing_version else "unresolved"
                 self.assertEqual(stats(files)["states"], {"observed": 2, state: 1})
                 self.assertFalse(stats(files)["complete"])
+                partial, = strict(files[DEPENDENCY_EVIDENCE])["incompleteSets"]
+                self.assertEqual(partial["status"], state)
+                self.assertNotIn("knownTargets", partial)
                 if missing_version:
                     row, = [r for r in rows(files, "licenses") if r["ecosystem"] == "npm"]
                     self.assertEqual(row["version"], "")
@@ -323,6 +411,8 @@ class GraphTests(unittest.TestCase):
                 self.assertIn("Dependency graph incomplete", errors.getvalue())
                 self.assertIn("Missing dependency sets total 1", errors.getvalue())
                 self.assertIn("0 optional npm peer requests", errors.getvalue())
+                self.assertIn("dependency-evidence.json records 2 distinct edges", errors.getvalue())
+                self.assertIn("reaches 2 additional components", errors.getvalue())
                 self.assertIn("graph finalization for 1", errors.getvalue())
                 self.assertTrue((Path(tmp) / tree.commit / "adjacency.csv").is_file())
 

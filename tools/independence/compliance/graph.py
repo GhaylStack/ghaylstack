@@ -1,11 +1,12 @@
 """Compile observed edges and explicit dependency evidence into a conservative SBOM."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 import re
 
-from model import Report, SHA, check, sha
+from model import Report, SHA, check, encode, sha
 
+DEPENDENCY_EVIDENCE = "dependency-evidence.json"
 SOURCES = {
     "npm-lock-root": {"npm-manifest"},
     "empty-npm-manifest": {"npm-manifest"},
@@ -40,14 +41,32 @@ def graph_input(component):
     return source, valid
 
 
-def reachable(root, graph):
-    pending, seen = [root], set()
+def predecessors(root, graph):
+    """One shortest path per reachable occurrence, with stable tie breaking even in cycles."""
+    pending, via = deque([root]), {root: None}
     while pending:
-        ref = pending.pop()
-        if ref not in seen:
-            seen.add(ref)
-            pending.extend(graph.get(ref, ()))
-    return seen
+        ref = pending.popleft()
+        for child in sorted(graph.get(ref, ())):
+            if child not in via:
+                via[child] = ref
+                pending.append(child)
+    return via
+
+
+def dependency_evidence(root, partial, observed, serialized, disconnected):
+    """Partition all occurrences by reachability, keeping incomplete sets separate from the SBOM."""
+    return encode({
+        "schema": "ghayl.compliance.dependency-evidence.v1",
+        "root": root,
+        "scope": "Observed paths only. Every incomplete set may have other targets. See edges.csv for requests.",
+        "incompleteSets": partial,
+        "rootReachability": {
+            "sbom": sorted(serialized - {root}),
+            # Follow predecessors until reaching the root or an occurrence reachable in CycloneDX.
+            "additionalVia": {ref: observed[ref] for ref in observed.keys() - serialized},
+            "unreachable": disconnected,
+        },
+    }, pretty=True)
 
 
 def compile_graph(root, components, edges, gaps):
@@ -64,7 +83,7 @@ def compile_graph(root, components, edges, gaps):
             unresolved[parent] += 1
             requests[relation][parent] += 1
 
-    graph, records = {}, []
+    graph, records, partial = {}, [], []
     incomplete = {"orphan-npm-lock", "orphan-nuget-lock", "dynamic-docker-base",
                   "python-requirement-unparsed", "unparsed-go-request"}
     root_known = bool(components) and not incomplete.intersection(gaps)
@@ -85,16 +104,23 @@ def compile_graph(root, components, edges, gaps):
         else:
             state = "observed" if children else "leaf"
             graph[ref] = sorted(children)
+        if ref not in graph:
+            missing = {rel: counts[ref] for rel, counts in requests.items() if ref in counts}
+            entry = {"ref": ref, "status": state, "basis": basis, "unresolvedByRelation": missing}
+            if children:  # An empty array would suggest that an unverified occurrence is a leaf.
+                entry["knownTargets"] = sorted(children)
+            partial.append(entry)
         records.append((ref, state, basis, len(children), unresolved[ref]))
 
     # A parent can have many absent targets. A missing set can also have no requests.
     findings = [("dependency-" + state, ref, "") for ref, state, *_ in records if ref not in graph]
     if not components:
         findings.append(("empty-dependency-scope", root, ""))
-    seen = reachable(root, links)
-    for ref in sorted(components.keys() - seen):
+    observed = predecessors(root, links)
+    disconnected = sorted(components.keys() - observed.keys())
+    for ref in disconnected:
         findings.append(("disconnected-component", ref, components[ref]["name"]))
-    visited = reachable(root, graph)
+    visited = predecessors(root, graph).keys()
     stats = {
         "complete": bool(components) and set(graph) == ids == visited,
         "states": dict(Counter(row[1] for row in records)),
@@ -103,9 +129,10 @@ def compile_graph(root, components, edges, gaps):
         "unresolvedByRelation": {rel: {"requests": sum(parents.values()), "parents": len(parents)}
                                  for rel, parents in requests.items()},
         "observedEdges": sum(map(len, links.values())), "serializedEdges": sum(map(len, graph.values())),
-        "observedReachableComponents": len(seen) - 1, "reachableComponents": len(visited) - 1,
+        "observedReachableComponents": len(observed) - 1, "reachableComponents": len(visited) - 1,
     }
-    return graph, records, stats, findings
+    evidence = dependency_evidence(root, partial, observed, visited, disconnected)
+    return graph, records, stats, findings, evidence
 
 
 class Inventory(Report):
@@ -156,9 +183,10 @@ class Inventory(Report):
         for row in self.rows["licenses"]:
             if row[1] == "file" and row[6] == "inline" and row[4] in tracked:
                 self.edge(row[4], tracked[row[4]], row[0], "embedded-payload", row[5])
-        graph, records, stats, findings = compile_graph(self.root, self.components, self.rows["edges"],
-                                                       (row[0] for row in self.rows["gaps"]))
+        graph, records, stats, findings, evidence = compile_graph(
+            self.root, self.components, self.rows["edges"], (row[0] for row in self.rows["gaps"]))
         self.graph = graph
+        self.extra[DEPENDENCY_EVIDENCE] = evidence
         self.rows["adjacency"] = records
         self.checks["dependencyGraph"] = stats
         self.rows["gaps"].extend(findings)

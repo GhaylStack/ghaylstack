@@ -31,7 +31,7 @@ import sys
 
 from build_inputs import build_inputs
 from dotnet import dotnet
-from graph import Inventory, compile_graph, label
+from graph import DEPENDENCY_EVIDENCE, Inventory, compile_graph, label
 from javascript import npm
 from ledgers import compare_current, diff_counts, verify_ledger_summary
 from model import BASE, LEGACY, MAIN, SHA, Tree, check, encode, git, read_pins, sha, strict, table
@@ -44,7 +44,9 @@ LIMITS = [
     "Source inventory, plus any explicitly listed local package pair. Build reproducibility and public releases are unverified.",
     "Lock and cache metadata are publisher or repository declarations. No package signature or source origin assurance.",
     "Unresolved, optional and conditional references have no invented graph edges. npm ranges are not independently solved.",
-    "Partial dependency sets stay in edges.csv. Only evidenced adjacency appears in the SBOM. See adjacency.csv.",
+    "Only evidenced adjacency appears in the SBOM. See adjacency.csv for status and edges.csv for raw requests.",
+    f"In {DEPENDENCY_EVIDENCE}, follow additionalVia from each extra component back to the SBOM walk or the root. "
+    "Known targets cover only the observed part of each incomplete set.",
     "File versions identify byte payloads. Source revisions do not imply publisher versions or verified release builds.",
     "A local restore with matching inputs is an observation. Its original environment, aliases and build identity are unverified.",
     "Static MSBuild and script inspection does not evaluate dynamic imports, tasks, project conditions or downloaded payloads.",
@@ -99,7 +101,11 @@ def graph_summary(graph):
             f"{states.get('missing-version', 0)} missing a version). "
             f"Separately, edges.csv has {graph['unresolvedRequests']} requests with no target across "
             f"{graph['unresolvedParents']} distinct parents, including {peers.get('requests', 0)} optional "
-            f"npm peer requests across {peers.get('parents', 0)} distinct parents.")
+            f"npm peer requests across {peers.get('parents', 0)} distinct parents. "
+            f"{DEPENDENCY_EVIDENCE} records {graph['observedEdges'] - graph['serializedEdges']} distinct edges "
+            f"from incomplete sets. Following these edges reaches "
+            f"{graph['observedReachableComponents'] - graph['reachableComponents']} additional components. "
+            f"The count outside all observed paths is {graph['ids'] - 1 - graph['observedReachableComponents']}.")
 
 
 def opinion(repository, commit, tree, counts):
@@ -322,11 +328,13 @@ def validate(files):
     verify_revisions(files, summary, components)
     ledger = source_rows(files, "edges")
     gaps = source_rows(files, "gaps")
-    expected, rows, stats, findings = compile_graph(top["bom-ref"], components, ledger, (r[0] for r in gaps))
+    expected, rows, stats, findings, supplement = compile_graph(
+        top["bom-ref"], components, ledger, (r[0] for r in gaps))
     check(graph == expected, "dependency adjacency differs from evidence")
     check(files["adjacency.csv"] == table(Inventory.COLUMNS["adjacency"].split(), rows),
           "dependency status differs from evidence")
     verify_accounting(files, summary["coverage"], ledger, gaps, stats, findings)
+    check(files.get(DEPENDENCY_EVIDENCE) == supplement, "dependency supplement differs from evidence")
     check(files.get("opinion.md") == opinion(summary["repository"], summary["commit"], summary["tree"],
                                             summary["coverage"]), "opinion differs from evidence")
     check(all(not re.search(rb'(?i)([a-z]:[\\/]+(?:users|windows)[\\/]|[",]/(?:home|users)/[^/]+/)', data)
