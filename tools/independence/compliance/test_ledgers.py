@@ -219,10 +219,8 @@ class LedgerTests(unittest.TestCase):
                                            active=active)
 
     def test_cli_records_and_replays_drift_or_incomplete_evidence_with_nonzero_status(self):
-        # Isolate the comparison by satisfying the synthetic primary repository's notice checks.
-        self.files["LICENSE"] = ("Copyright fullstackhero. Permission is hereby granted, free of charge. "
-                                 "This permission notice. Copies or substantial portions. "
-                                 "Without warranty of any kind. Dealings in the software.")
+        # Exercise the complete retained notice and isolate drift in the package inventory.
+        self.files["LICENSE"] = (Path(__file__).resolve().parents[3] / "LICENSE").read_bytes()
         original = self.files[CURRENT["npm"]]
         for snapshot, differences, gaps in ((replace(original, integrity="changed"), 1, 0),
                                             (original + original.split(b"\n", 1)[1], 0, 1)):
