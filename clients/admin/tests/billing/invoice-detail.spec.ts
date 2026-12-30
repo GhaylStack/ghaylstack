@@ -1,308 +1,173 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks } from '../helpers/shell-mocks'
 
-const LINE_ITEM = {
-  id: "li-1",
-  kind: "BaseFee",
-  resource: null,
-  description: "Pro monthly base fee",
-  quantity: 1,
-  unitPrice: 129.5,
-  amount: 129.5,
-};
+const api = '**/api/v1/billing/invoices'
+const description = 'Monthly fee for Orbit Standard'
 
-const DRAFT_INVOICE = {
-  id: "inv-1",
-  tenantId: "acme",
-  invoiceNumber: "INV-2026-0001",
-  periodYear: 2026,
-  periodMonth: 5,
-  currency: "USD",
-  subtotalAmount: 129.5,
-  status: "Draft",
-  createdAtUtc: "2026-05-01T00:00:00Z",
-  issuedAtUtc: null,
-  dueAtUtc: null,
-  paidAtUtc: null,
-  voidedAtUtc: null,
-  notes: null,
-  lineItems: [LINE_ITEM],
-};
+function subscription(currency: string, amount: number) {
+  return {
+    id: '2376371b-8f51-4569-848e-e03b75e6b4e8',
+    invoiceNumber: 'INV-2026-0310',
+    status: 'Draft',
+    purpose: 'Subscription',
+    tenantId: 'acme',
+    periodStartUtc: '2026-06-01T00:00:00Z',
+    periodEndUtc: '2026-07-01T00:00:00Z',
+    createdAtUtc: '2026-07-01T08:00:00Z',
+    currency,
+    subtotalAmount: amount,
+    lineItems: [{ kind: 'BaseFee', description, quantity: 1, unitPrice: amount, amount }],
+  }
+}
 
-const ISSUED_INVOICE = {
-  ...DRAFT_INVOICE,
-  id: "inv-2",
-  invoiceNumber: "INV-2026-0002",
-  status: "Issued",
-  issuedAtUtc: "2026-05-02T00:00:00Z",
-  dueAtUtc: "2026-05-16T00:00:00Z",
-};
+const draft = subscription('USD', 129.5)
+const issued = {
+  ...draft,
+  id: 'ac6977ef-af0a-4790-b853-738befbc6f45',
+  invoiceNumber: 'INV-2026-0311',
+  status: 'Issued',
+  issuedAtUtc: '2026-07-02T09:00:00Z',
+  dueAtUtc: '2026-07-16T09:00:00Z',
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+async function grantBilling(page: Page, role: 'viewer' | 'manager') {
+  const permissions = ['Permissions.Billing.View']
+  if (role === 'manager') permissions.push('Permissions.Billing.Manage')
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+}
 
-test.describe("billing invoice detail", () => {
-  test("uses the local OMR SVG and three decimals only for actual OMR invoices", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-1", route => route.fulfill({
-      status: 200,
-      json: { ...DRAFT_INVOICE, currency: "OMR", subtotalAmount: 1250.5 },
-    }));
-    await page.goto("/billing/invoices/inv-1?culture=ar-OM");
-    const amount = page.locator('[data-currency="OMR"]').first();
-    await expect(amount).toBeVisible();
-    await expect(amount).toContainText("1,250.500");
-    const code = amount.getByText("OMR", { exact: true });
-    await expect(code).toBeVisible();
-    await expect(amount).toHaveAttribute("dir", "ltr");
-    await expect(amount.locator("svg, img, [data-omr-symbol]")).toHaveCount(0);
-    expect(await code.evaluate(el => getComputedStyle(el).maskImage)).toBe("none");
-  });
+async function openInvoice(page: Page, record = draft) {
+  await mockJsonResponse(page, `${api}/${record.id}`, record, { method: 'GET' })
+  await page.goto(`/billing/invoices/${record.id}`)
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: record.invoiceNumber, exact: true })).toBeVisible()
+  await expect(main.getByText(description, { exact: true })).toBeVisible()
+  return main
+}
 
-  test("loads the invoice and renders amount, status, and line items", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-1", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(DRAFT_INVOICE),
-      });
-    });
+const actions = {
+  issue: { name: 'Confirm · Issue invoice', status: 'Issued', notice: 'Invoice issued' },
+  pay: { name: 'Confirm · Mark as paid', status: 'Paid', notice: 'Marked paid' },
+  void: { name: 'Confirm · Void invoice', status: 'Void', notice: 'Invoice voided' },
+}
 
-    await page.goto("/billing/invoices/inv-1");
+async function confirmAction(page: Page, record: typeof draft, command: keyof typeof actions) {
+  const { name, status, notice } = actions[command]
+  const detail = `${api}/${record.id}`
+  const endpoint = `${detail}/${command}`
+  await page.route(endpoint, async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const updated = { ...record, status }
+    await mockJsonResponse(page, detail, updated, { method: 'GET' })
+    await route.fulfill({ json: updated })
+  })
 
-    const main = page.getByRole("main");
+  const button = page.getByRole('button', { name, exact: true })
+  await expect(button).toBeEnabled()
+  const [request] = await Promise.all([page.waitForRequest(endpoint), button.click()])
+  expect(request.method()).toBe('POST')
+  await expect(page.getByText(notice, { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible()
+  return request
+}
 
-    // Hero: invoice number + status badge + amount.
-    await expect(main.getByText("INV-2026-0001", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText("Draft", { exact: true }).first()).toBeVisible();
-    // Amount renders formatted (USD). $129.50 appears in the hero + subtotal.
-    await expect(main.getByText("$129.50").first()).toBeVisible();
+test('Omani Arabic shows the rial code as plain text in a left-to-right amount', async ({ page }) => {
+  await grantBilling(page, 'viewer')
+  await page.addInitScript(() => localStorage.setItem('GhaylStack.admin.lng', 'ar-OM'))
+  const main = await openInvoice(page, subscription('OMR', 1250.5))
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar-OM')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
 
-    // Line item description + kind badge.
-    await expect(main.getByText("Pro monthly base fee", { exact: true })).toBeVisible();
-    await expect(main.getByText("BaseFee", { exact: true })).toBeVisible();
-  });
+  const amount = main.locator('[data-currency="OMR"]').first()
+  await expect(amount).toBeVisible()
+  await expect(amount).toContainText('1,250.500')
+  await expect(amount).toHaveAttribute('dir', 'ltr')
+  await expect(amount).toHaveCSS('direction', 'ltr')
+  await expect(amount.locator('svg, img, [data-omr-symbol]')).toHaveCount(0)
+  const code = amount.getByText('OMR', { exact: true })
+  await expect(code).toBeVisible()
+  await expect(code).toHaveCSS('mask-image', 'none')
+})
 
-  test("hides Issue/Mark-paid/Void + Download for a Billing.View-only user", async ({ page }) => {
-    // Keep Billing.View so the route guard passes; drop Billing.Manage.
-    const viewOnly = ADMIN_PERMS.filter((p) => p !== "Permissions.Billing.Manage");
-    await seedAuthedSession(page, { ...TEST_USER, permissions: viewOnly });
-    await installAdminShellMocks(page, viewOnly);
+test('a dollar draft shows its number, status, subtotal and monthly base fee', async ({ page }) => {
+  await grantBilling(page, 'manager')
+  const main = await openInvoice(page)
+  await expect(main.getByText('Draft', { exact: true })).toBeVisible()
+  await expect(main.getByRole('definition').getByText('$129.50', { exact: true })).toBeVisible()
+  const fee = main.getByRole('row').filter({ hasText: description })
+  await expect(fee.getByRole('cell', { name: 'BaseFee', exact: true })).toBeVisible()
+  await expect(fee.getByRole('cell', { name: description, exact: true })).toBeVisible()
+})
 
-    await page.route("**/api/v1/billing/invoices/inv-1", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(DRAFT_INVOICE),
-      });
-    });
+test('a viewer can read both invoice states without management controls', async ({ page }) => {
+  await grantBilling(page, 'viewer')
+  for (const record of [draft, issued]) {
+    const main = await openInvoice(page, record)
+    await expect(main.getByText(record.status, { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /issue invoice/i, includeHidden: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /mark as paid/i, includeHidden: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /void invoice/i, includeHidden: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /download pdf/i, includeHidden: true })).toHaveCount(0)
+  }
+})
 
-    await page.goto("/billing/invoices/inv-1");
-    const main = page.getByRole("main");
+test('a detail failure replaces loading indicators with the server problem', async ({ page }) => {
+  await grantBilling(page, 'viewer')
+  const detail = 'The invoice register is temporarily unavailable.'
+  const endpoint = `${api}/${draft.id}`
+  await mockProblemDetails(page, endpoint, 500, { detail })
+  const [response] = await Promise.all([
+    page.waitForResponse(endpoint),
+    page.goto(`/billing/invoices/${draft.id}`),
+  ])
+  expect(response.request().method()).toBe('GET')
+  expect(response.status()).toBe(500)
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(detail)
+  await expect(page.getByText(/loading/i)).toHaveCount(0)
+})
 
-    // Read-only content still renders.
-    await expect(main.getByText("INV-2026-0001", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText("Pro monthly base fee", { exact: true })).toBeVisible();
+test('issuing a draft posts to that invoice and confirms the issue', async ({ page }) => {
+  await grantBilling(page, 'manager')
+  await openInvoice(page)
+  await confirmAction(page, draft, 'issue')
+})
 
-    // Every manage affordance must be absent.
-    await expect(main.getByRole("button", { name: /issue invoice/i })).toHaveCount(0);
-    await expect(main.getByRole("button", { name: /mark as paid/i })).toHaveCount(0);
-    await expect(main.getByRole("button", { name: /void invoice/i })).toHaveCount(0);
-    await expect(main.getByRole("button", { name: /download pdf/i })).toHaveCount(0);
-  });
+test('marking an issued invoice as paid records payment against its own id', async ({ page }) => {
+  await grantBilling(page, 'manager')
+  await openInvoice(page, issued)
+  await confirmAction(page, issued, 'pay')
+})
 
-  test("renders an error state (not a stuck Loading…) when the invoice fails to load", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-err", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 500,
-        headers: { "Content-Type": "application/problem+json" },
-        body: JSON.stringify({ title: "Server error", detail: "Boom." }),
-      });
-    });
+test('the PDF download uses a root-tenant GET with a bearer header', async ({ page }) => {
+  await grantBilling(page, 'manager')
+  const endpoint = `${api}/${draft.id}/pdf`
+  await page.route(endpoint, route => route.fulfill({
+    contentType: 'application/pdf',
+    body: '%PDF-1.4\n% Local billing fixture\n%%EOF\n',
+  }))
+  const main = await openInvoice(page)
+  const button = main.getByRole('button', { name: 'Download PDF', exact: true })
+  await expect(button).toBeEnabled()
+  const [request, download] = await Promise.all([
+    page.waitForRequest(endpoint),
+    page.waitForEvent('download'),
+    button.click(),
+  ])
+  expect(request.method()).toBe('GET')
+  const authorization = await request.headerValue('authorization')
+  expect(/^Bearer \S+$/i.test(authorization ?? '')).toBe(true)
+  expect(await request.headerValue('tenant')).toBe('root')
+  expect(await download.failure()).toBeNull()
+})
 
-    await page.goto("/billing/invoices/inv-err");
-    const main = page.getByRole("main");
-
-    // Line-items section surfaces the error and does NOT stick on "Loading…".
-    await expect(main.getByText(/boom\.|failed to load/i).first()).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText("Loading…", { exact: true })).toHaveCount(0);
-  });
-
-  test("Issue invoice POSTs to /issue for a Draft invoice", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-1", async (route) => {
-      const method = route.request().method();
-      if (method === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(DRAFT_INVOICE),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-    await page.route("**/api/v1/billing/invoices/inv-1/issue", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("inv-1"),
-      });
-    });
-
-    await page.goto("/billing/invoices/inv-1");
-    const main = page.getByRole("main");
-    const issueBtn = main.getByRole("button", { name: /issue invoice/i });
-    await expect(issueBtn).toBeEnabled({ timeout: 10_000 });
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/billing/invoices/inv-1/issue") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await issueBtn.click();
-    await reqPromise;
-
-    await expect(page.getByText(/invoice issued/i)).toBeVisible();
-  });
-
-  test("Mark as paid POSTs to /pay for an Issued invoice", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-2", async (route) => {
-      const method = route.request().method();
-      if (method === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(ISSUED_INVOICE),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-    await page.route("**/api/v1/billing/invoices/inv-2/pay", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("inv-2"),
-      });
-    });
-
-    await page.goto("/billing/invoices/inv-2");
-    const main = page.getByRole("main");
-    const payBtn = main.getByRole("button", { name: /mark as paid/i });
-    await expect(payBtn).toBeEnabled({ timeout: 10_000 });
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/billing/invoices/inv-2/pay") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await payBtn.click();
-    await reqPromise;
-
-    await expect(page.getByText(/marked paid/i)).toBeVisible();
-  });
-
-  test("Download PDF fetches the invoice /pdf endpoint", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-1", async (route) => {
-      const method = route.request().method();
-      if (method === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(DRAFT_INVOICE),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-    // Stub the PDF stream with a tiny fake body so the blob download succeeds.
-    await page.route("**/api/v1/billing/invoices/inv-1/pdf", async (route) => {
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/pdf" },
-        body: "%PDF-1.4 fake",
-      });
-    });
-
-    await page.goto("/billing/invoices/inv-1");
-    const main = page.getByRole("main");
-    const downloadBtn = main.getByRole("button", { name: /download pdf/i });
-    await expect(downloadBtn).toBeEnabled({ timeout: 10_000 });
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/billing/invoices/inv-1/pdf") && r.method() === "GET",
-      { timeout: 5_000 },
-    );
-    await downloadBtn.click();
-    const req = await reqPromise;
-
-    // Replicates getInvoice's auth + tenant headers so cross-tenant viewing works.
-    expect(req.headers()["authorization"]).toMatch(/^Bearer /);
-    expect(req.headers()["tenant"]).toBe("root");
-  });
-
-  test("Void invoice POSTs to /void with the supplied reason", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/inv-1", async (route) => {
-      const method = route.request().method();
-      if (method === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(DRAFT_INVOICE),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-    await page.route("**/api/v1/billing/invoices/inv-1/void", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("inv-1"),
-      });
-    });
-
-    await page.goto("/billing/invoices/inv-1");
-    const main = page.getByRole("main");
-    const voidBtn = main.getByRole("button", { name: /void invoice/i });
-    await expect(voidBtn).toBeEnabled({ timeout: 10_000 });
-
-    await main.getByLabel(/^Reason/).fill("duplicate");
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/billing/invoices/inv-1/void") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await voidBtn.click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.reason).toBe("duplicate");
-
-    await expect(page.getByText(/invoice voided/i)).toBeVisible();
-  });
-});
+test('voiding a draft sends the entered reason verbatim', async ({ page }) => {
+  await grantBilling(page, 'manager')
+  const main = await openInvoice(page)
+  const reason = 'Duplicate subscription charge for June 2026'
+  await main.getByRole('textbox', { name: 'Reason', exact: true }).fill(reason)
+  const request = await confirmAction(page, draft, 'void')
+  expect(request.postDataJSON()).toMatchObject({ reason })
+})

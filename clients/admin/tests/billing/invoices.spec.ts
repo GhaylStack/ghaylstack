@@ -1,113 +1,60 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-// An InvoiceDto matching src/api/billing.ts.
-const INVOICE_DRAFT = {
-  id: "inv-1",
-  tenantId: "acme",
-  invoiceNumber: "INV-2026-0001",
+const draft = {
+  id: 'ed63fbc1-667e-4c21-bbd1-f87f6145255e',
+  invoiceNumber: 'INV-2026-0472',
+  status: 'Draft',
+  purpose: 'Subscription',
+  tenantId: 'acme',
   periodYear: 2026,
-  periodMonth: 5,
-  currency: "USD",
-  subtotalAmount: 129.5,
-  status: "Draft",
-  createdAtUtc: "2026-05-01T00:00:00Z",
-  issuedAtUtc: null,
-  dueAtUtc: null,
-  paidAtUtc: null,
-  voidedAtUtc: null,
-  notes: null,
-  lineItems: [],
-};
+  periodMonth: 7,
+  periodStartUtc: '2026-07-01T00:00:00Z',
+  periodEndUtc: '2026-08-01T00:00:00Z',
+  createdAtUtc: '2026-08-01T09:00:00Z',
+  currency: 'USD',
+  subtotalAmount: 78,
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+async function openInvoices(page: Page, items = [draft]) {
+  const permissions = ['Permissions.Billing.View']
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  await mockJsonResponse(page, '**/api/v1/billing/invoices?**', paged(items), { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1/billing/invoices/${draft.id}`, {
+    ...draft,
+    lineItems: [{
+      kind: 'BaseFee',
+      description: 'July subscription',
+      quantity: 1,
+      unitPrice: draft.subtotalAmount,
+      amount: draft.subtotalAmount,
+    }],
+  }, { method: 'GET' })
+  await page.goto('/billing/invoices')
+  return page.getByRole('main')
+}
 
-test.describe("billing invoices list", () => {
-  test("renders the Invoices heading, an invoice row, and its status badge", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices?*", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged([INVOICE_DRAFT])),
-      });
-    });
+test('the invoice table identifies a draft by its displayed number', async ({ page }) => {
+  const main = await openInvoices(page)
+  await expect(main.getByRole('heading', { name: 'Invoices', exact: true })).toBeVisible()
+  const row = main.getByRole('row').filter({
+    has: page.getByRole('button', { name: draft.invoiceNumber, exact: true }),
+  })
+  await expect(row.getByText(draft.invoiceNumber, { exact: true })).toBeVisible()
+  await expect(row.getByText('Draft', { exact: true })).toBeVisible()
+})
 
-    await page.goto("/billing/invoices");
+test('empty results explain that the current filters matched no invoices', async ({ page }) => {
+  const main = await openInvoices(page, [])
+  await expect(main.getByText('No invoices match the current filters.', { exact: true })).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-
-    // CardTitle "Invoices" — scope to main and exclude the BillingLayout tab
-    // link (also "Invoices", rendered as an <a>). The CardTitle is a <div>.
-    await expect(
-      main.locator("div", { hasText: /^Invoices$/ }).first(),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // The invoice row from our mock: number code + status badge. Target the
-    // visible badge <span>; the status filter is a closed dropdown, so its
-    // "Draft" item isn't in the DOM to collide with.
-    await expect(main.getByText("INV-2026-0001", { exact: true })).toBeVisible();
-    await expect(main.locator("span", { hasText: /^Draft$/ })).toBeVisible();
-  });
-
-  test("shows the empty state when no invoices match", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices?*", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged([])),
-      });
-    });
-
-    await page.goto("/billing/invoices");
-
-    await expect(
-      page.getByText(/no invoices match the current filters/i),
-    ).toBeVisible({ timeout: 10_000 });
-  });
-
-  test("clicking an invoice row navigates to the detail page", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices?*", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(paged([INVOICE_DRAFT])),
-      });
-    });
-    // The detail page fetches the single invoice on navigation.
-    await page.route("**/api/v1/billing/invoices/inv-1", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(INVOICE_DRAFT),
-      });
-    });
-
-    await page.goto("/billing/invoices");
-    const main = page.getByRole("main");
-    await expect(main.getByText("INV-2026-0001", { exact: true })).toBeVisible({ timeout: 10_000 });
-
-    await main.getByRole("button", { name: /INV-2026-0001/ }).click();
-
-    await expect(page).toHaveURL(/\/billing\/invoices\/inv-1$/);
-  });
-});
+test('selecting the invoice number opens the matching record by id', async ({ page }) => {
+  const main = await openInvoices(page)
+  await main.getByRole('button', { name: draft.invoiceNumber, exact: true }).click()
+  await expect(page).toHaveURL(`/billing/invoices/${draft.id}`)
+  await expect(main.getByRole('heading', { name: draft.invoiceNumber, exact: true })).toBeVisible()
+})
