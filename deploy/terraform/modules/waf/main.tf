@@ -1,272 +1,157 @@
-################################################################################
-# AWS WAFv2 Web ACL
-################################################################################
+locals {
+    metric_prefix = replace(var.name, "-", "")
+
+    # Priorities remain stable when optional groups are disabled.
+    managed_groups = [
+        {
+            name     = "AWSManagedRulesCommonRuleSet"
+            priority = 10
+            metric   = "CommonRuleSet"
+            enabled  = true
+        },
+        {
+            name     = "AWSManagedRulesKnownBadInputsRuleSet"
+            priority = 20
+            metric   = "KnownBadInputs"
+            enabled  = true
+        },
+        {
+            name     = "AWSManagedRulesSQLiRuleSet"
+            priority = 30
+            metric   = "SQLiRuleSet"
+            enabled  = var.enable_sqli_rule_set
+        },
+        {
+            name     = "AWSManagedRulesAmazonIpReputationList"
+            priority = 40
+            metric   = "IpReputation"
+            enabled  = var.enable_ip_reputation_rule_set
+        },
+        {
+            name     = "AWSManagedRulesAnonymousIpList"
+            priority = 50
+            metric   = "AnonymousIp"
+            enabled  = var.enable_anonymous_ip_rule_set
+        },
+        {
+            name     = "AWSManagedRulesLinuxRuleSet"
+            priority = 60
+            metric   = "LinuxRuleSet"
+            enabled  = var.enable_linux_rule_set
+        }
+    ]
+}
 
 resource "aws_wafv2_web_acl" "this" {
-  name        = var.name
-  description = var.description != "" ? var.description : "WAF for ${var.name}"
-  scope       = "REGIONAL"
+    name        = var.name
+    description = var.description != "" ? var.description : "WAF for ${var.name}"
+    scope       = "REGIONAL"
+    tags        = var.tags
 
-  default_action {
-    allow {}
-  }
-
-  visibility_config {
-    cloudwatch_metrics_enabled = true
-    metric_name                = "${replace(var.name, "-", "")}WebAcl"
-    sampled_requests_enabled   = true
-  }
-
-  ############################################################################
-  # Rate Limiting Rule
-  ############################################################################
-
-  rule {
-    name     = "RateLimit"
-    priority = 1
-
-    action {
-      block {}
-    }
-
-    statement {
-      rate_based_statement {
-        limit              = var.rate_limit
-        aggregate_key_type = "IP"
-      }
+    default_action {
+        allow {}
     }
 
     visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${replace(var.name, "-", "")}RateLimit"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  ############################################################################
-  # AWS Managed Rules - Common Rule Set
-  ############################################################################
-
-  rule {
-    name     = "AWSManagedRulesCommonRuleSet"
-    priority = 10
-
-    override_action {
-      none {}
+        cloudwatch_metrics_enabled = true
+        sampled_requests_enabled   = true
+        metric_name                = "${local.metric_prefix}WebAcl"
     }
 
-    statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesCommonRuleSet"
-        vendor_name = "AWS"
+    rule {
+        name     = "RateLimit"
+        priority = 1
 
-        dynamic "rule_action_override" {
-          for_each = var.common_ruleset_excluded_rules
-          content {
-            name = rule_action_override.value
-            action_to_use {
-              count {}
+        statement {
+            rate_based_statement {
+                aggregate_key_type = "IP"
+                limit              = var.rate_limit
             }
-          }
         }
-      }
-    }
 
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${replace(var.name, "-", "")}CommonRuleSet"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  ############################################################################
-  # AWS Managed Rules - Known Bad Inputs
-  ############################################################################
-
-  rule {
-    name     = "AWSManagedRulesKnownBadInputsRuleSet"
-    priority = 20
-
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesKnownBadInputsRuleSet"
-        vendor_name = "AWS"
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${replace(var.name, "-", "")}KnownBadInputs"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  ############################################################################
-  # AWS Managed Rules - SQL Injection
-  ############################################################################
-
-  dynamic "rule" {
-    for_each = var.enable_sqli_rule_set ? [1] : []
-    content {
-      name     = "AWSManagedRulesSQLiRuleSet"
-      priority = 30
-
-      override_action {
-        none {}
-      }
-
-      statement {
-        managed_rule_group_statement {
-          name        = "AWSManagedRulesSQLiRuleSet"
-          vendor_name = "AWS"
+        action {
+            block {}
         }
-      }
 
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${replace(var.name, "-", "")}SQLiRuleSet"
-        sampled_requests_enabled   = true
-      }
-    }
-  }
-
-  ############################################################################
-  # AWS Managed Rules - IP Reputation
-  ############################################################################
-
-  dynamic "rule" {
-    for_each = var.enable_ip_reputation_rule_set ? [1] : []
-    content {
-      name     = "AWSManagedRulesAmazonIpReputationList"
-      priority = 40
-
-      override_action {
-        none {}
-      }
-
-      statement {
-        managed_rule_group_statement {
-          name        = "AWSManagedRulesAmazonIpReputationList"
-          vendor_name = "AWS"
+        visibility_config {
+            cloudwatch_metrics_enabled = true
+            sampled_requests_enabled   = true
+            metric_name                = "${local.metric_prefix}RateLimit"
         }
-      }
-
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${replace(var.name, "-", "")}IpReputation"
-        sampled_requests_enabled   = true
-      }
     }
-  }
 
-  ############################################################################
-  # AWS Managed Rules - Anonymous IP List
-  ############################################################################
+    dynamic "rule" {
+        for_each = [for group in local.managed_groups : group if group.enabled]
+        iterator = managed
 
-  dynamic "rule" {
-    for_each = var.enable_anonymous_ip_rule_set ? [1] : []
-    content {
-      name     = "AWSManagedRulesAnonymousIpList"
-      priority = 50
+        content {
+            name     = managed.value.name
+            priority = managed.value.priority
 
-      override_action {
-        none {}
-      }
+            override_action {
+                none {}
+            }
 
-      statement {
-        managed_rule_group_statement {
-          name        = "AWSManagedRulesAnonymousIpList"
-          vendor_name = "AWS"
+            statement {
+                managed_rule_group_statement {
+                    vendor_name = "AWS"
+                    name        = managed.value.name
+
+                    # Individual count overrides apply only to the common group.
+                    dynamic "rule_action_override" {
+                        for_each = managed.value.name == "AWSManagedRulesCommonRuleSet" ? var.common_ruleset_excluded_rules : []
+                        content {
+                            name = rule_action_override.value
+
+                            action_to_use {
+                                count {}
+                            }
+                        }
+                    }
+                }
+            }
+
+            visibility_config {
+                cloudwatch_metrics_enabled = true
+                sampled_requests_enabled   = true
+                metric_name                = "${local.metric_prefix}${managed.value.metric}"
+            }
         }
-      }
-
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${replace(var.name, "-", "")}AnonymousIp"
-        sampled_requests_enabled   = true
-      }
     }
-  }
-
-  ############################################################################
-  # AWS Managed Rules - Linux OS
-  ############################################################################
-
-  dynamic "rule" {
-    for_each = var.enable_linux_rule_set ? [1] : []
-    content {
-      name     = "AWSManagedRulesLinuxRuleSet"
-      priority = 60
-
-      override_action {
-        none {}
-      }
-
-      statement {
-        managed_rule_group_statement {
-          name        = "AWSManagedRulesLinuxRuleSet"
-          vendor_name = "AWS"
-        }
-      }
-
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${replace(var.name, "-", "")}LinuxRuleSet"
-        sampled_requests_enabled   = true
-      }
-    }
-  }
-
-  tags = var.tags
 }
-
-################################################################################
-# WAF Association with ALB
-################################################################################
 
 resource "aws_wafv2_web_acl_association" "this" {
-  # Keyed off a static bool, NOT (var.alb_arn != null): the ALB ARN is computed
-  # and unknown at plan, so a null-check on it fails with "Invalid count argument".
-  count = var.associate_alb ? 1 : 0
+    count = var.associate_alb ? 1 : 0
 
-  resource_arn = var.alb_arn
-  web_acl_arn  = aws_wafv2_web_acl.this.arn
+    resource_arn = var.alb_arn
+    web_acl_arn  = aws_wafv2_web_acl.this.arn
 }
 
-################################################################################
-# WAF Logging (Optional)
-################################################################################
-
 resource "aws_cloudwatch_log_group" "waf" {
-  count = var.enable_logging ? 1 : 0
+    count = var.enable_logging ? 1 : 0
 
-  # WAF logging requires log group name to start with aws-waf-logs-
-  name              = "aws-waf-logs-${var.name}"
-  retention_in_days = var.log_retention_in_days
-  kms_key_id        = var.kms_key_id
-
-  tags = var.tags
+    name              = "aws-waf-logs-${var.name}"
+    retention_in_days = var.log_retention_in_days
+    kms_key_id        = var.kms_key_id
+    tags              = var.tags
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "this" {
-  count = var.enable_logging ? 1 : 0
+    count = var.enable_logging ? 1 : 0
 
-  log_destination_configs = [aws_cloudwatch_log_group.waf[0].arn]
-  resource_arn            = aws_wafv2_web_acl.this.arn
+    resource_arn            = aws_wafv2_web_acl.this.arn
+    log_destination_configs = [aws_cloudwatch_log_group.waf[count.index].arn]
 
-  dynamic "redacted_fields" {
-    for_each = var.redacted_fields
-    content {
-      dynamic "single_header" {
-        for_each = redacted_fields.value.type == "single_header" ? [1] : []
+    dynamic "redacted_fields" {
+        for_each = var.redacted_fields
+        iterator = field
         content {
-          name = redacted_fields.value.name
+            dynamic "single_header" {
+                for_each = field.value.type == "single_header" ? [field.value.name] : []
+                content {
+                    name = single_header.value
+                }
+            }
         }
-      }
     }
-  }
 }

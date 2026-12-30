@@ -1,173 +1,153 @@
-################################################################################
-# Required Variables
-################################################################################
-
 variable "name" {
-  type        = string
-  description = "Name of the ALB."
+    description = "Load balancer name and Name tag."
+    type        = string
 
-  validation {
-    condition     = can(regex("^[a-zA-Z0-9-]+$", var.name))
-    error_message = "ALB name must contain only alphanumeric characters and hyphens."
-  }
+    validation {
+        condition     = can(regex("^[A-Za-z0-9-]+$", var.name))
+        error_message = "Use a nonempty name containing only ASCII letters, digits or hyphens."
+    }
 }
 
 variable "subnet_ids" {
-  type        = list(string)
-  description = "Subnets for the ALB."
+    description = "Subnets in which to place the load balancer. Supply at least two."
+    type        = list(string)
 
-  validation {
-    condition     = length(var.subnet_ids) >= 2
-    error_message = "At least two subnets are required for ALB."
-  }
+    validation {
+        condition     = length(var.subnet_ids) >= 2
+        error_message = "Supply at least two subnet IDs."
+    }
 }
 
 variable "security_group_id" {
-  type        = string
-  description = "Security group for the ALB."
+    description = "The single security group attached to the load balancer."
+    type        = string
 }
 
-################################################################################
-# ALB Configuration
-################################################################################
-
 variable "internal" {
-  type        = bool
-  description = "Whether the ALB is internal."
-  default     = false
+    description = "Use a private load balancer."
+    type        = bool
+    default     = false
 }
 
 variable "enable_deletion_protection" {
-  type        = bool
-  description = "Enable deletion protection."
-  default     = false
+    description = "Protect the load balancer against deletion."
+    type        = bool
+    default     = false
 }
 
 variable "enable_http2" {
-  type        = bool
-  description = "Enable HTTP/2."
-  default     = true
+    description = "Allow HTTP/2 connections to the load balancer."
+    type        = bool
+    default     = true
 }
 
 variable "idle_timeout" {
-  type        = number
-  description = "Idle timeout in seconds."
-  default     = 60
+    description = "Idle connection timeout in seconds."
+    type        = number
+    default     = 60
 
-  validation {
-    condition     = var.idle_timeout >= 1 && var.idle_timeout <= 4000
-    error_message = "Idle timeout must be between 1 and 4000 seconds."
-  }
+    validation {
+        condition     = var.idle_timeout >= 1 && var.idle_timeout <= 4000
+        error_message = "Use an idle timeout between 1 and 4000 seconds."
+    }
 }
 
 variable "drop_invalid_header_fields" {
-  type        = bool
-  description = "Drop invalid HTTP headers."
-  default     = true
+    description = "Discard request headers whose field names are invalid."
+    type        = bool
+    default     = true
 }
 
 variable "desync_mitigation_mode" {
-  type        = string
-  description = "How the ALB handles requests that might pose a security risk due to HTTP desync (monitor, defensive, strictest)."
-  default     = "defensive"
+    description = "How the load balancer handles potentially ambiguous HTTP requests."
+    type        = string
+    default     = "defensive"
 
-  validation {
-    condition     = contains(["monitor", "defensive", "strictest"], var.desync_mitigation_mode)
-    error_message = "Desync mitigation mode must be monitor, defensive, or strictest."
-  }
+    validation {
+        condition     = contains(["monitor", "defensive", "strictest"], var.desync_mitigation_mode)
+        error_message = "Set desync_mitigation_mode to monitor, defensive or strictest."
+    }
 }
 
 variable "preserve_host_header" {
-  type        = bool
-  description = "Preserve the Host header in the HTTP request and send it to the target without modification."
-  default     = false
+    description = "Forward the original Host header to targets."
+    type        = bool
+    default     = false
 }
 
 variable "xff_header_processing_mode" {
-  type        = string
-  description = "How the X-Forwarded-For header is processed (append, preserve, remove)."
-  default     = "append"
+    description = "Processing mode for the X-Forwarded-For request header."
+    type        = string
+    default     = "append"
 
-  validation {
-    condition     = contains(["append", "preserve", "remove"], var.xff_header_processing_mode)
-    error_message = "XFF header processing mode must be append, preserve, or remove."
-  }
+    validation {
+        condition     = contains(["append", "preserve", "remove"], var.xff_header_processing_mode)
+        error_message = "Set xff_header_processing_mode to append, preserve or remove."
+    }
 }
 
-################################################################################
-# HTTPS Configuration
-################################################################################
-
 variable "enable_https" {
-  type        = bool
-  description = "Enable HTTPS listener (requires certificate_arn)."
-  default     = false
+    description = "Create the TLS listener and redirect HTTP traffic to it."
+    type        = bool
+    default     = false
 }
 
 variable "certificate_arn" {
-  type        = string
-  description = "ARN of the default SSL certificate."
-  default     = null
+    description = "Primary certificate for the HTTPS listener. Supply it when enabling HTTPS."
+    type        = string
+    default     = null
 }
 
 variable "additional_certificate_arns" {
-  type        = list(string)
-  description = "Additional SSL certificate ARNs for SNI."
-  default     = []
+    description = "Additional listener certificates. Repeated ARNs share a single attachment."
+    type        = list(string)
+    default     = []
 }
 
 variable "ssl_policy" {
-  type        = string
-  description = "SSL policy for HTTPS listener. Use TLS 1.3 policies for best security."
-  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+    description = "TLS policy for connections to the HTTPS listener."
+    type        = string
+    default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
-  validation {
-    condition = contains([
-      "ELBSecurityPolicy-TLS13-1-2-2021-06",
-      "ELBSecurityPolicy-TLS13-1-3-2021-06",
-      "ELBSecurityPolicy-TLS13-1-2-Ext1-2021-06",
-      "ELBSecurityPolicy-TLS13-1-2-Ext2-2021-06",
-      "ELBSecurityPolicy-FS-1-2-Res-2020-10",
-      "ELBSecurityPolicy-FS-1-2-2019-08"
-    ], var.ssl_policy)
-    error_message = "SSL policy must be a valid ELB security policy supporting TLS 1.2+."
-  }
+    validation {
+        condition = contains([
+            "ELBSecurityPolicy-TLS13-1-2-2021-06",
+            "ELBSecurityPolicy-TLS13-1-3-2021-06",
+            "ELBSecurityPolicy-TLS13-1-2-Ext1-2021-06",
+            "ELBSecurityPolicy-TLS13-1-2-Ext2-2021-06",
+            "ELBSecurityPolicy-FS-1-2-Res-2020-10",
+            "ELBSecurityPolicy-FS-1-2-2019-08"
+        ], var.ssl_policy)
+        error_message = "Choose a supported load balancer TLS policy."
+    }
 }
 
-################################################################################
-# Access Logs
-################################################################################
-
 variable "access_logs_bucket" {
-  type        = string
-  description = "S3 bucket for access logs."
-  default     = null
+    description = "Destination bucket for access logs. Null omits access logging."
+    type        = string
+    default     = null
 }
 
 variable "access_logs_prefix" {
-  type        = string
-  description = "S3 prefix for access logs."
-  default     = "alb-logs"
+    description = "Object prefix for load balancer access logs."
+    type        = string
+    default     = "alb-logs"
 }
 
 variable "connection_logs_bucket" {
-  type        = string
-  description = "S3 bucket for connection logs."
-  default     = null
+    description = "Destination bucket for connection logs. Null omits connection logging."
+    type        = string
+    default     = null
 }
 
 variable "connection_logs_prefix" {
-  type        = string
-  description = "S3 prefix for connection logs."
-  default     = "alb-connection-logs"
+    description = "Object prefix for load balancer connection logs."
+    type        = string
+    default     = "alb-connection-logs"
 }
 
-################################################################################
-# Tags
-################################################################################
-
 variable "tags" {
-  type        = map(string)
-  description = "Tags to apply to ALB resources."
-  default     = {}
+    description = "Tags for the load balancer and its listeners."
+    type        = map(string)
+    default     = {}
 }
