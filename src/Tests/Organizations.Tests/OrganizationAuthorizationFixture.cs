@@ -64,17 +64,17 @@ internal sealed class OrganizationAuthorizationFixture : IDisposable
         Caller.GetUserId().Returns(Actor);
         var permissions = Substitute.For<IUserPermissionService>();
         permissions.HasPermissionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(call => DecideAsync(call.ArgAt<string>(0), call.ArgAt<string>(1), call.Arg<CancellationToken>(),
-                Permissions.Contains(call.ArgAt<string>(1))));
+            .Returns(call => DecideAsync(call.ArgAt<string>(0), call.ArgAt<string>(1),
+                Permissions.Contains(call.ArgAt<string>(1)), call.Arg<CancellationToken>()));
         var roles = Substitute.For<IUserRoleService>();
         roles.GetUserRolesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(call => DecideAsync(call.Arg<string>(), RoleLookup, call.Arg<CancellationToken>(), Roles));
+            .Returns(call => DecideAsync(call.Arg<string>(), RoleLookup, Roles, call.Arg<CancellationToken>()));
 
         Access = new OrganizationAccess(Db, Caller, permissions, roles, TimeProvider.System, []);
         Handler = new GetOrganizationCapabilitiesQueryHandler(Access, permissions);
     }
 
-    private async Task<T> DecideAsync<T>(string actor, string check, CancellationToken token, T decision)
+    private async Task<T> DecideAsync<T>(string actor, string check, T decision, CancellationToken token)
     {
         Assert.Equal(Actor.ToString(), actor);
         Assert.Equal(Token, token);
