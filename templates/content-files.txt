@@ -3236,6 +3236,7 @@ src/Tests/Notifications.Tests/Notifications.Tests.csproj
 src/Tests/Organizations.Tests/OrganizationValidationTests.cs
 src/Tests/Organizations.Tests/Organizations.Tests.csproj
 src/Tests/README.md
+src/Tests/Tickets.Tests/Acceptance/TicketProjectionContractTests.cs
 src/Tests/Tickets.Tests/GlobalUsings.cs
 src/Tests/Tickets.Tests/Localization/TicketsResourcesTests.cs
 src/Tests/Tickets.Tests/TicketLifecycleContractTests.cs
