@@ -138,7 +138,18 @@
     "sources": [
         {
             "source": "./",
-            "copyOnly": ["START-HERE.md", "src/ThirdParty/**", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "licenses/**", "**/OFL.txt", "**/LICENSE"],
+            "copyOnly": [
+                "START-HERE.md",
+                "src/ThirdParty/**",
+                "LICENSE",
+                "NOTICE",
+                "THIRD-PARTY-NOTICES.md",
+                "licenses/**",
+                "clients/*/public/fonts/licenses/*.txt",
+                "clients/*/public/fonts/*-sources.md",
+                "**/OFL.txt",
+                "**/LICENSE"
+            ],
             "target": "./",
             "exclude": [
                 ".template.config/**",
