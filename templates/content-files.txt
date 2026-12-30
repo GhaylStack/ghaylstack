@@ -2707,6 +2707,7 @@ src/Tests/Files.Tests/Scanning/ScannerBoundaryTests.cs
 src/Tests/Files.Tests/Scanning/ScannerFixture.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
 src/Tests/Files.Tests/Services/LocalUploadHttpTests.cs
+src/Tests/Files.Tests/Services/PublicBrandImagesTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
@@ -3094,6 +3095,7 @@ src/Tests/Multitenancy.Tests/RootCatalogCreationTests.cs
 src/Tests/Multitenancy.Tests/Services/FinbuckleEventTenantScopeTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceRenewClockTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceStatusBoundaryTests.cs
+src/Tests/Multitenancy.Tests/Services/TenantThemeServiceTests.cs
 src/Tests/Multitenancy.Tests/Support/MultitenancyResourcesLocalizerFactory.cs
 src/Tests/Multitenancy.Tests/TenantEnrollmentBoundaryTests.cs
 src/Tests/Multitenancy.Tests/TenantIsolationRegressionTests.cs
