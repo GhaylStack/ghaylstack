@@ -2917,6 +2917,7 @@ src/Tests/Generic.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
+src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
