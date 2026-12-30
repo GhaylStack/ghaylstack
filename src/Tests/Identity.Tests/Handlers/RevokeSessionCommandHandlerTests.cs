@@ -22,6 +22,7 @@ public sealed class RevokeSessionCommandHandlerTests
     {
         _sessionService = Substitute.For<ISessionService>();
         _currentUser = Substitute.For<ICurrentUser>();
+        _currentUser.IsAuthenticated().Returns(true);
         _sut = new RevokeSessionCommandHandler(_sessionService, _currentUser);
         _fixture = new Fixture();
     }
@@ -255,4 +256,16 @@ public sealed class RevokeSessionCommandHandlerTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task UnauthenticatedActorWithFallbackIdentityCannotRevoke()
+    {
+        _currentUser.GetUserId().Returns(Guid.NewGuid());
+        _currentUser.IsAuthenticated().Returns(false);
+
+        await Should.ThrowAsync<GhaylStack.Framework.Core.Exceptions.UnauthorizedException>(
+            async () => await _sut.Handle(new RevokeSessionCommand(Guid.NewGuid()), CancellationToken.None));
+
+        _sessionService.ReceivedCalls().ShouldBeEmpty();
+    }
 }

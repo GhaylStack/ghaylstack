@@ -28,9 +28,11 @@ public sealed class EnrollTwoFactorCommandHandlerTests
             Substitute.For<IUserStore<GhaylUser>>(), null, null, null, null, null, null, null, null);
         _currentUser = Substitute.For<ICurrentUser>();
 
-        var user = new GhaylUser { Id = UserId.ToString(), Email = "jane@example.com" };
+        var user = new GhaylUser { Id = UserId.ToString(), Email = "jane@example.com", IsActive = true };
         _currentUser.IsAuthenticated().Returns(true);
         _currentUser.GetUserId().Returns(UserId);
+        _currentUser.GetTenant().Returns("active-fixture");
+        _currentUser.GetUserClaims().Returns(Array.Empty<System.Security.Claims.Claim>());
         _userManager.FindByIdAsync(UserId.ToString()).Returns(user);
         _userManager.ResetAuthenticatorKeyAsync(user).Returns(IdentityResult.Success);
         _userManager.GetAuthenticatorKeyAsync(user).Returns(SharedKey);
@@ -107,5 +109,29 @@ public sealed class EnrollTwoFactorCommandHandlerTests
             options, new ValidationContext(options), new List<ValidationResult>(), validateAllProperties: true);
 
         isValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DisabledAccountCannotResetAnAuthenticatorKey()
+    {
+        _userManager.FindByIdAsync(UserId.ToString()).Returns(new GhaylUser { Id = UserId.ToString(), IsActive = false });
+
+        var handler = CreateHandler(new TwoFactorOptions());
+        await Should.ThrowAsync<NotFoundException>(
+            async () => await handler.Handle(new EnrollTwoFactorCommand(), CancellationToken.None));
+
+        await _userManager.DidNotReceiveWithAnyArgs().ResetAuthenticatorKeyAsync(default!);
+    }
+
+    [Fact]
+    public async Task MissingTenantCannotStartEnrollment()
+    {
+        _currentUser.GetTenant().Returns(string.Empty);
+
+        var handler = CreateHandler(new TwoFactorOptions());
+        await Should.ThrowAsync<UnauthorizedException>(
+            async () => await handler.Handle(new EnrollTwoFactorCommand(), CancellationToken.None));
+
+        await _userManager.DidNotReceiveWithAnyArgs().ResetAuthenticatorKeyAsync(default!);
     }
 }
