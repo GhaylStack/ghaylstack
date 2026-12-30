@@ -145,6 +145,14 @@ internal static class Calibration
         aliases["legacy.csproj"] = "absent.csproj";
         Reject(() => mapped.MetadataSource("legacy.csproj", true), "reject unavailable reference proxy");
         Reject(() => catalog.Validate(snapshot with { Commit = "other" }, graph), "reject stale revision");
+        var extra = DirectGraph.Read(new GitSnapshot(snapshot.Commit, [
+            Source("tools/Checks.CSPROJ", "<Project/>"), Source("Root.csproj", "<Project/>")
+        ], [])).ToArray();
+        Check(extra.Length == 2, "discover projects independently of checkout layout");
+        var expanded = graph.Concat(extra).ToArray();
+        Reject(() => catalog.Validate(snapshot, expanded), "reject partial project coverage");
+        var absent = inventory with { MissingProjects = [.. extra.Select(p => p.Path)] };
+        new BindingCatalog(absent, "synthetic").Validate(snapshot, expanded);
         var same = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Check(BindingCatalog.FirstCopy(same, "a/Lib.dll", "one") &&
             !BindingCatalog.FirstCopy(same, "b/lib.dll", "one"), "deduplicate identical assembly bytes");

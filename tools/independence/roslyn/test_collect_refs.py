@@ -58,6 +58,43 @@ class CompileMetadataTests(unittest.TestCase):
         self.dll.write_bytes(b"different metadata")
         self.assertNotEqual(first, self.collect())
 
+    def add_other_projects(self):
+        tool = "tools/read/Reader.CSPROJ"
+        app = "Root.csproj"
+        kit = "templates/Kit.csproj"
+        for key in (tool, app, kit):
+            target = self.checkout / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("<Project/>", encoding="utf-8")
+        self.git("add", "--", tool, app, kit)
+        self.revision = self.git("-c", "user.name=Inventory", "-c", "user.email=offline@example.invalid",
+                                 "-c", "commit.gpgSign=false", "commit-tree", self.git("write-tree"), "-m", "Auxiliary")
+        assets = self.checkout / "tools/read/obj/project.assets.json"
+        assets.parent.mkdir()
+        self.record["project"]["restore"]["projectPath"] = str(self.checkout / tool)
+        assets.write_text(json.dumps(self.record), encoding="utf-8")
+        return tool, app, kit
+
+    def test_catalog_covers_tool_root_and_missing_template(self):
+        tool, app, kit = self.add_other_projects()
+        result = self.collect()
+        self.assertEqual({self.project, tool}, set(result["projects"]))
+        self.assertEqual([app, kit], result["missingProjects"])
+        self.assertEqual([self.package + "/" + self.assembly], result["projects"][tool]["references"])
+
+    def test_declared_tool_cannot_be_modified_after_capture(self):
+        tool, _, _ = self.add_other_projects()
+        (self.checkout / tool).write_text("<Project Sdk='Failed'/>", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "declarations differ"):
+            self.collect()
+
+    def test_tool_metadata_must_belong_to_its_project(self):
+        self.add_other_projects()
+        wrong = self.checkout / "tools/read/obj/project.assets.json"
+        wrong.write_bytes(self.assets.read_bytes())
+        with self.assertRaisesRegex(ValueError, "different project"):
+            self.collect()
+
     def test_reject_revision_drift(self):
         with self.assertRaises(ValueError):
             inventory.read_catalog(self.checkout, "HEAD", self.cache)
