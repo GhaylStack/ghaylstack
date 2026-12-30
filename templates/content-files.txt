@@ -2965,6 +2965,7 @@ src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityMetadataContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityPolicyContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityValidationContractTests.cs
+src/Tests/Identity.Tests/Acceptance/MobileNotificationDeliveryTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
 src/Tests/Identity.Tests/Acceptance/RoleSelectionContractTests.cs
