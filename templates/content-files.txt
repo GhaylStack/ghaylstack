@@ -2940,6 +2940,7 @@ src/Tests/Identity.Tests/Acceptance/IdentityMetadataContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityValidationContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
+src/Tests/Identity.Tests/Acceptance/RoleSelectionContractTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/FileGrantIdentityFixture.cs
 src/Tests/Identity.Tests/Authorization/FileGrantIdentityTests.cs
