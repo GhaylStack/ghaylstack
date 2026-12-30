@@ -124,7 +124,14 @@ def _expression(c, columns):
     return "CURRENT_TIMESTAMP"
 
 
-def _predicate(terms, columns):
+# Expected single-column pg_get_expr forms in the restored PostgreSQL catalog.
+_BARE_BOOLEAN = {
+    ("tickets", "SlaPolicies", "IX_SlaPolicies_TenantId_Category_Priority"): "Current",
+    ("workflows", "Definitions", "IX_Definitions_TenantId_FamilyId"): "Active",
+}
+
+
+def _predicate(terms, columns, bare_field):
     """Compare deparsed predicates as data. Never execute catalog expressions."""
     pieces = []
     for term in terms:
@@ -141,6 +148,8 @@ def _predicate(terms, columns):
             value = values[0]
             _require((typ == "boolean" and type(value) is bool) or
                      (typ == "integer" and type(value) is int and 0 <= value <= 2))
+            if len(terms) == 1 and name == bare_field and op == "=" and value is True:
+                return col
             expr = f"{col} {'<>' if op == '!=' else '='} {str(value).lower()}"
         pieces.append(f"({expr})")
     if len(pieces) > 1:
@@ -154,7 +163,7 @@ def _keys(names, columns):
     return names
 
 
-def _index(rel, name, ix, columns, primary=False):
+def _index(schema, rel, name, ix, columns, primary=False):
     _require(not ix.keys() - {"columns", "unique", "method", "operatorClass", "descending", "allOf"})
     keys = _keys(ix["columns"], columns)
     descending = ix.get("descending", [])
@@ -170,7 +179,9 @@ def _index(rel, name, ix, columns, primary=False):
         _require(method == "btree" and op is None)
     # PostgreSQL records DESC and default NULLS FIRST in the low two option bits.
     parts = [[key, 3 if key in descending else 0, op or "default"] for key in keys]
-    return ["i", rel, _name(name), method, unique, primary, parts, _predicate(ix.get("allOf", []), columns), True]
+    bare_field = _BARE_BOOLEAN.get((schema, rel, name)) if unique else None
+    predicate = _predicate(ix.get("allOf", []), columns, bare_field)
+    return ["i", rel, _name(name), method, unique, primary, parts, predicate, True]
 
 
 def _facts(schema, tables, trgm):
@@ -189,7 +200,7 @@ def _facts(schema, tables, trgm):
         for kind, field in (("p", "primaryKey"), ("u", "alternateKeys")):
             for name, keys in sorted(table.get(field, {}).items()):
                 yield ["k", rel, _name(name), kind, _keys(keys, columns), None, True]
-                yield _index(rel, name, {"columns": keys, "unique": True}, columns, kind == "p")
+                yield _index(schema, rel, name, {"columns": keys, "unique": True}, columns, kind == "p")
         for fk in sorted(table.get("foreignKeys", []), key=lambda x: x["name"]):
             _require(fk.keys() == {"name", "target", "columns", "targetColumns", "delete"})
             target = _relation(schema, fk["target"])
@@ -200,7 +211,7 @@ def _facts(schema, tables, trgm):
                    [schema, target, refs, action], True]
         for name, ix in sorted(table.get("indexes", {}).items()):
             _require(ix.get("operatorClass") != "gin_trgm_ops" or trgm)
-            yield _index(rel, name, ix, columns)
+            yield _index(schema, rel, name, ix, columns)
 
 
 def _plan(owner, prefix):

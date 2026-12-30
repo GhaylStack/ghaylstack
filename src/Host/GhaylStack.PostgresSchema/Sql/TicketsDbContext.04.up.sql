@@ -61,7 +61,7 @@ CREATE INDEX "IX_SlaHistory_TenantId_TicketId_AtUtc" ON "tickets"."SlaHistory" U
 
 CREATE INDEX "IX_SlaHistory_TicketId" ON "tickets"."SlaHistory" USING btree ("TicketId");
 
-CREATE UNIQUE INDEX "IX_SlaPolicies_TenantId_Category_Priority" ON "tickets"."SlaPolicies" USING btree ("TenantId", "Category", "Priority") WHERE "Current" = TRUE;
+CREATE UNIQUE INDEX "IX_SlaPolicies_TenantId_Category_Priority" ON "tickets"."SlaPolicies" USING btree ("TenantId", "Category", "Priority") WHERE "Current";
 
 CREATE UNIQUE INDEX "IX_SlaPolicies_TenantId_Category_Priority_Version" ON "tickets"."SlaPolicies" USING btree ("TenantId", "Category", "Priority", "Version");
 
