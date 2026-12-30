@@ -41,4 +41,10 @@
         <ProjectReference Include="..\..\Host\GhaylStack.Api\GhaylStack.Api.csproj" />
     </ItemGroup>
 
+    <!-- Only the shipped scanner build inputs belong in the disposable image context. -->
+    <ItemGroup>
+        <None Include="../../../deploy/docker/scanner/Dockerfile;../../../deploy/docker/scanner/clamd.conf;../../../deploy/docker/scanner/ready.sh"
+              Link="scanner/%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
+    </ItemGroup>
+
 </Project>
