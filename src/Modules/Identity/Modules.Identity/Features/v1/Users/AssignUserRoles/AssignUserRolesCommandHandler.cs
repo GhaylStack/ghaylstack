@@ -7,11 +7,12 @@ namespace GhaylStack.Modules.Identity.Features.v1.Users.AssignUserRoles;
 public sealed class AssignUserRolesCommandHandler(IUserService userService)
     : ICommandHandler<AssignUserRolesCommand, string>
 {
-    public async ValueTask<string> Handle(AssignUserRolesCommand command, CancellationToken cancellationToken)
+    public ValueTask<string> Handle(AssignUserRolesCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(command.UserRoles);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return await userService.AssignRolesAsync(command.UserId, command.UserRoles, cancellationToken);
+        return new(userService.AssignRolesAsync(command.UserId, command.UserRoles, cancellationToken));
     }
-
 }

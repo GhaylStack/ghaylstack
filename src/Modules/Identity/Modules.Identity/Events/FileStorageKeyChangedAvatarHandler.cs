@@ -5,38 +5,107 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-/// <summary>
-/// Avatars are uploaded through the Files module (OwnerType <c>User</c>, OwnerId = the user) and the
-/// resulting public URL is stored on <c>GhaylUser.ImageUrl</c>. When Files moves that object to a new key
-/// (a visibility change, or the #1410 move of legacy public files under <c>public/</c>), the stored URL
-/// is rewritten to follow it — the old object is deleted right after the move.
-/// </summary>
 public sealed class FileStorageKeyChangedAvatarHandler(IdentityDbContext db)
     : IIntegrationEventHandler<FileStorageKeyChangedIntegrationEvent>
 {
-    private const string UserOwnerType = "User";
-
     public async Task HandleAsync(FileStorageKeyChangedIntegrationEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        ct.ThrowIfCancellationRequested();
 
-        if (!string.Equals(@event.OwnerType, UserOwnerType, StringComparison.OrdinalIgnoreCase)
-            || @event.OwnerId is not { } ownerId)
+        var tenantId = db.TenantInfo?.Id;
+        if (string.IsNullOrWhiteSpace(tenantId)
+            || !string.Equals(tenantId, @event.TenantId, StringComparison.Ordinal)
+            || !string.Equals(@event.OwnerType, "User", StringComparison.OrdinalIgnoreCase)
+            || @event.OwnerId is not Guid ownerId || ownerId == Guid.Empty
+            || string.IsNullOrWhiteSpace(@event.OldStorageKey))
         {
             return;
         }
 
-        var userId = ownerId.ToString();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct).ConfigureAwait(false);
-
-        // Idempotent: once rewritten, the URL no longer ends with the old key and ResolveUrl returns null.
-        var rewritten = @event.ResolveUrl(user?.ImageUrl?.ToString());
-        if (user is null || rewritten is null)
+        var userId = ownerId.ToString("D");
+        var account = await db.Users.AsTracking()
+            .SingleOrDefaultAsync(user => user.Id == userId && EF.Property<string>(user, "TenantId") == tenantId, ct)
+            .ConfigureAwait(false);
+        if (account?.ImageUrl is not Uri current || !HasKey(current, @event.OldStorageKey))
         {
             return;
         }
 
-        user.ImageUrl = new Uri(rewritten, UriKind.RelativeOrAbsolute);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var candidate = @event.ResolveUrl(current.OriginalString);
+        if (string.Equals(candidate, current.OriginalString, StringComparison.Ordinal)
+            || !TryGetImage(candidate, out var replacement))
+        {
+            return;
+        }
+
+        // Identity checks the original stamp at save time. Advance it so concurrent
+        // profile changes and a second delivery cannot both commit from this read.
+        var entry = db.Entry(account);
+        var imageField = entry.Property(user => user.ImageUrl);
+        var stampField = entry.Property(user => user.ConcurrencyStamp);
+        var imageWasModified = imageField.IsModified;
+        var stampWasModified = stampField.IsModified;
+        var stamp = account.ConcurrencyStamp;
+        account.ImageUrl = replacement;
+        account.ConcurrencyStamp = Guid.NewGuid().ToString("N");
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            account.ImageUrl = current;
+            account.ConcurrencyStamp = stamp;
+            imageField.IsModified = imageWasModified;
+            stampField.IsModified = stampWasModified;
+            if (error is DbUpdateConcurrencyException && entry.State == EntityState.Unchanged)
+            {
+                // A retry on this context must observe the winner's avatar.
+                entry.State = EntityState.Detached;
+            }
+
+            throw;
+        }
+    }
+
+    private static bool HasKey(Uri image, string oldKey)
+    {
+        var path = image.IsAbsoluteUri ? image.AbsolutePath : image.OriginalString;
+        int suffix = path.AsSpan().IndexOfAny('?', '#');
+        if (suffix >= 0)
+        {
+            path = path[..suffix];
+        }
+
+        var key = oldKey.TrimStart('/');
+        return key.Length != 0 && string.Equals(path.TrimStart('/'), key, StringComparison.Ordinal);
+    }
+
+    private static bool TryGetImage(string? value, out Uri? image)
+    {
+        image = null;
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Length != value.Trim().Length
+            || value.StartsWith("//", StringComparison.Ordinal)
+            || value.Contains('\\', StringComparison.Ordinal)
+            || value.Any(char.IsControl)
+            || !Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out image))
+        {
+            return false;
+        }
+
+        if (image.IsAbsoluteUri)
+        {
+            return image.Scheme is "https" or "http" && image.UserInfo.Length == 0 && image.Host.Length != 0;
+        }
+
+        int suffix = value.AsSpan().IndexOfAny('?', '#');
+        var path = Uri.UnescapeDataString(suffix >= 0 ? value[..suffix] : value);
+        return path.Trim('/').Length != 0
+            && !path.StartsWith("//", StringComparison.Ordinal)
+            && !path.Contains('\\', StringComparison.Ordinal)
+            && !path.Any(char.IsControl)
+            && !path.Split('/').Any(part => part is "." or "..");
     }
 }

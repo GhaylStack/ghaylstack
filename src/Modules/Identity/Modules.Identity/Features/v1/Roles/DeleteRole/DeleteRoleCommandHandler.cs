@@ -4,21 +4,15 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Roles.DeleteRole;
 
-public sealed class DeleteRoleCommandHandler : ICommandHandler<DeleteRoleCommand, Unit>
+public sealed class DeleteRoleCommandHandler(IRoleService roleService)
+    : ICommandHandler<DeleteRoleCommand, Unit>
 {
-    private readonly IRoleService _roleService;
-
-    public DeleteRoleCommandHandler(IRoleService roleService)
-    {
-        _roleService = roleService;
-    }
-
     public async ValueTask<Unit> Handle(DeleteRoleCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        await _roleService.DeleteRoleAsync(command.Id, cancellationToken).ConfigureAwait(false);
-
+        await roleService.DeleteRoleAsync(command.Id, cancellationToken).ConfigureAwait(false);
         return Unit.Value;
     }
 }
