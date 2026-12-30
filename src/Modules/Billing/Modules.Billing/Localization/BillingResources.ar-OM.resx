@@ -59,22 +59,22 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Billing.InvoiceNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ???????? {0}.</value>
+    <value>لم يُعثر على الفاتورة {0}.</value>
   </data>
   <data name="Billing.PlanNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ????? {0}.</value>
+    <value>لم يُعثر على الخطة {0}.</value>
   </data>
   <data name="Billing.PlanNotFoundForTenant" xml:space="preserve">
-    <value>?? ??? ?????? ??? ????? {0} ???????? {1}.</value>
+    <value>لم يُعثر على الخطة {0} للمؤسسة {1}.</value>
   </data>
   <data name="Billing.ActivePlanNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ??? ???? ???????? {0}.</value>
+    <value>لم يُعثر على خطة نشطة بالمفتاح '{0}'.</value>
   </data>
   <data name="Billing.TopupRequestNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ??? ????? ?????? {0}.</value>
+    <value>لم يُعثر على طلب شحن الرصيد {0}.</value>
   </data>
   <data name="Billing.TopupRequestNotFoundOrNotPending" xml:space="preserve">
-    <value>?? ??? ?????? ??? ??? ????? ?????? {0} ?? ??? ??? ??????.</value>
+    <value>طلب شحن الرصيد {0} غير موجود أو ليس قيد الانتظار.</value>
   </data>
   <data name="Billing.OnlyRootOperatorMayGenerateInvoices" xml:space="preserve">
     <value>يمكن لمشغّل الجذر فقط إنشاء الفواتير.</value>
@@ -86,25 +86,25 @@
     <value>لا يمكن اعتماد طلب تعبئة رصيد لمستأجر آخر.</value>
   </data>
   <data name="Billing.TopupRequestCannotBeRejected" xml:space="preserve">
-    <value>?? ???? ??? ??? ????? ?????? {0} ??????? {1}.</value>
+    <value>لا يمكن رفض طلب شحن الرصيد {0} لأن حالته «{1}». يمكن رفض الطلبات التي تكون قيد الانتظار (Pending) فقط.</value>
   </data>
   <data name="Billing.WalletCurrencyMismatch" xml:space="preserve">
-    <value>Cannot credit a {0} top-up to a {1} wallet.</value>
+    <value>لا يمكن إضافة رصيد بعملة {0} إلى محفظة بعملة {1}.</value>
   </data>
   <data name="TopupRequestStatus.Pending" xml:space="preserve">
-    <value>Pending</value>
+    <value>قيد الانتظار</value>
   </data>
   <data name="TopupRequestStatus.Invoiced" xml:space="preserve">
-    <value>Invoiced</value>
+    <value>صدرت الفاتورة</value>
   </data>
   <data name="TopupRequestStatus.Completed" xml:space="preserve">
-    <value>Completed</value>
+    <value>مكتمل</value>
   </data>
   <data name="TopupRequestStatus.Rejected" xml:space="preserve">
-    <value>Rejected</value>
+    <value>مرفوض</value>
   </data>
   <data name="TopupRequestStatus.Cancelled" xml:space="preserve">
-    <value>Cancelled</value>
+    <value>ملغى</value>
   </data>
   <data name="Billing.TopupCurrencyMismatch" xml:space="preserve">
     <value>العملة المطلوبة {0} لا تتطابق مع عملة المحفظة {1}. حدّث بيانات المحفظة وحاول مرة أخرى.</value>
