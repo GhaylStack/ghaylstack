@@ -128,6 +128,11 @@ test("renewal-only storage, localized API headers and challenge feedback", async
   assert.equal(attempt.headers.get("tenant"), "A");
   assert.equal(attempt.headers.get("authorization"), null);
   assert.equal(attempt.headers.get("x-ghayl-app"), "dashboard");
+  for (const { headers } of s.calls) {
+    assert.deepEqual([...headers.keys()].filter((key) => key.startsWith("x-")), ["x-ghayl-app"]);
+    assert.equal(headers.get("x-ghayl-app"), "dashboard");
+    assert.equal(headers.has("authorization"), false);
+  }
   assert.equal(attempt.headers.get("accept-language"), "ar");
   assert.deepEqual(attempt.data, { email: "a@example.invalid", password, twoFactorCode: "123456" });
   assert.deepEqual(s.saved, {
@@ -147,6 +152,7 @@ test("renewal-only storage, localized API headers and challenge feedback", async
     "done",
   );
   const write = s.calls.at(-1);
+  assert.equal(write.headers.has("x-ghayl-app"), false);
   assert.equal(write.headers.get("authorization"), "Bearer " + pair.accessToken);
   assert.equal(write.headers.get("tenant"), "A");
   assert.equal(write.headers.get("accept-language"), "en");

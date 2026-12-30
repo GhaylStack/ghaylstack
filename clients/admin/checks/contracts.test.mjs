@@ -138,11 +138,35 @@ test("protected requests fail locally, anonymous requests omit Authorization", a
   assert.equal(requests, 1)
 })
 
+test("an operator challenge sends one application header and never replays another tenant's session", async () => {
+  const { issueToken, isTwoFactorRequiredError } = await import("@/auth/api")
+  const previous = token("one")
+  beginSession("original", previous, "local")
+  let requests = 0
+  globalThis.fetch = async (url, { method, headers, body }) => {
+    requests++
+    assert.equal(url, "https://api.example.test/api/v1/identity/token/issue")
+    assert.equal(method, "POST")
+    assert.equal(headers.get("tenant"), "chosen")
+    assert.equal(headers.get("x-ghayl-app"), "admin")
+    assert.equal(headers.has("authorization"), false)
+    assert.deepEqual([...headers.keys()].filter(key => key.startsWith("x-")), ["x-ghayl-app"])
+    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ["email", "password"])
+    return Response.json({ code: "Identity.TwoFactorRequired" }, { status: 401 })
+  }
+  await assert.rejects(issueToken({ email: "test@example.invalid", password: "", tenant: "chosen" }), isTwoFactorRequiredError)
+  assert.equal(requests, 1)
+  assert.equal(tokenStore.getTenant(), "original")
+  assert.equal(tokenStore.getAccessToken(), previous)
+  tokenStore.clear()
+})
+
 test("concurrent 401 responses share one rotation, and replay once", async () => {
   beginSession("alpha", token("one"), "test")
   const next = token("one", 1)
   let retries = 0, rotations = 0
   globalThis.fetch = async (url, init) => {
+    assert.equal(init.headers.has("x-ghayl-app"), false)
     if (url.endsWith("/refresh")) {
       rotations++
       assert.deepEqual(JSON.parse(init.body), { token: token("one"), refreshToken: "test" })

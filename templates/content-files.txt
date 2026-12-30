@@ -49,6 +49,7 @@ clients/admin/Dockerfile
 clients/admin/README.md
 clients/admin/checks/browser.test.mjs
 clients/admin/checks/contracts.test.mjs
+clients/admin/checks/runtime-config.test.mjs
 clients/admin/components.json
 clients/admin/docker/config.json.template
 clients/admin/docker/docker-entrypoint.sh

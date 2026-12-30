@@ -1,52 +1,53 @@
 #!/bin/sh
-set -e
+set -eu
 
-# Existing custom containers may still use FSH_* environment names.
-check_alias() {
-  if [ -n "$2" ] && [ -n "$3" ] && [ "$2" != "$3" ]; then
-    printf 'Conflicting settings: GHAYL_%s and FSH_%s\n' "$1" "$1" >&2
-    exit 1
-  fi
+fail() {
+  printf '%s\n' "$1" >&2
+  exit 1
 }
-check_alias API_URL "${GHAYL_API_URL:-}" "${FSH_API_URL:-}"
-check_alias DEFAULT_TENANT "${GHAYL_DEFAULT_TENANT:-}" "${FSH_DEFAULT_TENANT:-}"
-check_alias DEFAULT_LANGUAGE "${GHAYL_DEFAULT_LANGUAGE:-}" "${FSH_DEFAULT_LANGUAGE:-}"
-check_alias INACTIVITY_IDLE_MS "${GHAYL_INACTIVITY_IDLE_MS:-}" "${FSH_INACTIVITY_IDLE_MS:-}"
-check_alias INACTIVITY_WARNING_MS "${GHAYL_INACTIVITY_WARNING_MS:-}" "${FSH_INACTIVITY_WARNING_MS:-}"
 
-: "${GHAYL_API_URL:=${FSH_API_URL:-}}"
-: "${GHAYL_DEFAULT_TENANT:=${FSH_DEFAULT_TENANT:-}}"
-: "${GHAYL_DEFAULT_LANGUAGE:=${FSH_DEFAULT_LANGUAGE:-}}"
-: "${GHAYL_INACTIVITY_IDLE_MS:=${FSH_INACTIVITY_IDLE_MS:-}}"
-: "${GHAYL_INACTIVITY_WARNING_MS:=${FSH_INACTIVITY_WARNING_MS:-}}"
-
-: "${GHAYL_API_URL:?GHAYL_API_URL is required (e.g. https://api.example.com)}"
-: "${GHAYL_DEFAULT_TENANT:=root}"
-# Matches the bundle's own fallback, so an unset variable and an absent config.json agree.
-: "${GHAYL_DEFAULT_LANGUAGE:=en-US}"
-
-# The inactivity timings are bare JSON numbers in the template, so each needs a value and it
-# must be a positive integer. The defaults mirror DEFAULT_INACTIVITY_* in src/env.ts.
-: "${GHAYL_INACTIVITY_IDLE_MS:=1200000}"
-: "${GHAYL_INACTIVITY_WARNING_MS:=60000}"
-require_positive_ms() {
+# The template quotes string values. Reject inputs that would change the JSON.
+check_text() {
   case "$2" in
-    ""|*[!0-9]*|0*) echo "$1 must be a positive integer in milliseconds" >&2; exit 1 ;;
+    '') fail "$1 is required" ;;
+    *'"'*|*'\'*|*[[:cntrl:]]*) fail "$1 contains unsupported JSON characters" ;;
   esac
 }
-require_positive_ms GHAYL_INACTIVITY_IDLE_MS "$GHAYL_INACTIVITY_IDLE_MS"
-require_positive_ms GHAYL_INACTIVITY_WARNING_MS "$GHAYL_INACTIVITY_WARNING_MS"
 
-export GHAYL_API_URL GHAYL_DEFAULT_TENANT GHAYL_INACTIVITY_IDLE_MS GHAYL_INACTIVITY_WARNING_MS GHAYL_DEFAULT_LANGUAGE
+check_url() {
+  check_text "$1" "$2"
+  case "$2" in
+    *[[:space:]]*) fail "$1 cannot contain whitespace" ;;
+  esac
+}
 
-# Keep existing mounted config templates working with their original placeholders.
-export FSH_API_URL="$GHAYL_API_URL"
-export FSH_DEFAULT_TENANT="$GHAYL_DEFAULT_TENANT"
-export FSH_INACTIVITY_IDLE_MS="$GHAYL_INACTIVITY_IDLE_MS"
-export FSH_INACTIVITY_WARNING_MS="$GHAYL_INACTIVITY_WARNING_MS"
-export FSH_DEFAULT_LANGUAGE="$GHAYL_DEFAULT_LANGUAGE"
+check_timer() {
+  case "$2" in
+    0*|*[!0123456789]*|'') fail "$1 must be a positive integer in milliseconds" ;;
+  esac
+}
 
-envsubst < /etc/ghayl/config.json.template \
-       > /usr/share/nginx/html/config.json
+export GHAYL_DEFAULT_LANGUAGE="${GHAYL_DEFAULT_LANGUAGE:-en-US}"
+export GHAYL_DEFAULT_TENANT="${GHAYL_DEFAULT_TENANT:-root}"
+export GHAYL_INACTIVITY_IDLE_MS="${GHAYL_INACTIVITY_IDLE_MS:-1200000}"
+export GHAYL_INACTIVITY_WARNING_MS="${GHAYL_INACTIVITY_WARNING_MS:-60000}"
 
+check_url GHAYL_API_URL "${GHAYL_API_URL:-}"
+check_text GHAYL_DEFAULT_TENANT "$GHAYL_DEFAULT_TENANT"
+check_text GHAYL_DEFAULT_LANGUAGE "$GHAYL_DEFAULT_LANGUAGE"
+check_timer GHAYL_INACTIVITY_IDLE_MS "$GHAYL_INACTIVITY_IDLE_MS"
+check_timer GHAYL_INACTIVITY_WARNING_MS "$GHAYL_INACTIVITY_WARNING_MS"
+printf '%s\n' "$GHAYL_DEFAULT_LANGUAGE" | LC_ALL=C grep -Eiq '^(ar|en)(-[a-z0-9]{1,8})*$' ||
+  fail 'GHAYL_DEFAULT_LANGUAGE must be an Arabic or English language tag'
+
+# A mounted template may add static fields. Only expose these public settings.
+public='$GHAYL_API_URL $GHAYL_DEFAULT_TENANT $GHAYL_DEFAULT_LANGUAGE $GHAYL_INACTIVITY_IDLE_MS $GHAYL_INACTIVITY_WARNING_MS'
+template=$(cat /etc/ghayl/config.json.template)
+# Remove accepted placeholders in an empty environment. Anything still shaped
+# like a variable is unknown or uses syntax that envsubst cannot interpret.
+static=$(printf '%s\n' "$template" | env -i PATH="$PATH" envsubst "$public")
+case "$static" in
+  *'${'*|*'$'[A-Za-z_]*) fail 'Unsupported runtime configuration placeholder. Migrate the mounted template before startup.' ;;
+esac
+printf '%s\n' "$template" | envsubst "$public" > /usr/share/nginx/html/config.json
 exec nginx -g 'daemon off;'
