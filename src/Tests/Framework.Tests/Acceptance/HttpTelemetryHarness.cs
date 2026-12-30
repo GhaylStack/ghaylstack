@@ -8,7 +8,7 @@ namespace Framework.Tests.Acceptance;
 
 // SDK listeners and the runtime's HTTP diagnostics are process-wide.
 [CollectionDefinition(DisableParallelization = true)]
-public sealed class HttpTelemetryCollection;
+public sealed class HttpTelemetryScope;
 
 internal static class HttpTelemetryHost
 {

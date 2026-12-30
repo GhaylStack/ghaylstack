@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Framework.Tests.Acceptance;
 
-[Collection<HttpTelemetryCollection>]
+[Collection<HttpTelemetryScope>]
 public sealed class HttpHistogramOptionsTests
 {
     [Fact]
