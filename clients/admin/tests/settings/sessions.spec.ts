@@ -1,127 +1,76 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks } from '../helpers/shell-mocks'
 
-// SessionsSettings lists the current user's sessions via
-// GET /api/v1/identity/sessions/me, revokes one via DELETE
-// /api/v1/identity/sessions/{id}, and signs out the rest via
-// POST /api/v1/identity/sessions/revoke-all.
+const otherId = '8426bea8-45ef-473f-b99a-42cae747d842'
+const devices = [
+  {
+    id: '48232495-6305-4eea-8028-121459076b8b',
+    isActive: true,
+    isCurrentSession: true,
+    browser: 'Chrome 120',
+    operatingSystem: 'Windows',
+    ipAddress: '192.0.2.71',
+  },
+  {
+    id: otherId,
+    isActive: true,
+    isCurrentSession: false,
+    browser: 'Safari 17',
+    operatingSystem: 'iOS',
+    ipAddress: '192.0.2.75',
+  },
+]
 
-const now = Date.now();
-const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+async function openSessions(page: Page, sessions = devices) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  await mockJsonResponse(page, '**/api/v1/identity/sessions/me', sessions)
+  await page.goto('/settings/sessions')
+}
 
-const CURRENT_SESSION = {
-  id: "sess-current",
-  ipAddress: "10.0.0.1",
-  deviceType: "Desktop",
-  browser: "Chrome",
-  browserVersion: "120",
-  operatingSystem: "Windows",
-  createdAt: iso(-3_600_000),
-  lastActivityAt: iso(-5_000),
-  expiresAt: iso(86_400_000),
-  isActive: true,
-  isCurrentSession: true,
-};
+function sessionCard(page: Page, deviceName: string) {
+  const title = page.getByRole('heading', { name: deviceName, exact: true })
+  return page.getByRole('article').filter({ has: title })
+}
 
-const OTHER_SESSION = {
-  id: "sess-other",
-  ipAddress: "203.0.113.7",
-  deviceType: "Mobile",
-  browser: "Safari",
-  browserVersion: "17",
-  operatingSystem: "iOS",
-  createdAt: iso(-7_200_000),
-  lastActivityAt: iso(-600_000),
-  expiresAt: iso(86_400_000),
-  isActive: true,
-  isCurrentSession: false,
-};
+function revokeOtherDevice(page: Page) {
+  return sessionCard(page, 'Safari 17 on iOS').getByRole('button', { name: 'Revoke', exact: true })
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+test('the current desktop and a second mobile session are identifiable', async ({ page }) => {
+  await openSessions(page)
+  await expect(page.getByRole('heading', { name: 'Active sessions', exact: true })).toBeVisible()
+  const current = sessionCard(page, 'Chrome 120 on Windows')
+  await expect(current.getByText('This device', { exact: true })).toBeVisible()
+  await expect(page.getByText('This device', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('Chrome 120 on Windows', { exact: true })).toBeVisible()
+  await expect(page.getByText('Safari 17 on iOS', { exact: true })).toBeVisible()
+})
 
-test.describe("settings · sessions", () => {
-  test("renders a session row for the current device and another device", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/sessions/me", [
-      CURRENT_SESSION,
-      OTHER_SESSION,
-    ]);
+test('an operator can choose one remote device or all other devices', async ({ page }) => {
+  await openSessions(page)
+  await expect(revokeOtherDevice(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Revoke', exact: true })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Sign out everywhere else', exact: true })).toBeVisible()
+})
 
-    await page.goto("/settings/sessions");
+test('revoking the other device sends its session ID and confirms the action', async ({ page }) => {
+  await openSessions(page)
+  const endpoint = `**/api/v1/identity/sessions/${otherId}`
+  await page.route(endpoint, route => route.fulfill({ status: 204 }))
+  const [request] = await Promise.all([
+    page.waitForRequest(endpoint),
+    revokeOtherDevice(page).click(),
+  ])
+  expect(request.method()).toBe('DELETE')
+  await expect(page.getByText(/session revoked/i)).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-    await expect(main.getByText(/Active sessions/)).toBeVisible({ timeout: 10_000 });
-
-    // Both device rows surface their browser-on-os summary.
-    await expect(main.getByText(/Chrome 120 on Windows/)).toBeVisible();
-    await expect(main.getByText(/Safari 17 on iOS/)).toBeVisible();
-    // Current session is badged and has no Revoke button.
-    await expect(main.getByText("This device", { exact: true })).toBeVisible();
-  });
-
-  test("shows a revoke affordance for non-current sessions", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/sessions/me", [
-      CURRENT_SESSION,
-      OTHER_SESSION,
-    ]);
-
-    await page.goto("/settings/sessions");
-
-    const main = page.getByRole("main");
-    // Per-row Revoke for the other device.
-    await expect(main.getByRole("button", { name: /^revoke$/i })).toBeVisible({
-      timeout: 10_000,
-    });
-    // Bulk affordance because an active non-current session exists.
-    await expect(
-      main.getByRole("button", { name: /sign out everywhere else/i }),
-    ).toBeVisible();
-  });
-
-  test("DELETEs the chosen session when Revoke is clicked", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/sessions/me", [
-      CURRENT_SESSION,
-      OTHER_SESSION,
-    ]);
-    // Void endpoint: return JSON-parseable "null" (api-client calls
-    // response.json() on any 200 with a JSON content-type).
-    await mockJsonResponse(page, "**/api/v1/identity/sessions/sess-other", "null", {
-      method: "DELETE",
-    });
-
-    await page.goto("/settings/sessions");
-
-    const main = page.getByRole("main");
-    const revoke = main.getByRole("button", { name: /^revoke$/i });
-    await expect(revoke).toBeVisible({ timeout: 10_000 });
-
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().includes("/api/v1/identity/sessions/sess-other") &&
-        r.method() === "DELETE",
-      { timeout: 5_000 },
-    );
-    await revoke.click();
-    await reqPromise;
-
-    await expect(page.getByText(/session revoked/i)).toBeVisible();
-  });
-
-  test("renders the empty state when there are no sessions", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/sessions/me", []);
-
-    await page.goto("/settings/sessions");
-
-    const main = page.getByRole("main");
-    await expect(main.getByText(/Active sessions/)).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText(/no active sessions found/i)).toBeVisible();
-    // No bulk sign-out button when nothing is active.
-    await expect(
-      main.getByRole("button", { name: /sign out everywhere else/i }),
-    ).toHaveCount(0);
-  });
-});
+test('an empty list explains its state and omits bulk sign-out', async ({ page }) => {
+  await openSessions(page, [])
+  await expect(page.getByRole('heading', { name: 'Active sessions', exact: true })).toBeVisible()
+  await expect(page.getByText(/no active sessions/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign out everywhere else', exact: true })).toHaveCount(0)
+})

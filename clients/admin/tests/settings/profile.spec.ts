@@ -1,158 +1,147 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
+import { Buffer } from 'node:buffer'
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, ADMIN_PROFILE, installAdminShellMocks } from '../helpers/shell-mocks'
 
-// ProfileSettings is read-only identity + an avatar editor. The page loads the
-// current user via GET /api/v1/identity/profile and PUTs avatar changes to
-// /api/v1/identity/profile/image. The installAdminShellMocks helper already
-// stubs /identity/profile with ADMIN_PROFILE; tests that need different field
-// values OVERRIDE that endpoint after the shell call (later route wins).
+const account = {
+  ...ADMIN_PROFILE,
+  userName: 'studio42',
+  firstName: 'Dalia',
+  lastName: 'Nadir',
+  email: 'studio42@example.test',
+  phoneNumber: '+12025550148',
+}
 
-const PROFILE = {
-  id: "u-test-1",
-  userName: "rootadmin",
-  email: "admin@root.com",
-  firstName: "Root",
-  lastName: "Admin",
-  phoneNumber: "+1 555 0142",
-  isActive: true,
-  emailConfirmed: true,
-  twoFactorEnabled: false,
-  imageUrl: null,
-};
+async function openProfile(
+  page: Page,
+  flags = { isActive: true, emailConfirmed: true, twoFactorEnabled: false },
+) {
+  const permissions = [...ADMIN_PERMS, 'Permissions.Files.Upload']
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  await mockJsonResponse(page, '**/api/v1/identity/profile', { ...account, ...flags })
+  await page.goto('/settings/profile')
+}
 
-test.beforeEach(async ({ page }) => {
-  const grants = [...ADMIN_PERMS, "Permissions.Files.Upload"];
-  await seedAuthedSession(page, { ...TEST_USER, permissions: grants });
-  await installAdminShellMocks(page, grants);
-});
+test('identity fields show the values from the fetched profile', async ({ page }) => {
+  await openProfile(page)
+  const content = page.getByRole('main')
+  await expect(content.getByRole('heading', { name: 'Identity', exact: true })).toBeVisible()
+  await expect(content.getByRole('heading', { name: 'Avatar', exact: true })).toBeVisible()
+  for (const [label, value] of [
+    ['Username', account.userName],
+    ['Display name', `${account.firstName} ${account.lastName}`],
+    ['Email', account.email],
+    ['Phone', account.phoneNumber],
+  ]) {
+    const field = content.getByRole('textbox', { name: label, exact: true })
+    await expect(field).toBeVisible()
+    await expect(field).toHaveValue(value)
+  }
+})
 
-test.describe("settings · profile", () => {
-  test("renders the identity fields from the mocked profile", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE);
+test('active accounts with confirmed email show that 2FA is off', async ({ page }) => {
+  await openProfile(page)
+  const content = page.getByRole('main')
+  await expect(content.getByText('Active', { exact: true })).toBeVisible()
+  await expect(content.getByText('Email confirmed', { exact: true })).toBeVisible()
+  await expect(content.getByText('2FA off', { exact: true })).toBeVisible()
+})
 
-    await page.goto("/settings/profile");
+test('disabled accounts can have pending email and enabled 2FA', async ({ page }) => {
+  await openProfile(page, { isActive: false, emailConfirmed: false, twoFactorEnabled: true })
+  const content = page.getByRole('main')
+  await expect(content.getByText('Disabled', { exact: true })).toBeVisible()
+  await expect(content.getByText('Email pending', { exact: true })).toBeVisible()
+  await expect(content.getByText('2FA enabled', { exact: true })).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-    // Section titles render with a literal "\\ " prefix → match via regex.
-    await expect(main.getByText(/Identity/)).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText(/Avatar/)).toBeVisible();
+test('avatar upload stores the permanent image address after finalization', async ({ page }) => {
+  await openProfile(page)
+  const fileAssetId = '22d3ca4a-b018-4c01-9f7d-5fa074d7ef94'
+  const uploadUrl = new URL('/mock/upload/portrait?temporary=1', page.url()).href
+  const publicUrl = new URL('/mock/avatars/portrait.png', page.url()).href
+  const downloadUrl = new URL('/mock/preview/portrait?temporary=1', page.url()).href
+  // A single blue pixel keeps the upload entirely in memory.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQS54NAAGnARVKNLa6AAAAAElFTkSuQmCC',
+    'base64',
+  )
+  const image = { name: 'portrait.png', mimeType: 'image/png', buffer: png }
+  const asset = {
+    id: fileAssetId,
+    ownerType: 'User',
+    ownerId: account.id,
+    originalFileName: image.name,
+    contentType: image.mimeType,
+    sizeBytes: png.length,
+    visibility: 'Public',
+    status: 'Available',
+    scanStatus: 2,
+    createdAtUtc: new Date().toISOString(),
+    publicUrl,
+    downloadUrl,
+    createdByUserId: account.id,
+  }
+  const calls: string[] = []
+  let authorization: unknown
+  let saved: unknown
+  let uploaded: Buffer | null = null
+  await page.route('**/api/v1/files/upload-url', route => {
+    calls.push(route.request().method() + ' authorize')
+    authorization = route.request().postDataJSON()
+    return route.fulfill({
+      json: {
+        fileAssetId,
+        uploadUrl,
+        requiredHeaders: { 'Content-Type': image.mimeType },
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      },
+    })
+  })
+  await page.route(uploadUrl, route => {
+    calls.push(route.request().method() + ' upload')
+    uploaded = route.request().postDataBuffer()
+    return route.fulfill({ status: 200 })
+  })
+  await page.route(`**/api/v1/files/${fileAssetId}/finalize`, route => {
+    calls.push(route.request().method() + ' finalize')
+    return route.fulfill({ json: asset })
+  })
+  await page.route(`**/api/v1/files/${fileAssetId}`, route => {
+    calls.push(route.request().method() + ' inspect')
+    return route.fulfill({ json: asset })
+  })
+  await page.route('**/api/v1/identity/profile/image', route => {
+    calls.push(route.request().method() + ' save')
+    saved = route.request().postDataJSON()
+    return route.fulfill({ status: 204 })
+  })
+  for (const url of [downloadUrl, publicUrl]) {
+    await page.route(url, route => route.fulfill({ contentType: image.mimeType, body: png }))
+  }
 
-    // Read-only identity inputs are surfaced via labelled fields.
-    await expect(main.getByLabel(/^Username/)).toHaveValue("rootadmin");
-    await expect(main.getByLabel(/^Display name/)).toHaveValue("Root Admin");
-    await expect(main.getByLabel(/^Email/)).toHaveValue("admin@root.com");
-    await expect(main.getByLabel(/^Phone/)).toHaveValue("+1 555 0142");
-  });
-
-  test("shows status badges driven by the profile flags", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE);
-
-    await page.goto("/settings/profile");
-
-    const main = page.getByRole("main");
-    await expect(main.getByText(/Identity/)).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText("Active", { exact: true })).toBeVisible();
-    await expect(main.getByText("Email confirmed", { exact: true })).toBeVisible();
-    await expect(main.getByText("2FA off", { exact: true })).toBeVisible();
-  });
-
-  test("reflects a disabled / unverified / 2FA-enabled profile", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", {
-      ...PROFILE,
-      isActive: false,
-      emailConfirmed: false,
-      twoFactorEnabled: true,
-    });
-
-    await page.goto("/settings/profile");
-
-    const main = page.getByRole("main");
-    await expect(main.getByText("Disabled", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(main.getByText("Email pending", { exact: true })).toBeVisible();
-    await expect(main.getByText("2FA enabled", { exact: true })).toBeVisible();
-  });
-
-  test("uploads a new avatar and PUTs the durable URL to /identity/profile/image", async ({
-    page,
-  }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE);
-
-    // The avatar editor (ImageInput) now uses the presigned-upload protocol
-    // instead of inlining a base64 data: URL:
-    //   1. POST /files/upload-url       → presigned PUT target + fileAssetId
-    //   2. PUT  <uploadUrl>             → bytes pushed straight to storage
-    //   3. POST /files/{id}/finalize    → server marks the asset Available
-    //   4. GET  /files/{id}             → durable publicUrl
-    // The page then PUTs { imageUrl: <publicUrl> } to /identity/profile/image.
-    const FILE_ASSET_ID = "fa-avatar-1";
-    const PUBLIC_URL = "https://cdn.example.test/avatars/fa-avatar-1.png";
-    const ASSET = {
-      id: FILE_ASSET_ID,
-      ownerType: "User",
-      ownerId: "u-test-1",
-      originalFileName: "avatar.png",
-      contentType: "image/png",
-      sizeBytes: 8,
-      visibility: "Public",
-      status: "Available",
-      scanStatus: 0,
-      createdAtUtc: "2026-05-28T00:00:00Z",
-      createdByUserId: "u-test-1",
-      publicUrl: PUBLIC_URL,
-    };
-
-    await mockJsonResponse(page, "**/api/v1/files/upload-url", {
-      fileAssetId: FILE_ASSET_ID,
-      // Route the presigned PUT through a URL we can intercept below.
-      uploadUrl: "https://storage.example.test/presigned/avatar.png",
-      requiredHeaders: {},
-      expiresAt: "2099-01-01T00:00:00Z",
-    }, { method: "POST" });
-    // The presigned PUT goes straight to storage (no GhaylStack content-type needed);
-    // just answer 200 so the upload step resolves.
-    await page.route("https://storage.example.test/presigned/**", (route) =>
-      route.fulfill({ status: 200, body: "" }),
-    );
-    await mockJsonResponse(page, `**/api/v1/files/${FILE_ASSET_ID}/finalize`, ASSET, {
-      method: "POST",
-    });
-    // Metadata GET — must come after finalize so the POST glob doesn't swallow it.
-    await mockJsonResponse(page, `**/api/v1/files/${FILE_ASSET_ID}`, ASSET, { method: "GET" });
-
-    // The profile-image PUT. Body must be JSON-parseable even for a void
-    // endpoint (api-client calls response.json() on a 200 JSON body) → "null".
-    await mockJsonResponse(page, "**/api/v1/identity/profile/image", "null", { method: "PUT" });
-
-    await page.goto("/settings/profile");
-
-    const main = page.getByRole("main");
-    // With no current image the upload affordance reads "Choose image".
-    const upload = main.getByRole("button", { name: /choose image/i });
-    await expect(upload).toBeVisible({ timeout: 10_000 });
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/profile/image") && r.method() === "PUT",
-      { timeout: 10_000 },
-    );
-
-    // The button creates a transient <input type=file> and clicks it, which
-    // fires a filechooser — supply the file through that event.
-    const chooserPromise = page.waitForEvent("filechooser");
-    await upload.click();
-    const chooser = await chooserPromise;
-    await chooser.setFiles({
-      name: "avatar.png",
-      mimeType: "image/png",
-      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    });
-
-    const req = await reqPromise;
-    const body = JSON.parse(req.postData() ?? "{}");
-    // The page persists the durable publicUrl, not a base64 data: URL.
-    expect(body.imageUrl).toBe(PUBLIC_URL);
-
-    await expect(page.getByText(/profile image updated/i)).toBeVisible();
-  });
-});
+  const upload = page.getByRole('button', { name: 'Choose image', exact: true })
+  await expect(upload).toBeVisible()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()])
+  await chooser.setFiles(image)
+  const notices = page.getByRole('region', { name: /Notifications/ })
+  await expect(notices.getByText('Profile image updated', { exact: true })).toBeVisible()
+  expect(calls).toEqual([
+    'POST authorize',
+    'PUT upload',
+    'POST finalize',
+    'GET inspect',
+    'PUT save',
+  ])
+  expect(authorization).toMatchObject({
+    ownerType: 'User',
+    ownerId: account.id,
+    fileName: image.name,
+    contentType: image.mimeType,
+    sizeBytes: png.length,
+  })
+  expect(uploaded).toEqual(png)
+  expect(saved).toMatchObject({ imageUrl: publicUrl })
+})
