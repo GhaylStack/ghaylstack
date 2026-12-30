@@ -1,171 +1,129 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { DEFAULT_PROFILE, installShellMocks, paged } from '../helpers/shell-mocks'
 
-const TICKET_ID = "00000000-0000-0000-0000-000000000abc";
+const ticket = {
+  id: '2b99d651-d7e7-403b-bc13-fb45c5a32bd1',
+  number: 'TK-48',
+  title: 'Dashboard chart loses its legend',
+  description: 'The daily count is missing a label.',
+  priority: 'High',
+  status: 'Open',
+  assigneeUserId: null,
+  createdBy: TEST_USER.sub,
+  createdAt: '2026-08-04T09:30:00Z',
+  comments: [],
+  attachments: [],
+}
+const member = {
+  ...DEFAULT_PROFILE,
+  id: '9e5059dc-2c64-45ab-b460-48eca4a97014',
+  userName: 'mira',
+  firstName: 'Mira',
+  lastName: 'Nadir',
+  email: 'mira.nadir@example.test',
+}
+const teammate = {
+  ...DEFAULT_PROFILE,
+  id: '58507909-3047-4c14-9961-6753d5b93e5a',
+  userName: 'oliver',
+  firstName: 'Oliver',
+  lastName: 'Nadir',
+  email: 'oliver.nadir@example.test',
+}
+const fullName = `${member.firstName} ${member.lastName}`
+const detail = `/api/v1/tickets/${ticket.id}`
+const lookup = '/api/v1/identity/users/search'
 
-const TICKET = {
-  id: TICKET_ID,
-  number: "TK-1",
-  title: "Login button broken on mobile",
-  description: "Tap-target collision on iOS Safari.",
-  status: "Open",
-  priority: "High",
-  reporterUserId: "00000000-0000-0000-0000-000000000111",
-  assignedToUserId: null,
-  resolutionNote: null,
-  createdAtUtc: "2026-05-10T10:00:00Z",
-  updatedAtUtc: null,
-  resolvedAtUtc: null,
-  closedAtUtc: null,
-  commentCount: 0,
-  deletedOnUtc: null,
-  deletedBy: null,
-};
-
-const SEARCH_HITS = {
-  items: [
-    {
-      id: "00000000-0000-0000-0000-000000000222",
-      userName: "bob",
-      firstName: "Bob",
-      lastName: "Patel",
-      email: "bob@acme.com",
-      isActive: true,
-      emailConfirmed: true,
-    },
-    {
-      id: "00000000-0000-0000-0000-000000000333",
-      userName: "carol",
-      firstName: "Carol",
-      lastName: "Smith",
-      email: "carol@acme.com",
-      isActive: true,
-      emailConfirmed: true,
-    },
-  ],
-  pageNumber: 1,
-  pageSize: 8,
-  totalCount: 2,
-  totalPages: 1,
-};
-
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
+async function openAssignment(page: Page) {
+  await seedAuthedSession(page, TEST_USER)
   await installShellMocks(page, [
-    "Permissions.Tickets.View",
-    "Permissions.Tickets.Assign",
-    "Permissions.Users.View",
-  ]);
-  await mockJsonResponse(page, "**/api/v1/identity/profile", {
-    id: TEST_USER.sub,
-    userName: "alice",
-    email: TEST_USER.email,
-    firstName: TEST_USER.firstName,
-    lastName: TEST_USER.lastName,
-    isActive: true,
-    emailConfirmed: true,
-    twoFactorEnabled: false,
-  });
-  await mockJsonResponse(page, `**/api/v1/tickets/${TICKET_ID}`, TICKET);
-  // listTicketComments returns a plain array, not a paged response.
-  await mockJsonResponse(page, `**/api/v1/tickets/${TICKET_ID}/comments**`, []);
-  await mockJsonResponse(
-    page,
-    "**/api/v1/identity/users/search**",
-    SEARCH_HITS,
-  );
-});
+    'Permissions.Tickets.View',
+    'Permissions.Tickets.Assign',
+    'Permissions.Users.View',
+  ])
+  await mockJsonResponse(page, `**${detail}`, ticket)
+  await mockJsonResponse(page, `**${detail}/comments**`, [])
+  await mockJsonResponse(page, '**/api/v1/identity/profile', DEFAULT_PROFILE)
+  await mockJsonResponse(page, `**${lookup}**`, paged([member, teammate]))
+  await mockJsonResponse(page, `**${detail}/assign`, null, { method: 'POST' })
+  await page.goto(`/tickets/${ticket.id}`)
+  await page.getByRole('button', { name: 'Assign', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Assign', exact: true })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
 
-test.describe("ticket assignee — user picker", () => {
-  test("opens the Assign dialog and shows the typeahead search input", async ({ page }) => {
-    await page.goto(`/tickets/${TICKET_ID}`);
-    await page.getByRole("button", { name: /^Assign$/i }).first().click();
+function searchBox(dialog: Locator) {
+  return dialog.getByPlaceholder(/search by name or email/i)
+}
 
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByPlaceholder(/search by name or email/i)).toBeVisible();
-  });
+async function searchMembers(dialog: Locator) {
+  const page = dialog.page()
+  const results = dialog.getByRole('listbox')
+  await expect(results).toBeHidden()
+  const [request] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === lookup, { timeout: 3000 }),
+    // A burst of keystrokes should issue the first lookup for the complete term.
+    searchBox(dialog).pressSequentially(member.lastName),
+    expect(results).toBeVisible({ timeout: 3000 }),
+  ])
+  expect(request.method()).toBe('GET')
+  expect(new URL(request.url()).searchParams.getAll('Search')).toEqual([member.lastName])
+  const first = results.getByRole('option').first()
+  await expect(first).toContainText(fullName)
+  await expect(first).toContainText(member.email)
+  return first
+}
 
-  test("typing fires a debounced search and renders results", async ({ page }) => {
-    await page.goto(`/tickets/${TICKET_ID}`);
-    await page.getByRole("button", { name: /^Assign$/i }).first().click();
-    const dialog = page.getByRole("dialog");
+async function chooseMember(dialog: Locator) {
+  const option = await searchMembers(dialog)
+  await option.click()
+  await expect(dialog.getByRole('listbox')).toBeHidden()
+  await expect(dialog.getByText(fullName, { exact: true })).toBeVisible()
+  await expect(dialog.getByText(member.email, { exact: true })).toBeVisible()
+  const clear = dialog.getByRole('button', { name: 'Clear selection', exact: true })
+  await expect(clear).toBeVisible()
+  return clear
+}
 
-    await dialog.getByPlaceholder(/search by name or email/i).fill("bob");
+async function save(dialog: Locator, expectedId: string | null) {
+  const [request] = await Promise.all([
+    dialog.page().waitForRequest(request => new URL(request.url()).pathname === `${detail}/assign`),
+    dialog.getByRole('button', { name: 'Save assignment', exact: true }).click(),
+  ])
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON()).toHaveProperty('assigneeUserId', expectedId)
+}
 
-    // Debounce is 250ms — give the listbox time to materialise.
-    await expect(dialog.getByRole("listbox")).toBeVisible({ timeout: 3_000 });
-    await expect(dialog.getByRole("option").first()).toContainText(/bob patel/i);
-    await expect(dialog.getByRole("option").first()).toContainText(/bob@acme\.com/i);
-  });
+test('Assign offers a name or email search', async ({ page }) => {
+  const dialog = await openAssignment(page)
+  await expect(searchBox(dialog)).toBeVisible()
+  await expect(dialog.getByText(/^Search by name or email\./)).toBeVisible()
+})
 
-  test("picking a result fills the selected chip with name + email", async ({ page }) => {
-    await page.goto(`/tickets/${TICKET_ID}`);
-    await page.getByRole("button", { name: /^Assign$/i }).first().click();
-    const dialog = page.getByRole("dialog");
+test('the debounced results identify the first member by name and address', async ({ page }) => {
+  const dialog = await openAssignment(page)
+  await searchMembers(dialog)
+})
 
-    await dialog.getByPlaceholder(/search by name or email/i).fill("bob");
-    await dialog.getByRole("option", { name: /bob patel/i }).click();
+test('choosing an option replaces the results with a removable member', async ({ page }) => {
+  const dialog = await openAssignment(page)
+  await chooseMember(dialog)
+})
 
-    // Dropdown closes; chip with name + email is now visible above the
-    // input, with a clear button.
-    await expect(dialog.getByRole("listbox")).not.toBeVisible();
-    await expect(dialog.getByText("Bob Patel")).toBeVisible();
-    await expect(dialog.getByText("bob@acme.com")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: /clear/i })).toBeVisible();
-  });
+test('saving the member posts that exact user ID', async ({ page }) => {
+  const dialog = await openAssignment(page)
+  await chooseMember(dialog)
+  await save(dialog, member.id)
+})
 
-  test("submitting POSTs the picked id to the assign endpoint", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      `**/api/v1/tickets/${TICKET_ID}/assign`,
-      TICKET,
-    );
-
-    await page.goto(`/tickets/${TICKET_ID}`);
-    await page.getByRole("button", { name: /^Assign$/i }).first().click();
-    const dialog = page.getByRole("dialog");
-
-    await dialog.getByPlaceholder(/search by name or email/i).fill("bob");
-    await dialog.getByRole("option", { name: /bob patel/i }).click();
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith(`/tickets/${TICKET_ID}/assign`) && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: /save assignment/i }).click();
-    const req = await reqPromise;
-
-    expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({
-      assigneeUserId: "00000000-0000-0000-0000-000000000222",
-    });
-  });
-
-  test("Clear unselects the user (POSTs assignedToUserId: null)", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      `**/api/v1/tickets/${TICKET_ID}/assign`,
-      TICKET,
-    );
-
-    await page.goto(`/tickets/${TICKET_ID}`);
-    await page.getByRole("button", { name: /^Assign$/i }).first().click();
-    const dialog = page.getByRole("dialog");
-
-    await dialog.getByPlaceholder(/search by name or email/i).fill("bob");
-    await dialog.getByRole("option", { name: /bob patel/i }).click();
-    await dialog.getByRole("button", { name: /clear/i }).click();
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith(`/tickets/${TICKET_ID}/assign`) && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: /save assignment/i }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.assigneeUserId).toBeNull();
-  });
-});
+test('clearing a selection submits an explicit null assignee', async ({ page }) => {
+  const dialog = await openAssignment(page)
+  const clear = await chooseMember(dialog)
+  await clear.click()
+  await expect(searchBox(dialog)).toBeVisible()
+  await expect(dialog.getByText(member.email, { exact: true })).toBeHidden()
+  await save(dialog, null)
+})
