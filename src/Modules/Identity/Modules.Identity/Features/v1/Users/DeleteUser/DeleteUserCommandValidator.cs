@@ -9,7 +9,10 @@ public sealed class DeleteUserCommandValidator : AbstractValidator<DeleteUserCom
 {
     public DeleteUserCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.Id)
-            .NotEmpty().WithMessage(_ => localizer["Validation.UserIdRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.Id)
+            .NotEmpty()
+            .WithMessage(_ => localizer["Validation.UserIdRequired"]);
     }
 }

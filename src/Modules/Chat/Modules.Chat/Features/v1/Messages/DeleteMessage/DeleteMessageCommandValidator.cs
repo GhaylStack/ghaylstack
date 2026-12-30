@@ -7,6 +7,6 @@ public sealed class DeleteMessageCommandValidator : AbstractValidator<DeleteMess
 {
     public DeleteMessageCommandValidator()
     {
-        RuleFor(x => x.MessageId).NotEmpty();
+        RuleFor(static command => command.MessageId).NotEmpty();
     }
 }

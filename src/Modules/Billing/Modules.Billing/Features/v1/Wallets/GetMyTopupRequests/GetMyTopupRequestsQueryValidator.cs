@@ -7,7 +7,7 @@ public sealed class GetMyTopupRequestsQueryValidator : AbstractValidator<GetMyTo
 {
     public GetMyTopupRequestsQueryValidator()
     {
-        RuleFor(x => x.PageNumber).GreaterThan(0);
-        RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
+        RuleFor(static query => query.PageNumber).GreaterThan(0);
+        RuleFor(static query => query.PageSize).InclusiveBetween(1, 100);
     }
 }

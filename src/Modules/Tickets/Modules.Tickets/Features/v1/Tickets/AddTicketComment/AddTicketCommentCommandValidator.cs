@@ -7,6 +7,8 @@ public sealed class AddTicketCommentCommandValidator : AbstractValidator<AddTick
 {
     public AddTicketCommentCommandValidator()
     {
-        RuleFor(x => x.Body).NotEmpty().MaximumLength(8192);
+        RuleFor(static command => command.Body)
+            .NotEmpty()
+            .MaximumLength(8192);
     }
 }

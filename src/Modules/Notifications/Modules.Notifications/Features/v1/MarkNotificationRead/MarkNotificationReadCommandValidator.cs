@@ -7,6 +7,6 @@ public sealed class MarkNotificationReadCommandValidator : AbstractValidator<Mar
 {
     public MarkNotificationReadCommandValidator()
     {
-        RuleFor(x => x.NotificationId).NotEmpty();
+        RuleFor(static command => command.NotificationId).NotEmpty();
     }
 }

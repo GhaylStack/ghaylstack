@@ -7,6 +7,6 @@ public sealed class RestoreFileCommandValidator : AbstractValidator<RestoreFileC
 {
     public RestoreFileCommandValidator()
     {
-        RuleFor(x => x.FileAssetId).NotEmpty();
+        RuleFor(static command => command.FileAssetId).NotEmpty();
     }
 }

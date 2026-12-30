@@ -7,7 +7,7 @@ public sealed class RejectTopupRequestCommandValidator : AbstractValidator<Rejec
 {
     public RejectTopupRequestCommandValidator()
     {
-        RuleFor(x => x.Id).NotEmpty();
-        RuleFor(x => x.Reason).MaximumLength(512);
+        RuleFor(static command => command.Id).NotEmpty();
+        RuleFor(static command => command.Reason).MaximumLength(512);
     }
 }

@@ -11,7 +11,9 @@ public sealed class GetImpersonationGrantsQueryValidator : AbstractValidator<Get
 
     public GetImpersonationGrantsQueryValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(q => q.Take)
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static query => query.Take)
             .GreaterThan(0)
             .LessThanOrEqualTo(MaxTake)
             .WithMessage(_ => localizer["Validation.ImpersonationTakeRange", MaxTake]);

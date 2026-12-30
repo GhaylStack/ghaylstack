@@ -7,6 +7,6 @@ public sealed class PinMessageCommandValidator : AbstractValidator<PinMessageCom
 {
     public PinMessageCommandValidator()
     {
-        RuleFor(x => x.MessageId).NotEmpty();
+        RuleFor(static command => command.MessageId).NotEmpty();
     }
 }

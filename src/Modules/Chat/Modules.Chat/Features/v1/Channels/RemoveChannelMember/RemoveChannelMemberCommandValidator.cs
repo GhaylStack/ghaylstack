@@ -7,7 +7,9 @@ public sealed class RemoveChannelMemberCommandValidator : AbstractValidator<Remo
 {
     public RemoveChannelMemberCommandValidator()
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
-        RuleFor(x => x.UserId).NotEmpty().MaximumLength(64);
+        RuleFor(static command => command.ChannelId).NotEmpty();
+        RuleFor(static command => command.UserId)
+            .NotEmpty()
+            .MaximumLength(64);
     }
 }

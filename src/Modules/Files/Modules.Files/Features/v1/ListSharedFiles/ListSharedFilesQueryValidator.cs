@@ -7,7 +7,7 @@ public sealed class ListSharedFilesQueryValidator : AbstractValidator<ListShared
 {
     public ListSharedFilesQueryValidator()
     {
-        RuleFor(x => x.Page).GreaterThanOrEqualTo(1);
-        RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
+        RuleFor(static query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(static query => query.PageSize).InclusiveBetween(1, 100);
     }
 }

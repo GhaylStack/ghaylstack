@@ -7,10 +7,6 @@ public sealed class RefreshTokenCommandValidator : AbstractValidator<RefreshToke
 {
     public RefreshTokenCommandValidator()
     {
-        // Token is intentionally not validated — see RefreshTokenCommand for why it's
-        // optional. The handler cross-checks it only when present.
-        RuleFor(p => p.RefreshToken)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty();
+        RuleFor(static command => command.RefreshToken).NotEmpty();
     }
 }

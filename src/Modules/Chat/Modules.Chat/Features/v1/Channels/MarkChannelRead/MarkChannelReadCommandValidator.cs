@@ -7,7 +7,7 @@ public sealed class MarkChannelReadCommandValidator : AbstractValidator<MarkChan
 {
     public MarkChannelReadCommandValidator()
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
-        RuleFor(x => x.MessageId).NotEmpty();
+        RuleFor(static command => command.ChannelId).NotEmpty();
+        RuleFor(static command => command.MessageId).NotEmpty();
     }
 }

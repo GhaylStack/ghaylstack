@@ -7,6 +7,6 @@ public sealed class RestoreChannelCommandValidator : AbstractValidator<RestoreCh
 {
     public RestoreChannelCommandValidator()
     {
-        RuleFor(x => x.ChannelId).NotEmpty();
+        RuleFor(static command => command.ChannelId).NotEmpty();
     }
 }

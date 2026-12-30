@@ -9,7 +9,10 @@ public sealed class DeleteGroupCommandValidator : AbstractValidator<DeleteGroupC
 {
     public DeleteGroupCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.Id)
-            .NotEmpty().WithMessage(_ => localizer["Validation.GroupIdRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.Id)
+            .NotEmpty()
+            .WithMessage(_ => localizer["Validation.GroupIdRequired"]);
     }
 }

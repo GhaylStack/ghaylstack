@@ -7,7 +7,7 @@ public sealed class ListMessageRepliesQueryValidator : AbstractValidator<ListMes
 {
     public ListMessageRepliesQueryValidator()
     {
-        RuleFor(x => x.ParentMessageId).NotEmpty();
-        RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
+        RuleFor(static query => query.ParentMessageId).NotEmpty();
+        RuleFor(static query => query.PageSize).InclusiveBetween(1, 200);
     }
 }

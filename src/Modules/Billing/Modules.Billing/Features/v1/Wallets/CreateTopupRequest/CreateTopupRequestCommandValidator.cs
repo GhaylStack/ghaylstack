@@ -7,8 +7,10 @@ public sealed class CreateTopupRequestCommandValidator : AbstractValidator<Creat
 {
     public CreateTopupRequestCommandValidator()
     {
-        RuleFor(x => x.Amount).GreaterThan(0m).LessThanOrEqualTo(1_000_000m);
-        RuleFor(x => x.Note).MaximumLength(512);
-        RuleFor(x => x.Currency).Matches("^[A-Z]{3}$").When(x => x.Currency is not null);
+        RuleFor(static command => command.Amount)
+            .GreaterThan(0m)
+            .LessThanOrEqualTo(1_000_000m);
+        RuleFor(static command => command.Note).MaximumLength(512);
+        RuleFor(static command => command.Currency).Matches(@"\A[A-Z]{3}\z");
     }
 }

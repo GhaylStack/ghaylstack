@@ -9,6 +9,10 @@ public sealed class UpsertRoleCommandValidator : AbstractValidator<UpsertRoleCom
 {
     public UpsertRoleCommandValidator(IStringLocalizer<SharedResources> localizer)
     {
-        RuleFor(x => x.Name).NotEmpty().WithMessage(_ => localizer["Validation.RoleNameRequired"]);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        RuleFor(static command => command.Name)
+            .NotEmpty()
+            .WithMessage(_ => localizer["Validation.RoleNameRequired"]);
     }
 }

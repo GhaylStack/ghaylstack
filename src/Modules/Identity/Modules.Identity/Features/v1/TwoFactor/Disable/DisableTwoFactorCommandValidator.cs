@@ -7,6 +7,6 @@ public sealed class DisableTwoFactorCommandValidator : AbstractValidator<Disable
 {
     public DisableTwoFactorCommandValidator()
     {
-        RuleFor(x => x.CurrentPassword).NotEmpty();
+        RuleFor(static command => command.CurrentPassword).NotEmpty();
     }
 }

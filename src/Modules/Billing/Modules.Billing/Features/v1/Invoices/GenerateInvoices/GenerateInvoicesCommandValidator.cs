@@ -7,7 +7,7 @@ public sealed class GenerateInvoicesCommandValidator : AbstractValidator<Generat
 {
     public GenerateInvoicesCommandValidator()
     {
-        RuleFor(x => x.PeriodYear).InclusiveBetween(2000, 2100);
-        RuleFor(x => x.PeriodMonth).InclusiveBetween(1, 12);
+        RuleFor(static command => command.PeriodYear).InclusiveBetween(2000, 2100);
+        RuleFor(static command => command.PeriodMonth).InclusiveBetween(1, 12);
     }
 }

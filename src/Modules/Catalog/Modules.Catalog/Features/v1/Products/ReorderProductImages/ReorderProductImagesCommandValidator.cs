@@ -7,7 +7,7 @@ public sealed class ReorderProductImagesCommandValidator : AbstractValidator<Reo
 {
     public ReorderProductImagesCommandValidator()
     {
-        RuleFor(x => x.ProductId).NotEmpty();
-        RuleFor(x => x.OrderedImageIds).NotNull();
+        RuleFor(static command => command.ProductId).NotEmpty();
+        RuleFor(static command => command.OrderedImageIds).NotNull();
     }
 }
