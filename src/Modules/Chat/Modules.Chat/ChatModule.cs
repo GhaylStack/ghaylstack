@@ -50,20 +50,25 @@ public sealed class ChatModule : IModule
         var services = builder.Services;
         services.AddGhaylDbContext<ChatDbContext>();
         services.AddScoped<IDbInitializer, ChatDbInitializer>();
+        services.AddHealthChecks()
+            .AddDbContextCheck<ChatDbContext>("db:chat", HealthStatus.Unhealthy);
+
         services.AddValidatorsFromAssemblyContaining<ChatModule>();
         services.AddScoped<IChannelMembershipChecker, ChannelMembershipChecker>();
         services.AddScoped<IUserChannelLookup, UserChannelLookup>();
         services.AddScoped<IMentionResolver, MentionResolver>();
         services.AddScoped<IFileAccessPolicy, ChatChannelFileAccessPolicy>();
-        services.AddHealthChecks().AddDbContextCheck<ChatDbContext>(
-            name: "db:chat", failureStatus: HealthStatus.Unhealthy);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        var v1 = new ApiVersion(1, 0);
-        var versions = endpoints.NewApiVersionSet().HasApiVersion(v1).ReportApiVersions().Build();
+
+        var versions = endpoints.NewApiVersionSet()
+            .HasApiVersion(new ApiVersion(1, 0))
+            .ReportApiVersions()
+            .Build();
+
         var chat = endpoints.MapGroup("api/v{version:apiVersion}/chat")
             .WithApiVersionSet(versions)
             .WithTags("Chat")
@@ -90,6 +95,7 @@ public sealed class ChatModule : IModule
         chat.MapDeleteMessageEndpoint();
         chat.MapPinMessageEndpoint();
         chat.MapUnpinMessageEndpoint();
+
         chat.MapAddReactionEndpoint();
         chat.MapRemoveReactionEndpoint();
     }

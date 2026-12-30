@@ -27,27 +27,29 @@ public sealed class NotificationsModule : IModule
         PermissionConstants.Register(NotificationPermissions.All);
 
         var services = builder.Services;
-        var module = typeof(NotificationsModule).Assembly;
         services.AddGhaylDbContext<NotificationsDbContext>();
         services.AddScoped<IDbInitializer, NotificationsDbInitializer>();
-        services.AddValidatorsFromAssembly(module);
-        services.AddIntegrationEventHandlers(module);
         services.AddHealthChecks()
             .AddDbContextCheck<NotificationsDbContext>("db:notifications", HealthStatus.Unhealthy);
+
+        var assembly = typeof(NotificationsModule).Assembly;
+        services.AddValidatorsFromAssembly(assembly);
+        services.AddIntegrationEventHandlers(assembly);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
-        var version = new ApiVersion(1, 0);
+
+        var inboxVersion = new ApiVersion(1, 0);
         var versions = endpoints.NewApiVersionSet()
-            .HasApiVersion(version)
+            .HasApiVersion(inboxVersion)
             .ReportApiVersions()
             .Build();
 
         var inbox = endpoints.MapGroup("api/v{version:apiVersion}/notifications")
             .WithApiVersionSet(versions)
-            .MapToApiVersion(version)
+            .MapToApiVersion(inboxVersion)
             .WithTags("Notifications")
             .RequireAuthorization();
 
