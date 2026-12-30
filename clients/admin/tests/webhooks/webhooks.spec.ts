@@ -1,135 +1,112 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-const SUB = {
-  id: "wh-1111",
-  url: "https://hooks.example.com/ghayl",
-  events: ["tenant.created", "user.registered"],
+const subscription = {
+  id: 'f362c754-be46-4cb5-8c84-1c626d45ff55',
+  url: 'https://rivers.invalid/hook',
+  events: ['tenant.created'],
   isActive: true,
-  createdAtUtc: "2026-05-10T09:00:00Z",
-};
-
-const DELIVERY = {
-  id: "dlv-1",
-  subscriptionId: SUB.id,
-  eventType: "tenant.created",
-  httpStatusCode: 200,
+  createdAtUtc: '2026-09-10T09:00:00Z',
+}
+const delivered = {
+  id: '6a6ff263-2621-4f49-9495-721c6c9d598b',
+  subscriptionId: subscription.id,
+  eventType: 'tenant.created',
   success: true,
+  httpStatusCode: 200,
   attemptCount: 1,
-  attemptedAtUtc: "2026-05-20T12:00:00Z",
-  errorMessage: null,
-};
+}
+
+const api = '**/api/v1/webhooks/subscriptions'
+const detailPath = '/webhooks/' + subscription.id
+const deliveriesApi = api + '/' + subscription.id + '/deliveries?*'
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  await page.route('https://*.invalid/**', route => route.abort())
+})
 
-test.describe("webhooks subscriptions list", () => {
-  test("renders the heading and a subscription row from the mock", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/webhooks/subscriptions?*", paged([SUB]));
+async function showList(page: Page, subscriptions: typeof subscription[]) {
+  const data = paged(subscriptions, { pageSize: 50 })
+  await mockJsonResponse(page, api + '?*', data, { method: 'GET' })
+  await page.goto('/webhooks')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Webhooks', exact: true })).toBeVisible()
+  return main
+}
 
-    await page.goto("/webhooks");
+async function showSubscription(page: Page, deliveries: typeof delivered[]) {
+  const history = paged(deliveries, { pageSize: 25 })
+  await mockJsonResponse(page, deliveriesApi, history, { method: 'GET' })
+  await page.goto(detailPath)
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: subscription.url, exact: true })).toBeVisible()
+  return main
+}
 
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Webhooks", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
+test('The list identifies the destination, subscribed event and creation action', async ({ page }) => {
+  const main = await showList(page, [subscription])
+  const link = main.getByRole('link', { name: subscription.url, exact: true })
+  await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute('href', detailPath)
+  await expect(main.getByText('tenant.created', { exact: true })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'New subscription', exact: true })).toBeVisible()
+})
 
-    await expect(main.getByText(SUB.url, { exact: true })).toBeVisible();
-    await expect(main.getByText("tenant.created", { exact: true })).toBeVisible();
-    // New subscription button present.
-    await expect(main.getByRole("button", { name: /new subscription/i })).toBeVisible();
-  });
+test('An empty list explains subscription setup and automatic retries', async ({ page }) => {
+  const main = await showList(page, [])
+  const title = 'No webhook subscriptions yet.'
+  const guidance =
+    "Add an endpoint and pick which events should fire. We'll retry failed deliveries automatically."
+  await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible()
+  await expect(main.getByText(guidance, { exact: true })).toBeVisible()
+})
 
-  test("shows the empty state when there are no subscriptions", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/webhooks/subscriptions?*", paged([]));
+test('Detail includes endpoint configuration and an HTTP 200 delivery', async ({ page }) => {
+  await mockJsonResponse(page, api + '?*', paged([subscription], { pageSize: 25 }), { method: 'GET' })
+  const main = await showSubscription(page, [delivered])
+  await expect(main.getByRole('heading', { name: 'Endpoint', exact: true })).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Deliveries', exact: true })).toBeVisible()
+  await expect(main.locator('.badge').getByText('tenant.created', { exact: true })).toBeVisible()
+  const attempts = main.getByRole('table', { name: 'Deliveries', exact: true })
+  await expect(attempts.getByRole('cell', { name: 'tenant.created', exact: true })).toBeVisible()
+  await expect(attempts.getByRole('cell', { name: 'OK HTTP 200', exact: true })).toBeVisible()
+})
 
-    await page.goto("/webhooks");
+test('Direct detail navigation follows exactly two pages to locate its subscription', async ({ page }) => {
+  const visited: number[] = []
+  await page.route(url => url.pathname === '/api/v1/webhooks/subscriptions', route => {
+    const request = route.request()
+    expect(request.method()).toBe('GET')
+    const params = new URL(request.url()).searchParams
+    const pageNumber = Number(params.get('pageNumber'))
+    const pageSize = Number(params.get('pageSize'))
+    expect(Number.isInteger(pageSize)).toBe(true)
+    expect(pageSize).toBeGreaterThanOrEqual(1)
+    expect(pageSize).toBeLessThanOrEqual(100)
+    visited.push(pageNumber)
+    expect(pageNumber).toBe(visited.length)
+    expect(pageNumber).toBeLessThanOrEqual(2)
+    const entries = pageNumber === 2
+      ? [subscription]
+      : Array.from({ length: pageSize }, (_, index) => ({
+          ...subscription,
+          id: 'other-' + index,
+          url: 'https://rivers.invalid/other-' + index,
+        }))
+    return route.fulfill({ json: paged(entries, { pageNumber, pageSize, totalCount: pageSize + 1 }) })
+  })
+  await showSubscription(page, [])
+  expect(visited).toEqual([1, 2])
+})
 
-    const main = page.getByRole("main");
-    await expect(
-      main.getByText("No webhook subscriptions yet.", { exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(
-      main.getByText(
-        "Add an endpoint and pick which events should fire. We'll retry failed deliveries automatically.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-  });
-});
-
-test.describe("webhook detail (deliveries)", () => {
-  test("loads the endpoint sections and a delivery row", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/webhooks/subscriptions?*", paged([SUB]));
-    await mockJsonResponse(
-      page,
-      `**/api/v1/webhooks/subscriptions/${SUB.id}/deliveries?*`,
-      paged([DELIVERY]),
-    );
-
-    await page.goto(`/webhooks/${SUB.id}`);
-
-    const main = page.getByRole("main");
-    // h1 is the subscription URL.
-    await expect(
-      main.getByRole("heading", { name: SUB.url, exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // Section titles now render via SettingsSection (h2 with plain titles).
-    await expect(
-      main.getByRole("heading", { name: "Endpoint", exact: true }),
-    ).toBeVisible();
-    await expect(
-      main.getByRole("heading", { name: "Deliveries", exact: true }),
-    ).toBeVisible();
-
-    // Delivery row: event type chip + HTTP status badge.
-    await expect(main.getByText("tenant.created", { exact: true }).first()).toBeVisible();
-    await expect(main.getByText(/HTTP 200/)).toBeVisible();
-  });
-
-  test("finds a subscription on a later page within the API pagination limit", async ({ page }) => {
-    const requested: number[] = [];
-    await page.route("**/api/v1/webhooks/subscriptions?*", async (route) => {
-      const params = new URL(route.request().url()).searchParams;
-      const pageSize = Number(params.get("pageSize"));
-      const pageNumber = Number(params.get("pageNumber"));
-      if (pageSize < 1 || pageSize > 100) {
-        await route.fulfill({ status: 400 });
-        return;
-      }
-      requested.push(pageNumber);
-      const items = pageNumber === 1
-        ? Array.from({ length: pageSize }, (_, i) => ({ ...SUB, id: `other-${i}` }))
-        : [SUB];
-      await route.fulfill({ json: paged(items, { pageNumber, pageSize, totalCount: pageSize + 1 }) });
-    });
-    await mockJsonResponse(page, `**/api/v1/webhooks/subscriptions/${SUB.id}/deliveries?*`, paged([]));
-    await page.goto(`/webhooks/${SUB.id}`);
-    await expect(page.getByRole("heading", { name: SUB.url, exact: true })).toBeVisible();
-    expect(requested).toEqual([1, 2]);
-  });
-
-  test("shows the no-deliveries copy when the subscription has none", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/webhooks/subscriptions?*", paged([SUB]));
-    await mockJsonResponse(
-      page,
-      `**/api/v1/webhooks/subscriptions/${SUB.id}/deliveries?*`,
-      paged([]),
-    );
-
-    await page.goto(`/webhooks/${SUB.id}`);
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByText(
-        "No deliveries yet. Try the test button above, or wait for matching events to fire.",
-        { exact: true },
-      ),
-    ).toBeVisible({ timeout: 10_000 });
-  });
-});
+test('Empty delivery history suggests a test and waiting for an event', async ({ page }) => {
+  await mockJsonResponse(page, api + '?*', paged([subscription], { pageSize: 25 }), { method: 'GET' })
+  const main = await showSubscription(page, [])
+  const name = 'No deliveries yet. Try the test button above, or wait for matching events to fire.'
+  await expect(main.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(main.getByText('tenant.created', { exact: true })).toBeVisible()
+})

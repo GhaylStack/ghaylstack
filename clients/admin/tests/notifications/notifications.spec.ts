@@ -1,73 +1,54 @@
-import { expect, test } from "@playwright/test";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
-import { mockJsonResponse } from "../helpers/api-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, installAdminShellMocks } from '../helpers/shell-mocks'
 
-const NOTIF = {
-  id: "n-1",
-  type: "tenant.created",
-  title: "New tenant provisioned",
-  body: "Acme Corp finished provisioning.",
-  link: null,
-  source: "Multitenancy",
-  metadataJson: "{}",
+const provisioned = {
+  id: '8384ac86-82e2-4153-a95f-704da517ec42',
+  title: 'Blue Heron provisioned',
+  body: 'The Blue Heron workspace is ready for its first sign-in.',
+  type: 'tenant.created',
+  createdAtUtc: '2026-09-16T12:30:00Z',
+  isRead: false,
   readAtUtc: null,
-  createdAtUtc: "2026-05-22T08:00:00Z",
-};
+}
 
-test.beforeEach(async ({ page }) => {
-  const grants = [...ADMIN_PERMS, "Permissions.Notifications.Inbox.View", "Permissions.Notifications.Inbox.MarkRead"];
-  await seedAuthedSession(page, { ...TEST_USER, permissions: grants });
-  await installAdminShellMocks(page, grants);
-});
+async function viewInbox(page: Page, notifications: typeof provisioned[]) {
+  const permissions = [
+    ...ADMIN_PERMS,
+    'Permissions.Notifications.Inbox.View',
+    'Permissions.Notifications.Inbox.MarkRead',
+  ]
+  await seedAuthedSession(page, { ...TEST_USER, permissions })
+  await installAdminShellMocks(page, permissions)
+  await mockJsonResponse(page, '**/api/v1/notifications/?*', notifications, { method: 'GET' })
+  const unreadCount = notifications.filter(item => !item.isRead).length
+  await mockJsonResponse(page, '**/api/v1/notifications/unread-count*', unreadCount, { method: 'GET' })
+  await page.goto('/notifications')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible()
+  return main
+}
 
-test.describe("notifications inbox", () => {
-  test("shows the inbox-zero empty state (shell stubs notifications as [])", async ({ page }) => {
-    // The shell already stubs **/api/v1/notifications** as []. Default filter
-    // is "unread" → the "Nothing unread." copy.
-    await page.goto("/notifications");
+test('An empty unread inbox shows its own empty state', async ({ page }) => {
+  const main = await viewInbox(page, [])
+  await expect(main.getByRole('heading', { name: 'Nothing unread.', exact: true })).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Notifications", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
+test('A provisioning notification offers a per-item read action', async ({ page }) => {
+  const main = await viewInbox(page, [provisioned])
+  const item = main.getByRole('article').filter({ hasText: provisioned.title })
+  await expect(item.getByRole('heading', { name: provisioned.title, exact: true })).toBeVisible()
+  await expect(item.getByText(provisioned.body, { exact: true })).toBeVisible()
+  const markRead = item.getByRole('button', { name: 'Mark read', exact: true })
+  await expect(markRead).toBeVisible()
+  await expect(markRead).toBeEnabled()
+})
 
-    await expect(main.getByText("Nothing unread.", { exact: true })).toBeVisible();
-  });
-
-  test("renders a notification row when the inbox is populated", async ({ page }) => {
-    // Override the shell stub AFTER installAdminShellMocks so this wins. The
-    // client builds the URL as `/api/v1/notifications/?unreadOnly=...` (note
-    // the trailing slash before the query), so match that shape.
-    await mockJsonResponse(page, "**/api/v1/notifications/?*", [NOTIF]);
-
-    await page.goto("/notifications");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Notifications", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // Row content from our mock.
-    await expect(main.getByText("New tenant provisioned", { exact: true })).toBeVisible();
-    await expect(main.getByText("Acme Corp finished provisioning.", { exact: true })).toBeVisible();
-    // Unread → Mark read button.
-    await expect(main.getByRole("button", { name: /mark read/i }).first()).toBeVisible();
-  });
-
-  test("has the unread/all filter and a Mark all read action", async ({ page }) => {
-    await page.goto("/notifications");
-
-    const main = page.getByRole("main");
-    await expect(
-      main.getByRole("heading", { name: "Notifications", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    await expect(main.getByRole("button", { name: /mark all read/i })).toBeVisible();
-    // The filter is a dropdown trigger (Radix button-based select); its default
-    // value is "unread", so assert the trigger shows the "Unread" label.
-    await expect(
-      main.getByRole("button", { name: "Unread", exact: true }),
-    ).toBeVisible();
-  });
-});
+test('The operator can find the unread filter and bulk action', async ({ page }) => {
+  const main = await viewInbox(page, [provisioned])
+  const markAll = main.getByRole('button', { name: 'Mark all read', exact: true })
+  await expect(markAll).toBeVisible()
+  await expect(markAll).toBeEnabled()
+  await expect(main.getByRole('button', { name: 'Unread', exact: true })).toBeVisible()
+})
