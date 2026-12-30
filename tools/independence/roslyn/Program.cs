@@ -35,7 +35,7 @@ for (int i = 4; i < args.Length; i += 2)
 
 var summary = new
 {
-    schema = 1,
+    schema = 2,
     runtime = RuntimeInformation.FrameworkDescription,
     compiler = typeof(CSharpCompilation).Assembly.GetName().Version?.ToString(),
     uniqueReferenceSignatures = comparison.DistinctReferences,
