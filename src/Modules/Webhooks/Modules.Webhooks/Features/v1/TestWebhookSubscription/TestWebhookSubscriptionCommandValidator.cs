@@ -5,8 +5,6 @@ namespace GhaylStack.Modules.Webhooks.Features.v1.TestWebhookSubscription;
 
 public sealed class TestWebhookSubscriptionCommandValidator : AbstractValidator<TestWebhookSubscriptionCommand>
 {
-    public TestWebhookSubscriptionCommandValidator()
-    {
-        RuleFor(command => command.Id).NotEmpty();
-    }
+    public TestWebhookSubscriptionCommandValidator() =>
+        WebhookRequestRules.RequireSubscription(RuleFor(command => command.Id));
 }
