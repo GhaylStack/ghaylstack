@@ -2725,6 +2725,9 @@ src/Tests/Architecture.Tests/AuthorizationMetadataTests.cs
 src/Tests/Architecture.Tests/BuildingBlocksIndependenceTests.cs
 src/Tests/Architecture.Tests/CatalogParityTests.cs
 src/Tests/Architecture.Tests/CircularReferenceTests.cs
+src/Tests/Architecture.Tests/CommandValidationTests.Contract.cs
+src/Tests/Architecture.Tests/CommandValidationTests.Results.cs
+src/Tests/Architecture.Tests/CommandValidationTests.cs
 src/Tests/Architecture.Tests/ContractsPurityTests.cs
 src/Tests/Architecture.Tests/DomainEntityTests.cs
 src/Tests/Architecture.Tests/EndpointConventionTests.cs
