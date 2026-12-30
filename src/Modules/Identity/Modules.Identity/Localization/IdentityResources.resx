@@ -271,4 +271,7 @@
   <data name="Identity.InScopeInitializationOnly" xml:space="preserve">
     <value>Method reserved for in-scope initialization</value>
   </data>
+  <data name="Identity.PhoneConfirmed" xml:space="preserve">
+    <value>Phone number {0} confirmed successfully.</value>
+  </data>
 </root>

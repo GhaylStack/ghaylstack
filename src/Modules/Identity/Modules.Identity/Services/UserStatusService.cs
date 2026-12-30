@@ -3,6 +3,7 @@ using System.Net;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Auditing.Contracts;
@@ -143,7 +144,7 @@ internal sealed class UserStatusService(
     }
 
     private static CustomException MissingActor() =>
-        new UnauthorizedException().Localized<IdentityResources>("Error.NoCurrentUser");
+        new UnauthorizedException().Localized<SharedResources>("Error.NoCurrentUser");
 }
 
 internal static class AccountScope
@@ -155,7 +156,7 @@ internal static class AccountScope
         manager.Users.Where(user => EF.Property<string>(user, "TenantId") == tenantId);
 
     internal static CustomException InvalidTenant() =>
-        new UnauthorizedException().Localized<IdentityResources>("Error.InvalidTenant");
+        new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
 
     internal static CustomException UserNotFound() =>
         new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");

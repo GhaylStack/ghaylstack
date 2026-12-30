@@ -295,6 +295,6 @@ internal sealed class UserRegistrationService(
             throw AccountScope.PhoneConfirmationFailedFor(phone);
         }
 
-        return localizer["Phone number {0} confirmed successfully.", phone];
+        return localizer["Identity.PhoneConfirmed", phone];
     }
 }
