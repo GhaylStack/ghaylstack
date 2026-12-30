@@ -1,3 +1,4 @@
+using System;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,24 +11,17 @@ public sealed class TopupRequestConfiguration : IEntityTypeConfiguration<TopupRe
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("TopupRequests", "billing");
-        builder.HasKey(row => row.Id);
-        builder.Ignore(row => row.DomainEvents);
+        builder.ToTable("TopupRequests", "billing").HasKey(request => request.Id);
+        builder.Ignore(request => request.DomainEvents);
+        builder.Property(request => request.TenantId).HasMaxLength(64).IsRequired();
+        builder.Property(request => request.Status).HasConversion<int>();
+        builder.HasIndex(request => new { request.TenantId, request.Status });
 
-        builder.Property(row => row.TenantId).HasMaxLength(64).IsRequired();
-        builder.Property(row => row.Note).HasMaxLength(512);
-        builder.Property(row => row.DecisionNote).HasMaxLength(512);
-        builder.Property(row => row.RequestedBy).HasMaxLength(64);
-        builder.Property(row => row.Status).HasConversion<int>();
-
-        builder.OwnsOne(row => row.Amount, money =>
-        {
-            money.Property(row => row.Amount).HasColumnName("Amount").HasPrecision(18, 4).IsRequired();
-            money.Property(row => row.Currency).HasColumnName("Currency").HasMaxLength(8).IsRequired();
-        });
-        builder.Navigation(row => row.Amount).IsRequired();
-
-        builder.HasIndex(row => new { row.TenantId, row.Status });
-        builder.HasIndex(row => row.InvoiceId);
+        builder.OwnsMoney(request => request.Amount, "Amount");
+        builder.Property(request => request.RequestedBy).HasMaxLength(64).IsRequired(false);
+        builder.Property(request => request.Note).HasMaxLength(512).IsRequired(false);
+        builder.Property(request => request.DecisionNote).HasMaxLength(512).IsRequired(false);
+        builder.Property(request => request.InvoiceId).IsRequired(false);
+        builder.HasIndex(request => request.InvoiceId);
     }
 }

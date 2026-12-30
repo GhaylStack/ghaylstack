@@ -1,3 +1,4 @@
+using System;
 using GhaylStack.Modules.Catalog.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -10,42 +11,41 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("Products", "catalog");
-        builder.HasKey(row => row.Id);
-        builder.Ignore(row => row.ThumbnailUrl);
-        builder.Ignore(row => row.DomainEvents);
+        builder.ToTable("Products", "catalog").HasKey(product => product.Id);
+        builder.Ignore(product => product.DomainEvents);
+        ConfigureIdentifiers(builder);
+        builder.Property(product => product.Name).HasMaxLength(200).IsRequired();
+        builder.Property(product => product.Description).HasMaxLength(4000).IsRequired(false);
+        builder.Property(product => product.Stock).IsRequired();
+        builder.Property(product => product.IsActive).IsRequired();
+        builder.Property(product => product.BrandId).IsRequired();
+        builder.HasIndex(product => product.BrandId);
+        builder.Property(product => product.CategoryId).IsRequired();
+        builder.HasIndex(product => product.CategoryId);
 
-        builder.Property(row => row.Sku).HasMaxLength(64).IsRequired();
-        builder.Property(row => row.Name).HasMaxLength(200).IsRequired();
-        builder.Property(row => row.Slug).HasMaxLength(220).IsRequired();
-        builder.Property(row => row.Description).HasMaxLength(4000);
-        builder.Property(row => row.BrandId).IsRequired();
-        builder.Property(row => row.CategoryId).IsRequired();
-        builder.Property(row => row.Stock).IsRequired();
-        builder.Property(row => row.IsActive).IsRequired();
-        builder.Property(row => row.DeletedBy).HasMaxLength(64);
+        var price = builder.OwnsOne(product => product.Price);
+        price.Property(value => value.Amount).HasColumnName("PriceAmount").HasPrecision(18, 4).IsRequired();
+        price.Property(value => value.Currency).HasColumnName("PriceCurrency").HasMaxLength(3).IsRequired();
+        builder.Navigation(product => product.Price).IsRequired();
 
-        builder.OwnsOne(row => row.Price, money =>
-        {
-            money.Property(row => row.Amount).HasColumnName("PriceAmount").HasPrecision(18, 4).IsRequired();
-            money.Property(row => row.Currency).HasColumnName("PriceCurrency").HasMaxLength(3).IsRequired();
-        });
-        builder.Navigation(row => row.Price).IsRequired();
-
-        builder.HasMany(row => row.Images)
+        builder.Ignore(product => product.ThumbnailUrl);
+        builder.HasMany(product => product.Images)
             .WithOne()
             .HasForeignKey(image => image.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(row => row.Images).AutoInclude();
+        builder.Navigation(product => product.Images).AutoInclude();
+    }
 
-        builder.HasIndex(row => row.Sku)
-            .IsUnique()
-            .HasFilter("\"IsDeleted\" = FALSE");
-        builder.HasIndex(row => row.Slug)
-            .IsUnique()
-            .HasFilter("\"IsDeleted\" = FALSE");
-        builder.HasIndex(row => row.BrandId);
-        builder.HasIndex(row => row.CategoryId);
-        builder.HasIndex(row => row.IsDeleted);
+    private static void ConfigureIdentifiers(EntityTypeBuilder<Product> builder)
+    {
+        const string live = "\"IsDeleted\" = FALSE";
+        builder.Property(product => product.DeletedBy).HasMaxLength(64).IsRequired(false);
+        builder.HasIndex(product => product.IsDeleted);
+
+        // Catalog's tenant convention adds TenantId to these unique indexes.
+        builder.Property(product => product.Sku).HasMaxLength(64).IsRequired();
+        builder.HasIndex(product => product.Sku).IsUnique().HasFilter(live);
+        builder.Property(product => product.Slug).HasMaxLength(220).IsRequired();
+        builder.HasIndex(product => product.Slug).IsUnique().HasFilter(live);
     }
 }
