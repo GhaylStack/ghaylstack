@@ -1,4 +1,22 @@
-"""Produce and replay an unsigned source-composition report without fetching or executing target code."""
+"""Produce and replay an unsigned source-composition report without fetching or executing target code.
+
+To refresh the optional license snapshots, collect a full Git commit into a fresh --out
+directory with its matching --restore-root and --cache. Review gaps.csv and the two
+observations under <out>/<commit> before copying them with their original columns.
+
+  npm-observed.csv    -> licenses/current/npm-licenses.csv
+  nuget-observed.csv  -> licenses/current/nuget-licenses.csv
+
+Keep the historical CSVs directly under licenses/ intact. Commit both snapshots together,
+then collect the new commit into a fresh directory and repeat that command with --check.
+Either tracked snapshot activates comparison of both. Review ledger-diff.csv for current
+changes and historical-ledger-diff.csv for the original comparison. With neither snapshot,
+ledger-diff.csv retains the historical comparison.
+
+Collection and replay exit 2 for incomplete graphs. With snapshots, any current difference
+or package collection gap also returns 2. Exact copies may still lack evidence.
+This report grants no license or release approval.
+"""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +32,7 @@ from build_inputs import build_inputs
 from dotnet import dotnet
 from graph import Inventory, compile_graph, label, reachable
 from javascript import npm
+from ledgers import compare_current, diff_counts, verify_ledger_summary
 from model import BASE, LEGACY, MAIN, SHA, Tree, check, encode, git, read_pins, sha, strict, table
 from provenance import provenance
 from packages import packages
@@ -40,8 +59,7 @@ def evidence(report):
         report.gap("disconnected-component", missing, report.components[missing]["name"])
     if len(seen) - 1 != len(report.components):
         counts.update(report.coverage())
-    diff = Counter((row[0], row[1]) for row in report.rows["ledger-diff"])
-    counts["ledgerDiff"] = {a + "/" + b: n for (a, b), n in diff.items()}
+    counts["ledgerDiff"] = diff_counts(report.rows["ledger-diff"])
     evidence = report.rows["licenses"]
     counts["packageOccurrences"] = dict(Counter(row[1] + "/" + row[6] for row in evidence
                                                 if row[1] in ("npm", "nuget", "pypi")))
@@ -59,6 +77,12 @@ def opinion(t, counts):
     graph = counts["checks"]["dependencyGraph"]
     names = sum(counts["legacyPackageNames"].values())
     markers = counts["legacyMarkers"].get("source-review", 0)
+    ledger_note = (
+        "Compare ledger-diff.csv with the current snapshots and historical-ledger-diff.csv with the root ledgers. "
+        "An empty diff can reproduce incomplete evidence. Check gaps.csv for missing observations and metadata. "
+        if "historicalLedgerDiff" in counts else
+        "Reconcile ledger-diff.csv against current manifests, package evidence and actual distribution targets. "
+    )
     package_status = ("The two local NuGet packages matched the supplied subject, digest manifest and revision "
                       "metadata. See archive-members.csv and cli-dependencies.csv for their inspected contents. "
                       "The build log digest links these inputs without independently authenticating them."
@@ -89,7 +113,7 @@ def opinion(t, counts):
         "Inspect restores.csv and restore-inputs.csv before using the package details.",
         "", package_status,
         "",
-        "Reconcile ledger-diff.csv against current manifests, package evidence and actual distribution targets. "
+        ledger_note +
         "Retain the original upstream copyright and permission notices wherever applicable. "
         "Review vendor changes, font terms, icon notices, artwork permissions and generated outputs separately. "
         "The source notices do not establish that each distributed artifact contains them.",
@@ -116,12 +140,15 @@ def generate(tree, baseline, restores, cache, package_dir=None):
     report = Inventory(tree)
     npm(report)
     dotnet(report, restores, cache)
+    historical = compare_current(report)
     provenance(report, baseline)
     build_inputs(report)
     if package_dir:
         packages(report, package_dir, cache)
     compare_annex(report)
     counts = evidence(report)
+    if historical is not None:
+        counts["historicalLedgerDiff"] = historical
     files = report.content()
     files["opinion.md"] = opinion(tree, counts)
     program = Path(__file__).resolve().parent
@@ -133,7 +160,7 @@ def generate(tree, baseline, restores, cache, package_dir=None):
         "files": {k: {"sha256": sha(data), "bytes": len(data)} for k, data in files.items()},
         "tool": {k: sha((program / k).read_bytes().replace(b"\r\n", b"\n")) for k in (
             "audit.py", "build_inputs.py", "dotnet.py", "graph.py", "javascript.py", "model.py",
-            "packages.py", "provenance.py")},
+            "ledgers.py", "packages.py", "provenance.py")},
         "limits": LIMITS,
     }
     files["summary.json"] = encode(summary, pretty=True)
@@ -152,6 +179,7 @@ def verify_revisions(files, summary, components):
     bundles = {r["name"]: r["sha256"] for r in archives.values()}
     packaged = {(r["archive"], r["member"]): r["sha256"] for r in records(files, "archive-members")} if bundles else {}
     check(summary["coverage"]["files"] == len(tracked), "incorrect tree coverage")
+    verify_ledger_summary(files, tracked, summary["coverage"])
     inventory = list(records(files, "licenses"))
     check(len(inventory) == len(components) and {row["ref"] for row in inventory} == set(components),
           "SBOM and license occurrences differ")
@@ -249,7 +277,7 @@ def deliver(folder, files, verify):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", type=Path, required=True, help="local primary repository")
     p.add_argument("--out", type=Path, required=True, help="evidence parent, one subdirectory per commit")
     target = p.add_mutually_exclusive_group(required=True)
@@ -282,6 +310,12 @@ def main():
         print("replayed" if args.check else "recorded", name, commit, summary["coverage"]["components"],
               sha(files["summary.json"]), flush=True)
         graph = summary["coverage"]["checks"]["dependencyGraph"]
+        current = summary["coverage"]["checks"].get("currentLedgers")
+        if current and (current["differences"] or current["collectionGaps"]):
+            incomplete = True
+            print(f"License ledger review incomplete for {name} at {commit}. "
+                  f"Current differences {current['differences']}, collection gaps {current['collectionGaps']}. "
+                  "Review ledger-diff.csv, historical-ledger-diff.csv and gaps.csv.", file=sys.stderr)
         if not graph["complete"]:
             incomplete = True
             print(f"Dependency graph incomplete for {name} at {commit}. "

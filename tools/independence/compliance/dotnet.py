@@ -8,6 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from graph import observe_dependencies
+from ledgers import has_current, historical_records, nuget_observations
 from model import LEGACY, check, encode, read_local, safe_relative, sha, sri, strict, table
 
 
@@ -336,17 +337,18 @@ def dotnet(report, restore_root=None, cache=None):
     for path in report.t.files:
         if posixpath.basename(path) == "packages.lock.json" and path not in lock_paths:
             report.gap("orphan-nuget-lock", path)
-    if not central and not any(path.endswith("dotnet-tools.json") for path in report.t.files):
+    current = has_current(report)
+    if not central and not current and not any(path.endswith("dotnet-tools.json") for path in report.t.files):
         return
     expected = expected_projects(report.t, central)
-    ledger = {(r["package"].lower(), r["version"]): r for r in report.t.records("licenses/nuget-licenses.csv")}
+    ledger = {(r["package"].lower(), r["version"]): r for r in historical_records(report, "nuget")}
     meta = Metadata(report, cache, ledger)
     matched = compare_inputs(report, restore_root)
     observed = defaultdict(lambda: [set(), set(), set()])
     artifacts = []
     project_refs = {}
     aliases = defaultdict(set)
-    source_complete = True
+    source_complete = not current or any(proj.startswith("src/") for proj in central)
     for proj in central:
         parsed = xml(report.t.files[proj])
         alias = parsed.findtext(".//PackageId") or parsed.findtext(".//AssemblyName") or PurePosixPath(proj).stem
@@ -477,21 +479,13 @@ def dotnet(report, restore_root=None, cache=None):
             report.gap("finbuckle-binary-version-not-in-notice", "THIRD-PARTY-NOTICES.md", version)
     report.counts["srcPackageIdentities"] = len(observed)
     report.counts["nugetLedgerEntries"] = len(ledger)
-    if source_complete and ledger:
+    if (source_complete or current) and ledger:
         for name, version in observed.keys() - ledger.keys():
             report.add("ledger-diff", "nuget", "absent-from-ledger", "src", name, version, "")
         for name, version in ledger.keys() - observed.keys():
             report.add("ledger-diff", "nuget", "outside-observed-graph", "src", name, version, "")
     if observed:
-        details = {(r[0].lower(), r[1]): r[2:] for r in report.rows["metadata"]}
-        rows = []
-        for (_, version), (names, relations, projects) in observed.items():
-            name = sorted(names)[0]
-            values = details[name.lower(), version]
-            rows.append((name, version, *values, ",".join(sorted(relations)), ",".join(sorted(projects))))
-        report.extra["nuget-observed.csv"] = table(
-            "package version declaration license_or_path nuspec_sha256 license_sha256 hash_comparison relationship projects".split(),
-            rows)
+        nuget_observations(report, observed)
     for path, raw in report.t.files.items():
         if path.endswith("dotnet-tools.json"):
             for name, value in strict(raw)["tools"].items():
