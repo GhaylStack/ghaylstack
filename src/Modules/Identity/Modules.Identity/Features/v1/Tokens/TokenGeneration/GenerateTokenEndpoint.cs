@@ -50,7 +50,8 @@ public static class GenerateTokenEndpoint
             cancellationToken.ThrowIfCancellationRequested();
             var hints = context.Request.Headers;
             string? secondary = extraHeader is null ? null : hints[extraHeader].ToString();
-            if (string.IsNullOrWhiteSpace(tenant) || tenant.Contains(',', StringComparison.Ordinal)
+            if (hints[MultitenancyConstants.Identifier].Count != 1 || string.IsNullOrWhiteSpace(tenant)
+                || tenant.Contains(',', StringComparison.Ordinal)
                 || hints[GhaylAppHeader].Count > 1 || HasAmbiguousApp(app, secondary))
             {
                 return Results.Problem(title: text["Error.BadRequest"], statusCode: StatusCodes.Status400BadRequest);

@@ -107,6 +107,22 @@ public sealed class ClientHintBoundaryTests
     }
 
     [Theory]
+    [InlineData("north", "", null)]
+    [InlineData("", "north", null)]
+    [InlineData("north", "", "dashboard")]
+    [InlineData("root", "root", "admin")]
+    [InlineData("root", "north", null)]
+    [InlineData("north", "  ", "dashboard")]
+    public async Task Credential_dispatch_requires_a_single_tenant_field(
+        string first, string second, string? application)
+    {
+        using var exchange = new Exchange(Inferred(), "root");
+        exchange.Context.Request.Headers["tenant"] = new StringValues([first, second]);
+        await exchange.IssueAsync(null, application);
+        exchange.AssertProblem(400);
+    }
+
+    [Theory]
     [InlineData("organization", "root", "admin", null)]
     [InlineData("organization", "root", null, "admin")]
     [InlineData("root", "organization", "admin", null)]
