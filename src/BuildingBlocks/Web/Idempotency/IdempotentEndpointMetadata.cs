@@ -5,7 +5,9 @@ namespace GhaylStack.Framework.Web.Idempotency;
 
 public sealed class IdempotentEndpointMetadata(TimeSpan? ttl)
 {
-    public static IdempotentEndpointMetadata Instance { get; } = new(null);
+    /// <summary>Defers the lifetime choice to the filter's configured default.</summary>
+    public static IdempotentEndpointMetadata Instance { get; } = new(ttl: null);
+
     public TimeSpan? Ttl { get; } = ttl;
 }
 
@@ -13,16 +15,25 @@ public static class IdempotencyEndpointExtensions
 {
     public static RouteHandlerBuilder WithIdempotency(this RouteHandlerBuilder builder)
     {
-        ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithMetadata(IdempotentEndpointMetadata.Instance)
-            .AddEndpointFilter<IdempotencyEndpointFilter>();
+        return Register(builder, lifetime: null);
     }
 
     public static RouteHandlerBuilder WithIdempotency(this RouteHandlerBuilder builder, TimeSpan ttl)
     {
+        return Register(builder, ttl);
+    }
+
+    private static RouteHandlerBuilder Register(RouteHandlerBuilder builder, TimeSpan? lifetime)
+    {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
-        return builder.WithMetadata(new IdempotentEndpointMetadata(ttl))
-            .AddEndpointFilter<IdempotencyEndpointFilter>();
+
+        IdempotentEndpointMetadata marker = IdempotentEndpointMetadata.Instance;
+        if (lifetime is TimeSpan ttl)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+            marker = new IdempotentEndpointMetadata(ttl);
+        }
+
+        return builder.WithMetadata(marker).AddEndpointFilter<IdempotencyEndpointFilter>();
     }
 }
