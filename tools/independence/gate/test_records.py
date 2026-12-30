@@ -3,12 +3,11 @@ import base64
 from contextlib import contextmanager
 import copy
 import hashlib
-import os
 from unittest.mock import patch
 
 import decision as d
 import evidence
-from test_gate import PilotFixture, encode
+from test_gate import PilotFixture, encode, fixture_environment
 
 
 class RecordFixture(PilotFixture):
@@ -31,7 +30,7 @@ class RecordFixture(PilotFixture):
                  for name, check in self.doc["checks"].items()}
         plan = evidence.signed_plan(self.doc, cases, *(self.reports[k] for k in (
             "provenance", "coverage", "performance", "artifacts", "sbom", "repositories")))
-        return patch.dict(os.environ, GHAYL_REVIEW_POLICY_SHA256=evidence.checksum(plan))
+        return fixture_environment(GHAYL_REVIEW_POLICY_SHA256=evidence.checksum(plan))
 
     def review(self):
         return d.review(self.doc, self.local, self.files)

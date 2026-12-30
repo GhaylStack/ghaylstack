@@ -1,5 +1,6 @@
 """Exercise both the production verifier and its negative paths using ephemeral test-only keys."""
 import base64
+from contextlib import contextmanager
 import copy
 import datetime as dt
 import hashlib
@@ -152,12 +153,34 @@ def encode(value):
     return base64.b64encode(value).decode("ascii")
 
 
+@contextmanager
+def fixture_environment(**changes):
+    # Clearing all of os.environ on Windows loses empty values in unrelated Git configuration.
+    previous = {key: os.environ.get(key) for key in changes}
+    try:
+        os.environ.update(changes)
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
 class PilotFixture(unittest.TestCase):
+    source = (b"route.RequirePermission(policy);\nroute.RequireAuthorization();\n"
+              + b"ExerciseFixture();\n" * 8)
+
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.temp.cleanup)
         cls.root = Path(cls.temp.name)
+        cls.database = cls.root / "objects.git"
+        subprocess.run(["git", "init", "--bare", "--quiet", str(cls.database)], check=True)
+        cls.oid = subprocess.check_output(["git", "--git-dir=" + str(cls.database), "hash-object",
+                                           "-w", "--stdin"], input=cls.source).decode().strip()
         cls.trust = {}
         for role in (*d.ROLES,"owner"):
             key = str(cls.root / role)
@@ -166,9 +189,9 @@ class PilotFixture(unittest.TestCase):
 
     def setUp(self):
         scope=hashlib.sha256((d.REPO+"\n").encode()).hexdigest()
-        self.enterContext(patch.dict(os.environ, GHAYL_REPOSITORY_SET_SHA256=scope))
+        self.enterContext(fixture_environment(GHAYL_REPOSITORY_SET_SHA256=scope, GIT_DIR=str(self.database)))
         self.local=dict(inherited=[],operational=[],violations=[],comparisonControls=428,pendingComparisons=[],commit="a"*40,tree="b"*40)
-        self.files={"src/component.cs":{"oid":"c"*40,"mode":"100644"}}
+        self.files={"src/component.cs":{"oid":self.oid,"mode":"100644"}}
         example=b"isolated test verifier input"
         h=hashlib.sha256(example).hexdigest()
         now=dt.datetime.now(dt.timezone.utc)
@@ -197,10 +220,12 @@ class PilotFixture(unittest.TestCase):
         self.doc["files"]["src/component.cs"]["contributors"] = ["test-author"]
         plans = {}
         outcomes = {}
+        runs = {}
         for name, check in self.doc["checks"].items():
             suite = dict(platform="synthetic", discovered=["case"], total=1, executed=1,
                          passed=1, failed=0, skipped=0, filtered=0)
             run = self.attach(self.record("run", name, id="fixture-" + name, tool="unit", suites={"unit":suite}))
+            runs[name] = run
             observation = self.attach(self.record("observation", name, run=run, case="case", suite="unit",
                                       platform="synthetic", execution="one", result="pass",
                                       detail="Isolated verifier test event"))
@@ -210,7 +235,7 @@ class PilotFixture(unittest.TestCase):
             check["evidence"] = self.attach(row)
             outcomes[name] = dict(required=1, passed=1, failed=0, skipped=0, receipt=check["evidence"])
             plans[name] = evidence.case_plan(row)
-        entries = {"src/component.cs": dict(decision="original", oid="c"*40, record=h("test-origin"),
+        entries = {"src/component.cs": dict(decision="original", oid=self.oid, record=h("test-origin"),
                                            rationale="Isolated verifier test")}
         sbom = {"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"bom-ref":"root"}},
                 "components":[{"name":"test","version":"1","bom-ref":"library"}],
@@ -223,11 +248,20 @@ class PilotFixture(unittest.TestCase):
                 dict(index=1, baseline=3, observed=5), dict(index=2, baseline=5, observed=3)])
             samples[name] = dict(direction="min" if name=="throughput" else "max", baseline=4, limit=4,
                                  observed=4, pairs=2, record=self.attach(record), metric=name, unit="test")
+        inventory = {"src/component.cs": dict(sha256=hashlib.sha256(self.source).hexdigest(),
+                                               lines=list(range(1, 11)), required=[1, 2],
+                                               rationale="Synthetic authorization calls")}
+        hits = [[n, 1 if n <= 9 else 0] for n in range(1, 11)]
+        coverage_run = dict(check="authorization", suite="unit", run=runs["authorization"],
+                            files={"src/component.cs":dict(oid=self.oid, hits=hits)})
+        raw = self.attach(self.record("lines", "test", platform="synthetic", tool="unit", runs=[coverage_run]))
+        measured = dict(lines=10, covered=9, report=raw, independent=True, unmeasured=0,
+                        platform="synthetic", tool="unit", suites={"authorization":["unit"]})
         self.reports = dict(
             provenance=dict(entries=entries),
             sbom=dict(bom=sbom, schemaValidated=True, validation=h("validation")),
             acceptance=dict(outcomes=outcomes),
-            coverage=dict(modules={"test":dict(lines=10,covered=9,report=h("coverage"),independent=True,unmeasured=0)}),
+            coverage=dict(modules={"test":measured}, inventory=inventory, reviewer=self.doc["reviewers"]["30"]),
             performance=dict(measurements=samples),
             security=dict(scans={k:dict(scanned=1,complete=True,critical=0,high=0,record=h(k))
                                  for k in ("direct","transitive","source","artifacts")}),
@@ -249,7 +283,7 @@ class PilotFixture(unittest.TestCase):
         self.doc["files"]["src/component.cs"]["evidence"] = self.doc["reports"]["provenance"]
         plan = evidence.signed_plan(self.doc, plans, *(self.reports[k] for k in (
             "provenance","coverage","performance","artifacts","sbom","repositories")))
-        self.enterContext(patch.dict(os.environ, GHAYL_REVIEW_POLICY_SHA256=h(plan)))
+        self.enterContext(fixture_environment(GHAYL_REVIEW_POLICY_SHA256=h(plan)))
 
     def record(self, kind, key, **fields):
         return dict(evidence.subject(self.doc), schema="ghayl."+kind+".v2", name=key, **fields)
@@ -288,7 +322,7 @@ class EvidenceTests(PilotFixture):
         self.assertEqual(self.check(self.envelope()), d.UNKNOWN)
 
     def test_expired_plan_cannot_authorize_new_ownership_or_cases(self):
-        with patch.dict(os.environ, GHAYL_REVIEW_POLICY_SHA256=""):
+        with fixture_environment(GHAYL_REVIEW_POLICY_SHA256=""):
             with self.assertRaises(d.Incomplete):
                 d.review(self.doc,self.local,self.files)
         file = self.doc["files"]["src/component.cs"]
@@ -440,7 +474,7 @@ class EvidenceTests(PilotFixture):
             with self.assertRaises(d.Incomplete):d.strict_json(data)
 
     def test_missing_organization_and_mislabelled_runtime(self):
-        with patch.dict(os.environ, GHAYL_REPOSITORY_SET_SHA256=""):
+        with fixture_environment(GHAYL_REPOSITORY_SET_SHA256=""):
             with self.assertRaises(d.Incomplete):d.review(self.doc,self.local,self.files)
         self.doc["files"]["src/component.cs"]["origin"]="history"
         with self.assertRaises(d.Incomplete):d.review(self.doc,self.local,self.files)
