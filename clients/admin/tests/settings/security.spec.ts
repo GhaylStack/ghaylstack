@@ -1,160 +1,94 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS } from "../helpers/shell-mocks";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { ADMIN_PERMS, ADMIN_PROFILE, installAdminShellMocks } from '../helpers/shell-mocks'
 
-// SecuritySettings = password change + 2FA. The 2FA branch is driven by the
-// profile's twoFactorEnabled flag (GET /api/v1/identity/profile). Password
-// change POSTs to /api/v1/identity/change-password with
-// { password, newPassword, confirmNewPassword }.
+const changeEndpoint = '**/api/v1/identity/change-password'
 
-const PROFILE_2FA_OFF = {
-  id: "u-test-1",
-  userName: "rootadmin",
-  email: "admin@root.com",
-  firstName: "Root",
-  lastName: "Admin",
-  isActive: true,
-  emailConfirmed: true,
-  twoFactorEnabled: false,
-  imageUrl: null,
-};
+async function openSecurity(page: Page, twoFactorEnabled = false) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] })
+  await installAdminShellMocks(page)
+  await mockJsonResponse(page, '**/api/v1/identity/profile', { ...ADMIN_PROFILE, twoFactorEnabled })
+  await page.goto('/settings/security')
+}
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-});
+async function openChangeDialog(page: Page) {
+  await page.getByRole('button', { name: 'Change password', exact: true }).click()
+  return page.getByRole('dialog')
+}
 
-test.describe("settings · security", () => {
-  test("renders the change-password form and the 2FA-off state", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE_2FA_OFF);
+function passwordValues() {
+  const password = 'A3!' + randomUUID()
+  const newPassword = 'B5!' + randomUUID()
+  return { password, newPassword, confirmNewPassword: newPassword }
+}
 
-    await page.goto("/settings/security");
+async function submit(dialog: Locator, values: ReturnType<typeof passwordValues>) {
+  await dialog.getByLabel('Current password', { exact: true }).fill(values.password)
+  await dialog.getByLabel('New password', { exact: true }).fill(values.newPassword)
+  await dialog.getByLabel('Confirm new password', { exact: true }).fill(values.confirmNewPassword)
+  await dialog.getByRole('button', { name: 'Update password', exact: true }).click()
+}
 
-    const main = page.getByRole("main");
-    // The Password section now renders as a SettingsSection <h2> heading; the
-    // actual form lives behind a "Change password" button (Dialog pattern).
-    await expect(main.getByRole("heading", { name: "Password" })).toBeVisible({ timeout: 10_000 });
+test('password controls and two-factor setup appear for an unenrolled account', async ({ page }) => {
+  await openSecurity(page)
+  await expect(page.getByRole('heading', { name: 'Password', exact: true })).toBeVisible()
+  await expect(page.getByText('off', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Enable two-factor', exact: true })).toBeVisible()
 
-    // 2FA disabled → enroll affordance + "off" badge. Assert these BEFORE
-    // opening the modal — an open Radix dialog marks <main> aria-hidden, which
-    // would hide these from the accessibility tree.
-    await expect(main.getByRole("button", { name: /enable two-factor/i })).toBeVisible();
-    await expect(main.getByText("off", { exact: true })).toBeVisible();
+  const dialog = await openChangeDialog(page)
+  await expect(dialog).toHaveAccessibleName('Change password')
+  for (const label of ['Current password', 'New password', 'Confirm new password']) {
+    await expect(dialog.getByLabel(label, { exact: true })).toBeVisible()
+  }
+})
 
-    // Open the change-password dialog; its form portals OUTSIDE <main>, so
-    // scope the password fields to the dialog.
-    await main.getByRole("button", { name: /change password/i }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^Current password/)).toBeVisible();
-    await expect(dialog.getByLabel(/^New password/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Confirm new password/)).toBeVisible();
-  });
+test('a matching confirmation posts the three typed values and displays success', async ({ page }) => {
+  await mockJsonResponse(page, changeEndpoint, null, { method: 'POST' })
+  await openSecurity(page)
+  const values = passwordValues()
+  const dialog = await openChangeDialog(page)
+  const [request] = await Promise.all([page.waitForRequest(changeEndpoint), submit(dialog, values)])
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON()).toMatchObject(values)
+  await expect(page.getByText(/password changed/i)).toBeVisible()
+})
 
-  test("POSTs the change-password payload on submit", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE_2FA_OFF);
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/change-password",
-      '"Password changed."',
-      { method: "POST" },
-    );
+test('a mismatched confirmation stays in the dialog without a password request', async ({ page }) => {
+  let posts = 0
+  await page.route(changeEndpoint, route => {
+    if (route.request().method() === 'POST') posts++
+    return route.fulfill({ status: 204 })
+  })
+  await openSecurity(page)
+  const dialog = await openChangeDialog(page)
+  await submit(dialog, { ...passwordValues(), confirmNewPassword: 'C7!' + randomUUID() })
+  const error = dialog.getByRole('alert')
+  await expect(error).toHaveText('Passwords don\'t match.')
+  await expect(error).toBeVisible()
+  expect(posts).toBe(0)
+})
 
-    await page.goto("/settings/security");
+test('an enrolled account shows the enabled status and the disable action', async ({ page }) => {
+  await openSecurity(page, true)
+  await expect(page.getByText('enabled', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Disable two-factor', exact: true })).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-    await main
-      .getByRole("button", { name: /change password/i })
-      .click({ timeout: 10_000 });
-
-    // The form is inside the portaled dialog.
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel(/^Current password/).fill("OldPass123!");
-    await dialog.getByLabel(/^New password/).fill("NewPass456!");
-    await dialog.getByLabel(/^Confirm new password/).fill("NewPass456!");
-
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().includes("/api/v1/identity/change-password") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: /update password/i }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body.password).toBe("OldPass123!");
-    expect(body.newPassword).toBe("NewPass456!");
-    expect(body.confirmNewPassword).toBe("NewPass456!");
-
-    await expect(page.getByText(/password changed/i)).toBeVisible();
-  });
-
-  test("shows a validation error and does NOT POST when passwords mismatch", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE_2FA_OFF);
-
-    await page.goto("/settings/security");
-
-    const main = page.getByRole("main");
-    await main
-      .getByRole("button", { name: /change password/i })
-      .click({ timeout: 10_000 });
-
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel(/^Current password/).fill("OldPass123!");
-    await dialog.getByLabel(/^New password/).fill("NewPass456!");
-    await dialog.getByLabel(/^Confirm new password/).fill("Different789!");
-
-    let posted = false;
-    page.on("request", (r) => {
-      if (r.url().includes("/change-password") && r.method() === "POST") posted = true;
-    });
-
-    await dialog.getByRole("button", { name: /update password/i }).click();
-    // Zod refine surfaces the mismatch on the confirm Field's error line.
-    await expect(dialog.getByText(/passwords don't match/i)).toBeVisible();
-    expect(posted).toBe(false);
-  });
-
-  test("renders the 2FA-enabled disable controls when twoFactorEnabled is true", async ({ page }) => {
-    // Override the shell profile to flip the 2FA flag on.
-    await mockJsonResponse(page, "**/api/v1/identity/profile", {
-      ...PROFILE_2FA_OFF,
-      twoFactorEnabled: true,
-    });
-
-    await page.goto("/settings/security");
-
-    const main = page.getByRole("main");
-    await expect(main.getByRole("button", { name: /disable two-factor/i })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(main.getByText("enabled", { exact: true })).toBeVisible();
-  });
-
-  test("surfaces a server error toast when change-password is rejected", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/profile", PROFILE_2FA_OFF);
-    await mockProblemDetails(
-      page,
-      "**/api/v1/identity/change-password",
-      400,
-      { title: "Bad Request", detail: "Current password is incorrect." },
-    );
-
-    await page.goto("/settings/security");
-
-    const main = page.getByRole("main");
-    await main
-      .getByRole("button", { name: /change password/i })
-      .click({ timeout: 10_000 });
-
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel(/^Current password/).fill("WrongPass1!");
-    await dialog.getByLabel(/^New password/).fill("NewPass456!");
-    await dialog.getByLabel(/^Confirm new password/).fill("NewPass456!");
-    await dialog.getByRole("button", { name: /update password/i }).click();
-
-    // The mutation's onError raises a sonner toast whose description carries
-    // the ProblemDetails detail; assert on that copy.
-    await expect(page.getByText(/current password is incorrect/i)).toBeVisible();
-  });
-});
+test('the operator is told when the current password is rejected', async ({ page }) => {
+  await mockProblemDetails(page, changeEndpoint, 400, {
+    title: 'Request rejected',
+    detail: 'The current password is incorrect.',
+  })
+  await openSecurity(page)
+  const dialog = await openChangeDialog(page)
+  const [request] = await Promise.all([
+    page.waitForRequest(changeEndpoint),
+    submit(dialog, passwordValues()),
+  ])
+  expect(request.method()).toBe('POST')
+  const notice = dialog.getByRole('alert')
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('The current password is incorrect.')
+})
