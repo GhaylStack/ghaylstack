@@ -96,7 +96,7 @@ CREATE INDEX "IX_Attachments_TenantId_RequestId" ON "workflows"."Attachments" US
 
 CREATE UNIQUE INDEX "IX_Decisions_TenantId_RequestId_Revision" ON "workflows"."Decisions" USING btree ("TenantId", "RequestId", "Revision");
 
-CREATE UNIQUE INDEX "IX_Definitions_TenantId_FamilyId" ON "workflows"."Definitions" USING btree ("TenantId", "FamilyId") WHERE "Active" = TRUE;
+CREATE UNIQUE INDEX "IX_Definitions_TenantId_FamilyId" ON "workflows"."Definitions" USING btree ("TenantId", "FamilyId") WHERE "Active";
 
 CREATE UNIQUE INDEX "IX_Definitions_TenantId_FamilyId_Version" ON "workflows"."Definitions" USING btree ("TenantId", "FamilyId", "Version");
 

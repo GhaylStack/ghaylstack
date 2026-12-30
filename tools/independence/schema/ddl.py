@@ -37,6 +37,12 @@ _GENERATION = {
     "source": "Body", "nullAs": "",
 }
 _GIN_TYPES = {"gin_trgm_ops": "text", "jsonb_path_ops": "jsonb", "tsvector_ops": "tsvector"}
+# The ledger records logical equality. These two physical filters use the
+# boolean column directly, which PostgreSQL deparses differently from = TRUE.
+_BARE_BOOLEAN = {
+    ("tickets.SlaPolicies", "IX_SlaPolicies_TenantId_Category_Priority"): "Current",
+    ("workflows.Definitions", "IX_Definitions_TenantId_FamilyId"): "Active",
+}
 
 
 def _require(valid, reason):
@@ -155,7 +161,7 @@ END;
 $gs_ddl_guard$;"""
 
 
-def _predicate(term, columns):
+def _predicate(term, columns, bare_field):
     _require(type(term) is list and len(term) in (2, 3), "invalid predicate")
     field, op = term[:2]
     name = _names([field], columns)[0]
@@ -170,6 +176,8 @@ def _predicate(term, columns):
     if field in ("Active", "Current", "IsDeleted", "IsPinned", "IsThumbnail"):
         _require(kind in (None, "boolean") and op == "=" and type(value) is bool,
                  "invalid boolean predicate")
+        if field == bare_field and value is True:
+            return name
         return f"{name} = {'TRUE' if value else 'FALSE'}"
     if field in ("Kind", "Purpose", "Status", "Type", "Visibility"):
         _require(kind in (None, "integer") and op in ("=", "!=")
@@ -197,7 +205,8 @@ END;
 $gs_ddl_trgm$;"""
 
 
-def _index(table, name, spec, columns=None):
+def _index(relation, name, spec, columns=None):
+    table = _relation(relation)
     _fields(spec, "columns", "descending unique allOf method operatorClass")
     keys = _names(spec["columns"], columns)
     unique = spec.get("unique", False)
@@ -223,7 +232,8 @@ def _index(table, name, spec, columns=None):
     if "allOf" in spec:
         terms = spec["allOf"]
         _require(type(terms) is list and terms, "expected a nonempty conjunction")
-        sql += " WHERE " + " AND ".join(_predicate(term, columns) for term in terms)
+        bare_field = _BARE_BOOLEAN.get((relation, name)) if unique and len(terms) == 1 else None
+        sql += " WHERE " + " AND ".join(_predicate(term, columns, bare_field) for term in terms)
     return sql + ";"
 
 
@@ -283,7 +293,7 @@ def _table(relation, order, spec):
     indexes = spec.get("indexes", {})
     _require(type(indexes) is dict and not relations.intersection(indexes), "invalid indexes")
     for index in sorted(indexes, key=_quote):
-        statements.append(_index(table, index, indexes[index], columns))
+        statements.append(_index(relation, index, indexes[index], columns))
     return "\n".join(statements)
 
 
@@ -339,7 +349,7 @@ $gs_shared_extension$;"""
     name = _quote(field)
     alter = f"ALTER TABLE {table}"
     if kind == "index":
-        create = _index(table, field, spec)
+        create = _index(relation, field, spec)
         schema = table.split(".")[0]
         return create if adding else f"DROP INDEX {if_exists}{schema}.{name} RESTRICT;"
     if kind == "foreignKey":

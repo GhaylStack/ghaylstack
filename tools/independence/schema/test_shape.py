@@ -131,6 +131,18 @@ class ShapeTests(unittest.TestCase):
         self.assertNotIn(["e", "pg_trgm"], _facts(shape.render(audit, 2)))
         self.assertIn(["e", "pg_trgm"], _facts(shape.render(audit, 3)))
 
+    def test_boolean_index_expressions_match_pg_get_expr(self):
+        for context, prefix, table, index, expected in [
+            ("Tickets", 4, "SlaPolicies", "IX_SlaPolicies_TenantId_Category_Priority", '"Current"'),
+            ("Workflows", 1, "Definitions", "IX_Definitions_TenantId_FamilyId", '"Active"'),
+            ("Catalog", 5, "ProductImages", "IX_ProductImages_ProductId_Thumbnail", '("IsThumbnail" = true)'),
+            ("Chat", 5, "Messages", "IX_Messages_ChannelId_IsPinned", '("IsPinned" = true)'),
+        ]:
+            with self.subTest(index=index):
+                owner = self.owners[context + "DbContext"]
+                rows = _facts(shape.render(owner, prefix))
+                self.assertEqual([expected], [r[7] for r in rows if r[:3] == ["i", table, index]])
+
     def test_catalog_guards_and_special_cases(self):
         sql = "".join(shape.render(o, len(o["ids"])) for o in self.owners.values())
         for guard in ("relrowsecurity", "relforcerowsecurity", "relhasrules", "tgisinternal",

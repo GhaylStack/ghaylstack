@@ -191,6 +191,26 @@ class PinnedDeclarations(unittest.TestCase):
         self.assertEqual(sha256(content).hexdigest(), digest)
         return json.loads(content)
 
+    def test_boolean_index_predicates_preserve_the_physical_form(self):
+        spec = self.load("postgres-history.json",
+                         "564d2a28ccfef886be3c56647bedcbc6c214fa665202876ec215d742c975805a")
+        for table, name, field in [
+            ("tickets.SlaPolicies", "IX_SlaPolicies_TenantId_Category_Priority", "Current"),
+            ("workflows.Definitions", "IX_Definitions_TenantId_FamilyId", "Active"),
+        ]:
+            with self.subTest(index=name):
+                ix = spec["fresh"]["tables"][table]["indexes"][name]
+                effect = change("index", name, ix, table=table)
+                self.assertTrue(render(effect).endswith(f' WHERE "{field}";'))
+                explicit = f' WHERE "{field}" = TRUE;'
+                self.assertTrue(render(dict(effect, name="IX_Other")).endswith(explicit))
+                self.assertTrue(render(dict(effect, table="chat.Messages")).endswith(explicit))
+                negative = dict(ix, allOf=[[field, "=", False]])
+                self.assertTrue(render(dict(effect, after=negative)).endswith(f' WHERE "{field}" = FALSE;'))
+                for invalid in ([field, "=", 1], [field, "=", "true"], [field, "!=", True]):
+                    with self.assertRaises(ValueError):
+                        render(dict(effect, after=dict(ix, allOf=[invalid])))
+
     def test_every_direction(self):
         spec = self.load("postgres-transitions.json",
                          "4cebfb1810834f4d619d68d7d6ac208babd9a59cdf566cc20f42773bf6809648")
@@ -220,6 +240,8 @@ class PinnedDeclarations(unittest.TestCase):
         self.assertEqual(sum("pg_catalog.char_length(" in x for x in sql), 5)
         self.assertEqual(sum("DO $gs_ddl_trgm$" in x for x in sql), 2)
         self.assertEqual(sum("ERRCODE = '23502'" in x for x in sql), 1)
+        self.assertIn('WHERE "IsPinned" = TRUE;', "\n".join(sql))
+        self.assertIn('WHERE "IsThumbnail" = TRUE;', "\n".join(sql))
 
     def test_complete_table_definitions(self):
         spec = self.load("postgres-history.json",
