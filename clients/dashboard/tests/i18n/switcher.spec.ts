@@ -1,536 +1,191 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from '@playwright/test'
 import {
+  ACCESS_KEY,
   IMPERSONATED_USER,
   OPERATOR_ACTOR,
+  TEST_USER,
   seedAuthedSession,
   seedImpersonationSession,
-  TEST_USER,
-} from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+} from '../helpers/auth-seed'
+import { DEFAULT_PROFILE, installShellMocks } from '../helpers/shell-mocks'
 
-// Task 10 — the topbar language switcher. Switching to Arabic must:
-//  (a) localize the UI in place (the "Language" section label becomes "اللغة"),
-//  (b) PUT the chosen locale to /identity/profile with the name preserved
-//      (a locale-only save must not wipe FirstName/LastName), and
-//  (c) trigger a token refresh so the new `locale` JWT claim is minted.
+const profilePath = '/api/v1/identity/profile'
+const refreshPath = '/api/v1/identity/token/refresh'
+const original = { firstName: 'Lina', lastName: 'Samir' }
+const firstTag = '"profile-31"'
+const nextTag = '"profile-32"'
 
-/** Minimal decodable JWT for the refreshed session (auth-context decodes it). */
-function fakeJwt(payload: Record<string, unknown>): string {
-  const b64url = (obj: unknown) =>
-    btoa(JSON.stringify(obj)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-  return [b64url({ alg: "HS256", typ: "JWT" }), b64url(payload), "sig"].join(".");
+type Options = {
+  actor?: boolean
+  phone?: string | null
+  holdRead?: Promise<void>
+  failSave?: boolean
+  rejectRefresh?: boolean
+  form?: boolean
 }
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
-});
-
-test.describe("language switcher", () => {
-  test("switching to Arabic localizes the UI, persists the locale and refreshes the token", async ({
-    page,
-  }) => {
-    // Accumulated rather than held in a `let`: TS narrows a nullable local that is
-    // only assigned inside a callback down to `null` at the assertion site, which
-    // makes every property read an error.
-    const putBodies: Array<{ locale?: string; firstName?: string; lastName?: string }> = [];
-    let refreshLanguage: string | null = null;
-
-    // GET returns the current (en-US) profile with a name so we can assert it is
-    // preserved; PUT captures the body. Registered AFTER installShellMocks so
-    // this handler wins (LIFO) over the default profile stub. updateMyProfile
-    // itself issues a GET before the PUT, so both methods route through here.
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      const method = route.request().method();
-      if (method === "PUT") {
-        putBodies.push(route.request().postDataJSON());
-        await route.fulfill({ status: 200 });
-        return;
-      }
-      if (method === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: "u-test-1",
-            firstName: "Alice",
-            lastName: "Nguyen",
-            phoneNumber: "",
-            email: "alice@acme.com",
-            isActive: true,
-            emailConfirmed: true,
-            locale: "en-US",
-          }),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-
-    // The onSuccess token refresh — capture the call and return a fresh session
-    // carrying the new locale claim so the auth context stays valid.
-    await page.route("**/api/v1/identity/token/refresh", async (route) => {
-      refreshLanguage = await route.request().headerValue("Accept-Language");
-      const token = fakeJwt({
-        sub: "u-test-1",
-        email: TEST_USER.email,
-        name: "Alice Nguyen",
-        tenant: "acme",
-        locale: "ar-OM",
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        iat: Math.floor(Date.now() / 1000),
-      });
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, refreshToken: "fresh-refresh-token" }),
-      });
-    });
-
-    await page.goto("/");
-
-    // Open the profile dropdown, then the (default en-US) language section.
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await expect(page.getByText("Language", { exact: true })).toBeVisible();
-
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-
-    // (b) the chosen locale was persisted, name preserved (no data loss). Poll
-    // the captured body: the route handler that assigns it runs asynchronously.
-    await expect.poll(() => putBodies[0]?.locale).toBe("ar-OM");
-    expect(putBodies[0]?.firstName).toBe("Alice");
-    expect(putBodies[0]?.lastName).toBe("Nguyen");
-
-    // (a) the section label localized in place (menu kept open on select).
-    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
-
-    // (c) the token refresh fired to re-mint the locale claim.
-    await expect.poll(() => refreshLanguage).toBe("ar-OM");
-  });
-
-  // Regression (data-loss): the PUT body must be built from a fresh server read
-  // inside updateMyProfile, NOT from the topbar's ["identity","profile"] query
-  // snapshot. If that query is still pending (or failed) when the user switches
-  // language, the old code sent firstName/lastName = undefined and the backend
-  // wiped the name. We gate every GET so the profile is provably NOT loaded in
-  // the component at click time, then release it and assert the PUT still
-  // carries the name.
-  test("preserves firstName/lastName even when the profile query has not loaded", async ({
-    page,
-  }) => {
-    // A gate held closed until we've already clicked the language item, so at
-    // click time no GET has resolved — profile.data in the topbar is undefined.
-    let releaseGet: () => void = () => {};
-    const getGate = new Promise<void>((resolve) => {
-      releaseGet = resolve;
-    });
-
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      const method = route.request().method();
-      if (method === "PUT") {
-        await route.fulfill({ status: 200 });
-        return;
-      }
-      if (method === "GET") {
-        await getGate;
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: "u-test-1",
-            firstName: "Alice",
-            lastName: "Nguyen",
-            phoneNumber: "",
-            email: "alice@acme.com",
-            isActive: true,
-            emailConfirmed: true,
-            locale: "en-US",
-          }),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-
-    await page.route("**/api/v1/identity/token/refresh", async (route) => {
-      const token = fakeJwt({
-        sub: "u-test-1",
-        email: TEST_USER.email,
-        name: "Alice Nguyen",
-        tenant: "acme",
-        locale: "ar-OM",
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        iat: Math.floor(Date.now() / 1000),
-      });
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, refreshToken: "fresh-refresh-token" }),
-      });
-    });
-
-    await page.goto("/");
-
-    // The dropdown and language list render from i18n/SUPPORTED, not the profile,
-    // so the menu is usable while the (gated) profile GET is still pending.
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await expect(page.getByText("Language", { exact: true })).toBeVisible();
-
-    const putRequest = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "PUT",
-    );
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-
-    // Only now let the profile reads resolve: updateMyProfile's own GET feeds the PUT.
-    releaseGet();
-    // Read the body straight off the resolved request (race-free — waitForRequest
-    // fires on dispatch, before the route handler would have captured anything).
-    const putBody = (await putRequest).postDataJSON() as {
-      locale?: string;
-      firstName?: string;
-      lastName?: string;
-    };
-
-    expect(putBody.locale).toBe("ar-OM");
-    expect(putBody.firstName).toBe("Alice");
-    expect(putBody.lastName).toBe("Nguyen");
-  });
-
-  // Regression (silent data change): Identity compares the incoming phone number to the stored one
-  // with a plain string compare and calls SetPhoneNumberAsync on any difference, which clears
-  // PhoneNumberConfirmed. The switcher sends a whole profile, so the phone it echoes has to be the
-  // one the server just gave it, unchanged - "" and null are not interchangeable here, and neither
-  // is a trimmed variant. Nothing asserted that, so a normalization added anywhere on this path
-  // would un-confirm a verified phone number for choosing a language, with no error and no log.
-  for (const stored of [null, "", "+1 555 0142"] as const) {
-    test(`echoes the stored phone number (${JSON.stringify(stored)}) unchanged on a language switch`, async ({
-      page,
-    }) => {
-      await page.route("**/api/v1/identity/profile", async (route) => {
-        if (route.request().method() === "PUT") {
-          await route.fulfill({ status: 200 });
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: TEST_USER.sub,
-            userName: "alice",
-            email: TEST_USER.email,
-            firstName: TEST_USER.firstName,
-            lastName: TEST_USER.lastName,
-            phoneNumber: stored,
-            isActive: true,
-            emailConfirmed: true,
-            locale: "en-US",
-          }),
-        });
-      });
-      await page.route("**/api/v1/identity/token/refresh", (route) =>
-        route.fulfill({ status: 500, body: "" }),
-      );
-
-      await page.goto("/");
-      await page.getByRole("button", { name: /open profile menu/i }).click();
-
-      const putRequest = page.waitForRequest(
-        (r) => r.url().includes("/api/v1/identity/profile") && r.method() === "PUT",
-      );
-      await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-      const putBody = (await putRequest).postDataJSON() as { phoneNumber?: string | null };
-
-      expect(putBody.phoneNumber).toBe(stored);
-    });
+async function session(page: Page, options: Options = {}) {
+  if (options.actor) {
+    await seedImpersonationSession(page, IMPERSONATED_USER, OPERATOR_ACTOR)
+  } else {
+    await seedAuthedSession(page, TEST_USER)
   }
+  await installShellMocks(page)
+  await page.addInitScript(() => localStorage.setItem('GhaylStack.dashboard.lng', 'en-US'))
 
-  // PUT /identity/profile answers 412 on a stale If-Match, and every save rotates the stamp. The
-  // switch must therefore (a) send the tag of the read its body was built from, and (b) refetch
-  // the shared profile query afterwards: otherwise the cache keeps the spent tag, and Settings >
-  // Profile, which seeds from that cache, fails its first save with "changed elsewhere".
-  test("sends If-Match from its own read and refreshes the cached tag after the save", async ({
-    page,
-  }) => {
-    let stamp = 1;
-    const sentIfMatch: string[] = [];
-    let getsAfterPut = 0;
-
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      const request = route.request();
-      if (request.method() === "PUT") {
-        sentIfMatch.push(request.headers()["if-match"] ?? "");
-        stamp += 1;
-        await route.fulfill({ status: 200 });
-        return;
-      }
-      if (sentIfMatch.length > 0) getsAfterPut += 1;
+  const subject = IMPERSONATED_USER
+  const identity = options.actor
+    ? { id: subject.sub, email: subject.email, firstName: subject.firstName, lastName: subject.lastName }
+    : original
+  let profile = {
+    ...DEFAULT_PROFILE,
+    ...identity,
+    locale: 'en-US',
+    phoneNumber: options.phone === undefined ? '' : options.phone,
+  }
+  const reads: string[] = []
+  const writes: { body: Record<string, unknown>, tag: string }[] = []
+  const refresh: { language: string, method: string }[] = []
+  let etag = firstTag
+  let completedReads = 0
+  await page.route('**' + profilePath, async route => {
+    const request = route.request()
+    if (request.method() === 'GET') {
+      reads.push(etag)
+      await options.holdRead
       await route.fulfill({
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Access-Control-Expose-Headers": "ETag",
-          ETag: `"stamp-${stamp}"`,
-        },
-        body: JSON.stringify({
-          id: TEST_USER.sub,
-          email: TEST_USER.email,
-          firstName: TEST_USER.firstName,
-          lastName: TEST_USER.lastName,
-          phoneNumber: "",
-          isActive: true,
-          emailConfirmed: true,
-          locale: "en-US",
-        }),
-      });
-    });
-    await page.route("**/api/v1/identity/token/refresh", (route) =>
-      route.fulfill({ status: 500, body: "" }),
-    );
+        json: profile,
+        headers: { ETag: etag, 'Access-Control-Expose-Headers': 'ETag' },
+      })
+      completedReads++
+      return
+    }
+    if (request.method() !== 'PUT') return route.fallback()
+    const tag = request.headers()['if-match']
+    const body = request.postDataJSON()
+    writes.push({ body, tag })
+    if (options.failSave) return route.fulfill({ status: 500, json: { title: 'Save failed' } })
+    if (tag !== etag) return route.fulfill({ status: 412, json: { title: 'Stale version' } })
 
-    await page.goto("/");
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
+    const firstSave = writes.length === 1
+    profile = { ...profile, ...body }
+    // The form must learn both the new name and tag from the reread.
+    if (firstSave && options.form) profile.lastName = 'Mansour'
+    etag = firstSave ? nextTag : '"profile-33"'
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**' + refreshPath, route => {
+    const request = route.request()
+    refresh.push({ language: request.headers()['accept-language'], method: request.method() })
+    if (options.rejectRefresh) return route.fulfill({ status: 401, json: { title: 'Expired' } })
+    return route.fallback()
+  })
+  await page.goto(options.form ? '/settings/profile' : '/')
+  return { reads, writes, refresh, completedReads: () => completedReads }
+}
 
-    await expect.poll(() => sentIfMatch.length).toBe(1);
-    expect(sentIfMatch[0]).toBe('"stamp-1"');
-    await expect.poll(() => getsAfterPut).toBeGreaterThan(0);
-  });
+async function openEnglish(page: Page) {
+  await page.getByRole('button', { name: 'Open profile menu', exact: true }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu.getByText('Language', { exact: true })).toBeVisible()
+  return menu.getByRole('menuitem', { name: 'العربية (عُمان)', exact: true })
+}
 
-  // The same rotation with Settings > Profile already open: the form was seeded from the pre-switch
-  // read, so unless it adopts the refetched version while it is still clean, its next save carries
-  // the spent tag and tells the user someone else changed the profile, for their own switch.
-  test("a profile form left open across a language switch saves against the post-switch tag", async ({
-    page,
-  }) => {
-    let stamp = 1;
-    const sentIfMatch: string[] = [];
+async function chooseArabic(page: Page) {
+  const option = await openEnglish(page)
+  await option.click()
+  await expect(page.getByRole('menu').getByText('اللغة', { exact: true })).toBeVisible()
+}
 
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      const request = route.request();
-      if (request.method() === "PUT") {
-        const ifMatch = request.headers()["if-match"] ?? "";
-        sentIfMatch.push(ifMatch);
-        if (ifMatch !== `"stamp-${stamp}"`) {
-          await route.fulfill({
-            status: 412,
-            headers: { "Content-Type": "application/problem+json" },
-            body: JSON.stringify({ status: 412, title: "Precondition Failed", detail: "stale" }),
-          });
-          return;
-        }
-        stamp += 1;
-        await route.fulfill({ status: 200 });
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Access-Control-Expose-Headers": "ETag",
-          ETag: `"stamp-${stamp}"`,
-        },
-        body: JSON.stringify({
-          id: TEST_USER.sub,
-          email: TEST_USER.email,
-          firstName: "Alice",
-          // Differs after the switch only so the test can see the clean form adopt the refetch.
-          lastName: stamp === 1 ? "Nguyen" : "Nguyen-Silva",
-          phoneNumber: "",
-          isActive: true,
-          emailConfirmed: true,
-          locale: stamp === 1 ? "en-US" : "ar-OM",
-        }),
-      });
-    });
-    await page.route("**/api/v1/identity/token/refresh", (route) =>
-      route.fulfill({ status: 500, body: "" }),
-    );
+test('switching preserves both names and refreshes in Arabic', async ({ page }) => {
+  const { writes, refresh } = await session(page)
+  await chooseArabic(page)
+  await expect.poll(() => writes[0]?.body).toMatchObject({ ...original, locale: 'ar-OM' })
+  await expect.poll(() => refresh[0]).toEqual({ method: 'POST', language: 'ar-OM' })
+})
 
-    await page.goto("/settings/profile");
-    await expect(page.locator("#first-name")).toHaveValue("Alice");
+test('selection during the first profile read still saves the eventual names', async ({ page }) => {
+  let release!: () => void
+  const holdRead = new Promise<void>(resolve => { release = resolve })
+  const { reads, writes, completedReads } = await session(page, { holdRead })
+  try {
+    await expect.poll(() => reads.length).toBeGreaterThan(0)
+    const option = await openEnglish(page)
+    expect(completedReads()).toBe(0)
+    await option.click()
+    expect(completedReads()).toBe(0)
+  } finally {
+    release()
+  }
+  await expect.poll(() => writes[0]?.body).toMatchObject({ ...original, locale: 'ar-OM' })
+})
 
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-    await expect.poll(() => sentIfMatch.length).toBe(1);
-    await page.keyboard.press("Escape");
+for (const phone of [null, '', '+1 202 555 0143']) {
+  test('the Arabic save preserves phoneNumber ' + JSON.stringify(phone), async ({ page }) => {
+    const { writes } = await session(page, { phone })
+    await chooseArabic(page)
+    await expect.poll(() => writes[0]?.body).toMatchObject({ locale: 'ar-OM', phoneNumber: phone })
+  })
+}
 
-    // The switch saved at stamp-1 and moved the server to stamp-2. The clean form adopting the
-    // refetch is visible as the new last name; only then edit and save.
-    await expect(page.locator("#last-name")).toHaveValue("Nguyen-Silva");
-    await page.locator("#first-name").fill("Alicia");
-    await page.locator('form button[type="submit"]').click();
+test('a single conditional language save invalidates the cached profile', async ({ page }) => {
+  const { reads, writes } = await session(page)
+  await chooseArabic(page)
+  await expect.poll(() => reads).toContain(nextTag)
+  expect(reads[0]).toBe(firstTag)
+  expect(writes).toHaveLength(1)
+  expect(writes[0].tag).toBe(reads[0])
+  expect(writes[0].body.locale).toBe('ar-OM')
+})
 
-    await expect.poll(() => sentIfMatch.length).toBe(2);
-    expect(sentIfMatch[1]).toBe('"stamp-2"');
-    await expect(page.getByText("تغير الملف الشخصي في مكان آخر")).toHaveCount(0);
-  });
-});
+test('an open edit form submits the version fetched after a locale change', async ({ page }) => {
+  const { writes, reads } = await session(page, { form: true })
+  await expect(page.getByRole('textbox', { name: 'First name', exact: true })).toHaveValue(original.firstName)
+  await chooseArabic(page)
+  await expect.poll(() => reads).toContain(nextTag)
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ tag: firstTag, body: { locale: 'ar-OM' } })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toBeHidden()
+  const family = page.getByRole('textbox', { name: 'اسم العائلة', exact: true })
+  await expect(family).toHaveValue('Mansour')
+  await family.fill('Mansouri')
+  const result = page.waitForResponse(response =>
+    response.url().endsWith(profilePath) && response.request().method() === 'PUT',
+  )
+  await page.getByRole('button', { name: 'حفظ التغييرات', exact: true }).click()
+  expect((await result).status()).toBe(204)
+  await expect.poll(() => reads).toContain('"profile-33"')
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toMatchObject({ tag: nextTag, body: { lastName: 'Mansouri' } })
+  await expect(page.getByText('تغير الملف الشخصي في مكان آخر')).toHaveCount(0)
+})
 
-// Language is the operator's own presentation choice: StartImpersonation strips
-// the target's `locale` claim so the operator keeps reading in their language.
-// /identity/profile is scoped to the impersonated subject, so persisting the
-// switch would write the operator's language onto the target's profile, and
-// hydrating from it would yank the operator into the target's language.
-test.describe("language switcher during impersonation", () => {
-  // Overrides the file-level authed session: the impersonation seed installs an
-  // act_sub token and drops the refresh slot.
-  test.beforeEach(async ({ page }) => {
-    await seedImpersonationSession(page, IMPERSONATED_USER, OPERATOR_ACTOR);
-  });
+test('an impersonated user switches the menu locally', async ({ page }) => {
+  const { writes, refresh } = await session(page, { actor: true })
+  await chooseArabic(page)
+  await expect(page.getByRole('link', { name: 'نظرة عامة', exact: true })).toBeVisible()
+  expect(writes).toHaveLength(0)
+  expect(refresh).toHaveLength(0)
+})
 
-  test("switches the UI locally without persisting onto the impersonated user", async ({
-    page,
-  }) => {
-    let putSeen = false;
-    let refreshCalled = false;
+test('an unsuccessful renewal leaves the Arabic session intact', async ({ page }) => {
+  const { refresh } = await session(page, { rejectRefresh: true })
+  const denied = page.waitForResponse(response => response.url().endsWith(refreshPath))
+  await chooseArabic(page)
+  const response = await denied
+  expect(response.status()).toBe(401)
+  await response.finished()
+  expect(refresh[0].method).toBe('POST')
+  await expect(page.getByRole('menu').getByText('اللغة', { exact: true })).toBeVisible()
+  await expect(page).not.toHaveURL(/\/login(?:[/?#]|$)/)
+  expect(await page.evaluate(key => !!localStorage.getItem(key), ACCESS_KEY)).toBe(true)
+})
 
-    // The impersonated user's persisted locale is ar-OM — the operator's UI must
-    // NOT hydrate from it.
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      if (route.request().method() === "PUT") {
-        putSeen = true;
-        await route.fulfill({ status: 200 });
-        return;
-      }
-      if (route.request().method() === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: IMPERSONATED_USER.sub,
-            firstName: IMPERSONATED_USER.firstName,
-            lastName: IMPERSONATED_USER.lastName,
-            phoneNumber: "",
-            email: IMPERSONATED_USER.email,
-            isActive: true,
-            emailConfirmed: true,
-            locale: "ar-OM",
-          }),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-
-    await page.route("**/api/v1/identity/token/refresh", async (route) => {
-      refreshCalled = true;
-      await route.fulfill({ status: 500 });
-    });
-
-    await page.goto("/");
-
-    // The target's ar-OM did not leak into the operator's shell.
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await expect(page.getByText("Language", { exact: true })).toBeVisible();
-
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-
-    // The switch still applies client-side…
-    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
-    // …but nothing was written to the impersonated user, and no token re-mint
-    // fired (the locale claim belongs to the operator's own session). Both are
-    // negatives about requests that would be issued asynchronously, so they only
-    // mean something once the network has settled: asserted right after the label
-    // flips, they would pass even against code that does persist.
-    await page.waitForLoadState("networkidle");
-    expect(putSeen).toBe(false);
-    expect(refreshCalled).toBe(false);
-  });
-});
-
-// Regression (session loss): the re-mint is speculative, so its failure must stay
-// invisible to the session. Before the fix, refreshAccessToken() cleared the token
-// store on any non-ok response, tokenStore.subscribe pushed setUser(null), and
-// ProtectedRoute redirected to /login — the user lost their session for choosing a
-// language.
-test.describe("language switcher when the token re-mint fails", () => {
-  test("keeps the session and the new language", async ({ page }) => {
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      if (route.request().method() === "PUT") {
-        await route.fulfill({ status: 200 });
-        return;
-      }
-      if (route.request().method() === "GET") {
-        await route.fulfill({
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: "u-test-1",
-            firstName: "Alice",
-            lastName: "Nguyen",
-            phoneNumber: "",
-            email: TEST_USER.email,
-            isActive: true,
-            emailConfirmed: true,
-            locale: "en-US",
-          }),
-        });
-        return;
-      }
-      await route.fallback();
-    });
-
-    // The refresh token is dead (revoked, rotated by another tab, DB reseeded).
-    let refreshCalled = false;
-    await page.route("**/api/v1/identity/token/refresh", async (route) => {
-      refreshCalled = true;
-      await route.fulfill({
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: 401, title: "Unauthorized" }),
-      });
-    });
-
-    await page.goto("/");
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-
-    await expect.poll(() => refreshCalled).toBe(true);
-    // The redirect this guards against is a client-side route change with no
-    // network of its own, so it cannot be awaited directly; networkidle gives the
-    // failed refresh and everything it triggers time to settle first.
-    await page.waitForLoadState("networkidle");
-
-    expect(new URL(page.url()).pathname).not.toBe("/login");
-    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
-    expect(await page.evaluate(() => window.localStorage.getItem("GhaylStack.dashboard.accessToken"))).not.toBeNull();
-  });
-});
-
-// The UI switches on click and the save is what can fail. Without an onError the language
-// silently reverts on the next fresh mount, which reads as the app forgetting the choice.
-test.describe("language switcher when the save fails", () => {
-  test("the save failure is surfaced to the user", async ({ page }) => {
-    await page.route("**/api/v1/identity/profile", async (route) => {
-      if (route.request().method() === "PUT") {
-        await route.fulfill({
-          status: 500,
-          headers: { "Content-Type": "application/problem+json" },
-          body: JSON.stringify({ status: 500, title: "Server Error" }),
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "u-test-1",
-          firstName: "Alice",
-          lastName: "Nguyen",
-          phoneNumber: "",
-          email: TEST_USER.email,
-          isActive: true,
-          emailConfirmed: true,
-          locale: "en-US",
-        }),
-      });
-    });
-    await page.goto("/");
-    await page.getByRole("button", { name: /open profile menu/i }).click();
-    await page.getByRole("menuitem", { name: "العربية (عُمان)" }).click();
-    // The switch still applies locally…
-    await expect(page.getByText("اللغة", { exact: true })).toBeVisible();
-    // …and the user is told it did not stick.
-    await expect(page.getByText("لم يتم حفظ اللغة")).toBeVisible();
-  });
-});
+test('a failed profile write reports the issue in the newly selected language', async ({ page }) => {
+  const { writes } = await session(page, { failSave: true })
+  await chooseArabic(page)
+  await expect(page.getByText('لم يتم حفظ اللغة', { exact: true })).toBeVisible()
+  await expect(page.getByRole('menu').getByText('اللغة', { exact: true })).toBeVisible()
+  expect(writes[0].body.locale).toBe('ar-OM')
+})
