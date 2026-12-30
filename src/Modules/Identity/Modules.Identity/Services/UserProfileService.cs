@@ -1,14 +1,14 @@
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
+using System.Text;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Shared.Storage;
-using GhaylStack.Framework.Storage;
 using GhaylStack.Framework.Storage.Services;
+using GhaylStack.Framework.Storage;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Domain;
@@ -34,7 +34,7 @@ internal sealed class UserProfileService(
         cancellationToken.ThrowIfCancellationRequested();
         var user = await Users.AsNoTracking()
             .SingleOrDefaultAsync(row => row.Id == userId, cancellationToken)
-            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
+            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
         return new UserDto
         {
             Id = user.Id,
@@ -209,7 +209,7 @@ internal sealed class UserProfileService(
     {
         cancellationToken.ThrowIfCancellationRequested();
         return await Users.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
-            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
+            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
     }
 
     private static string Version(GhaylUser user)
