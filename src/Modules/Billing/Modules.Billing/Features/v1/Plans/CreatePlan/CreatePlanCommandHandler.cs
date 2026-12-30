@@ -10,11 +10,22 @@ public sealed class CreatePlanCommandHandler(BillingDbContext dbContext) : IComm
     public async ValueTask<Guid> Handle(CreatePlanCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var plan = BillingPlan.Create(command.Key, command.Name, command.Currency, command.MonthlyBasePrice,
-            command.OverageRates, command.Interval, command.AnnualPrice);
 
+        BillingPlan plan = CreateGlobalPlan(command);
         dbContext.Plans.Add(plan);
         await dbContext.SaveChangesAsync(cancellationToken);
         return plan.Id;
+    }
+
+    private static BillingPlan CreateGlobalPlan(CreatePlanCommand command)
+    {
+        return BillingPlan.Create(
+            key: command.Key,
+            name: command.Name,
+            currency: command.Currency,
+            monthlyBasePrice: command.MonthlyBasePrice,
+            overageRates: command.OverageRates,
+            interval: command.Interval,
+            annualPrice: command.AnnualPrice);
     }
 }
