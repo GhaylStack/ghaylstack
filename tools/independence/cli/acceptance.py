@@ -1,4 +1,9 @@
-"""Offline CLI acceptance. Supply a built apphost, an empty scratch parent and a package cache."""
+"""Isolated CLI acceptance.
+
+Supply a built apphost, an empty scratch parent and a local package cache.
+Fixture compilation uses the public NuGet advisory source. Invocations run
+against isolated test tools. Test real template packages separately.
+"""
 from __future__ import annotations
 
 import argparse
@@ -51,11 +56,15 @@ def build_tools(root, cache, sdk, env):
         '</PropertyGroup></Project>', encoding="utf-8",
     )
     (folder / "NuGet.Config").write_text(
-        "<configuration><packageSources><clear/></packageSources></configuration>", encoding="utf-8")
+        '<configuration><packageSources><clear/></packageSources>'
+        '<auditSources><clear/><add key="NuGetAudit" value="https://api.nuget.org/v3/index.json"/>'
+        '</auditSources></configuration>', encoding="utf-8")
     shutil.copyfile(HERE / "ProbeTool.cs", folder / "Program.cs")
     result = execute(
         [sdk, "build", "Fixture.csproj", "-c", "Release", "-m:1", "--source", cache,
-         "-o", out, "-p:RestoreConfigFile=" + str(folder / "NuGet.Config"), "-p:NuGetAudit=false", "-p:UseSharedCompilation=false", "-warnaserror"],
+         "-o", out, "-p:RestoreConfigFile=" + str(folder / "NuGet.Config"),
+         "-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-p:NuGetAuditLevel=low",
+         "-p:UseSharedCompilation=false", "-warnaserror"],
         folder, env,
     )
     if result.returncode != 0:
