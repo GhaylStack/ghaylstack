@@ -1,10 +1,24 @@
 """Reconciliation controls independent of the project graph builder."""
 import unittest
 
-from verify_binding import assignment, closure_for, match_metadata
+from verify_binding import assignment, check_coverage, closure_for, match_metadata
 
 
 class ProjectEvidenceTests(unittest.TestCase):
+    def test_auxiliary_projects_must_be_declared_exactly_once(self):
+        src, tool, kit = "src/Lib.csproj", "tools/Reader.CSPROJ", "templates/Kit.csproj"
+        projects = {path: {"sha256": path} for path in (src, tool, kit)}
+        restored = {path: {"sourceSha256": path} for path in (src, tool)}
+        check_coverage(projects, dict(projects=restored, missingProjects=[kit]))
+        for missing in ([], [kit, kit], [tool, kit], [kit, "New.csproj"]):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "coverage"):
+                check_coverage(projects, dict(projects=restored, missingProjects=missing))
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            check_coverage(projects, dict(projects={src: restored[src]}, missingProjects=[]))
+        restored[tool] = restored[src]
+        with self.assertRaisesRegex(ValueError, "Catalog project"):
+            check_coverage(projects, dict(projects=restored, missingProjects=[kit]))
+
     def test_diamond_deduplicates_only_resolved_project_edges(self):
         def project(*values):
             return {"edges": [dict(kind="ProjectReference", resolvedProject=v) for v in values]}
