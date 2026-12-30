@@ -110,7 +110,9 @@ def run():
     settings = ElementTree.parse("coverage.runsettings")
     # Include hosted code and async methods in this stricter measurement.
     settings.find(".//Include").text = "[GhaylStack.*]*"
-    settings.find(".//Exclude").text = "[*.Tests]*,[GhaylStack.Migrations.*]*"
+    # The new PostgreSQL operator retains the public assembly name. Excluding it by
+    # name hides executable verification code. The historical tree is excluded by path.
+    settings.find(".//Exclude").text = "[*.Tests]*"
     settings.find(".//ExcludeByAttribute").text = "GeneratedCodeAttribute"
     settings.find(".//SkipAutoProps").text = "false"
     settings.write(out / "proof.runsettings", encoding="utf-8")
@@ -137,11 +139,25 @@ def run():
             cases = parsed.findall(".//{*}UnitTestResult")
             observed = sum(r.get("outcome") == "Passed" for r in cases)
             trx_digest = sha256(trx.read_bytes()).hexdigest()
+            receipts = {}
+            if name == "Integration.Tests":
+                expected = {
+                    "operator": ".PostgresOperatorTests.",
+                    "assetRewrite": ".StorageVisibilityRootTests.MigrationJob_Should_MoveLegacyPublicFiles_InEveryTenant_RewriteTheirUrls_And_BeIdempotent",
+                }
+                for key, fragment in expected.items():
+                    receipts[key] = sum(r.get("outcome") == "Passed"
+                                        and fragment in r.get("testName", "").split("(")[0] for r in cases)
             emit("execution", name=name, code=result.returncode, **counts,
-                 trx=trx_digest, observed=observed)
+                 trx=trx_digest, observed=observed, requiredCases=receipts)
+            if name == "Integration.Tests" and (
+                    receipts["operator"] < 8 or receipts["assetRewrite"] < 1):
+                emit("incomplete", name=name, cause="Required integration evidence missing")
+                bad.append(name)
             if (result.returncode or counts["total"] < 1 or counts["total"] != counts["passed"]
                     or counts["total"] != counts["executed"] or counts["total"] != observed):
-                bad.append(name)
+                if name not in bad:
+                    bad.append(name)
                 for r in [r for r in cases if r.get("outcome") != "Passed"][:25]:
                     case = r.get("testName", "").split("(")[0]
                     if re.fullmatch("[A-Za-z0-9_.]+", case):
