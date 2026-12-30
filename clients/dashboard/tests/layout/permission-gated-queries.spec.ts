@@ -1,67 +1,55 @@
-import { expect, test, type Page } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { installShellMocks } from "../helpers/shell-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// The topbar badges and the overview usage card query endpoints that each
-// require a permission. A user without it must not fire the request at all:
-// every attempt is a 403 the API logs as an error.
+const gates = [
+  ['/api/v1/notifications/unread-count', 'Permissions.Notifications.Inbox.View'],
+  ['/api/v1/chat/channels', 'Permissions.Chat.Channels.View'],
+  ['/api/v1/billing/usage', 'Permissions.Billing.View'],
+] as const
 
-const GATED_ENDPOINTS = [
-  "/api/v1/notifications/unread-count",
-  "/api/v1/chat/channels",
-  "/api/v1/billing/usage",
-] as const;
+async function openDashboard(page: Page, permissions: string[]) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await mockJsonResponse(page, '**/api/v1/identity/permissions', permissions)
 
-const GRANTS = [
-  "Permissions.Notifications.Inbox.View",
-  "Permissions.Chat.Channels.View",
-  "Permissions.Billing.View",
-];
-
-function countGatedRequests(page: Page): Record<string, number> {
-  const counts: Record<string, number> = Object.fromEntries(GATED_ENDPOINTS.map((p) => [p, 0]));
-  page.on("request", (req) => {
-    const path = new URL(req.url()).pathname;
-    if (path in counts) counts[path]++;
-  });
-  return counts;
+  const calls = new Map<string, number>(gates.map(([path]) => [path, 0]))
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    const previous = calls.get(pathname)
+    if (previous !== undefined) calls.set(pathname, previous + 1)
+  })
+  // The shell must have consumed this test's grant response before absence checks.
+  await Promise.all([
+    page.waitForResponse('**/api/v1/identity/permissions'),
+    page.goto('/'),
+  ])
+  return (path: string) => calls.get(path) ?? 0
 }
 
-test.describe("permission-gated background queries", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-    await mockJsonResponse(page, "**/api/v1/billing/usage**", []);
-    await mockJsonResponse(page, "**/api/v1/billing/subscriptions/me**", null);
-  });
+test('a restricted dashboard makes no inbox, channel or usage queries', async ({ page }) => {
+  const count = await openDashboard(page, [])
+  for (const name of ['No access to audits', 'No access to usage']) {
+    await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible()
+  }
+  for (const name of ['Notifications', 'Chat']) {
+    await expect(page.getByRole('button', { name, exact: true, includeHidden: true })).toHaveCount(0)
+  }
+  for (const [path] of gates) {
+    expect(count(path), path).toBe(0)
+  }
+})
 
-  test("without the permissions, none of the gated endpoints is called", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/permissions", []);
-    const counts = countGatedRequests(page);
-
-    await page.goto("/");
-    // Only renders once permissions are hydrated, so every query the page
-    // mounts has had its chance to fire by now.
-    await expect(page.getByText("No access to audits")).toBeVisible();
-
-    expect(counts).toEqual(Object.fromEntries(GATED_ENDPOINTS.map((p) => [p, 0])));
-    await expect(page.getByText("No access to usage")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^notifications/i })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^chat/i })).toHaveCount(0);
-  });
-
-  test("with the permissions, each gated endpoint is called and its UI renders", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/permissions", GRANTS);
-    const counts = countGatedRequests(page);
-
-    await page.goto("/");
-    await expect(page.getByRole("button", { name: /^notifications/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^chat/i })).toBeVisible();
-    await expect(page.getByText(/no usage captured yet/i)).toBeVisible();
-
-    for (const path of GATED_ENDPOINTS) {
-      await expect.poll(() => counts[path], { message: path }).toBeGreaterThan(0);
-    }
-  });
-});
+test('each permitted widget queries its service', async ({ page }) => {
+  const count = await openDashboard(page, gates.map(([, grant]) => grant))
+  for (const name of ['Notifications', 'Chat']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+  await expect(page.getByRole('heading', {
+    level: 2, name: 'No usage captured yet', exact: true,
+  })).toBeVisible()
+  for (const [path] of gates) {
+    await expect.poll(() => count(path), { message: path }).toBeGreaterThan(0)
+  }
+})

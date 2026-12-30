@@ -1,167 +1,123 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks, paged } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { DEFAULT_PROFILE, installShellMocks, paged } from '../helpers/shell-mocks'
 
-// A pair of users for the search results. We assert on "Bob Patel" which
-// only appears in our mock data — never in the shell defaults.
-const USERS = [
-  {
-    id: "00000000-0000-0000-0000-0000000000b0",
-    userName: "bob",
-    firstName: "Bob",
-    lastName: "Patel",
-    email: "bob@acme.com",
-    isActive: true,
-    emailConfirmed: true,
-  },
-  {
-    id: "00000000-0000-0000-0000-0000000000c0",
-    userName: "carol",
-    firstName: "Carol",
-    lastName: "Smith",
-    email: "carol@acme.com",
-    isActive: false,
-    emailConfirmed: false,
-  },
-];
+const grants = [
+  'Permissions.Users.View',
+  'Permissions.Users.Create',
+  'Permissions.Users.Update',
+  'Permissions.Roles.View',
+]
+const primary = {
+  ...DEFAULT_PROFILE,
+  id: 'member-tide',
+  firstName: 'Elio',
+  lastName: 'Tide',
+  email: 'elio.tide@example.test',
+  userName: 'etide',
+}
+const secondary = {
+  ...DEFAULT_PROFILE,
+  id: 'member-finch',
+  firstName: 'Zara',
+  lastName: 'Finch',
+  email: 'zara.finch@example.test',
+  userName: 'zfinch',
+}
+const roles = [
+  { id: 'role-admin', name: 'Admin' },
+  { id: 'role-manager', name: 'Manager' },
+]
+const directory = '/identity/users'
+const detail = `${directory}/${primary.id}`
+const searchPath = '/api/v1/identity/users/search'
 
-const ROLES = [
-  { id: "11111111-1111-1111-1111-111111111111", name: "Admin", description: "Full access" },
-  { id: "22222222-2222-2222-2222-222222222222", name: "Manager", description: "Manage users" },
-];
+async function mockDirectory(page: Page, members = [primary, secondary]) {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: grants })
+  await installShellMocks(page, grants)
+  await mockJsonResponse(page, '**/api/v1/identity/roles', roles, { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1${detail}`, primary, { method: 'GET' })
+  const assigned = roles.map(({ id, name }) => ({ roleId: id, roleName: name, enabled: true }))
+  await mockJsonResponse(page, `**/api/v1${detail}/roles`, assigned, { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1${detail}/sessions`, [], { method: 'GET' })
+  await page.route(url => url.pathname === searchPath, route => {
+    const request = route.request()
+    if (request.method() !== 'GET') return route.fallback()
+    const { searchParams } = new URL(request.url())
+    const keyword = searchParams.get('Search')
+    const result = keyword ? members.filter(member => member.userName === keyword) : members
+    return route.fulfill({ json: paged(result) })
+  })
+}
 
-test.describe("identity/users — list", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, [
-    "Permissions.Users.View",
-    "Permissions.Users.Create",
-    "Permissions.Users.Update",
-    "Permissions.Roles.View",
-  ]);
-    // The role filter combobox loads the role list on mount.
-    await mockJsonResponse(page, "**/api/v1/identity/roles", ROLES);
-  });
+test('the users directory displays the first member and their address', async ({ page }) => {
+  await mockDirectory(page)
+  await page.goto(directory)
+  await expect(page.getByRole('heading', { name: 'Users 2 users', level: 1, exact: true })).toBeVisible()
+  const row = page.getByRole('row').filter({ hasText: primary.email })
+  await expect(row.getByText('Elio Tide', { exact: true })).toBeVisible()
+  await expect(row.getByText(primary.email, { exact: true })).toBeVisible()
+})
 
-  test("renders the heading and a user row from the mock data", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged(USERS));
+test('an empty directory invites registration of the first member', async ({ page }) => {
+  await mockDirectory(page, [])
+  await page.goto(directory)
+  await expect(page.getByRole('heading', { name: 'No users yet', level: 2, exact: true })).toBeVisible()
+  await expect(page.getByText(/register.*first member/i)).toBeVisible()
+})
 
-    await page.goto("/identity/users");
+test('username search removes the nonmatching member from the results', async ({ page }) => {
+  await mockDirectory(page)
+  await page.goto(directory)
+  const other = page.getByText('Zara Finch', { exact: true })
+  await expect(other).toBeVisible()
+  const search = page.getByRole('searchbox', { name: 'Search by name, username, or email…', exact: true })
+  await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === searchPath &&
+        url.searchParams.get('Search') === primary.userName &&
+        response.request().method() === 'GET' &&
+        response.ok()
+      )
+    }),
+    search.fill(primary.userName),
+  ])
+  await expect(other).toHaveCount(0)
+  await expect(page.getByText('Elio Tide', { exact: true })).toBeVisible()
+})
 
-    await expect(
-      page.getByRole("heading", { name: "Users", level: 1 }),
-    ).toBeVisible();
+test('register user opens the member registration dialog', async ({ page }) => {
+  await mockDirectory(page)
+  await page.goto(directory)
+  await page.getByRole('button', { name: 'Register user', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Register a member', level: 2, exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'First name', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: /^Username\b/ })).toBeVisible()
+})
 
-    // Both a hidden mobile card AND a desktop row carry "Bob Patel". The
-    // mobile card is rendered first in the DOM, the desktop row last — so the
-    // last occurrence is the visible (md+) one at the default viewport.
-    await expect(page.getByText("Bob Patel").last()).toBeVisible();
-    await expect(page.getByText("bob@acme.com").last()).toBeVisible();
-  });
+test('member detail shows the assigned roles and return link', async ({ page }) => {
+  await mockDirectory(page)
+  await page.goto(detail)
+  await expect(page.getByRole('heading', { name: 'Elio Tide', level: 1, exact: true })).toBeVisible()
+  const back = page.getByRole('link', { name: 'Back to users', exact: true })
+  await expect(back).toBeVisible()
+  await expect(back).toHaveAttribute('href', directory)
+  const assignments = page.getByRole('region', { name: 'Role assignment' })
+  for (const role of roles) {
+    await expect(assignments.getByText(role.name, { exact: true })).toBeVisible()
+  }
+})
 
-  test("shows the empty state when the search returns no users", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged([]));
-
-    await page.goto("/identity/users");
-
-    // No search/filter active → "No users yet" empty headline.
-    await expect(
-      page.getByRole("heading", { name: "No users yet", level: 2 }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/register the first member to seed this tenant/i),
-    ).toBeVisible();
-  });
-
-  test("typing in search re-queries and renders the matching user", async ({ page }) => {
-    // Default: full list. After a "bob" search, return only Bob.
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged(USERS));
-
-    await page.goto("/identity/users");
-    await expect(page.getByText("Carol Smith").last()).toBeVisible();
-
-    // Now narrow the mock to just Bob and type — the debounced query refires.
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged([USERS[0]]));
-    await page.getByPlaceholder("Search by name, username, or email…").fill("bob");
-
-    await expect(page.getByText("Bob Patel").last()).toBeVisible();
-    await expect(page.getByText("Carol Smith")).toHaveCount(0);
-  });
-
-  test("opens the Register member dialog", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/identity/users/search**", paged(USERS));
-
-    await page.goto("/identity/users");
-    await page.getByRole("button", { name: /register user/i }).first().click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByRole("heading", { name: /register a member/i }),
-    ).toBeVisible();
-    await expect(dialog.getByLabel("First name")).toBeVisible();
-    await expect(dialog.getByLabel("Username")).toBeVisible();
-  });
-});
-
-test.describe("identity/users/:userId — detail", () => {
-  const USER = USERS[0];
-  const USER_ID = USER.id;
-
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, [
-    "Permissions.Users.View",
-    "Permissions.Users.Create",
-    "Permissions.Users.Update",
-    "Permissions.Roles.View",
-  ]);
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER_ID}/roles`, [
-      {
-        roleId: ROLES[0].id,
-        roleName: "Admin",
-        description: "Full access",
-        enabled: true,
-      },
-      {
-        roleId: ROLES[1].id,
-        roleName: "Manager",
-        description: "Manage users",
-        enabled: false,
-      },
-    ]);
-    // Sessions are gated behind a permission TEST_USER lacks, but mock anyway.
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER_ID}/sessions`, []);
-    // Most specific last: the by-id GET. (Roles/sessions globs are more
-    // specific paths so they still win for their URLs.)
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER_ID}`, USER);
-  });
-
-  test("loads the user and shows the back link + role assignment", async ({ page }) => {
-    await page.goto(`/identity/users/${USER_ID}`);
-
-    await expect(
-      page.getByRole("heading", { name: "Bob Patel", level: 1 }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /back to users/i }),
-    ).toBeVisible();
-
-    // The roles section lists the staged role toggles from the mock.
-    await expect(page.getByText("Admin", { exact: true })).toBeVisible();
-    await expect(page.getByText("Manager", { exact: true })).toBeVisible();
-  });
-
-  test("renders the identity card fields from the mock", async ({ page }) => {
-    await page.goto(`/identity/users/${USER_ID}`);
-
-    await expect(
-      page.getByRole("heading", { name: /identity card/i }),
-    ).toBeVisible();
-    // Email appears in the identity card profile row.
-    await expect(page.getByText("bob@acme.com").first()).toBeVisible();
-    // @username subtitle is shown in the hero.
-    await expect(page.getByText("@bob").first()).toBeVisible();
-  });
-});
+test('the identity card shows the selected address and username', async ({ page }) => {
+  await mockDirectory(page)
+  await page.goto(detail)
+  const card = page.getByRole('region', { name: 'Identity card', exact: true })
+  await expect(card.getByRole('heading', { name: 'Identity card', level: 2, exact: true })).toBeVisible()
+  await expect(card.getByText(primary.email, { exact: true })).toBeVisible()
+  await expect(page.getByText('@' + primary.userName, { exact: true })).toBeVisible()
+})
