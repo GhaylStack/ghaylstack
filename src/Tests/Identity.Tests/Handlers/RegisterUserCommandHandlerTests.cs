@@ -4,70 +4,39 @@ using GhaylStack.Modules.Identity.Contracts.v1.Users.RegisterUser;
 using GhaylStack.Modules.Identity.Features.v1.Users.RegisterUser;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Handlers;
 
-/// <summary>
-/// Tests for RegisterUserCommandHandler - handles user registration.
-/// </summary>
 public sealed class RegisterUserCommandHandlerTests
 {
-    private readonly IUserService _userService;
-    private readonly RegisterUserCommandHandler _sut;
-    private readonly IFixture _fixture;
+    private readonly Fixture _values = new();
+    private readonly IUserService _users = Substitute.For<IUserService>();
+    private readonly RegisterUserCommandHandler _handler;
 
-    public RegisterUserCommandHandlerTests()
-    {
-        _userService = Substitute.For<IUserService>();
-        _sut = new RegisterUserCommandHandler(_userService);
-        _fixture = new Fixture();
-    }
-
-    #region Handle - Happy Path Tests
+    public RegisterUserCommandHandlerTests() => _handler = new(_users);
 
     [Fact]
     public async Task Handle_Should_ReturnRegisteredUserId_When_RegistrationIsSuccessful()
     {
-        // Arrange
-        var command = new RegisterUserCommand
-        {
-            FirstName = "John",
-            LastName = "Doe",
-            Email = "john.doe@example.com",
-            UserName = "johndoe",
-            Password = "Password123!",
-            ConfirmPassword = "Password123!",
-            PhoneNumber = "+1234567890",
-            Origin = "web"
-        };
+        var registration = JohnDoe();
+        var assignedId = _values.Create<string>();
+        _users.RegisterAsync(
+            "John", "Doe", "john.doe@example.com", "johndoe",
+            "Password123!", "Password123!", "+1234567890", "web",
+            Arg.Any<CancellationToken>()).Returns(assignedId);
 
-        var expectedUserId = _fixture.Create<string>();
+        var registered = await _handler.Handle(registration, CancellationToken.None);
 
-        _userService.RegisterAsync(
-            command.FirstName,
-            command.LastName,
-            command.Email,
-            command.UserName,
-            command.Password,
-            command.ConfirmPassword,
-            command.PhoneNumber,
-            command.Origin,
-            Arg.Any<CancellationToken>())
-            .Returns(expectedUserId);
-
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
-
-        // Assert
-        result.ShouldNotBeNull();
-        result.UserId.ShouldBe(expectedUserId);
+        registered.ShouldNotBeNull();
+        registered.UserId.ShouldBe(assignedId);
     }
 
     [Fact]
     public async Task Handle_Should_CallUserServiceWithCorrectParameters_When_RegistrationIsRequested()
     {
-        // Arrange
-        var command = new RegisterUserCommand
+        var registration = new RegisterUserCommand
         {
             FirstName = "Jane",
             LastName = "Smith",
@@ -78,216 +47,131 @@ public sealed class RegisterUserCommandHandlerTests
             PhoneNumber = "+9876543210",
             Origin = "mobile"
         };
+        AcceptRegistration();
 
-        var userId = _fixture.Create<string>();
-        _userService.RegisterAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(userId);
+        await _handler.Handle(registration, CancellationToken.None);
 
-        // Act
-        await _sut.Handle(command, CancellationToken.None);
-
-        // Assert
-        await _userService.Received(1).RegisterAsync(
-            command.FirstName,
-            command.LastName,
-            command.Email,
-            command.UserName,
-            command.Password,
-            command.ConfirmPassword,
-            command.PhoneNumber,
-            command.Origin,
+        await _users.Received(1).RegisterAsync(
+            "Jane", "Smith", "jane.smith@example.com", "janesmith",
+            "SecurePass456!", "SecurePass456!", "+9876543210", "mobile",
             Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_HandleNullPhoneNumber_When_NotProvided()
     {
-        // Arrange
-        var command = new RegisterUserCommand
-        {
-            FirstName = "Test",
-            LastName = "User",
-            Email = "test@example.com",
-            UserName = "testuser",
-            Password = "Password123!",
-            ConfirmPassword = "Password123!",
-            PhoneNumber = null,
-            Origin = "web"
-        };
+        var registration = TestAccount(phone: null, origin: "web");
+        AcceptRegistration();
 
-        var userId = _fixture.Create<string>();
-        _userService.RegisterAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(userId);
+        await _handler.Handle(registration, CancellationToken.None);
 
-        // Act
-        await _sut.Handle(command, CancellationToken.None);
-
-        // Assert
-        await _userService.Received(1).RegisterAsync(
-            command.FirstName,
-            command.LastName,
-            command.Email,
-            command.UserName,
-            command.Password,
-            command.ConfirmPassword,
-            string.Empty, // Should convert null to empty string
-            command.Origin,
+        await _users.Received(1).RegisterAsync(
+            "Test", "User", "test@example.com", "testuser",
+            "Password123!", "Password123!", string.Empty, "web",
             Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Handle_Should_HandleNullOrigin_When_NotProvided()
     {
-        // Arrange
-        var command = new RegisterUserCommand
-        {
-            FirstName = "Test",
-            LastName = "User",
-            Email = "test@example.com",
-            UserName = "testuser",
-            Password = "Password123!",
-            ConfirmPassword = "Password123!",
-            PhoneNumber = "+1234567890",
-            Origin = null
-        };
+        var registration = TestAccount(phone: "+1234567890", origin: null);
+        AcceptRegistration();
 
-        var userId = _fixture.Create<string>();
-        _userService.RegisterAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(userId);
+        await _handler.Handle(registration, CancellationToken.None);
 
-        // Act
-        await _sut.Handle(command, CancellationToken.None);
-
-        // Assert
-        await _userService.Received(1).RegisterAsync(
-            command.FirstName,
-            command.LastName,
-            command.Email,
-            command.UserName,
-            command.Password,
-            command.ConfirmPassword,
-            command.PhoneNumber,
-            string.Empty, // Should convert null to empty string
+        await _users.Received(1).RegisterAsync(
+            "Test", "User", "test@example.com", "testuser",
+            "Password123!", "Password123!", "+1234567890", string.Empty,
             Arg.Any<CancellationToken>());
     }
-
-    #endregion
-
-    #region Handle - Exception Tests
 
     [Fact]
     public async Task Handle_Should_ThrowException_When_UserServiceThrows()
     {
-        // Arrange
-        var command = new RegisterUserCommand
-        {
-            FirstName = "John",
-            LastName = "Doe",
-            Email = "john.doe@example.com",
-            UserName = "johndoe",
-            Password = "Password123!",
-            ConfirmPassword = "Password123!",
-            PhoneNumber = "+1234567890",
-            Origin = "web"
-        };
+        var registration = JohnDoe();
+        _users.RegisterAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("Email already exists"));
 
-        var expectedExceptionMessage = "Email already exists";
-        _userService.RegisterAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException(expectedExceptionMessage));
+        var error = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await _handler.Handle(registration, CancellationToken.None).ConfigureAwait(true));
 
-        // Act & Assert
-        var exception = await Should.ThrowAsync<InvalidOperationException>(
-            async () => await _sut.Handle(command, CancellationToken.None));
-
-        exception.Message.ShouldBe(expectedExceptionMessage);
+        error.Message.ShouldBe("Email already exists");
     }
-
-    #endregion
-
-    #region Handle - Null Command Tests
 
     [Fact]
     public async Task Handle_Should_ThrowArgumentNullException_When_CommandIsNull()
     {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _sut.Handle(null!, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentNullException>(
+            async () => await _handler.Handle(null!, CancellationToken.None).ConfigureAwait(true));
     }
-
-    #endregion
-
-    #region Handle - CancellationToken Tests
 
     [Fact]
     public async Task Handle_Should_PassCancellationToken_ToUserService()
     {
-        // Arrange
-        var command = new RegisterUserCommand
-        {
-            FirstName = "Test",
-            LastName = "User",
-            Email = "test@example.com",
-            UserName = "testuser",
-            Password = "Password123!",
-            ConfirmPassword = "Password123!",
-            PhoneNumber = "+1234567890",
-            Origin = "web"
-        };
+        using var request = new CancellationTokenSource();
+        var registration = TestAccount(phone: "+1234567890", origin: "web");
+        _users.RegisterAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            request.Token).Returns(_values.Create<string>());
 
-        var userId = _fixture.Create<string>();
-        using var cts = new CancellationTokenSource();
-        var cancellationToken = cts.Token;
+        await _handler.Handle(registration, request.Token);
 
-        _userService.RegisterAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken)
-            .Returns(userId);
-
-        // Act
-        await _sut.Handle(command, cancellationToken);
-
-        // Assert
-        await _userService.Received(1).RegisterAsync(
-            command.FirstName,
-            command.LastName,
-            command.Email,
-            command.UserName,
-            command.Password,
-            command.ConfirmPassword,
-            command.PhoneNumber,
-            command.Origin,
-            cancellationToken);
+        await _users.Received(1).RegisterAsync(
+            "Test", "User", "test@example.com", "testuser",
+            "Password123!", "Password123!", "+1234567890", "web",
+            request.Token);
     }
-
-    #endregion
-
-    #region Handle - Edge Cases Tests
 
     [Fact]
     public async Task Handle_Should_HandleEmptyStrings_When_ProvidedInCommand()
     {
-        // Arrange
-        var command = new RegisterUserCommand
-        {
-            FirstName = "",
-            LastName = "",
-            Email = "test@example.com",
-            UserName = "testuser",
-            Password = "Password123!",
-            ConfirmPassword = "Password123!",
-            PhoneNumber = "",
-            Origin = ""
-        };
+        var registration = TestAccount(phone: "", origin: "", firstName: "", lastName: "");
+        var assignedId = AcceptRegistration();
 
-        var userId = _fixture.Create<string>();
-        _userService.RegisterAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(userId);
+        var registered = await _handler.Handle(registration, CancellationToken.None);
 
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
-
-        // Assert
-        result.UserId.ShouldBe(userId);
-        await _userService.Received(1).RegisterAsync("", "", "test@example.com", "testuser", "Password123!", "Password123!", "", "", Arg.Any<CancellationToken>());
+        registered.UserId.ShouldBe(assignedId);
+        await _users.Received(1).RegisterAsync(
+            "", "", "test@example.com", "testuser",
+            "Password123!", "Password123!", "", "",
+            Arg.Any<CancellationToken>());
     }
 
-    #endregion
+    private string AcceptRegistration()
+    {
+        var assignedId = _values.Create<string>();
+        _users.RegisterAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<CancellationToken>()).Returns(assignedId);
+        return assignedId;
+    }
+
+    private static RegisterUserCommand JohnDoe() => new()
+    {
+        FirstName = "John",
+        LastName = "Doe",
+        Email = "john.doe@example.com",
+        UserName = "johndoe",
+        Password = "Password123!",
+        ConfirmPassword = "Password123!",
+        PhoneNumber = "+1234567890",
+        Origin = "web"
+    };
+
+    private static RegisterUserCommand TestAccount(
+        string? phone, string? origin, string firstName = "Test", string lastName = "User") => new()
+    {
+        FirstName = firstName,
+        LastName = lastName,
+        Email = "test@example.com",
+        UserName = "testuser",
+        Password = "Password123!",
+        ConfirmPassword = "Password123!",
+        PhoneNumber = phone,
+        Origin = origin
+    };
 }
