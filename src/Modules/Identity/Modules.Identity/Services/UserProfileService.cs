@@ -1,3 +1,8 @@
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -10,10 +15,6 @@ using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 
 namespace GhaylStack.Modules.Identity.Services;
 
@@ -25,255 +26,272 @@ internal sealed class UserProfileService(
     IRequestContextService requestContext,
     IdentityErrorDescriber errorDescriber) : IUserProfileService
 {
+    private IQueryable<GhaylUser> Users => AccountScope.Users(userManager,
+        AccountScope.RequireTenant(multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id));
+
     public async Task<UserDto> GetAsync(string userId, CancellationToken cancellationToken)
     {
-        // Relies on Finbuckle's tenant filter — callers can only ever read
-        // their own user record, which is in the request's resolved tenant.
-        var user = await userManager.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        _ = user ?? throw new NotFoundException("user not found").Localized<IdentityResources>("Identity.UserNotFound");
-
+        cancellationToken.ThrowIfCancellationRequested();
+        var user = await Users.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == userId, cancellationToken)
+            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
         return new UserDto
         {
             Id = user.Id,
-            Email = user.Email,
             UserName = user.UserName,
             FirstName = user.FirstName,
             LastName = user.LastName,
-            ImageUrl = ResolveImageUrl(user.ImageUrl),
-            IsActive = user.IsActive,
+            Email = user.Email,
             EmailConfirmed = user.EmailConfirmed,
             PhoneNumber = user.PhoneNumber,
             TwoFactorEnabled = user.TwoFactorEnabled,
+            IsActive = user.IsActive,
+            ImageUrl = Resolve(user.ImageUrl),
             Locale = user.Locale,
-            ProfileVersion = ComputeProfileVersion(user),
+            ProfileVersion = Version(user),
         };
     }
 
-    public Task<int> GetCountAsync(CancellationToken cancellationToken) =>
-        userManager.Users.AsNoTracking().CountAsync(cancellationToken);
+    public Task<int> GetCountAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Users.CountAsync(cancellationToken);
+    }
 
     public async Task<List<UserDto>> GetListAsync(CancellationToken cancellationToken)
     {
-        var users = await userManager.Users.AsNoTracking().ToListAsync(cancellationToken);
-        var result = new List<UserDto>(users.Count);
-        foreach (var user in users)
+        cancellationToken.ThrowIfCancellationRequested();
+        var entries = await Users.Select(user => new
         {
-            result.Add(new UserDto
-            {
-                Id = user.Id,
-                Email = user.Email,
-                UserName = user.UserName,
-                FirstName = user.FirstName,
-                LastName = user.LastName,
-                ImageUrl = ResolveImageUrl(user.ImageUrl),
-                IsActive = user.IsActive
-            });
-        }
-
-        return result;
+            user.Id, user.UserName, user.FirstName, user.LastName, user.Email, user.ImageUrl, user.IsActive,
+        }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return entries.ConvertAll(user => new UserDto
+        {
+            Id = user.Id,
+            UserName = user.UserName,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            ImageUrl = Resolve(user.ImageUrl),
+            IsActive = user.IsActive,
+        });
     }
 
-    public async Task UpdateAsync(string userId, string firstName, string lastName, string phoneNumber, FileUploadRequest image, bool deleteCurrentImage, string? locale, IReadOnlyList<string>? expectedConcurrencyStamps, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(
+        string userId, string firstName, string lastName, string phoneNumber, FileUploadRequest image,
+        bool deleteCurrentImage, string? locale, IReadOnlyList<string>? expectedConcurrencyStamps,
+        CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(userId);
-
-        _ = user ?? throw new NotFoundException("user not found").Localized<IdentityResources>("Identity.UserNotFound");
-
-        // This is a full-representation update, so a caller working from a stale read would
-        // silently blank whatever changed since. The precondition is checked here, before the
-        // storage calls below: a rejected update must not leave an orphan upload behind, and on
-        // the deleteCurrentImage path it must not remove the avatar with no database change.
-        EnsureProfileUnchanged(user, expectedConcurrencyStamps);
-
-        // The old blob is only deleted once the database write has gone through. UpdateAsync can
-        // still lose a race here — the If-Match check above is not the last word, because another
-        // writer can land between it and the save — and deleting first would leave AspNetUsers
-        // pointing at a blob that no longer exists, which no retry can repair.
-        string? replacedBlob = null;
-        Uri imageUri = user.ImageUrl ?? null!;
-        // image is optional: text-only edits forward a null FileUploadRequest, so guard before
-        // dereferencing Data or the common no-image update path NREs.
-        if (image?.Data != null)
+        var user = await LoadAsync(userId, cancellationToken).ConfigureAwait(false);
+        if (expectedConcurrencyStamps is not null &&
+            !expectedConcurrencyStamps.Contains(Version(user), StringComparer.Ordinal))
         {
-            var imageString = await storageService.UploadAsync<GhaylUser>(image, FileType.Image, cancellationToken);
-            user.ImageUrl = new Uri(imageString, UriKind.RelativeOrAbsolute);
-            if (deleteCurrentImage && imageUri != null)
+            throw Changed();
+        }
+
+        var before = user.ImageUrl;
+        var next = deleteCurrentImage ? null : before;
+        string? uploaded = null;
+        if (image?.Data is { Count: > 0 })
+        {
+            uploaded = await storageService.UploadAsync<GhaylUser>(image, FileType.Image, cancellationToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(uploaded) || !Uri.TryCreate(uploaded, UriKind.RelativeOrAbsolute, out next))
             {
-                replacedBlob = imageUri.ToString();
+                throw AccountScope.BadRequest("Identity.UpdateProfileImageFailed");
+            }
+
+            if (cancellationToken.IsCancellationRequested && uploaded != before?.OriginalString)
+            {
+                await RemoveManagedAsync(uploaded, CancellationToken.None).ConfigureAwait(false);
             }
         }
-        else if (deleteCurrentImage && imageUri != null)
-        {
-            replacedBlob = imageUri.ToString();
-            user.ImageUrl = null;
-        }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        var previous = (user.FirstName, user.LastName, user.Locale, user.PhoneNumber, user.PhoneNumberConfirmed,
+            user.SecurityStamp);
         user.FirstName = firstName;
         user.LastName = lastName;
-        // An absent locale means "not provided by this update" — preserve the existing value so a
-        // text-only profile edit never clears a language the user already chose. Blank counts as
-        // absent, matching the validator: its allow-list rule is guarded by
-        // .When(!IsNullOrWhiteSpace), so "" never reaches the allow-list and must not reach the
-        // user either. A form that serialises its untouched locale field as "" would otherwise
-        // wipe the preference on every unrelated save.
+        user.ImageUrl = next;
         if (!string.IsNullOrWhiteSpace(locale))
         {
             user.Locale = locale;
         }
 
-        string? currentPhoneNumber = await userManager.GetPhoneNumberAsync(user);
-        if (phoneNumber != currentPhoneNumber)
+        bool phoneChanged = !string.Equals(user.PhoneNumber, phoneNumber, StringComparison.Ordinal);
+        if (phoneChanged)
         {
-            await userManager.SetPhoneNumberAsync(user, phoneNumber);
+            user.PhoneNumber = phoneNumber;
+            user.PhoneNumberConfirmed = false;
         }
 
-        var result = await userManager.UpdateAsync(user);
-
+        // Persist the changed contact, verification flag and other fields together.
+        var result = phoneChanged && userManager.SupportsUserSecurityStamp
+            ? await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false)
+            : await userManager.UpdateAsync(user).ConfigureAwait(false);
         if (!result.Succeeded)
         {
-            // Identity's store answers a lost race with ConcurrencyFailure instead of throwing,
-            // so it would otherwise surface as a generic 500. The store compares its own
-            // ConcurrencyStamp, which every write to the row rotates, so a failed sign-in landing
-            // between our read and our save also ends here, as a 412 with the profile untouched.
-            // Accepted: the window is this request's own, and re-reading and saving again recovers
-            // exactly as it does from a real conflict.
-            if (result.Errors.Any(error => string.Equals(error.Code, errorDescriber.ConcurrencyFailure().Code, StringComparison.Ordinal)))
+            (user.FirstName, user.LastName, user.Locale, user.PhoneNumber, user.PhoneNumberConfirmed,
+                user.SecurityStamp) = previous;
+            user.ImageUrl = before;
+            if (uploaded is not null && uploaded != before?.OriginalString)
             {
-                throw StaleProfileException();
+                await RemoveManagedAsync(uploaded, CancellationToken.None).ConfigureAwait(false);
             }
 
-            throw new CustomException("Update profile failed")
-                .Localized<IdentityResources>("Identity.UpdateProfileFailed");
+            throw Failure(result, "Identity.UpdateProfileFailed");
         }
 
-        // ImageUrl is also settable through SetImageUrlAsync, so the previous value may be a URL the
-        // client chose. Only an avatar this service uploaded itself is ours to delete; anything else
-        // (a Files-module object, an external URL, a crafted path) is left alone.
-        if (replacedBlob is not null && StorageUploadKeys.IsUploadOf<GhaylUser>(replacedBlob))
+        await signInManager.RefreshSignInAsync(user).ConfigureAwait(false);
+        if ((deleteCurrentImage || uploaded is not null) && before is not null &&
+            before.OriginalString != next?.OriginalString)
         {
-            await storageService.RemoveAsync(replacedBlob, cancellationToken);
-        }
-
-        await signInManager.RefreshSignInAsync(user);
-    }
-
-    private static void EnsureProfileUnchanged(GhaylUser user, IReadOnlyList<string>? expectedConcurrencyStamps)
-    {
-        // A null list means the caller sent no If-Match and accepts the stored version as-is.
-        // ponytail: keep the precondition optional for backward compatibility; a future major can
-        // require it and answer 428 Precondition Required when the header is missing.
-        if (expectedConcurrencyStamps is null)
-        {
-            return;
-        }
-
-        if (!expectedConcurrencyStamps.Contains(ComputeProfileVersion(user), StringComparer.Ordinal))
-        {
-            throw StaleProfileException();
+            await RemoveManagedAsync(before.OriginalString, cancellationToken).ConfigureAwait(false);
         }
     }
-
-    // Covers only the fields PUT /profile writes. Identity's ConcurrencyStamp also rotates on
-    // writes that leave the profile alone, such as the failed-sign-in counter, and would turn a
-    // wrong password typed anywhere into a 412 on an untouched form. Keyed with the SecurityStamp,
-    // which never leaves the server, because the tag travels in a header proxies and APM log and a
-    // plain hash of name plus phone is brute-forceable over the small phone-number space.
-    // ponytail: the stamp also rotates on a password or 2FA change, so those move the tag too;
-    // swap for a server-wide HMAC key if that ever needs to stop.
-    private static string ComputeProfileVersion(GhaylUser user) =>
-        Convert.ToHexStringLower(HMACSHA256.HashData(
-            Encoding.UTF8.GetBytes(user.SecurityStamp ?? string.Empty),
-            JsonSerializer.SerializeToUtf8Bytes(
-                new[] { user.FirstName, user.LastName, user.PhoneNumber, user.ImageUrl?.OriginalString, user.Locale })));
-
-    private static CustomException StaleProfileException() =>
-        new CustomException(
-            "The profile changed since you loaded it. Reload it and apply your changes again.",
-            errors: null,
-            HttpStatusCode.PreconditionFailed)
-            .Localized<IdentityResources>("Identity.ProfileChangedSinceLoaded");
 
     public async Task SetImageUrlAsync(string userId, string? imageUrl, CancellationToken cancellationToken)
     {
-        EnsureValidTenant();
-        var user = await userManager.FindByIdAsync(userId)
-            ?? throw new NotFoundException("user not found").Localized<IdentityResources>("Identity.UserNotFound");
-
-        // A client may point its avatar at any image URL, but not adopt an object UploadAsync created:
-        // the next "delete current image" would then remove it, which is how a user could delete another
-        // user's avatar. Re-sending the avatar it already has is fine.
-        if (StorageUploadKeys.IsUploadOf<GhaylUser>(imageUrl)
-            && !string.Equals(imageUrl, user.ImageUrl?.OriginalString, StringComparison.Ordinal))
+        var user = await LoadAsync(userId, cancellationToken).ConfigureAwait(false);
+        var previous = user.ImageUrl;
+        Uri? next = null;
+        if (!string.IsNullOrWhiteSpace(imageUrl))
         {
-            throw new CustomException("Profile image URL not allowed", (IEnumerable<string>?)null, HttpStatusCode.BadRequest)
-                .Localized<IdentityResources>("Identity.ProfileImageUrlNotAllowed");
+            if (imageUrl == previous?.OriginalString)
+            {
+                next = previous;
+            }
+            else if (!ClientImageUrl.IsValid(imageUrl) ||
+                !Uri.TryCreate(imageUrl, UriKind.RelativeOrAbsolute, out next) ||
+                IsManagedReference(next))
+            {
+                throw AccountScope.BadRequest("Identity.ProfileImageUrlNotAllowed");
+            }
         }
 
-        user.ImageUrl = string.IsNullOrWhiteSpace(imageUrl)
-            ? null
-            : new Uri(imageUrl, UriKind.RelativeOrAbsolute);
-
-        var result = await userManager.UpdateAsync(user);
+        cancellationToken.ThrowIfCancellationRequested();
+        user.ImageUrl = next;
+        var result = await userManager.UpdateAsync(user).ConfigureAwait(false);
         if (!result.Succeeded)
         {
-            throw new CustomException("Update profile image failed")
-                .Localized<IdentityResources>("Identity.UpdateProfileImageFailed");
+            user.ImageUrl = previous;
+            throw Failure(result, "Identity.UpdateProfileImageFailed");
         }
 
-        await signInManager.RefreshSignInAsync(user);
+        await signInManager.RefreshSignInAsync(user).ConfigureAwait(false);
     }
 
-    public async Task<bool> ExistsWithEmailAsync(string email, string? exceptId = null, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsWithEmailAsync(
+        string email, string? exceptId = null, CancellationToken cancellationToken = default)
     {
-        EnsureValidTenant();
-        return await userManager.FindByEmailAsync(email.Normalize()) is GhaylUser user && user.Id != exceptId;
+        cancellationToken.ThrowIfCancellationRequested();
+        string? normalized = userManager.NormalizeEmail(email);
+        return Users.AnyAsync(user => user.NormalizedEmail == normalized && user.Id != exceptId, cancellationToken);
     }
 
     public async Task<bool> ExistsWithNameAsync(string name, CancellationToken cancellationToken = default)
     {
-        EnsureValidTenant();
-        return await userManager.FindByNameAsync(name) is not null;
+        cancellationToken.ThrowIfCancellationRequested();
+        var scoped = Users;
+        var match = await userManager.FindByNameAsync(name).ConfigureAwait(false);
+        return match is not null && await scoped.AnyAsync(user => user.Id == match.Id, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    public async Task<bool> ExistsWithPhoneNumberAsync(string phoneNumber, string? exceptId = null, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsWithPhoneNumberAsync(
+        string phoneNumber, string? exceptId = null, CancellationToken cancellationToken = default)
     {
-        EnsureValidTenant();
-        return await userManager.Users.FirstOrDefaultAsync(x => x.PhoneNumber == phoneNumber, cancellationToken) is GhaylUser user && user.Id != exceptId;
+        cancellationToken.ThrowIfCancellationRequested();
+        return Users.AnyAsync(user => user.PhoneNumber == phoneNumber && user.Id != exceptId, cancellationToken);
     }
 
-    private void EnsureValidTenant()
+    private async Task<GhaylUser> LoadAsync(string userId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id))
+        cancellationToken.ThrowIfCancellationRequested();
+        return await Users.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
+            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
+    }
+
+    private static string Version(GhaylUser user)
+    {
+        string?[] fields = [user.FirstName, user.LastName, user.PhoneNumber, user.ImageUrl?.OriginalString, user.Locale];
+        var key = Encoding.UTF8.GetBytes(user.SecurityStamp ?? string.Empty);
+        try
         {
-            throw new UnauthorizedException("invalid tenant").Localized("Error.InvalidTenant");
+            return Convert.ToHexStringLower(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(fields)));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
         }
     }
 
-    private string? ResolveImageUrl(Uri? imageUrl)
+    private static bool IsManagedReference(Uri image)
     {
-        if (imageUrl is null)
+        if (StorageUploadKeys.IsUploadOf<GhaylUser>(image.OriginalString))
+        {
+            return true;
+        }
+
+        // A URL prefix, query string or escaped separator must not turn another user's key into an external URL.
+        string path = image.IsAbsoluteUri
+            ? image.GetComponents(UriComponents.Path, UriFormat.Unescaped)
+            : Uri.UnescapeDataString(image.OriginalString.Split('?', '#')[0]);
+        return StorageUploadKeys.IsUploadOf<GhaylUser>(path.TrimStart('/'));
+    }
+
+    private string? Resolve(Uri? image)
+    {
+        if (image is null || image.IsAbsoluteUri)
+        {
+            return image?.OriginalString;
+        }
+
+        if (image.OriginalString.StartsWith("//", StringComparison.Ordinal) ||
+            image.OriginalString.Contains('\\', StringComparison.Ordinal))
         {
             return null;
         }
 
-        // Absolute URLs (e.g., S3) pass through unchanged.
-        if (imageUrl.IsAbsoluteUri)
+        if (AccountLinks.TryOrigin(requestContext.Origin, out var origin) &&
+            Uri.TryCreate(origin, image, out var combined) && combined.Authority == origin.Authority &&
+            combined.Scheme == origin.Scheme && combined.UserInfo.Length == 0)
         {
-            return imageUrl.ToString();
+            return combined.AbsoluteUri;
         }
 
-        // For relative paths from local storage, prefix with the API origin (configured, else the request host).
-        var baseUri = requestContext.Origin;
-        if (string.IsNullOrEmpty(baseUri))
-        {
-            return imageUrl.ToString();
-        }
-
-        var relativePath = imageUrl.ToString().TrimStart('/');
-        return $"{baseUri}/{relativePath}";
+        return image.OriginalString;
     }
+
+    private async Task RemoveManagedAsync(string key, CancellationToken cancellationToken)
+    {
+        if (!StorageUploadKeys.IsUploadOf<GhaylUser>(key))
+        {
+            return;
+        }
+
+        try
+        {
+            var location = new Uri(key, UriKind.RelativeOrAbsolute);
+            if (!await Users.AnyAsync(user => user.ImageUrl == location, cancellationToken).ConfigureAwait(false))
+            {
+                await storageService.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Never misreport the profile write or include a storage key in diagnostics.
+            Activity.Current?.AddEvent(new ActivityEvent("Identity.AvatarCleanupFailed"));
+        }
+    }
+
+    private CustomException Failure(IdentityResult result, string key)
+    {
+        string conflict = errorDescriber.ConcurrencyFailure().Code;
+        return result.Errors.Any(error => error.Code == conflict) ? Changed() : AccountScope.BadRequest(key);
+    }
+
+    private static CustomException Changed() =>
+        new CustomException("Identity.ProfileChangedSinceLoaded", errors: null, HttpStatusCode.PreconditionFailed)
+            .Localized<IdentityResources>("Identity.ProfileChangedSinceLoaded");
 }

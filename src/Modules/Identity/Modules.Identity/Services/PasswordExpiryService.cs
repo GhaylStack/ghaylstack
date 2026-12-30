@@ -3,134 +3,75 @@ using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-internal sealed class PasswordExpiryService : IPasswordExpiryService
+internal sealed class PasswordExpiryService(
+    UserManager<GhaylUser> userManager,
+    IOptions<PasswordPolicyOptions> passwordPolicyOptions,
+    TimeProvider timeProvider) : IPasswordExpiryService
 {
-    private readonly UserManager<GhaylUser> _userManager;
-    private readonly PasswordPolicyOptions _passwordPolicyOptions;
-    private readonly TimeProvider _timeProvider;
+    public async Task<bool> IsPasswordExpiredAsync(string userId, CancellationToken cancellationToken = default) =>
+        (await GetPasswordExpiryStatusAsync(userId, cancellationToken).ConfigureAwait(false)).IsExpired;
 
-    public PasswordExpiryService(
-        UserManager<GhaylUser> userManager,
-        IOptions<PasswordPolicyOptions> passwordPolicyOptions,
-        TimeProvider timeProvider)
-    {
-        _userManager = userManager;
-        _passwordPolicyOptions = passwordPolicyOptions.Value;
-        _timeProvider = timeProvider;
-    }
+    public async Task<int> GetDaysUntilExpiryAsync(string userId, CancellationToken cancellationToken = default) =>
+        (await GetPasswordExpiryStatusAsync(userId, cancellationToken).ConfigureAwait(false)).DaysUntilExpiry;
 
-    public async Task<bool> IsPasswordExpiredAsync(string userId, CancellationToken cancellationToken = default)
+    public async Task<bool> IsPasswordExpiringWithinWarningPeriodAsync(
+        string userId, CancellationToken cancellationToken = default) =>
+        (await GetPasswordExpiryStatusAsync(userId, cancellationToken).ConfigureAwait(false))
+            .IsExpiringWithinWarningPeriod;
+
+    public async Task<PasswordExpiryStatusDto> GetPasswordExpiryStatusAsync(
+        string userId, CancellationToken cancellationToken = default)
     {
-        var user = await _userManager.FindByIdAsync(userId);
-        if (user is null)
+        cancellationToken.ThrowIfCancellationRequested();
+        var policy = passwordPolicyOptions.Value;
+        var changed = policy.EnforcePasswordExpiry
+            ? await userManager.Users
+                .Where(user => user.Id == userId)
+                .Select(user => (DateTime?)user.LastPasswordChangeDate)
+                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+
+        if (changed is null)
         {
-            return false;
+            return new PasswordExpiryStatusDto { DaysUntilExpiry = int.MaxValue };
         }
 
-        return IsPasswordExpired(user);
-    }
-
-    public async Task<int> GetDaysUntilExpiryAsync(string userId, CancellationToken cancellationToken = default)
-    {
-        var user = await _userManager.FindByIdAsync(userId);
-        if (user is null)
-        {
-            return int.MaxValue;
-        }
-
-        return GetDaysUntilExpiry(user);
-    }
-
-    public async Task<bool> IsPasswordExpiringWithinWarningPeriodAsync(string userId, CancellationToken cancellationToken = default)
-    {
-        var user = await _userManager.FindByIdAsync(userId);
-        if (user is null)
-        {
-            return false;
-        }
-
-        return IsPasswordExpiringWithinWarningPeriod(user);
-    }
-
-    public async Task<PasswordExpiryStatusDto> GetPasswordExpiryStatusAsync(string userId, CancellationToken cancellationToken = default)
-    {
-        var user = await _userManager.FindByIdAsync(userId);
-        if (user is null)
-        {
-            return new PasswordExpiryStatusDto
-            {
-                IsExpired = false,
-                IsExpiringWithinWarningPeriod = false,
-                DaysUntilExpiry = int.MaxValue,
-                ExpiryDate = null
-            };
-        }
-
-        return GetPasswordExpiryStatus(user);
-    }
-
-    public async Task UpdateLastPasswordChangeDateAsync(string userId, CancellationToken cancellationToken = default)
-    {
-        var user = await _userManager.FindByIdAsync(userId);
-        if (user is not null)
-        {
-            user.LastPasswordChangeDate = _timeProvider.GetUtcNow().UtcDateTime;
-            await _userManager.UpdateAsync(user);
-        }
-    }
-
-    // Internal helpers that work with GhaylUser directly
-    private bool IsPasswordExpired(GhaylUser user)
-    {
-        if (!_passwordPolicyOptions.EnforcePasswordExpiry)
-        {
-            return false;
-        }
-
-        var expiryDate = user.LastPasswordChangeDate.AddDays(_passwordPolicyOptions.PasswordExpiryDays);
-        return _timeProvider.GetUtcNow().UtcDateTime > expiryDate;
-    }
-
-    private int GetDaysUntilExpiry(GhaylUser user)
-    {
-        if (!_passwordPolicyOptions.EnforcePasswordExpiry)
-        {
-            return int.MaxValue;
-        }
-
-        var expiryDate = user.LastPasswordChangeDate.AddDays(_passwordPolicyOptions.PasswordExpiryDays);
-        var daysUntilExpiry = (int)(expiryDate - _timeProvider.GetUtcNow().UtcDateTime).TotalDays;
-        return daysUntilExpiry;
-    }
-
-    private bool IsPasswordExpiringWithinWarningPeriod(GhaylUser user)
-    {
-        if (!_passwordPolicyOptions.EnforcePasswordExpiry)
-        {
-            return false;
-        }
-
-        var daysUntilExpiry = GetDaysUntilExpiry(user);
-        return daysUntilExpiry >= 0 && daysUntilExpiry <= _passwordPolicyOptions.PasswordExpiryWarningDays;
-    }
-
-    private PasswordExpiryStatusDto GetPasswordExpiryStatus(GhaylUser user)
-    {
-        var expiryDate = user.LastPasswordChangeDate.AddDays(_passwordPolicyOptions.PasswordExpiryDays);
-        var daysUntilExpiry = GetDaysUntilExpiry(user);
-        var isExpired = IsPasswordExpired(user);
-        var isExpiringWithinWarningPeriod = IsPasswordExpiringWithinWarningPeriod(user);
-
+        var expires = changed.Value.AddDays(policy.PasswordExpiryDays);
+        var remaining = expires - timeProvider.GetUtcNow().UtcDateTime;
+        // TimeSpan.Days truncates toward zero. Part of an overdue day can still be in the warning window.
         return new PasswordExpiryStatusDto
         {
-            IsExpired = isExpired,
-            IsExpiringWithinWarningPeriod = isExpiringWithinWarningPeriod,
-            DaysUntilExpiry = daysUntilExpiry,
-            ExpiryDate = _passwordPolicyOptions.EnforcePasswordExpiry ? expiryDate : null
+            ExpiryDate = expires,
+            DaysUntilExpiry = remaining.Days,
+            IsExpired = remaining < TimeSpan.Zero,
+            IsExpiringWithinWarningPeriod = remaining.Days >= 0 && remaining.Days <= policy.PasswordExpiryWarningDays,
         };
+    }
+
+    public async Task UpdateLastPasswordChangeDateAsync(
+        string userId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var account = await userManager.Users.SingleOrDefaultAsync(
+            user => user.Id == userId, cancellationToken).ConfigureAwait(false);
+        if (account is null)
+        {
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var previous = account.LastPasswordChangeDate;
+        account.LastPasswordChangeDate = timeProvider.GetUtcNow().UtcDateTime;
+        var updated = await userManager.UpdateAsync(account).ConfigureAwait(false);
+        if (!updated.Succeeded)
+        {
+            account.LastPasswordChangeDate = previous;
+            throw AccountScope.BadRequest("Identity.FailedToChangePassword");
+        }
     }
 }

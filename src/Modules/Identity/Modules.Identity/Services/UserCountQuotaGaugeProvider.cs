@@ -1,37 +1,25 @@
 using GhaylStack.Framework.Quota;
 using GhaylStack.Framework.Shared.Quota;
-using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-/// <summary>
-/// Reports the live user count for a tenant as a quota gauge. Uses the tenant-scoped
-/// <see cref="IdentityDbContext"/>, so the provider only answers for the request's resolved tenant;
-/// for any other tenant id we defer to <see cref="UserManager{TUser}"/> with the tenant filter
-/// bypassed to avoid cross-tenant leakage of counts.
-/// </summary>
-internal sealed class UserCountQuotaGaugeProvider : IQuotaGaugeProvider
+internal sealed class UserCountQuotaGaugeProvider(UserManager<GhaylUser> userManager) : IQuotaGaugeProvider
 {
-    private readonly UserManager<GhaylUser> _userManager;
-
-    public UserCountQuotaGaugeProvider(UserManager<GhaylUser> userManager)
-    {
-        ArgumentNullException.ThrowIfNull(userManager);
-        _userManager = userManager;
-    }
+    private readonly UserManager<GhaylUser> _users = userManager ?? throw new ArgumentNullException(nameof(userManager));
 
     public QuotaResource Resource => QuotaResource.Users;
 
     public async ValueTask<long> GetCurrentAsync(string tenantId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ct.ThrowIfCancellationRequested();
 
-        return await _userManager.Users
-            .IgnoreQueryFilters()
-            .CountAsync(u => EF.Property<string>(u, "TenantId") == tenantId, ct)
+        // The quota engine supplies the tenant being metered, even outside a request scope.
+        return await _users.Users.IgnoreQueryFilters()
+            .LongCountAsync(user => EF.Property<string>(user, "TenantId") == tenantId, ct)
             .ConfigureAwait(false);
     }
 }
