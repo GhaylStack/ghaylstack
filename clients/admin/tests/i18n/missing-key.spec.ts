@@ -1,41 +1,35 @@
-import { createInstance } from "i18next";
-import { expect, test } from "@playwright/test";
-import { missingKeyFallback } from "../../src/lib/i18n-fallback";
+import { expect, test } from '@playwright/test'
+import { createInstance } from 'i18next'
+import { missingKeyFallback } from '../../src/lib/i18n-fallback'
 
-// i18next calls parseMissingKeyHandler for a missing key whether or not the call site passed a
-// defaultValue, and the handler's return value is what renders. The first version of this handler
-// only took the key, which quietly turned every `{ defaultValue }` in the app into a truncation of
-// its own key — the permission matrix would have degraded to "Create" instead of "Create users".
-// These run against the real i18next so the contract, not a re-implementation of it, is what holds.
-const instance = createInstance({
-  lng: "pt-BR",
-  fallbackLng: "en-US",
-  resources: {
-    "pt-BR": { translation: { greeting: "Olá" } },
-    "en-US": { translation: {} },
-  },
-  interpolation: { escapeValue: false },
-  parseMissingKeyHandler: missingKeyFallback,
-});
+async function translatedGreeting() {
+  const session = createInstance()
+  await session.init({
+    lng: 'ar-OM',
+    defaultNS: 'common',
+    fallbackLng: false,
+    keySeparator: false,
+    parseMissingKeyHandler: missingKeyFallback,
+    resources: { 'ar-OM': { common: { greeting: 'أهلًا بك في لوحة الإدارة' } } },
+  })
+  return session
+}
 
-test.beforeAll(async () => {
-  await instance.init();
-});
+test('the permission hint keeps the exact wording supplied by the caller', async () => {
+  const session = await translatedGreeting()
+  const hint = 'Review archived reports (read only)'
+  expect(session.t('perm.entry.Permissions.Archive.Review', { defaultValue: hint })).toBe(hint)
+})
 
-test.describe("missing key fallback", () => {
-  test("a caller's defaultValue survives the handler", () => {
-    expect(
-      instance.t("perm.entry.Permissions.Users.Create", { defaultValue: "Create users" }),
-    ).toBe("Create users");
-  });
+test('missing statuses display the final segment without the namespace', async () => {
+  const session = await translatedGreeting()
+  expect(session.t('status.invoiced')).toBe('Invoiced')
+  expect(session.t('billing:status.refunded')).toBe('Refunded')
+  // i18next can strip the namespace before invoking the callback.
+  expect(missingKeyFallback('billing:status.refunded')).toBe('Refunded')
+})
 
-  test("a key built from a server value degrades to its last segment", () => {
-    // No defaultValue to fall back on: `status.${topup.status}` for a status the catalog predates.
-    expect(instance.t("status.invoiced")).toBe("Invoiced");
-    expect(instance.t("billing:status.refunded")).toBe("Refunded");
-  });
-
-  test("a translated key is untouched", () => {
-    expect(instance.t("greeting")).toBe("Olá");
-  });
-});
+test('an Arabic greeting survives the missing-key handler unchanged', async () => {
+  const session = await translatedGreeting()
+  expect(session.t('greeting', { defaultValue: 'Welcome' })).toBe('أهلًا بك في لوحة الإدارة')
+})
