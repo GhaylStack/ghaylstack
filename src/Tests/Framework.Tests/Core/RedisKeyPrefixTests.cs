@@ -1,36 +1,46 @@
 using GhaylStack.Framework.Core.Common;
+using Shouldly;
+using Xunit;
 
 namespace Framework.Tests.Core;
 
 public sealed class RedisKeyPrefixTests
 {
+    public static TheoryData<string?, string> ValidPrefixes => new()
+    {
+        { null, "" },
+        { "", "" },
+        { ":", "" },
+        { "MyApp", "MyApp:" },
+        { "MyApp:prod", "MyApp:prod:" },
+        { "MyApp:prod:", "MyApp:prod:" },
+        { "MyApp:prod::", "MyApp:prod:" },
+        { "My.App-1_x:prod", "My.App-1_x:prod:" }
+    };
+
+    public static TheoryData<string> InvalidPrefixes => new()
+    {
+        "{MyApp}", "MyApp:{prod", "MyApp}",
+        "   ", " MyApp", "MyApp ", "My App",
+        "MyApp\t", "MyApp\n"
+    };
+
     [Theory]
-    [InlineData(null, "")]
-    [InlineData("", "")]
-    [InlineData(":", "")]
-    [InlineData("MyApp", "MyApp:")]
-    [InlineData("MyApp:prod", "MyApp:prod:")]
-    [InlineData("MyApp:prod:", "MyApp:prod:")]
-    [InlineData("MyApp:prod::", "MyApp:prod:")]
-    [InlineData("My.App-1_x:prod", "My.App-1_x:prod:")]
+    [MemberData(nameof(ValidPrefixes))]
     public void Normalize_Should_YieldEmptyOrExactlyOneTrailingColon(string? configured, string expected)
     {
-        RedisKeyPrefix.Normalize(configured).ShouldBe(expected);
+        var normalized = RedisKeyPrefix.Normalize(configured);
+
+        normalized.ShouldBe(expected);
     }
 
     [Theory]
-    [InlineData("{MyApp}")]       // Redis Cluster hash tag: every key would land in one slot
-    [InlineData("MyApp:{prod")]
-    [InlineData("MyApp}")]
-    [InlineData("   ")]
-    [InlineData(" MyApp")]
-    [InlineData("MyApp ")]
-    [InlineData("My App")]
-    [InlineData("MyApp\t")]
-    [InlineData("MyApp\n")]
+    [MemberData(nameof(InvalidPrefixes))]
     public void Normalize_Should_Reject_HashTagBracesAndWhitespace(string configured)
     {
-        var ex = Should.Throw<InvalidOperationException>(() => RedisKeyPrefix.Normalize(configured));
-        ex.Message.ShouldContain(RedisKeyPrefix.ConfigurationKey);
+        void NormalizeSetting() => RedisKeyPrefix.Normalize(configured);
+
+        var rejection = Should.Throw<InvalidOperationException>(NormalizeSetting);
+        rejection.Message.ShouldContain(RedisKeyPrefix.ConfigurationKey);
     }
 }
