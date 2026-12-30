@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using Integration.Tests.Infrastructure;
@@ -23,6 +25,24 @@ public sealed class PermissionCatalogTests
     {
         _auth = new AuthHelper(factory);
         _factory = factory;
+    }
+
+    [Fact]
+    public async Task Catalog_PreservesPublishedV1FieldsAndLabels()
+    {
+        using var client = await _auth.CreateRootAdminClientAsync();
+        var entries = await client.GetFromJsonAsync<List<PermissionCatalogEntryDto>>(CatalogPath);
+        entries.ShouldNotBeNull();
+        entries.Count.ShouldBe(108);
+
+        // Independent observation of all built-in public contracts at 8ba1565.
+        // Compare six fields per entry without coupling this canary to module discovery order.
+        var records = entries.OrderBy(e => e.Name, StringComparer.Ordinal)
+            .Select(e => string.Join('\t', e.Name, e.Description, e.Resource, e.Action,
+                e.IsBasic ? "1" : "0", e.IsRoot ? "1" : "0"));
+        var payload = Encoding.UTF8.GetBytes(string.Join('\n', records));
+        Convert.ToHexString(SHA256.HashData(payload)).ShouldBe(
+            "5938A8A41FEE04E4574D5F500C63E8D78DBC87506A899DD986EE9E24DA3455F9");
     }
 
     [Fact]
