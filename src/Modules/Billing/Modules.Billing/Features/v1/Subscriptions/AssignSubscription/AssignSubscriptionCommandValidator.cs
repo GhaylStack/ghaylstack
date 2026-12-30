@@ -1,4 +1,7 @@
+#nullable enable
+
 using FluentValidation;
+using GhaylStack.Framework.Web.Validation;
 using GhaylStack.Modules.Billing.Contracts.v1.Subscriptions;
 
 namespace GhaylStack.Modules.Billing.Features.v1.Subscriptions.AssignSubscription;
@@ -7,11 +10,7 @@ public sealed class AssignSubscriptionCommandValidator : AbstractValidator<Assig
 {
     public AssignSubscriptionCommandValidator()
     {
-        RuleFor(static command => command.TenantId)
-            .NotEmpty()
-            .MaximumLength(64);
-        RuleFor(static command => command.PlanKey)
-            .NotEmpty()
-            .MaximumLength(64);
+        CommandFields.RequireText(this, static command => command.TenantId, maximumLength: 64);
+        CommandFields.RequireText(this, static command => command.PlanKey, maximumLength: 64);
     }
 }

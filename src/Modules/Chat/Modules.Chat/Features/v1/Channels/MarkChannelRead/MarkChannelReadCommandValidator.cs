@@ -1,4 +1,7 @@
+#nullable enable
+
 using FluentValidation;
+using GhaylStack.Framework.Web.Validation;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 
 namespace GhaylStack.Modules.Chat.Features.v1.Channels.MarkChannelRead;
@@ -7,7 +10,7 @@ public sealed class MarkChannelReadCommandValidator : AbstractValidator<MarkChan
 {
     public MarkChannelReadCommandValidator()
     {
-        RuleFor(command => command.ChannelId).NotEmpty();
-        RuleFor(command => command.MessageId).NotEmpty();
+        CommandFields.RequireId(this, static command => command.ChannelId);
+        CommandFields.RequireId(this, static command => command.MessageId);
     }
 }

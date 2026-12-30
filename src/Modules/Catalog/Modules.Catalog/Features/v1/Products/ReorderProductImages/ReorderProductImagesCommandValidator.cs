@@ -1,4 +1,7 @@
+#nullable enable
+
 using FluentValidation;
+using GhaylStack.Framework.Web.Validation;
 using GhaylStack.Modules.Catalog.Contracts.v1.Products.ReorderProductImages;
 
 namespace GhaylStack.Modules.Catalog.Features.v1.Products.ReorderProductImages;
@@ -7,7 +10,7 @@ public sealed class ReorderProductImagesCommandValidator : AbstractValidator<Reo
 {
     public ReorderProductImagesCommandValidator()
     {
-        RuleFor(command => command.ProductId).NotEmpty();
-        RuleFor(command => command.OrderedImageIds).NotNull();
+        CommandFields.RequireId(this, static command => command.ProductId);
+        RuleFor(static command => command.OrderedImageIds).NotNull();
     }
 }
