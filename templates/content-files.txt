@@ -3279,6 +3279,9 @@ src/Tests/Notifications.Tests/GlobalUsings.cs
 src/Tests/Notifications.Tests/IntegrationEventHandlers/BillingEmailBodiesTests.cs
 src/Tests/Notifications.Tests/IntegrationEventHandlers/BillingEmailSenderTests.cs
 src/Tests/Notifications.Tests/Notifications.Tests.csproj
+src/Tests/Organizations.Tests/OrganizationAuthorizationFixture.cs
+src/Tests/Organizations.Tests/OrganizationCapabilitiesTests.cs
+src/Tests/Organizations.Tests/OrganizationReadAuthorizationTests.cs
 src/Tests/Organizations.Tests/OrganizationValidationTests.cs
 src/Tests/Organizations.Tests/Organizations.Tests.csproj
 src/Tests/README.md
