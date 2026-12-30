@@ -2837,6 +2837,7 @@ src/Tests/Framework.Tests/Acceptance/MoneyValueContractTests.cs
 src/Tests/Framework.Tests/Acceptance/OccurrenceMetadataContractTests.cs
 src/Tests/Framework.Tests/Acceptance/PlatformServicesContractTests.cs
 src/Tests/Framework.Tests/Acceptance/QuotaConstructionContractTests.cs
+src/Tests/Framework.Tests/Acceptance/RedisKeyContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RestrictedCorsContractTests.cs
 src/Tests/Framework.Tests/Caching/CacheKeysTests.cs
 src/Tests/Framework.Tests/Core/CoreBoundaryContractTests.cs
@@ -3235,6 +3236,7 @@ src/Tests/Integration.Tests/Tests/Workflows/WorkflowParticipantTests.cs
 src/Tests/Integration.Tests/Tests/Workflows/WorkflowTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantPageContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantSelectionContractTests.cs
+src/Tests/Multitenancy.Tests/Acceptance/TenantThemeContractTests.cs
 src/Tests/Multitenancy.Tests/Domain/TenantThemeTests.cs
 src/Tests/Multitenancy.Tests/GlobalUsings.cs
 src/Tests/Multitenancy.Tests/Handlers/ChangeTenantActivationCommandHandlerTests.cs
