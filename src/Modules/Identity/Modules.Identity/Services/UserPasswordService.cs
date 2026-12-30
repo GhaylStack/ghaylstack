@@ -1,16 +1,19 @@
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
-using System.Text;
 using System.Text.Encodings.Web;
+using System.Text;
 using Finbuckle.MultiTenant.Abstractions;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Jobs.Services;
-using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
+using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
+using GhaylStack.Modules.Identity.Localization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +65,7 @@ internal sealed class UserPasswordService(
         cancellationToken.ThrowIfCancellationRequested();
         string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
         var user = await ByEmailAsync(email, tenant, cancellationToken).ConfigureAwait(false)
-            ?? throw AccountScope.UserNotFound();
+            ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
         if (string.IsNullOrWhiteSpace(user.Email) || !AccountLinks.TryDecode(token, out var decoded))
         {
             throw AccountScope.ErrorResettingPassword();
@@ -85,7 +88,7 @@ internal sealed class UserPasswordService(
         // The authenticated command supplies its subject. Identity still verifies the current password.
         var user = await AccountScope.Users(userManager, tenant)
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken)
-            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
+            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
         await ReplaceAsync(user, tenant, newPassword, password, wasReset: false, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -106,7 +109,7 @@ internal sealed class UserPasswordService(
         GhaylUser user, string tenant, string newPassword, string proof, bool wasReset,
         CancellationToken cancellationToken)
     {
-        static GhaylStack.Framework.Core.Exceptions.CustomException Failure(bool reset) =>
+        static CustomException Failure(bool reset) =>
             reset ? AccountScope.ErrorResettingPassword() : AccountScope.FailedToChangePassword();
         if (await passwordHistoryService.IsPasswordInHistoryAsync(user.Id, newPassword, cancellationToken)
             .ConfigureAwait(false))
@@ -140,7 +143,7 @@ internal static class AccountWrites
     internal static string Tenant(IMultiTenantContextAccessor<AppTenantInfo> accessor, IdentityDbContext db)
     {
         string tenant = AccountScope.RequireTenant(accessor.MultiTenantContext.TenantInfo?.Id);
-        return db.TenantInfo?.Id == tenant ? tenant : throw AccountScope.InvalidTenant();
+        return db.TenantInfo?.Id == tenant ? tenant : throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
     }
 
     internal static async Task ExecuteAsync(

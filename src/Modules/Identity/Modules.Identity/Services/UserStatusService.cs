@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using ActivityKind = GhaylStack.Modules.Auditing.Contracts.ActivityKind;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
@@ -12,7 +13,6 @@ using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using ActivityKind = GhaylStack.Modules.Auditing.Contracts.ActivityKind;
 
 namespace GhaylStack.Modules.Identity.Services;
 
@@ -37,7 +37,7 @@ internal sealed class UserStatusService(
 
         if (currentUser.GetTenant() is { } claim && !string.Equals(claim, tenant, StringComparison.Ordinal))
         {
-            throw AccountScope.InvalidTenant();
+            throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
         }
 
         string actorId = caller.ToString("D");
@@ -60,7 +60,7 @@ internal sealed class UserStatusService(
         }
 
         var target = await users.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
-            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
+            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
         if (!activateUser)
         {
             if (target.Id == actor.Id)
@@ -150,16 +150,10 @@ internal sealed class UserStatusService(
 internal static class AccountScope
 {
     internal static string RequireTenant(string? tenantId) =>
-        string.IsNullOrWhiteSpace(tenantId) ? throw InvalidTenant() : tenantId;
+        string.IsNullOrWhiteSpace(tenantId) ? throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant") : tenantId;
 
     internal static IQueryable<GhaylUser> Users(UserManager<GhaylUser> manager, string tenantId) =>
         manager.Users.Where(user => EF.Property<string>(user, "TenantId") == tenantId);
-
-    internal static CustomException InvalidTenant() =>
-        new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
-
-    internal static CustomException UserNotFound() =>
-        new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
 
     private static CustomException Rejected(string key) =>
         new(key, errors: null, HttpStatusCode.BadRequest);

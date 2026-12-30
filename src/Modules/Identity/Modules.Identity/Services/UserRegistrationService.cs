@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Common;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Eventing.Outbox;
 using GhaylStack.Framework.Jobs.Services;
 using GhaylStack.Framework.Mailing.Services;
@@ -78,7 +79,7 @@ internal sealed class UserRegistrationService(
 
         if (identity.FindAll(MultitenancyConstants.Identifier).Any(claim => claim.Value != tenant))
         {
-            throw AccountScope.InvalidTenant();
+            throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
         }
 
         string email = Read(ClaimTypes.Email, "email");
@@ -185,7 +186,7 @@ internal sealed class UserRegistrationService(
         string current = AccountWrites.Tenant(multiTenantContextAccessor, db);
         if (!string.Equals(current, tenant, StringComparison.Ordinal))
         {
-            throw AccountScope.InvalidTenant();
+            throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
         }
 
         var user = await AccountScope.Users(userManager, current)

@@ -1,4 +1,6 @@
 using Finbuckle.MultiTenant.Abstractions;
+using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Data;
 using Microsoft.EntityFrameworkCore;
@@ -82,7 +84,7 @@ public sealed class SessionCleanupHostedService(
             var db = services.GetRequiredService<IdentityDbContext>();
             if (db.TenantInfo?.Id != tenantId)
             {
-                throw AccountScope.InvalidTenant();
+                throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
             }
 
             await db.UserSessions
