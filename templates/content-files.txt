@@ -3178,6 +3178,7 @@ src/Tests/Integration.Tests/Tests/Files/RequestAndFinalizeUploadTests.cs
 src/Tests/Integration.Tests/Tests/Files/SoftDeleteAndRestoreTests.cs
 src/Tests/Integration.Tests/Tests/Files/StorageFlowTests.cs
 src/Tests/Integration.Tests/Tests/Files/StorageVisibilityRootTests.cs
+src/Tests/Integration.Tests/Tests/Files/UploadFilenameFlowTests.cs
 src/Tests/Integration.Tests/Tests/Files/UploadValidationTests.cs
 src/Tests/Integration.Tests/Tests/Groups/GroupCrudTests.cs
 src/Tests/Integration.Tests/Tests/Groups/GroupMembershipTests.cs

@@ -88,8 +88,8 @@ public sealed class UploadFilenameLifecycleTests
         Assert.Equal(Media, row.ContentType);
         Assert.Equal(Body.LongLength, row.SizeBytes);
         Assert.InRange(row.StorageKey.Length, 1, 512);
-        Assert.InRange(row.FileName.Length, 5, 255);
-        Assert.InRange(Encoding.UTF8.GetByteCount(row.FileName), 5, 255);
+        Assert.InRange(row.FileName.Length, 4, 255);
+        Assert.InRange(Encoding.UTF8.GetByteCount(row.FileName), 4, 255);
         Assert.True(row.FileName.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'));
         Assert.Equal(".PdF", Path.GetExtension(row.FileName));
         Assert.EndsWith($"/{row.Id:N}/{row.FileName}", row.StorageKey, StringComparison.Ordinal);

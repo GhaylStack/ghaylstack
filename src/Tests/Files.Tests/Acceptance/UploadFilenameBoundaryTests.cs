@@ -3,6 +3,7 @@ using FluentValidation;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Quota;
 using GhaylStack.Framework.Storage;
+using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Modules.Files.Contracts.Events;
 using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using GhaylStack.Modules.Files.Domain;
@@ -25,12 +26,14 @@ public sealed class UploadFilenameBoundaryTests
         await f.InitializeAsync();
         var name = new string(letter, 257) + ".PdF";
         Assert.Equal(261, name.Length);
-        var error = await Assert.ThrowsAsync<ValidationException>(() => f.RequestAsync(name));
+        var signer = Substitute.For<IStorageService>();
+        var error = await Assert.ThrowsAsync<ValidationException>(() => f.RequestAsync(name, signer: signer));
         var failure = Assert.Single(error.Errors);
         Assert.Equal("FileName", failure.PropertyName);
         Assert.Equal("MaximumLengthValidator", failure.ErrorCode);
-        var direct = await Assert.ThrowsAsync<CustomException>(() => f.RequestAsync(name, validate: false));
+        var direct = await Assert.ThrowsAsync<CustomException>(() => f.RequestAsync(name, validate: false, signer: signer));
         Assert.Equal(HttpStatusCode.BadRequest, direct.StatusCode);
+        Assert.Empty(signer.ReceivedCalls());
         await f.AssertEmptyAsync();
     }
 

@@ -73,11 +73,12 @@ internal sealed class UploadFilenameFixture : IDisposable
         Categories = { ["Document"] = new() { AllowedExtensions = [".pdf"], MaxBytes = Maximum } }
     });
     private readonly Journal _outbox = new();
-    private readonly MultiTenantContext<AppTenantInfo> _previous;
+    private readonly IMultiTenantContext<AppTenantInfo> _previous;
     private IMultiTenantContextAccessor<AppTenantInfo> Accessor =>
         _services.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>();
     private IMultiTenantContextSetter Setter => _services.GetRequiredService<IMultiTenantContextSetter>();
-    private string TenantId => Accessor.MultiTenantContext.TenantInfo!.Id!;
+    private string TenantId => Accessor.MultiTenantContext.TenantInfo?.Id
+        ?? throw new InvalidOperationException("No fixture tenant is selected.");
     private IUploadSnapshotStore Snapshots => _scope.ServiceProvider.GetRequiredService<IUploadSnapshotStore>();
     internal IStorageService Storage => _scope.ServiceProvider.GetRequiredService<IStorageService>();
     internal IQuotaService Quota { get; } = Substitute.For<IQuotaService>();
@@ -171,18 +172,19 @@ internal sealed class UploadFilenameFixture : IDisposable
         Assert.Empty(Events);
     }
 
-    internal async Task<PresignedUploadResponse> RequestAsync(string name, bool validate = true)
+    internal async Task<PresignedUploadResponse> RequestAsync(string name, bool validate = true,
+        IStorageService? signer = null)
     {
         using var db = Open();
         var command = new RequestUploadUrlCommand("MyFiles", null, name, "image/png", Body.Length,
             Visibility.Private, "Document");
-        var handler = new RequestUploadUrlCommandHandler(db, Storage, _policies, Quota, _caller, _options);
+        var handler = new RequestUploadUrlCommandHandler(db, signer ?? Storage, _policies, Quota, _caller, _options);
         var validation = new ValidationBehavior<RequestUploadUrlCommand, PresignedUploadResponse>(
             [new RequestUploadUrlCommandValidator()]);
         return validate ? await validation.Handle(command, handler.Handle, Stop) : await handler.Handle(command, Stop);
     }
 
-    private DefaultHttpContext Request(Uri url, string method)
+    private DefaultHttpContext CreateHttpContext(Uri url, string method)
     {
         var context = new DefaultHttpContext { RequestServices = _services, RequestAborted = Stop };
         context.Request.Method = method;
@@ -197,7 +199,7 @@ internal sealed class UploadFilenameFixture : IDisposable
         Assert.Equal("/_ghayl/upload", grant.UploadUrl.AbsolutePath);
         Assert.Equal(Media, grant.RequiredHeaders["Content-Type"]);
         using var source = new MemoryStream(bytes, writable: false);
-        var context = Request(grant.UploadUrl, HttpMethods.Put);
+        var context = CreateHttpContext(grant.UploadUrl, HttpMethods.Put);
         context.Request.ContentType = grant.RequiredHeaders["Content-Type"];
         context.Request.ContentLength = bytes.Length;
         context.Request.Body = source;
@@ -238,7 +240,7 @@ internal sealed class UploadFilenameFixture : IDisposable
     internal async Task AssertReadAsync(Uri url, byte[] expected, string? tenantHeader = null)
     {
         using var output = new MemoryStream();
-        var context = Request(url, HttpMethods.Get);
+        var context = CreateHttpContext(url, HttpMethods.Get);
         if (tenantHeader is not null)
             context.Request.Headers[MultitenancyConstants.Identifier] = tenantHeader;
         context.Response.Body = output;
