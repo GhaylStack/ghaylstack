@@ -55,7 +55,7 @@ public sealed class RequestUploadUrlCommandHandler(
         var id = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         var ttl = TimeSpan.FromMinutes(configuration.UploadUrlTtlMinutes);
-        var name = StorageKeyBuilder.Sanitize(cmd.FileName);
+        var name = PendingUploadName.ForStorage(cmd.FileName, id);
         var key = UploadPath.Pending(tenant, cmd.OwnerType, id, name, now, cmd.Visibility, category.MaxBytes, cmd.Category);
         var media = UploadPath.MediaType(key);
         var owner = policy.RequiresPrivateFiles ? policy.OwnerType : cmd.OwnerType;
