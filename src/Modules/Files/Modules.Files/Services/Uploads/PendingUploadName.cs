@@ -18,7 +18,7 @@ internal static class PendingUploadName
             throw UploadBoundary.Denied();
         }
 
-        var dot = submittedName.LastIndexOf('.');
+        var dot = submittedName.LastIndexOf('.', StringComparison.Ordinal);
         var suffixLength = submittedName.Length - dot;
         if (dot <= 0 || suffixLength is < 2 or >= SegmentLimit)
         {
