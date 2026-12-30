@@ -80,6 +80,20 @@ test('omitted nested fields preserve the direction of fallback', () => {
   checkModes(theme({}), undefined, undefined);
 });
 
+test('an Arabic filename is valid as a regular mark, dark mark and fallback', () => {
+  const path = '/art/شعار.png';
+  const expected = origin + '/art/' + encodeURIComponent('شعار.png');
+  const fallback = theme({ logoUrl: path, logoDarkUrl: '/art/ma\u0085rk.png' });
+  const preferred = theme({ logoUrl: regular, logoDarkUrl: path });
+
+  for (const [dto, dark] of [[fallback, false], [fallback, true], [preferred, true]]) {
+    const selected = selectTenantMark(dto, dark, origin);
+    assert.equal(typeof selected, 'string');
+    // Compare absolute URLs so either literal or percent-encoded Arabic is usable.
+    assert.equal(new URL(selected).href, expected);
+  }
+});
+
 const unusable = [
   ['null', null],
   ['an empty string', ''],
@@ -101,6 +115,10 @@ const unusable = [
   ['a tab inside a path', '/art/ma\trk.png'],
   ['a trailing newline', '/art/mark.png\n'],
   ['a null character', '/art/ma\u0000rk.png'],
+  ['DEL (U+007F)', '/art/ma\u007Frk.png'],
+  ['the first C1 control (U+0080)', '/art/ma\u0080rk.png'],
+  ['the C1 next line control (U+0085)', '/art/ma\u0085rk.png'],
+  ['the final C1 control (U+009F)', '/art/ma\u009Frk.png'],
 ];
 
 for (const [description, invalid] of unusable) {
