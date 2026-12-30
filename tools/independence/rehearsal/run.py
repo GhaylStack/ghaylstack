@@ -12,6 +12,8 @@ import time
 
 from evidence import Backup, RehearsalError, compare, digest, external_counts, migrations, read_snapshot, report, require
 from rotation import DB, KIT, rotation_only, transfer
+from native_schema import check_copy
+from dedicated import exercise as dedicated_rehearsal
 
 HERE = Path(__file__).resolve().parent
 BASE = "8ba1565bdec4e6360fae0c0ca2978efc185b7490"
@@ -287,6 +289,12 @@ def rehearse(old, new, expected, operator):
             target.restore(backup, old, credentials)
             compare(reference, target.observe(old, credentials, expected, "restored before upgrade")[0])
             original, changed = transfer(target, operator, backup.external)
+            check_copy(target, Path(os.environ["GITHUB_WORKSPACE"]) / "candidate")
+            phase = target.probe(new, credentials, "inspect").strip()
+            approved = {b"session", b"history", b"physical", b"timing", b"pending", b"other", b"complete"}
+            require(phase in approved, "Missing schema receipt")
+            require(phase == b"complete", "Read-only operator preflight refused at " + phase.decode("ascii"))
+            print("Native restored-copy inspection completed.", flush=True)
             target.migrate(new, credentials, "apply")
             candidate, files = target.observe(new, credentials, expected, "upgraded")
             rotation_only(reference, candidate, original, changed)
@@ -387,6 +395,7 @@ def main():
         rehearse(old, new, expected, operator)
         bootstrap(new)
         catalog_only(new)
+        dedicated_rehearsal(stack, old, new, workspace / "baseline", expected)
 
 
 if __name__ == "__main__":

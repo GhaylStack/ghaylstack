@@ -99,6 +99,33 @@ internal static class Probe
             Password = Value("POSTGRES_PASSWORD"), Pooling = false, CommandTimeout = 20
         }.ConnectionString);
         await db.OpenAsync();
+#if !PREVIOUS_INSTALLATION
+        if (action == "inspect")
+        {
+            // Return a fixed enumeration only. No driver exception text or connection values.
+            var result = "complete";
+            try
+            {
+                await GhaylStack.PostgresSchema.PostgresInspection.VerifyAsync(
+                    db, false, false, true, CancellationToken.None);
+            }
+            catch (InvalidOperationException refusal)
+            {
+                var reasons = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["PostgreSQL inspection requires"] = "session",
+                    ["PostgreSQL migration history"] = "history",
+                    ["PostgreSQL physical verification"] = "physical",
+                    ["PostgreSQL inspection exceeded"] = "timing",
+                    ["PostgreSQL migrations are pending"] = "pending"
+                };
+                result = reasons.FirstOrDefault(pair =>
+                    refusal.Message.StartsWith(pair.Key, StringComparison.Ordinal)).Value ?? "other";
+            }
+            Console.WriteLine(result);
+            return;
+        }
+#endif
         var actors = await CheckAccountsAsync(db);
         var protector = new WebhookSecretProtector(provider.GetRequiredService<IDataProtectionProvider>());
         if (action == "seed")
