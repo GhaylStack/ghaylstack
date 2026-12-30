@@ -23,19 +23,27 @@ public sealed class ProfileImageValidatorTests
     [InlineData("javascript:alert(1)", false)]
     public void SetProfileImage_Should_AcceptOnlyHttpUrlsAndSafeServerPaths(string? imageUrl, bool expectedValid)
     {
-        var sut = new SetProfileImageCommandValidator(SharedResourcesLocalizerFactory.Create());
+        var validator = new SetProfileImageCommandValidator(SharedResourcesLocalizerFactory.Create());
+        var change = new SetProfileImageCommand(imageUrl);
 
-        sut.Validate(new SetProfileImageCommand(imageUrl)).IsValid.ShouldBe(expectedValid);
+        validator.Validate(change).IsValid.ShouldBe(expectedValid);
     }
 
     [Fact]
     public void UserImage_Should_Reject_BytesThatAreNotThePromisedImage()
     {
-        var sut = new UserImageValidator(SharedResourcesLocalizerFactory.Create());
-        var html = new FileUploadRequest { FileName = "avatar.png", ContentType = "image/png", Data = [.. "<html><script>alert(1)</script></html>"u8] };
-        var png = new FileUploadRequest { FileName = "avatar.png", ContentType = "image/png", Data = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1] };
+        var validator = new UserImageValidator(SharedResourcesLocalizerFactory.Create());
+        var markup = Avatar("<html><script>alert(1)</script></html>"u8);
+        validator.Validate(markup).IsValid.ShouldBeFalse();
 
-        sut.Validate(html).IsValid.ShouldBeFalse();
-        sut.Validate(png).IsValid.ShouldBeTrue();
+        var withPngHeader = Avatar([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01]);
+        validator.Validate(withPngHeader).IsValid.ShouldBeTrue();
+
+        static FileUploadRequest Avatar(ReadOnlySpan<byte> bytes) => new()
+        {
+            FileName = "avatar.png",
+            ContentType = "image/png",
+            Data = [.. bytes]
+        };
     }
 }

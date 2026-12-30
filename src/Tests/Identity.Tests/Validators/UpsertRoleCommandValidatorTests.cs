@@ -1,29 +1,22 @@
 using GhaylStack.Modules.Identity.Contracts.v1.Roles.UpsertRole;
 using GhaylStack.Modules.Identity.Features.v1.Roles.UpsertRole;
 using Identity.Tests.Support;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Validators;
 
-/// <summary>
-/// Tests for UpsertRoleCommandValidator - validates role creation/update requests.
-/// </summary>
 public sealed class UpsertRoleCommandValidatorTests
 {
-    private readonly UpsertRoleCommandValidator _sut = new(SharedResourcesLocalizerFactory.Create());
-
-    #region Name Validation
+    private const string RoleId = "role-1";
+    private readonly UpsertRoleCommandValidator _validator = new(SharedResourcesLocalizerFactory.Create());
 
     [Fact]
     public void Name_Should_Pass_When_Valid()
     {
-        // Arrange
-        var command = new UpsertRoleCommand { Id = "role-1", Name = "Admin" };
+        var role = new UpsertRoleCommand { Id = RoleId, Name = "Admin" };
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Name");
+        _validator.Validate(role).Errors.ShouldNotContain(error => error.PropertyName == nameof(UpsertRoleCommand.Name));
     }
 
     [Theory]
@@ -32,51 +25,34 @@ public sealed class UpsertRoleCommandValidatorTests
     [InlineData(null)]
     public void Name_Should_Fail_When_Empty(string? name)
     {
-        // Arrange
-        var command = new UpsertRoleCommand { Id = "role-1", Name = name! };
+        // The null row deliberately violates the declared type to exercise required-name validation.
+        var role = new UpsertRoleCommand { Id = RoleId, Name = name! };
+        var result = _validator.Validate(role);
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Name");
+        result.Errors.ShouldContain(error => error.PropertyName == nameof(UpsertRoleCommand.Name));
     }
 
     [Fact]
     public void Name_Should_Have_CorrectErrorMessage()
     {
-        // Arrange
-        var command = new UpsertRoleCommand { Id = "role-1", Name = "" };
+        var role = new UpsertRoleCommand { Id = RoleId, Name = "" };
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors
-            .Where(e => e.PropertyName == "Name")
-            .ShouldContain(e => e.ErrorMessage == "Role name is required.");
+        _validator.Validate(role).Errors.ShouldContain(error =>
+            error.PropertyName == nameof(UpsertRoleCommand.Name) && error.ErrorMessage == "Role name is required.");
     }
-
-    #endregion
-
-    #region Combined Validation
 
     [Fact]
     public void Validate_Should_Pass_When_NameProvided()
     {
-        // Arrange
-        var command = new UpsertRoleCommand
+        var role = new UpsertRoleCommand
         {
-            Id = "role-1",
+            Id = RoleId,
             Name = "Manager",
             Description = "Manager role with elevated permissions"
         };
+        var result = _validator.Validate(role);
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeTrue();
         result.Errors.ShouldBeEmpty();
     }
@@ -84,19 +60,9 @@ public sealed class UpsertRoleCommandValidatorTests
     [Fact]
     public void Validate_Should_Pass_When_DescriptionIsNull()
     {
-        // Arrange
-        var command = new UpsertRoleCommand
-        {
-            Id = "role-1",
-            Name = "User",
-            Description = null
-        };
+        var role = new UpsertRoleCommand { Id = RoleId, Name = "User", Description = null };
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeTrue();
+        _validator.Validate(role).IsValid.ShouldBeTrue();
     }
 
     [Theory]
@@ -106,15 +72,8 @@ public sealed class UpsertRoleCommandValidatorTests
     [InlineData("API_Access")]
     public void Validate_Should_Pass_ForVariousRoleNames(string roleName)
     {
-        // Arrange
-        var command = new UpsertRoleCommand { Id = "role-1", Name = roleName };
+        var role = new UpsertRoleCommand { Id = RoleId, Name = roleName };
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeTrue();
+        _validator.Validate(role).IsValid.ShouldBeTrue();
     }
-
-    #endregion
 }
