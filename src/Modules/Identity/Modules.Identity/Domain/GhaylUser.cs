@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Identity;
 namespace GhaylStack.Modules.Identity.Domain;
 
 /// <summary>Persistence model. Project to an authorized response before leaving the service.</summary>
-[GhaylStack.Framework.Core.StoredName("FshUser")]
+[GhaylStack.Framework.Core.StoredName("GhaylUser")]
 public class GhaylUser : IdentityUser, IHasDomainEvents
 {
     private readonly List<IDomainEvent> _pending = [];

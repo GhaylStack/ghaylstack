@@ -1,0 +1,5 @@
+<Project>
+  <Target Name="RejectFreshInstallationDistribution" BeforeTargets="PrepareForPublish;Publish;Pack">
+    <Error Text="Fresh-installation contract tests only. Host publication and packaging are disabled." />
+  </Target>
+</Project>

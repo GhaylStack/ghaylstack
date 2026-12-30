@@ -1,40 +1,14 @@
 using GhaylStack.Modules.Identity.Features.v1.Tokens.TokenGeneration;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 
 namespace Identity.Tests.Services;
 
 public sealed class ClientAppHeaderTests
 {
-    private static IConfiguration Hints(string? alias, params string[] headers)
-    {
-        var values = new Dictionary<string, string?>
-        {
-            ["Identity:Compatibility:AppHintHeader"] = alias,
-        };
-        for (int index = 0; index < headers.Length; index++)
-        {
-            values[$"CorsOptions:AllowedHeaders:{index}"] = headers[index];
-        }
-
-        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-    }
-
-    [Fact]
-    public void Application_hint_transition_uses_only_declared_names()
-    {
-        const string current = GenerateTokenEndpoint.GhaylAppHeader;
-        GenerateTokenEndpoint.CompatibilityHeader(null).ShouldBeNull();
-        GenerateTokenEndpoint.CompatibilityHeader(Hints(null, current, "Authorization")).ShouldBeNull();
-        GenerateTokenEndpoint.CompatibilityHeader(Hints(null, "X-Sample-App")).ShouldBeNull();
-        GenerateTokenEndpoint.CompatibilityHeader(Hints(null, current, "X-Sample-App", "x-sample-app"))
-            .ShouldBe("X-Sample-App");
-        GenerateTokenEndpoint.CompatibilityHeader(Hints("X-Sample-App", current, "x-sample-app", "X-Another-App"))
-            .ShouldBe("X-Sample-App");
-        Should.Throw<InvalidOperationException>(() =>
-            GenerateTokenEndpoint.CompatibilityHeader(Hints(null, current, "X-Sample-App", "X-Another-App")));
-        Should.Throw<InvalidOperationException>(() =>
-            GenerateTokenEndpoint.CompatibilityHeader(Hints("X-Another-App", current, "X-Sample-App")));
-    }
+    private const string Key = "Identity:Compatibility:AppHintHeader";
+    private const string Headers = "CorsOptions:AllowedHeaders:";
 
     [Theory]
     [InlineData("Authorization")]
@@ -45,36 +19,73 @@ public sealed class ClientAppHeaderTests
     [InlineData("X-Bad\r\nHeader-App")]
     [InlineData("X-GHAYL-app")]
     [InlineData("X-عميل-App")]
-    public void Unsafe_or_duplicate_configuration_is_rejected_before_login(string value)
+    [InlineData("X-Sample-App")]
+    [InlineData("X-Another-App")]
+    public async Task AliasSettingsAreRefusedBeforeAnyRouteIsAdded(string value)
     {
-        Should.Throw<InvalidOperationException>(() => GenerateTokenEndpoint.CompatibilityHeader(Hints(value)));
+        var settings = new Dictionary<string, string?>
+        {
+            [Key] = value,
+            [Headers + "0"] = GenerateTokenEndpoint.GhaylAppHeader,
+            [Headers + "1"] = "tenant"
+        };
+
+        await VerifyFailureAsync(settings);
     }
 
     [Theory]
-    [InlineData("admin", "dashboard", true)]
-    [InlineData("dashboard", "admin", true)]
-    [InlineData("ADMIN", "admin", false)]
-    [InlineData(" dashboard ", "dashboard", false)]
-    [InlineData(null, "dashboard", false)]
-    [InlineData("admin", null, false)]
-    [InlineData("", "dashboard", false)]
-    [InlineData(null, null, false)]
-    [InlineData("dashboard,admin", null, true)]
-    [InlineData(null, "admin,dashboard", true)]
-    public void ConflictingHeaderValues_AreDetected(string? modern, string? legacy, bool conflict)
+    [InlineData("X-Other-App")]
+    [InlineData("X-App")]
+    [InlineData("X--App")]
+    [InlineData("X-a-b-App")]
+    [InlineData("*")]
+    [InlineData("x-ghayl-app")]
+    [InlineData("Tenant")]
+    [InlineData("tenant ")]
+    [InlineData(" X-Ghayl-App")]
+    [InlineData("")]
+    public async Task AnInvalidOverlayCannotExtendARestrictedBase(string additional)
     {
-        GenerateTokenEndpoint.HasAmbiguousApp(modern, legacy).ShouldBe(conflict);
+        await VerifyFailureAsync(new Dictionary<string, string?> { [Headers + "2"] = additional });
+    }
+
+    [Fact]
+    public async Task CompetingConfigurationSourcesCannotEraseAnExplicitCompatibilitySetting()
+    {
+        await VerifyFailureAsync(new Dictionary<string, string?> { [Key] = null });
+    }
+
+    private static async Task VerifyFailureAsync(Dictionary<string, string?> overlay)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [Headers + "0"] = "tenant",
+            [Headers + "1"] = GenerateTokenEndpoint.GhaylAppHeader
+        }).AddInMemoryCollection(overlay);
+        await using var app = builder.Build();
+        var routes = (IEndpointRouteBuilder)app;
+        int before = routes.DataSources.Sum(source => source.Endpoints.Count);
+        Should.Throw<InvalidOperationException>(() => routes.MapGenerateTokenEndpoint());
+        routes.DataSources.Sum(source => source.Endpoints.Count).ShouldBe(before);
     }
 
     [Theory]
-    [InlineData("root", "dashboard", true)]
-    [InlineData("ROOT", "DASHBOARD", true)]
-    [InlineData("root", " dashboard ", true)]
-    [InlineData(" root ", "dashboard", true)]
-    [InlineData("root", "admin", false)]
-    [InlineData("acme", "dashboard", false)]
-    public void RootDashboardBoundary_IsPreserved(string tenant, string app, bool denied)
+    [InlineData("X-Ghayl-App")]
+    [InlineData("x-ghayl-app")]
+    [InlineData("X-GHAYL-App")]
+    [InlineData("x-GHAyl-APP")]
+    public async Task TheHeaderNameIsCaseInsensitiveAcrossIndependentBuilders(string canonical)
     {
-        GenerateTokenEndpoint.IsRootViaDashboard(tenant, app).ShouldBe(denied);
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [Headers + "0"] = canonical,
+            [Headers + "1"] = "X-Requested-With"
+        });
+        await using var app = builder.Build();
+        app.MapGenerateTokenEndpoint().ShouldNotBeNull();
     }
 }

@@ -42,7 +42,7 @@ public sealed class CorsConfigurationTests
     [Theory]
     [InlineData("appsettings.json")]
     [InlineData("appsettings.Production.json")]
-    public async Task LoginPreflight_AllowsBothHeaderNamesOnlyForConfiguredOrigins(string fileName)
+    public async Task LoginPreflight_AdvertisesOnlyCanonicalHintForConfiguredOrigins(string fileName)
     {
         const string origin = "https://portal.example";
         var builder = WebApplication.CreateBuilder();
@@ -60,7 +60,7 @@ public sealed class CorsConfigurationTests
             context.Request.Method = HttpMethods.Options;
             context.Request.Headers.Origin = requestOrigin;
             context.Request.Headers.AccessControlRequestMethod = HttpMethods.Post;
-            context.Request.Headers.AccessControlRequestHeaders = "content-type,tenant,x-fsh-app,x-ghayl-app";
+            context.Request.Headers.AccessControlRequestHeaders = "content-type,tenant,x-ghayl-app";
             await pipeline(context);
 
             var headers = context.Response.Headers;
@@ -75,6 +75,8 @@ public sealed class CorsConfigurationTests
             headers.AccessControlAllowCredentials.ToString().ShouldBe("true");
             headers.GetCommaSeparatedValues("Access-Control-Allow-Methods").ShouldContain("POST");
             var allowed = headers.GetCommaSeparatedValues("Access-Control-Allow-Headers");
+            allowed.Where(IsHint).ToArray().ShouldBe(new[] { "x-ghayl-app" });
+            allowed.ShouldNotContain("*");
             foreach (var required in context.Request.Headers.GetCommaSeparatedValues("Access-Control-Request-Headers"))
             {
                 allowed.ShouldContain(h => string.Equals(h, required, StringComparison.OrdinalIgnoreCase));
@@ -82,9 +84,26 @@ public sealed class CorsConfigurationTests
         }
     }
 
-    // Every non-safelisted header the React clients (and the SignalR client) send must be allowed,
-    // or the browser rejects the preflight: tenant on every call, X-Ghayl-App and X-FSH-App on login during transition,
-    // Idempotency-Key on chat sends, X-Requested-With / X-SignalR-User-Agent on hub negotiate.
+    private static bool IsHint(string name) =>
+        name.StartsWith("x-", StringComparison.OrdinalIgnoreCase) &&
+        name.EndsWith("-app", StringComparison.OrdinalIgnoreCase);
+
+    [Fact]
+    public void ProductionOverlayIsRestrictedAndPreservesClientHeaderOrder()
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "HostConfiguration");
+        var settings = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(folder, "appsettings.json"))
+            .AddJsonFile(Path.Combine(folder, "appsettings.Production.json"))
+            .Build();
+        string.Equals(settings["CorsOptions:AllowAll"], "false", StringComparison.OrdinalIgnoreCase).ShouldBeTrue();
+        settings.GetSection("CorsOptions:AllowedHeaders").GetChildren().Select(item => item.Value).ToArray()
+            .ShouldBe(new[] { "content-type", "authorization", "tenant", "idempotency-key", "x-requested-with",
+                "x-signalr-user-agent", "if-match", "x-ghayl-app" });
+        settings.GetSection("CorsOptions:AllowedMethods").GetChildren().Select(item => item.Value).ToArray()
+            .ShouldBe(new[] { "GET", "POST", "PUT", "PATCH", "DELETE" });
+    }
+
     [Theory]
     [InlineData("appsettings.json", "tenant")]
     [InlineData("appsettings.json", "x-ghayl-app")]
@@ -98,7 +117,7 @@ public sealed class CorsConfigurationTests
     [InlineData("appsettings.Production.json", "idempotency-key")]
     [InlineData("appsettings.Production.json", "x-requested-with")]
     [InlineData("appsettings.Production.json", "x-signalr-user-agent")]
-    public void AllowedHeaders_Should_IncludeClientHeader_When_RestrictedCorsIsConfigured(string fileName, string header)
+    public void HeaderListKeepsRequiredTransportFieldsAndRejectsAlternateHints(string fileName, string header)
     {
         // Arrange
         string path = Path.Combine(AppContext.BaseDirectory, "HostConfiguration", fileName);
@@ -114,6 +133,9 @@ public sealed class CorsConfigurationTests
             .ToArray();
 
         // Assert
-        allowedHeaders.ShouldContain(h => string.Equals(h, header, StringComparison.OrdinalIgnoreCase));
+        bool expected = !IsHint(header) || header == "x-ghayl-app";
+        allowedHeaders.Contains(header, StringComparer.OrdinalIgnoreCase).ShouldBe(expected);
+        allowedHeaders.Where(IsHint).ToArray().ShouldBe(new[] { "x-ghayl-app" });
+        allowedHeaders.ShouldNotContain("*");
     }
 }

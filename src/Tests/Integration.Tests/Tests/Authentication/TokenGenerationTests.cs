@@ -28,15 +28,15 @@ public sealed class TokenGenerationTests
     }
 
     [Theory]
-    [InlineData(null, "admin", HttpStatusCode.OK)]
+    [InlineData(null, "admin", HttpStatusCode.BadRequest)]
     [InlineData("admin", null, HttpStatusCode.OK)]
-    [InlineData("ADMIN", "admin", HttpStatusCode.OK)]
-    [InlineData(null, "dashboard", HttpStatusCode.Forbidden)]
+    [InlineData("ADMIN", "admin", HttpStatusCode.BadRequest)]
+    [InlineData(null, "dashboard", HttpStatusCode.BadRequest)]
     [InlineData("dashboard", null, HttpStatusCode.Forbidden)]
-    [InlineData("DASHBOARD", "dashboard", HttpStatusCode.Forbidden)]
+    [InlineData("DASHBOARD", "dashboard", HttpStatusCode.BadRequest)]
     [InlineData("dashboard", "admin", HttpStatusCode.BadRequest)]
     [InlineData("admin", "dashboard", HttpStatusCode.BadRequest)]
-    public async Task RootLogin_HonorsBothAppHeaders(string? modern, string? legacy, HttpStatusCode expected)
+    public async Task RootLogin_RejectsAlternateApplicationHeaders(string? modern, string? legacy, HttpStatusCode expected)
     {
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("tenant", TestConstants.RootTenantId);
@@ -84,6 +84,25 @@ public sealed class TokenGenerationTests
         var response = await client.SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("root", "root")]
+    [InlineData("root", "")]
+    [InlineData("", "root")]
+    public async Task Login_rejects_multiple_tenant_fields_before_issuing_credentials(string first, string second)
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{TestConstants.IdentityBasePath}/token/issue");
+        request.Headers.Add("tenant", new[] { first, second });
+        request.Content = JsonContent.Create(new
+        {
+            email = TestConstants.RootAdminEmail,
+            password = TestConstants.DefaultPassword
+        });
+
+        using var result = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        result.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]

@@ -1227,6 +1227,7 @@ src/BuildingBlocks/Web/Web.csproj
 src/Directory.Build.props
 src/Directory.Packages.props
 src/GhaylStack.slnx
+src/Host/Directory.Build.targets
 src/Host/GhaylStack.Api/DevelopmentSettings.cs
 src/Host/GhaylStack.Api/Dockerfile
 src/Host/GhaylStack.Api/GhaylStack.Api.csproj
@@ -2923,6 +2924,7 @@ src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
+src/Tests/Identity.Tests/Acceptance/FreshInstallationContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/ImpersonationCredentialTests.cs
@@ -3010,6 +3012,7 @@ src/Tests/Integration.Middleware.Tests/Infrastructure/NoOpMailService.cs
 src/Tests/Integration.Middleware.Tests/Infrastructure/TestConstants.cs
 src/Tests/Integration.Middleware.Tests/Integration.Middleware.Tests.csproj
 src/Tests/Integration.Middleware.Tests/Tests/ChallengeLocalizationTests.cs
+src/Tests/Integration.Middleware.Tests/Tests/FixtureOwnershipTests.cs
 src/Tests/Integration.Middleware.Tests/Tests/GlobalExceptionHandlerTests.cs
 src/Tests/Integration.Middleware.Tests/Tests/RateLimitingTests.cs
 src/Tests/Integration.Middleware.Tests/Tests/SecurityHeadersTests.cs

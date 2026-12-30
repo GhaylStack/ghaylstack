@@ -12,6 +12,13 @@ using GhaylStack.Modules.Multitenancy;
 using GhaylStack.Modules.Multitenancy.Domain;
 using Modules = GhaylStack.Modules;
 
+if (System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly)
+{
+    await Console.Error.WriteLineAsync("This experiment runs only through the isolated integration test fixture.").ConfigureAwait(false);
+    Environment.ExitCode = 1;
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 DevelopmentSettings.AddLocalOverride(builder);
 if (builder.Environment.IsProduction())
@@ -93,6 +100,13 @@ services.AddPublicBrandImage<TenantTheme>();
 services.AddHostedService<OrphanedOutboxRecurringJobCleanupService>();
 
 var app = builder.Build();
+var ownsDatabase = app.Services.GetKeyedService<Func<string?, bool>>("FreshInstallationDatabase");
+if (!app.Environment.IsDevelopment() || ownsDatabase is null ||
+    !ownsDatabase(app.Configuration["DatabaseOptions:ConnectionString"]))
+{
+    throw new InvalidOperationException("The fresh-installation fixture must own the test database.");
+}
+
 app.UseGhaylMultiTenantDatabases();
 app.UseGhaylPlatform(static pipeline =>
 {

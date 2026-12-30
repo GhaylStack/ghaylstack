@@ -38,13 +38,13 @@ public sealed class ProfileImageStorageSafetyTests : IAsyncLifetime
         }
     }
 
-    private const string OwnUpload = "uploads/fshuser/0123456789abcdef0123456789abcdef_me.png";
+    private const string OwnUpload = "uploads/ghayluser/0123456789abcdef0123456789abcdef_me.png";
 
     [Fact]
     public void Avatar_Keys_Remain_Compatible_With_Stored_Local_And_Public_Urls()
     {
         var key = StorageUploadKeys.NewKey<GhaylUser>("me.png");
-        key.ShouldStartWith("uploads/fshuser/");
+        key.ShouldStartWith("uploads/ghayluser/");
         StorageUploadKeys.IsUploadOf<GhaylUser>(key).ShouldBeTrue();
         StorageUploadKeys.IsUploadOf<GhaylUser>(OwnUpload).ShouldBeTrue();
         StorageUploadKeys.IsUploadOf<GhaylUser>($"https://cdn.example.com/public/{OwnUpload}").ShouldBeTrue();
@@ -181,7 +181,7 @@ public sealed class ProfileImageStorageSafetyTests : IAsyncLifetime
     public async Task SetImageUrlAsync_Should_Reject_AnotherStoredUpload()
     {
         await UserWithImageAsync(OwnUpload);
-        const string victimsAvatar = "/uploads/fshuser/fedcba9876543210fedcba9876543210_victim.png";
+        const string victimsAvatar = "/uploads/ghayluser/fedcba9876543210fedcba9876543210_victim.png";
 
         var ex = await Should.ThrowAsync<CustomException>(
             () => CreateSut().SetImageUrlAsync("u1", victimsAvatar, CancellationToken.None));

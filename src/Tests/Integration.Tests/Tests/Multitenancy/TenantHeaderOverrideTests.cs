@@ -189,14 +189,15 @@ public sealed class TenantHeaderOverrideTests : IAsyncLifetime
             email = _tenantAAdminEmail,
             password = TestConstants.DefaultPassword
         });
-        own.StatusCode.ShouldBe(HttpStatusCode.OK);
+        bool currentClient = appHeader == "X-Ghayl-App";
+        own.StatusCode.ShouldBe(currentClient ? HttpStatusCode.OK : HttpStatusCode.BadRequest);
 
         using var other = await client.PostAsJsonAsync(url, new
         {
             email = _tenantBAdminEmail,
             password = TestConstants.DefaultPassword
         });
-        other.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        other.StatusCode.ShouldBe(currentClient ? HttpStatusCode.Unauthorized : HttpStatusCode.BadRequest);
     }
 
     // ─── helpers ────────────────────────────────────────────────────────

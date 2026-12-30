@@ -24,6 +24,61 @@ public sealed class UserProfileTests
     #region UpdateUser (PUT /profile)
 
     [Fact]
+    public async Task ProfileUpload_PersistsTheIssuedObjectAndReclaimsItAfterRemoval()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var owner = await _auth.CreateRootAdminClientAsync();
+        var person = await IdentityUserSeeder.CreateLoginableUserAsync(_factory, owner, "object-owner");
+        using var client = await _auth.CreateAuthenticatedClientAsync(person.Email, person.Password);
+        var profilePath = $"{TestConstants.IdentityBasePath}/profile";
+        var pixels = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        using var write = await client.PutAsJsonAsync(profilePath, new
+        {
+            firstName = "Profile",
+            lastName = "Owner",
+            phoneNumber = "1234567890",
+            image = new { fileName = "profile.png", contentType = "image/png", data = pixels.ToList() }
+        }, cancellationToken);
+        write.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        using var current = await client.GetAsync(profilePath, cancellationToken);
+        var record = await current.DeserializeAsync<UserDto>(cancellationToken);
+        const string bucket = GhaylWebApplicationFactory.S3Bucket;
+        string location = record.ImageUrl.ShouldNotBeNull();
+        var prefix = $"https://localhost/{bucket}/";
+        location.ShouldStartWith(prefix);
+        var key = location[prefix.Length..];
+        var folder = GhaylStack.Framework.Storage.StorageUploadKeys.FolderFor<GhaylStack.Modules.Identity.Domain.GhaylUser>();
+        key.ShouldStartWith($"public/uploads/{folder}/");
+        key.ShouldEndWith("_profile.png");
+        GhaylStack.Framework.Storage.StorageUploadKeys.IsUploadOf<GhaylStack.Modules.Identity.Domain.GhaylUser>(location)
+            .ShouldBeTrue();
+
+        var objects = _factory.Services.GetRequiredService<Amazon.S3.IAmazonS3>();
+        using (var download = await objects.GetObjectAsync(bucket, key, cancellationToken))
+        {
+            using var received = new MemoryStream();
+            await download.ResponseStream.CopyToAsync(received, cancellationToken);
+            received.ToArray().ShouldBe(pixels);
+        }
+
+        using var remove = await client.PutAsJsonAsync(profilePath, new
+        {
+            firstName = "Profile",
+            lastName = "Owner",
+            phoneNumber = "1234567890",
+            deleteCurrentImage = true
+        }, cancellationToken);
+        remove.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var after = await client.GetAsync(profilePath, cancellationToken);
+        (await after.DeserializeAsync<UserDto>(cancellationToken)).ImageUrl.ShouldBeNull();
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<GhaylStack.Framework.Storage.Services.IStorageService>();
+        (await storage.ExistsAsync(key, cancellationToken)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task UpdateProfile_Should_PersistChanges_When_AuthenticatedUserUpdatesOwnProfile()
     {
         // Arrange

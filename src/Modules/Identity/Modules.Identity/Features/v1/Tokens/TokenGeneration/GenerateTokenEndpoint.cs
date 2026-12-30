@@ -1,4 +1,10 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -22,114 +28,126 @@ public static class GenerateTokenEndpoint
     public const string AppAdmin = "admin";
     public const string AppDashboard = "dashboard";
 
+    private const string TenantHeader = "tenant";
+    private const string RootTenant = "root";
+
     public static RouteHandlerBuilder MapGenerateTokenEndpoint(this IEndpointRouteBuilder endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        var extraHeader = CompatibilityHeader(endpoint.ServiceProvider.GetService<IConfiguration>());
+        ValidateConfiguration(endpoint.ServiceProvider.GetService<IConfiguration>());
 
         return endpoint.MapPost("/token/issue", IssueAsync)
             .WithName("IssueJwtTokens")
-            .WithSummary("Issue JWT access and refresh tokens")
-            .WithDescription("Supply credentials and the tenant header. X-Ghayl-App may identify the admin or dashboard client. Conflicting hints return 400. The root tenant cannot sign in through the dashboard (403).")
+            .WithSummary("Issue access and refresh tokens")
+            .WithDescription(
+                "Authenticate with the selected tenant and a second factor when required. " +
+                "The optional X-Ghayl-App header identifies the client. The dashboard cannot sign in to the root tenant.")
             .AllowAnonymous()
-            .Produces<TokenResponse>()
+            .Produces<TokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status500InternalServerError);
+    }
 
-        async Task<IResult> IssueAsync(
-            [FromBody] GenerateTokenCommand command,
-            [FromHeader(Name = MultitenancyConstants.Identifier), DefaultValue(MultitenancyConstants.Root.Id)] string tenant,
-            [FromHeader(Name = GhaylAppHeader)] string? app,
-            [FromServices] IMediator mediator,
-            [FromServices] IStringLocalizer<SharedResources> text,
-            HttpContext context,
-            CancellationToken cancellationToken)
+    private static async Task<IResult> IssueAsync(
+        [FromBody] GenerateTokenCommand command,
+        [FromHeader(Name = TenantHeader), DefaultValue(RootTenant)] string tenant,
+        [FromHeader(Name = GhaylAppHeader)] string? app,
+        [FromServices] IMediator mediator,
+        [FromServices] IStringLocalizer<SharedResources> localizer,
+        HttpContext context,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Binding to a string can hide empty members of a repeated header.
+        var headers = context.Request.Headers;
+        if (headers[TenantHeader].Count != 1 ||
+            string.IsNullOrWhiteSpace(tenant) ||
+            tenant.Contains(',', StringComparison.Ordinal) ||
+            headers[GhaylAppHeader].Count > 1 ||
+            app?.Contains(',', StringComparison.Ordinal) == true ||
+            headers.Keys.Any(IsAlternateHint))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var hints = context.Request.Headers;
-            string? secondary = extraHeader is null ? null : hints[extraHeader].ToString();
-            if (string.IsNullOrWhiteSpace(tenant) || tenant.Contains(',', StringComparison.Ordinal)
-                || hints[GhaylAppHeader].Count > 1 || HasAmbiguousApp(app, secondary))
-            {
-                return Results.Problem(title: text["Error.BadRequest"], statusCode: StatusCodes.Status400BadRequest);
-            }
+            return Results.Problem(
+                title: localizer["Error.BadRequest"].Value,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
 
-            var client = string.IsNullOrWhiteSpace(app) ? secondary : app;
-            var activeTenant = context.RequestServices.GetService<IMultiTenantContextAccessor<AppTenantInfo>>()
-                ?.MultiTenantContext?.TenantInfo?.Id;
-            if (IsRootViaDashboard(tenant, client) || (activeTenant is not null && IsRootViaDashboard(activeTenant, client)))
-            {
-                return Results.Problem(
-                    title: text["Error.AppBoundary"],
-                    detail: text["Error.AppBoundary.Detail"],
-                    statusCode: StatusCodes.Status403Forbidden);
-            }
+        if (string.Equals(app?.Trim(), AppDashboard, StringComparison.OrdinalIgnoreCase) &&
+            (IsRoot(tenant) || IsRoot(context.RequestServices
+                .GetService<IMultiTenantContextAccessor<AppTenantInfo>>()?.MultiTenantContext?.TenantInfo?.Id)))
+        {
+            return Results.Problem(
+                title: localizer["Error.AppBoundary"].Value,
+                detail: localizer["Error.AppBoundary.Detail"].Value,
+                statusCode: StatusCodes.Status403Forbidden);
+        }
 
-            var response = await mediator.Send(command, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            return response is null ? Results.Unauthorized() : Results.Ok(response);
+        var response = await mediator.Send(command, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return response is null ? Results.Unauthorized() : Results.Ok(response);
+    }
+
+    private static bool IsRoot(string? tenantId) =>
+        string.Equals(tenantId?.Trim(), RootTenant, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAlternateHint(string name) =>
+        name.StartsWith("X-", StringComparison.OrdinalIgnoreCase) &&
+        name.EndsWith("-App", StringComparison.OrdinalIgnoreCase) &&
+        !name.Equals(GhaylAppHeader, StringComparison.OrdinalIgnoreCase);
+
+    private static void ValidateConfiguration(IConfiguration? configuration)
+    {
+        if (configuration is null)
+        {
+            return;
+        }
+
+        var compatibility = configuration.GetSection("Identity:Compatibility:AppHintHeader");
+        if (HasEntry(configuration, compatibility) || compatibility.GetChildren().Any() ||
+            (bool.TryParse(configuration["CorsOptions:AllowAll"], out var allowAll) && allowAll))
+        {
+            throw new InvalidOperationException("Token issuance requires a fixed application header and restricted CORS.");
+        }
+
+        var section = configuration.GetSection("CorsOptions:AllowedHeaders");
+        if (HasEntry(configuration, section))
+        {
+            throw InvalidHeaderList();
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in section.GetChildren())
+        {
+            var name = entry.Value;
+            if (!int.TryParse(entry.Key, NumberStyles.None, CultureInfo.InvariantCulture, out _) ||
+                string.IsNullOrWhiteSpace(name) ||
+                !name.Equals(name.Trim(), StringComparison.Ordinal) ||
+                name == "*" ||
+                IsAlternateHint(name) ||
+                !names.Add(name) ||
+                entry.GetChildren().Any())
+            {
+                throw InvalidHeaderList();
+            }
+        }
+
+        if (names.Count > 0 && !names.Contains(GhaylAppHeader))
+        {
+            throw InvalidHeaderList();
         }
     }
 
-    internal static bool HasAmbiguousApp(string? modern, string? legacy) =>
-        modern?.Contains(',', StringComparison.Ordinal) == true || legacy?.Contains(',', StringComparison.Ordinal) == true ||
-        (!string.IsNullOrWhiteSpace(modern) && !string.IsNullOrWhiteSpace(legacy)
-            && !string.Equals(modern.Trim(), legacy.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static InvalidOperationException InvalidHeaderList() =>
+        new("The CORS header list must contain unique, unpadded names and exactly one X-Ghayl-App application hint.");
 
-    internal static bool IsRootViaDashboard(string tenant, string? app) =>
-        string.Equals(app?.Trim(), AppDashboard, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(tenant.Trim(), MultitenancyConstants.Root.Id, StringComparison.OrdinalIgnoreCase);
-
-    internal static string? CompatibilityHeader(IConfiguration? configuration)
+    private static bool HasEntry(IConfiguration configuration, IConfigurationSection section)
     {
-        const string key = "Identity:Compatibility:AppHintHeader";
-        if (configuration is null)
-        {
-            return null;
-        }
-
-        // Older installations declared both client hints in their CORS allowlist. Resolve that
-        // single secondary name once, never from incoming header names or their values.
-        var allowed = configuration.GetSection("CorsOptions:AllowedHeaders").GetChildren()
-            .Select(item => item.Value).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var name = configuration[key];
-        if (name is null && allowed.Contains(GhaylAppHeader))
-        {
-            foreach (var candidate in allowed)
-            {
-                if (candidate.Equals(GhaylAppHeader, StringComparison.OrdinalIgnoreCase) ||
-                    !candidate.StartsWith("X-", StringComparison.OrdinalIgnoreCase) ||
-                    !candidate.EndsWith("-App", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (name is not null)
-                {
-                    throw new InvalidOperationException(key);
-                }
-
-                name = candidate;
-            }
-        }
-
-        if (name is null)
-        {
-            return null;
-        }
-
-        if (name.Length is < 7 or > 128 || !name.StartsWith("X-", StringComparison.OrdinalIgnoreCase)
-            || !name.EndsWith("-App", StringComparison.OrdinalIgnoreCase)
-            || name.Equals(GhaylAppHeader, StringComparison.OrdinalIgnoreCase)
-            || name.Contains("--", StringComparison.Ordinal)
-            || (allowed.Count != 0 && !configuration.GetValue<bool>("CorsOptions:AllowAll") && !allowed.Contains(name))
-            || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
-        {
-            throw new InvalidOperationException(key);
-        }
-
-        return name;
+        // Empty JSON objects and arrays can leave only a null entry in the provider.
+        return section.Value is not null ||
+            (configuration is IConfigurationRoot root &&
+                root.Providers.Any(provider => provider.TryGet(section.Path, out _)));
     }
 }
