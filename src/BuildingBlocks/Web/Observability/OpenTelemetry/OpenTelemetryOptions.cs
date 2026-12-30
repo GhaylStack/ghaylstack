@@ -61,6 +61,7 @@ public sealed class OpenTelemetryOptions
         public bool Enabled { get; set; } = true;
 
         /// <summary>Optional collector endpoint. Defaults to null.</summary>
+        [System.ComponentModel.DataAnnotations.Url]
         public string? Endpoint { get; set; }
 
         /// <summary>Optional OTLP transport protocol. Defaults to null.</summary>
