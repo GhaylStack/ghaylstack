@@ -2843,6 +2843,9 @@ src/Tests/Framework.Tests/Acceptance/DomainEventInterceptionTests.cs
 src/Tests/Framework.Tests/Acceptance/EventValueContractTests.cs
 src/Tests/Framework.Tests/Acceptance/FeatureFilterCompletionTests.cs
 src/Tests/Framework.Tests/Acceptance/FeatureFilterContractTests.cs
+src/Tests/Framework.Tests/Acceptance/HttpHistogramMetricsTests.cs
+src/Tests/Framework.Tests/Acceptance/HttpHistogramOptionsTests.cs
+src/Tests/Framework.Tests/Acceptance/HttpTelemetryHarness.cs
 src/Tests/Framework.Tests/Acceptance/LocalizedErrorMetadataTests.cs
 src/Tests/Framework.Tests/Acceptance/MoneyValueContractTests.cs
 src/Tests/Framework.Tests/Acceptance/OccurrenceBoundaryTests.cs
