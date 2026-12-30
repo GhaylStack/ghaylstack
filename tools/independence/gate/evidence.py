@@ -3,6 +3,7 @@
 The protected review authority fixes the comparison set, plan, release inputs and
 conflicts of interest in advance. Signed records are never their own trust anchor.
 """
+import hashlib
 import math
 import os
 import re
@@ -10,6 +11,7 @@ from statistics import median
 
 from records import (Failed, Incomplete, canonical, checksum, count, digest, fields, label, passed,
                      record_fields, require, strict_json, subject, unique_labels)
+from reviews import SNAPSHOTS, review_scope, validate_reviews
 from scan import category
 from sensitive import LOGIC, validate_coverage
 
@@ -30,22 +32,25 @@ def inventory(doc):
             for key, entry in doc["files"].items()}
 
 
-def signed_plan(doc, plans, provenance, coverage, performance, releases, dependencies, scope):
+def signed_plan(doc, plans, reports):
     """Calculate the expected commitment. Reviewers compare this with a separately stored plan."""
+    coverage = reports["coverage"]
     return {
         "schema": "ghayl.plan.v3", **subject(doc),
         "repositories": doc["repositories"], "reviewers": doc["reviewers"],
         "references": sorted(doc["references"]), "inventory": checksum(inventory(doc)),
-        "localReview": checksum(provenance["entries"]),
-        "scope": checksum(scope["inventory"]),
-        "cases": plans, "artifacts": checksum(releases["items"]),
-        "dependencies": checksum(dependencies["bom"]),
+        "localReview": checksum(reports["provenance"]["entries"]),
+        "scope": checksum(reports["repositories"]["inventory"]),
+        "cases": plans, "artifacts": checksum(reports["artifacts"]["items"]),
+        "delivery": {key: reports["artifacts"][key] for key in ("version", "manifest")},
+        "dependencies": checksum(reports["sbom"]["bom"]),
+        "reviewScope": checksum(review_scope(reports)),
         "sensitive": {k: value["lines"] for k, value in coverage["modules"].items()},
         "sourceLines": checksum(coverage["inventory"]),
         "collectors": {k: {field: item[field] for field in ("platform", "tool", "suites")}
                        for k, item in coverage["modules"].items()},
         "budgets": {i: {k: value[k] for k in ("metric", "direction", "limit", "unit", "baseline", "pairs")}
-                    for i, value in performance["measurements"].items()},
+                    for i, value in reports["performance"]["measurements"].items()},
     }
 
 
@@ -209,7 +214,7 @@ def validate_exercises(doc, reports):
             "migration checkpoints")
     for checkpoint in recovery.values():
         require(checkpoint["isolated"] is True and digest(checkpoint["record"]), "isolated rehearsal")
-        for kind in ("records", "files", "permissions", "users", "protectedData", "audit"):
+        for kind in SNAPSHOTS:
             comparison = checkpoint[kind]
             require(digest(comparison["before"]) and digest(comparison["after"]) and count(comparison["items"])
                     and comparison["items"] > 0, "migration evidence")
@@ -292,8 +297,9 @@ def validate(doc, blobs, release):
     consumed = set()
 
     def load(kind, key, h):
-        # decision.review has decoded and hashed every attachment, including the nested records.
+        # Keep direct replay self-contained even when the caller has already checked the bundle.
         require(digest(h) and h in blobs and blobs[h].strip(), "missing or blank " + kind + " attachment")
+        require(hashlib.sha256(blobs[h]).hexdigest() == h, "invalid " + kind + " attachment digest")
         require(h not in consumed, "shared " + kind + " attachment")
         consumed.add(h)
         row = strict_json(blobs[h].decode("utf-8"))
@@ -311,11 +317,11 @@ def validate(doc, blobs, release):
     validate_artifacts(reports["artifacts"], release)
     validate_measurements(reports["performance"])
     validate_exercises(doc, reports)
-    policy = signed_plan(doc, plans, reports["provenance"], reports["coverage"], reports["performance"],
-                         reports["artifacts"], reports["sbom"], reports["repositories"])
+    policy = signed_plan(doc, plans, reports)
     require(os.getenv("GHAYL_REVIEW_POLICY_SHA256") == checksum(policy),
             "no exact independently approved release plan")
     validate_runs(checks, load)
     validate_samples(reports["performance"], load)
     validate_coverage(doc, reports["coverage"], checks, load)
+    validate_reviews(doc, reports, load)
     require(len(consumed) == len(blobs), "unreferenced attachment")

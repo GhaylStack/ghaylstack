@@ -15,6 +15,7 @@ import unittest
 import evidence
 import decision as d
 import scan
+from reviews import AREAS, SNAPSHOTS
 
 
 class IdentityTests(unittest.TestCase):
@@ -235,13 +236,36 @@ class PilotFixture(unittest.TestCase):
             check["evidence"] = self.attach(row)
             outcomes[name] = dict(required=1, passed=1, failed=0, skipped=0, receipt=check["evidence"])
             plans[name] = evidence.case_plan(row)
-        entries = {"src/component.cs": dict(decision="original", oid=self.oid, record=h("test-origin"),
+        origin = self.receipt("origin", "src/component.cs", reviewer=self.doc["reviewers"]["04"],
+                              oid=self.oid, decision="original",
+                              comparisons={key: "Fixture comparison" for key in self.doc["references"]})
+        entries = {"src/component.cs": dict(decision="original", oid=self.oid, record=origin,
                                            rationale="Isolated verifier test")}
         sbom = {"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"bom-ref":"root"}},
-                "components":[{"name":"test","version":"1","bom-ref":"library"}],
-                "dependencies":[{"ref":"root","dependsOn":["library"]},{"ref":"library","dependsOn":[]}]}
-        release = {name+".2.0.0.nupkg":dict(sha256=h(name),size=2,composition=h("list"),origin=h("o"),approved=True)
-                   for name in ("GhaylStack.CLI","GhaylStack.NET.StarterKit")}
+                "components":[{"name":name,"version":"1","bom-ref":name} for name in ("library","leaf")],
+                "dependencies":[{"ref":"root","dependsOn":["library"]},{"ref":"library","dependsOn":["leaf"]},
+                                {"ref":"leaf","dependsOn":[]}]}
+        validation = self.receipt("validation", "sbom", sbom=h(sbom), tool="unit", specVersion="1.6",
+                                  valid=True, errors=[])
+        rights = {}
+        for key in ("root", "library", "leaf"):
+            item = dict(license="MIT", compliant=True, noticesPreserved=True)
+            item["record"] = self.receipt("rights", key, reviewer=self.doc["reviewers"]["29"],
+                                          sbom=h(sbom), basis="Fixture rights review", **item)
+            rights[key] = item
+        release = {}
+        for name in ("GhaylStack.CLI", "GhaylStack.NET.StarterKit"):
+            key = name + ".2.0.0.nupkg"
+            fixture = ("Synthetic gate fixture " + name).encode()
+            item = dict(sha256=hashlib.sha256(fixture).hexdigest(), size=len(fixture))
+            item["composition"] = self.receipt("composition", key, tool="unit", sbom=h(sbom),
+                                               components=sorted(rights), **item)
+            item["origin"] = self.receipt("build", key, builder="unit", id="fixture-" + name,
+                                          version="2.0.0", inputs=["src/component.cs"], **item)
+            release[key] = dict(item, approved=True)
+        checksums = "".join(item["sha256"] + "  " + name + "\n" for name, item in release.items())
+        self.release["sha256"] = hashlib.sha256(checksums.encode("ascii")).hexdigest()
+        self.doc["ownerApproval"] = dict(self.release)
         samples = {}
         for name in ("latency","throughput","memory"):
             record = self.record("samples", name, metric=name, unit="test", pairs=[
@@ -257,36 +281,57 @@ class PilotFixture(unittest.TestCase):
         raw = self.attach(self.record("lines", "test", platform="synthetic", tool="unit", runs=[coverage_run]))
         measured = dict(lines=10, covered=9, report=raw, independent=True, unmeasured=0,
                         platform="synthetic", tool="unit", suites={"authorization":["unit"]})
+        rubric = self.receipt("rubric", "test", reviewer=self.doc["reviewers"]["30"], scoreTenths=95,
+                              findings={area:"Fixture finding" for area in AREAS})
+        scans = {}
+        for name, ids in dict(direct=["library"], transitive=["leaf"], source=["src/component.cs"],
+                              artifacts=sorted(release)).items():
+            record = self.receipt("scan", name, tool="unit",
+                                  targets={key:dict(complete=True, findings={}) for key in ids})
+            scans[name] = dict(scanned=len(ids), targets=ids, complete=True, critical=0, high=0, record=record)
+        checkpoints = {}
+        for name in ("backup", "restore", "upgrade", "rollback"):
+            snapshots = {}
+            item = dict(isolated=True)
+            for kind in SNAPSHOTS:
+                tokens = [kind + "-1", kind + "-2"]
+                snapshots[kind] = dict(before=tokens, after=list(tokens))
+                item[kind] = dict(before=h(tokens), after=h(tokens), items=len(tokens))
+            item["record"] = self.receipt("recovery", name, tool="unit", isolated=True, snapshots=snapshots)
+            checkpoints[name] = item
+        contracts = {}
+        for name in ("api", "cli", "clients", "storage", "events"):
+            cases = {"fixture":dict(before="input", after="output", result="compatible", detail="Fixture comparison")}
+            comparison = self.receipt("comparison", name, tool="unit", cases=cases)
+            contracts[name] = dict(before=h({"fixture":"input"}), after=h({"fixture":"output"}),
+                                   regressions=0, compared=1, comparison=comparison, required=["fixture"])
         self.reports = dict(
             provenance=dict(entries=entries),
-            sbom=dict(bom=sbom, schemaValidated=True, validation=h("validation")),
+            sbom=dict(bom=sbom, schemaValidated=True, validation=validation),
             acceptance=dict(outcomes=outcomes),
             coverage=dict(modules={"test":measured}, inventory=inventory, reviewer=self.doc["reviewers"]["30"]),
             performance=dict(measurements=samples),
-            security=dict(scans={k:dict(scanned=1,complete=True,critical=0,high=0,record=h(k))
-                                 for k in ("direct","transitive","source","artifacts")}),
-            licenses=dict(sbom=h(sbom),components={k:dict(license="MIT",compliant=True,noticesPreserved=True,record=h(k))
-                                                 for k in ("root","library")}),
-            migration=dict(checkpoints={k:dict(record=h(k),isolated=True,
-                           **{field:dict(before=h(field),after=h(field),items=2)
-                              for field in ("records","files","permissions","users","protectedData","audit")})
-                                    for k in ("backup","restore","upgrade","rollback")}),
+            security=dict(scans=scans),
+            licenses=dict(sbom=h(sbom), components=rights),
+            migration=dict(checkpoints=checkpoints),
             quality=dict(overallTenths=95,reviewer=self.doc["reviewers"]["30"],
-                         modules={"test":dict(scoreTenths=95,rubric=h("unit"),rationale="unit test")}),
-            compatibility=dict(contracts={k:dict(before=h(k),after=h(k),regressions=0,compared=1,comparison=h(k))
-                                         for k in ("api","cli","clients","storage","events")}),
+                         modules={"test":dict(scoreTenths=95,rubric=rubric,rationale="unit test")}),
+            compatibility=dict(contracts=contracts),
             repositories=dict(inventory={d.REPO:dict(files=1,ledger=h(entries),unverified=0,inherited=0,
                                                      commit=self.local["commit"])}),
-            artifacts=dict(items=release,manifest=self.release["sha256"],version=self.release["version"]))
+            artifacts=dict(items=release,checksums=checksums,manifest=self.release["sha256"],
+                           version=self.release["version"]))
         for name in self.reports:
             self.replace_report(name)
         self.doc["files"]["src/component.cs"]["evidence"] = self.doc["reports"]["provenance"]
-        plan = evidence.signed_plan(self.doc, plans, *(self.reports[k] for k in (
-            "provenance","coverage","performance","artifacts","sbom","repositories")))
+        plan = evidence.signed_plan(self.doc, plans, self.reports)
         self.enterContext(fixture_environment(GHAYL_REVIEW_POLICY_SHA256=h(plan)))
 
     def record(self, kind, key, **fields):
         return dict(evidence.subject(self.doc), schema="ghayl."+kind+".v2", name=key, **fields)
+
+    def receipt(self, kind, key, **fields):
+        return self.attach(self.record(kind, key, **fields))
 
     def attach(self, data):
         raw = evidence.canonical(data)

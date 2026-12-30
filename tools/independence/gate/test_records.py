@@ -28,8 +28,7 @@ class RecordFixture(PilotFixture):
     def policy(self):
         cases = {name: evidence.case_plan(self.read(check["evidence"]))
                  for name, check in self.doc["checks"].items()}
-        plan = evidence.signed_plan(self.doc, cases, *(self.reports[k] for k in (
-            "provenance", "coverage", "performance", "artifacts", "sbom", "repositories")))
+        plan = evidence.signed_plan(self.doc, cases, self.reports)
         return fixture_environment(GHAYL_REVIEW_POLICY_SHA256=evidence.checksum(plan))
 
     def review(self):
