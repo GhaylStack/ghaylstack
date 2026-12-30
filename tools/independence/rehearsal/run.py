@@ -121,9 +121,10 @@ def verify_receipt(product, result, args, *, empty=False):
         else:
             require(counts[0] == b"Pending catalog migrations: 0", "Unexpected pending migrations")
         return
-    require(not empty and b"Verified the configured catalog identity." in result
+    identities = [line for line in lines if line.removeprefix(b"info: ") == b"Verified the configured catalog identity."]
+    require(not empty and len(identities) == 1
             and lines.count(b"Migration completed.") == 1, "Missing candidate completion proof")
-    names = {("apply", "--seed"): ("root",), ("seed-demo",): (),
+    names = {("apply", "--seed"): ("root",), ("seed-demo",): (), ("apply", "--catalog-only"): (),
              ("apply",): ("acme", "globex", "root"), ("apply", "--tenant", "root"): ("root",)}
     require(args in names, "Unexpected operation")
     expected = sorted(("tenant-applied sha256=" + digest(name.encode())).encode() for name in names[args])
@@ -310,6 +311,37 @@ def rehearse(old, new, expected, operator):
     print("Shared-database rehearsal complete. No writes were admitted after the baseline freeze.", flush=True)
 
 
+def catalog_only(product):
+    """Exercise the container smoke operation twice on a separate empty cluster."""
+    directory = HERE.parents[2] / "src/Host/GhaylStack.Migrations.PostgreSQL/MultiTenancy"
+    expected = sorted(path.name.removesuffix(".Designer.cs").encode()
+                      for path in directory.glob("*.Designer.cs"))
+    require(len(expected) == 6, "Catalog history changed. Review each owner before proceeding")
+    credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!"}
+    with stack(empty=True) as clean:
+        clean.assert_absent()
+        first = None
+        for _ in range(2):
+            clean.migrate(product, credentials, "apply", "--catalog-only")
+            rows = clean.sql(b'SELECT "MigrationId" FROM public."__EFMigrationsHistory";')
+            require(sorted(rows.splitlines()) == expected, "Unexpected catalog migration identity")
+            tables = clean.sql(b"""
+                SELECT schemaname || '.' || tablename FROM pg_catalog.pg_tables
+                WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+                  AND schemaname NOT LIKE 'pg_toast%';
+            """)
+            require(sorted(tables.splitlines()) == [
+                b"public.__EFMigrationsHistory", b"tenant.TenantExpiryNotices", b"tenant.TenantProvisioningSteps",
+                b"tenant.TenantProvisionings", b"tenant.TenantThemes", b"tenant.Tenants"
+            ], "Catalog-only run touched an unexpected table")
+            require(clean.sql(b'SELECT count(*) FROM tenant."Tenants";').strip() == b"1",
+                    "Unexpected catalog population")
+            current = clean.root_subscription()
+            require(first is None or first == current, "Repeated catalog application changed root validity")
+            first = current
+    print("Catalog-only apply verified twice on a separate empty cluster.", flush=True)
+
+
 def bootstrap(product):
     credentials = {"Seed__DemoPassword": secrets.token_hex(20) + "Aa1!"}
     with stack(empty=True) as clean:
@@ -354,6 +386,7 @@ def main():
             docker("pull", image, label="Fetch pinned image", timeout=300)
         rehearse(old, new, expected, operator)
         bootstrap(new)
+        catalog_only(new)
 
 
 if __name__ == "__main__":

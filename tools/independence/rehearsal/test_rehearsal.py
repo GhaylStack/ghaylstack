@@ -63,6 +63,45 @@ class MigrationReceiptTests(unittest.TestCase):
                 with self.assertRaises(RehearsalError):
                     verify_receipt(self.new, bad, args)
 
+    def test_catalog_is_separate_from_tenant_work(self):
+        from io import BytesIO
+        from catalog_receipt import check
+        live = b"info: GhaylStack.DbMigrator[1]\n      Verified the configured catalog identity.\n"
+        check(BytesIO(live + self.done))
+        check(BytesIO((live + self.done).replace(b"\n", b"\r\n")))
+        for invalid in (live, self.done, live * 2 + self.done, live + self.done * 2,
+                        live + self.record("root") + self.done, live + b"tenant-applied\n" + self.done,
+                        live + b"[migrator] finished successfully.\n", b"untrusted " + self.identity + self.done,
+                        live + b"\n" * (1024 * 1024) + self.done):
+            with self.assertRaises(RehearsalError):
+                check(BytesIO(invalid))
+
+    def test_catalog_history_rejects_cross_owner_substitution(self):
+        from unittest.mock import Mock, patch
+        from run import Cluster, catalog_only
+        folder = ROOT / "src/Host/GhaylStack.Migrations.PostgreSQL/MultiTenancy"
+        expected = [path.name.removesuffix(".Designer.cs").encode() for path in folder.glob("*.Designer.cs")]
+        self.assertEqual(len(expected), 6)
+        tables = (b"tenant.Tenants\npublic.__EFMigrationsHistory\ntenant.TenantExpiryNotices\n"
+                  b"tenant.TenantProvisioningSteps\ntenant.TenantThemes\ntenant.TenantProvisionings\n")
+        rows = b"\n".join(expected)
+        with patch("run.stack") as launch:
+            clean = launch.return_value.__enter__.return_value = Mock(spec=Cluster)
+            clean.sql.side_effect = [rows, tables, b"1\n"] * 2
+            clean.root_subscription.return_value = "same"
+            with redirect_stdout(StringIO()):
+                catalog_only(self.new)
+            self.assertEqual(clean.migrate.call_count, 2)
+            for invocation in clean.migrate.call_args_list:
+                self.assertEqual(invocation.args[2:], ("apply", "--catalog-only"))
+            for invalid in ([b"\n".join(expected[1:] + [b"another owner"])],
+                            [rows, tables + b"identity.Users\n"], [rows, tables, b"2\n"],
+                            [rows, tables, b"1\n", rows, tables, b"1\n"]):
+                clean.sql.side_effect = invalid
+                clean.root_subscription.side_effect = ["first", "extended"]
+                with self.assertRaises(RehearsalError):
+                    catalog_only(self.new)
+
     def test_pending_counts(self):
         for number, empty in [(0, False), (13, True)]:
             line = f"Pending catalog migrations: {number}\n".encode()
