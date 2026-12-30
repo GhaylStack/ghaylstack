@@ -11,7 +11,7 @@ import re
 from model import LEGACY, MAIN, sha, strict, table
 
 NOTICES = re.compile(
-    r"(?:^|/)(?:legal|licenses)(?:/|$)|(?:licen[cs]e|copyright|attribution|ofl|notices?|copying|provenance|credits)"
+    r"(?:^|/)(?:legal|licenses)(?:/|$)|(?:licen[cs]e|copyright|attribution|ofl|notice|(?<![a-z0-9])(?:thirdparty)?notices|copying|provenance|credits)"
     r"(?:[_\-.]|$)|/fonts/(?:appearance|default)-sources\.md|/SOURCE-SHA256\.txt$", re.I)
 EXTENSIONS = {
     "font": "woff woff2 ttf otf eot",

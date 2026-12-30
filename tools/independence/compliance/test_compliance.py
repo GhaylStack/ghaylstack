@@ -45,7 +45,7 @@ class CompositionTests(unittest.TestCase):
         content = b"Revised distribution notes\n\n" + prior
         files = {
             name: content, "NOTICE": "Root attribution", "src/vendor/Notices.txt": "Vendor notice",
-            "src/NoticesBuilder.cs": "Unrelated source",
+            "src/NoticesBuilder.cs": "Unrelated source", "src/AddTenantExpiryNotices.Designer.cs": "Generated code",
             "templates/content-files.txt": name + "\nNOTICE\nsrc/vendor/Notices.txt\n",
             ".template.config/template.json": encode({"sources": [{"copyOnly": [name, "NOTICE"]}]}),
         }
