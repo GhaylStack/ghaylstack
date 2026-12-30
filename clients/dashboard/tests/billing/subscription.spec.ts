@@ -1,274 +1,215 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { installShellMocks, paged } from "../helpers/shell-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks, paged } from '../helpers/shell-mocks'
 
-// ── Fixtures ─────────────────────────────────────────────────────────
-
-const now = new Date();
-const PERIOD_YEAR = now.getUTCFullYear();
-const PERIOD_MONTH = now.getUTCMonth() + 1;
-
-const SUBSCRIPTION = {
-  id: "sub-1",
-  tenantId: "acme",
-  planId: "plan-scale",
-  planKey: "Scale",
-  startUtc: new Date(Date.UTC(2026, 0, 1)).toISOString(),
-  endUtc: null,
-  status: "Active",
-};
-
-/** Status with plenty of runway — banner stays hidden. */
-const HEALTHY_STATUS = {
-  id: "acme",
-  name: "Acme Corp",
-  isActive: true,
-  validUpto: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
-  hasConnectionString: false,
-  adminEmail: "admin@acme.com",
-  issuer: null,
-  plan: "Scale",
-  expiryState: "Active",
-  graceEndsUtc: new Date(Date.now() + 97 * 24 * 60 * 60 * 1000).toISOString(),
-};
-
-/** Active but within the 7-day window — soft info bar should appear. */
-const NEARING_STATUS = {
-  ...HEALTHY_STATUS,
-  validUpto: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-  expiryState: "Active",
-};
-
-/** Expired, still inside the grace window — warning bar should appear. */
-const GRACE_STATUS = {
-  ...HEALTHY_STATUS,
-  validUpto: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-  expiryState: "InGrace",
-  graceEndsUtc: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
-};
-
-/** Fully lapsed — grace exhausted. Persistent danger bar should appear. */
-const EXPIRED_STATUS = {
-  ...HEALTHY_STATUS,
-  validUpto: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-  expiryState: "Expired",
-  graceEndsUtc: new Date(Date.now() - 16 * 24 * 60 * 60 * 1000).toISOString(),
-};
-
-const USAGE = [
-  {
-    id: "use-1",
-    tenantId: "acme",
-    periodYear: PERIOD_YEAR,
-    periodMonth: PERIOD_MONTH,
-    resource: "ApiCalls",
-    usedUnits: 4200,
-    limitUnits: 10000,
-    overage: 0,
-    capturedAtUtc: now.toISOString(),
-  },
-  {
-    id: "use-2",
-    tenantId: "acme",
-    periodYear: PERIOD_YEAR,
-    periodMonth: PERIOD_MONTH,
-    resource: "StorageBytes",
-    usedUnits: 900,
-    limitUnits: 1000,
-    overage: 120,
-    capturedAtUtc: now.toISOString(),
-  },
-];
-
-const INVOICE = {
-  id: "inv-1",
-  tenantId: "acme",
-  invoiceNumber: "INV-2026-05",
+const invoice = {
+  id: '0d282128-d344-45d0-b18a-e708d643ec4a',
+  invoiceNumber: 'INV-26-0187',
   periodYear: 2026,
-  periodMonth: 5,
-  currency: "USD",
-  subtotalAmount: 149,
-  status: "Issued",
-  createdAtUtc: "2026-05-01T00:00:00Z",
-  issuedAtUtc: "2026-05-01T00:00:00Z",
-  dueAtUtc: "2026-05-15T00:00:00Z",
-  paidAtUtc: null,
-  voidedAtUtc: null,
-  notes: null,
-  lineItems: [],
-  purpose: "Subscription",
-};
-
-const INVOICE_DETAIL = {
-  ...INVOICE,
-  notes: "Thanks for your business.",
+  periodMonth: 3,
+  dueAtUtc: '2026-04-10T12:00:00Z',
+  status: 'Paid',
+  currency: 'USD',
+  subtotalAmount: 415,
+}
+const invoiceUrl = `/invoices/${invoice.id}`
+const invoiceApi = `**/api/v1/billing${invoiceUrl}`
+const invoiceDetail = {
+  ...invoice,
+  notes: 'Thank you for renewing the Scale plan.',
   lineItems: [
-    {
-      id: "li-1",
-      kind: "BaseFee",
-      resource: null,
-      description: "Scale plan — monthly base fee",
-      quantity: 1,
-      unitPrice: 99,
-      amount: 99,
-    },
-    {
-      id: "li-2",
-      kind: "Overage",
-      resource: "StorageBytes",
-      description: "Storage overage",
-      quantity: 50,
-      unitPrice: 1,
-      amount: 50,
-    },
+    { description: 'Scale monthly base charge', quantity: 1, unitPrice: 400, amount: 400 },
+    { description: 'Storage overage', quantity: 15, unitPrice: 1, amount: 15 },
   ],
-};
+}
 
-// ── Subscription page ────────────────────────────────────────────────
+test.use({ locale: 'en-US', timezoneId: 'Asia/Muscat' })
+test.beforeEach(async ({ page }) => {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+})
 
-test.describe("subscription (/subscription)", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", HEALTHY_STATUS);
-    await mockJsonResponse(page, "**/api/v1/billing/subscriptions/me**", SUBSCRIPTION);
-    await mockJsonResponse(page, "**/api/v1/billing/usage**", USAGE);
-    await mockJsonResponse(page, "**/api/v1/billing/invoices/me**", paged([INVOICE]));
-  });
+type Term = {
+  state: 'Active' | 'InGrace' | 'Expired'
+  daysLeft: number
+}
 
-  test("renders plan, usage rows, and a recent invoice link", async ({ page }) => {
-    await page.goto("/subscription");
+const healthy: Term = { state: 'Active', daysLeft: 30 }
+const grace: Term = { state: 'InGrace', daysLeft: -2 }
 
-    await expect(page.getByRole("heading", { name: /subscription/i })).toBeVisible();
+async function setTerm(page: Page, { state, daysLeft }: Term, plan: string | null = 'Scale') {
+  // Anchor the browser and the tenant dates to one instant, including at day boundaries.
+  const now = new Date()
+  await page.clock.setFixedTime(now)
+  const date = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString()
+  const validUpto = date(daysLeft)
+  await mockJsonResponse(page, '**/api/v1/tenants/me/status', {
+    id: TEST_USER.tenant,
+    name: 'Acme Corp',
+    adminEmail: 'admin@acme.com',
+    hasConnectionString: false,
+    issuer: null,
+    isActive: true,
+    plan,
+    validUpto,
+    graceEndsUtc: date(daysLeft + 7),
+    expiryState: state,
+  }, { method: 'GET' })
+  const subscription = plan === null ? null : {
+    planKey: plan,
+    startUtc: date(-45),
+    endUtc: validUpto,
+    status: state,
+  }
+  await mockJsonResponse(page, '**/api/v1/billing/subscriptions/me', subscription, { method: 'GET' })
+}
 
-    // Plan name + status.
-    await expect(page.getByText("Scale").first()).toBeVisible();
+async function openOverview(page: Page, term: Term) {
+  await setTerm(page, term)
+  await mockJsonResponse(page, '**/health/ready', { status: 'Healthy', checks: [] }, { method: 'GET' })
+  await page.goto('/')
+}
 
-    // Usage section + both resources.
-    await expect(page.getByText("Usage by resource", { exact: true })).toBeVisible();
-    await expect(page.getByText("ApiCalls", { exact: true })).toBeVisible();
-    await expect(page.getByText("StorageBytes", { exact: true })).toBeVisible();
+async function openSubscription(page: Page, plan: string | null) {
+  await setTerm(page, healthy, plan)
+  const usage = [
+    { resource: 'ApiCalls', usedUnits: 1800, limitUnits: 3000 },
+    { resource: 'StorageBytes', usedUnits: 1048576, limitUnits: 4194304 },
+  ]
+  await mockJsonResponse(page, '**/api/v1/billing/usage**', plan ? usage : [], { method: 'GET' })
+  const recent = paged(plan ? [invoice] : [], { pageSize: 5 })
+  await mockJsonResponse(page, '**/api/v1/billing/invoices/me**', recent, { method: 'GET' })
+  await page.goto('/subscription')
+}
 
-    // Recent invoices section + a clickable invoice.
-    await expect(page.getByText("Recent invoices", { exact: true })).toBeVisible();
-    const invoiceLink = page.getByRole("link", { name: /INV-2026-05/i });
-    await expect(invoiceLink).toBeVisible();
-    await expect(invoiceLink).toHaveAttribute("href", "/invoices/inv-1");
-  });
+test('a Scale subscriber can inspect usage and follow the invoice number', async ({ page }) => {
+  await openSubscription(page, 'Scale')
+  await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Scale', exact: true })).toBeVisible()
+  const usage = page.getByRole('region', { name: 'Usage by resource' })
+  await expect(usage.getByRole('heading', { name: 'Usage by resource' })).toBeVisible()
+  await expect(usage.getByText('ApiCalls', { exact: true })).toBeVisible()
+  await expect(usage.getByText('StorageBytes', { exact: true })).toBeVisible()
+  const recent = page.getByRole('region', { name: 'Recent invoices' })
+  await expect(recent.getByRole('heading', { name: 'Recent invoices' })).toBeVisible()
+  const link = recent.getByRole('link', { name: invoice.invoiceNumber, exact: true })
+  await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute('href', invoiceUrl)
+  await mockJsonResponse(page, invoiceApi, invoiceDetail, { method: 'GET' })
+  await link.click()
+  await expect(page).toHaveURL(invoiceUrl)
+  await expect(page.getByRole('heading', { name: invoice.invoiceNumber, exact: true })).toBeVisible()
+})
 
-  test("shows the no-subscription empty state", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/billing/subscriptions/me**", null);
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", {
-      ...HEALTHY_STATUS,
-      plan: null,
-    });
-    await page.goto("/subscription");
-    await expect(page.getByText(/no active subscription/i)).toBeVisible();
-  });
-});
+test('a tenant with no plan sees the empty subscription message', async ({ page }) => {
+  await openSubscription(page, null)
+  const plan = page.getByRole('region', { name: 'Plan', exact: true })
+  await expect(plan.getByRole('heading', { name: 'No active subscription' })).toBeVisible()
+  await expect(plan.getByText(/Your tenant has no plan assigned/)).toBeVisible()
+})
 
-// ── Expiry banner ──────────────────────────────────────────────────────
+const graceWarning = /Your subscription expired\s+—\s+5 days of grace left/
+const dismissName = 'Dismiss subscription notice'
 
-test.describe("expiry banner", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-    await mockJsonResponse(page, "**/api/v1/billing/subscriptions/me**", SUBSCRIPTION);
-    await mockJsonResponse(page, "**/api/v1/billing/usage**", []);
-    await mockJsonResponse(page, "**/api/v1/audits**", paged([]));
-  });
+test('two days after expiry the warning counts five days left in grace', async ({ page }) => {
+  await openOverview(page, grace)
+  await expect(page.getByRole('alert').filter({ hasText: graceWarning })).toBeVisible()
+})
 
-  test("warns while in grace", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", GRACE_STATUS);
-    await page.goto("/");
-    await expect(page.getByText(/your subscription expired/i)).toBeVisible();
-    await expect(page.getByText(/grace left/i)).toBeVisible();
-  });
+test('an active term approaching its end warns within the final week', async ({ page }) => {
+  await openOverview(page, { state: 'Active', daysLeft: 3 })
+  const warning = page.getByRole('alert').filter({ hasText: 'Your subscription expires in 3 days.' })
+  await expect(warning).toBeVisible()
+})
 
-  test("informs when nearing expiry", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", NEARING_STATUS);
-    await page.goto("/");
-    await expect(page.getByText(/your subscription expires in/i)).toBeVisible();
-  });
+test('expiry after the grace period cannot be dismissed', async ({ page }) => {
+  await openOverview(page, { state: 'Expired', daysLeft: -12 })
+  await expect(page.getByText(/Your subscription has expired\./)).toBeVisible()
+  await expect(page.getByRole('button', { name: dismissName, includeHidden: true })).toHaveCount(0)
+})
 
-  test("pins a persistent bar when expired (no dismiss)", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", EXPIRED_STATUS);
-    await page.goto("/");
-    await expect(page.getByText(/your subscription has expired/i)).toBeVisible();
-    // Expired is the hardest state — it cannot be dismissed.
-    await expect(
-      page.getByRole("button", { name: /dismiss subscription notice/i }),
-    ).toHaveCount(0);
-  });
+test('an ordinary active term has no expiry notice on the loaded overview', async ({ page }) => {
+  await openOverview(page, healthy)
+  const hour = await page.evaluate(() => new Date().getHours())
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  const name = `${greeting}, ${TEST_USER.firstName} ${TEST_USER.lastName}`
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(page.getByText('30 days', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Your subscription (?:has )?expire/i)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: dismissName })).toHaveCount(0)
+})
 
-  test("is absent when healthy", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", HEALTHY_STATUS);
-    await page.goto("/");
-    // Wait for the page to settle, then assert the bar never showed.
-    await expect(page.getByRole("heading", { name: /good (morning|afternoon|evening)/i })).toBeVisible();
-    await expect(page.getByText(/your subscription expire/i)).toHaveCount(0);
-  });
+test('dismissing a grace notice removes the entire warning', async ({ page }) => {
+  await openOverview(page, grace)
+  const warning = page.getByText(graceWarning)
+  await expect(warning).toBeVisible()
+  await page.getByRole('button', { name: dismissName }).click()
+  await expect(page.getByText(/Your subscription expired/i)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: dismissName })).toHaveCount(0)
+})
 
-  test("can be dismissed for the session", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", GRACE_STATUS);
-    await page.goto("/");
-    await expect(page.getByText(/your subscription expired/i)).toBeVisible();
-    await page.getByRole("button", { name: /dismiss subscription notice/i }).click();
-    await expect(page.getByText(/your subscription expired/i)).toHaveCount(0);
-  });
-});
+async function openInvoice(page: Page) {
+  await mockJsonResponse(page, invoiceApi, invoiceDetail, { method: 'GET' })
+  await page.goto(invoiceUrl)
+  await expect(page.getByRole('heading', { name: invoice.invoiceNumber, exact: true })).toBeVisible()
+}
 
-// ── Invoice detail ───────────────────────────────────────────────────
+test('the invoice lists both charges, total and billing note', async ({ page }) => {
+  await openInvoice(page)
+  const items = page.getByRole('region', { name: 'Line items' })
+  for (const line of invoiceDetail.lineItems) {
+    await expect(items.getByRole('cell', { name: line.description, exact: true })).toBeVisible()
+  }
+  await expect(items.getByText('Total', { exact: true })).toBeVisible()
+  await expect(items.getByText('$415.00', { exact: true })).toBeVisible()
+  await expect(items.getByText(invoiceDetail.notes, { exact: true })).toBeVisible()
+})
 
-test.describe("invoice detail (/invoices/:id)", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page);
-    await mockJsonResponse(page, "**/api/v1/tenants/me/status**", HEALTHY_STATUS);
-  });
+test('Download PDF retrieves the displayed invoice and completes the download', async ({ page }) => {
+  // A blank single-page PDF. All offsets refer to the ASCII data below.
+  const pdf = `%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> >>
+endobj
+xref
+0 4
+0000000000 65535 f\r
+0000000009 00000 n\r
+0000000058 00000 n\r
+0000000115 00000 n\r
+trailer
+<< /Root 1 0 R /Size 4 >>
+startxref
+203
+%%EOF
+`
+  const url = `${invoiceApi}/pdf`
+  await page.route(url, route => route.fulfill({ contentType: 'application/pdf', body: pdf }))
+  await openInvoice(page)
+  const [response, download] = await Promise.all([
+    page.waitForResponse(url),
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download PDF', exact: true }).click(),
+  ])
+  expect(response.request().method()).toBe('GET')
+  expect(response.ok()).toBe(true)
+  expect(response.headers()['content-type']).toContain('application/pdf')
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/i)
+  expect(await download.failure()).toBeNull()
+})
 
-  test("renders line items and totals", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/billing/invoices/inv-1", INVOICE_DETAIL);
-    await page.goto("/invoices/inv-1");
-
-    await expect(page.getByRole("heading", { name: /INV-2026-05/i })).toBeVisible();
-    await expect(page.getByText("Scale plan — monthly base fee")).toBeVisible();
-    await expect(page.getByText("Storage overage")).toBeVisible();
-    await expect(page.getByText("Total", { exact: true })).toBeVisible();
-    await expect(page.getByText("Thanks for your business.")).toBeVisible();
-  });
-
-  test("Download PDF button issues the /pdf request", async ({ page }) => {
-    await mockJsonResponse(page, "**/api/v1/billing/invoices/inv-1", INVOICE_DETAIL);
-
-    // Intercept the PDF stream and fulfil with a tiny binary body so the
-    // blob/anchor download path runs without a real backend.
-    let pdfRequested = false;
-    await page.route("**/api/v1/billing/invoices/inv-1/pdf", async (route) => {
-      pdfRequested = true;
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/pdf" },
-        body: "%PDF-1.4 mock",
-      });
-    });
-
-    await page.goto("/invoices/inv-1");
-    await page.getByRole("button", { name: /download pdf/i }).click();
-
-    await expect.poll(() => pdfRequested).toBe(true);
-  });
-
-  test("shows a not-found panel on 404", async ({ page }) => {
-    await page.route("**/api/v1/billing/invoices/missing", (route) =>
-      route.fulfill({
-        status: 404,
-        headers: { "Content-Type": "application/problem+json" },
-        body: JSON.stringify({ status: 404, title: "Not Found" }),
-      }),
-    );
-    await page.goto("/invoices/missing");
-    await expect(page.getByText(/invoice not found/i)).toBeVisible();
-  });
-});
+test('a missing invoice explains why a tenant link may not work', async ({ page }) => {
+  await mockProblemDetails(page, invoiceApi, 404, { title: 'Unknown invoice reference' })
+  const [response] = await Promise.all([page.waitForResponse(invoiceApi), page.goto(invoiceUrl)])
+  expect(response.status()).toBe(404)
+  const message = page.getByRole('main').getByRole('status')
+  await expect(message.getByRole('heading', { name: 'Invoice not found' })).toBeVisible()
+  await expect(message.getByText('It may not belong to your tenant, or the link may be wrong.')).toBeVisible()
+})
