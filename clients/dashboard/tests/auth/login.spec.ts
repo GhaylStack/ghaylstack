@@ -1,200 +1,187 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse, mockProblemDetails } from "../helpers/api-mocks";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// The dashboard login page (rebuilt to the dentalOS card layout): GhaylStack logo
-// lockup + ".NET 11 Starter Kit" caption, tenant/email/password card, and a
-// demoMode-gated "Step into any role" picker that signs in instantly.
+const issue = '**/api/v1/identity/token/issue'
+const arabicUrl = '/login?culture=ar-OM'
+const demoLabel = 'Sign in with a demo account'
 
-const TOKEN_RESPONSE = {
-  accessToken: "header.payload.sig",
-  refreshToken: "refresh",
-  accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  refreshTokenExpiresAt: new Date(Date.now() + 7_200_000).toISOString(),
-};
-
-/** Force the runtime config so demoMode is deterministic per test. */
-async function setConfig(page: import("@playwright/test").Page, demoMode: boolean) {
-  await page.route("**/config.json", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ apiBase: "", defaultTenant: "root", demoMode }),
-    }),
-  );
+async function openLogin(page: Page, demoMode = false, url = '/login') {
+  await installShellMocks(page)
+  await mockJsonResponse(page, '**/config.json', {
+    apiBase: '',
+    defaultTenant: 'root',
+    defaultLanguage: 'en-US',
+    demoMode,
+  })
+  await page.goto(url)
 }
 
-test.describe("login — page chrome", () => {
-  test.beforeEach(async ({ page }) => {
-    await setConfig(page, true);
-  });
-
-  test("renders the GhaylStack logo lockup with the .NET 11 caption", async ({ page }) => {
-    await page.goto("/login");
-    await expect(page.getByRole("img", { name: /ghaylstack/i })).toBeVisible();
-    await expect(page.getByText(/\.NET 11 Starter Kit/i)).toBeVisible();
-    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
-    await expect(page.getByText(/sign in to your account/i)).toBeVisible();
-  });
-
-  test("renders the tenant + email + password fields", async ({ page }) => {
-    await page.goto("/login");
-    await expect(page.getByLabel("Tenant")).toBeVisible();
-    await expect(page.getByLabel("Email")).toBeVisible();
-    await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: /forgot/i })).toHaveAttribute("href", "/forgot-password");
-  });
-
-  test("password visibility toggle flips the input type", async ({ page }) => {
-    await page.goto("/login");
-    const pwd = page.getByLabel("Password", { exact: true });
-    await expect(pwd).toHaveAttribute("type", "password");
-    await page.getByRole("button", { name: /show password/i }).click();
-    await expect(pwd).toHaveAttribute("type", "text");
-    await page.getByRole("button", { name: /hide password/i }).click();
-    await expect(pwd).toHaveAttribute("type", "password");
-  });
-
-  test("submit is disabled until tenant + email + password are filled", async ({ page }) => {
-    await page.goto("/login");
-    const submit = page.getByRole("button", { name: /^sign in$/i });
-    // Tenant defaults to "root"; fill the rest to enable.
-    await expect(submit).toBeDisabled();
-    await page.getByLabel("Email").fill("alice@acme.com");
-    await page.getByLabel("Password", { exact: true }).fill("secret123");
-    await expect(submit).toBeEnabled();
-  });
-});
-
-test.describe("login — manual sign in", () => {
-  test.beforeEach(async ({ page }) => {
-    await setConfig(page, true);
-    await mockJsonResponse(page, "**/api/v1/identity/token/issue", TOKEN_RESPONSE);
-  });
-
-  test("POSTs credentials with the tenant header", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("Tenant").fill("acme");
-    await page.getByLabel("Email").fill("alice@acme.com");
-    await page.getByLabel("Password", { exact: true }).fill("Password123!");
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/token/issue") && r.method() === "POST",
-    );
-    await page.getByRole("button", { name: /^sign in$/i }).click();
-    const req = await reqPromise;
-
-    expect(req.headers().tenant).toBe("acme");
-    expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({
-      email: "alice@acme.com",
-      password: "Password123!",
-    });
-  });
-
-  test("surfaces a server error without leaving the page", async ({ page }) => {
-    await mockProblemDetails(page, "**/api/v1/identity/token/issue", 401, {
-      title: "Unauthorized",
-      detail: "Invalid credentials.",
-    });
-    await page.goto("/login");
-    await page.getByLabel("Email").fill("alice@acme.com");
-    await page.getByLabel("Password", { exact: true }).fill("wrongpw");
-    await page.getByRole("button", { name: /^sign in$/i }).click();
-
-    await expect(page.getByRole("alert")).toContainText(/invalid credentials/i);
-    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
-  });
-});
-
-test.describe("login — demo account picker", () => {
-  test("the demo button is hidden when demoMode is off", async ({ page }) => {
-    await setConfig(page, false);
-    await page.goto("/login");
-    await expect(page.getByRole("button", { name: /sign in with a demo account/i })).toHaveCount(0);
-  });
-
-  test("opens the 'Step into any role' dialog and lists demo tenants", async ({ page }) => {
-    await setConfig(page, true);
-    await page.goto("/login");
-    await page.getByRole("button", { name: /sign in with a demo account/i }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: /step into any role/i })).toBeVisible();
-    await expect(dialog.getByText(/live demo/i)).toBeVisible();
-    // Tenant rail — scope to the nav so we don't collide with user rows.
-    const rail = dialog.getByRole("navigation", { name: /demo tenants/i });
-    await expect(rail.getByRole("button", { name: /root/i })).toBeVisible();
-    await expect(rail.getByRole("button", { name: /acme corp/i })).toBeVisible();
-    await expect(rail.getByRole("button", { name: /globex/i })).toBeVisible();
-  });
-
-  test("switching tenant swaps the user list", async ({ page }) => {
-    await setConfig(page, true);
-    await page.goto("/login");
-    await page.getByRole("button", { name: /sign in with a demo account/i }).click();
-    const dialog = page.getByRole("dialog");
-    const rail = dialog.getByRole("navigation", { name: /demo tenants/i });
-
-    // Root is active first → its single admin shows.
-    await expect(dialog.getByText("admin@root.com")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: /admin@root\.com/i })).toBeDisabled();
-    await expect(dialog.getByText(/use the admin console/i)).toBeVisible();
-    await rail.getByRole("button", { name: /acme corp/i }).click();
-    await expect(dialog.getByText("admin@acme.com")).toBeVisible();
-  });
-
-  test("tapping a demo user signs in instantly with that account's tenant", async ({ page }) => {
-    await setConfig(page, true);
-    await mockJsonResponse(page, "**/api/v1/identity/token/issue", TOKEN_RESPONSE);
-    await page.goto("/login");
-    await page.getByRole("button", { name: /sign in with a demo account/i }).click();
-    const dialog = page.getByRole("dialog");
-    const rail = dialog.getByRole("navigation", { name: /demo tenants/i });
-
-    await rail.getByRole("button", { name: /acme corp/i }).click();
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().includes("/api/v1/identity/token/issue") && r.method() === "POST",
-    );
-    await dialog.getByRole("button", { name: /admin@acme\.com/i }).click();
-    const req = await reqPromise;
-
-    expect(req.headers().tenant).toBe("acme");
-    expect(JSON.parse(req.postData() ?? "{}")).toMatchObject({ email: "admin@acme.com" });
-  });
-});
-
-test.describe("Arabic sign-in errors", () => {
-  const tokenEndpoint = "**/api/v1/identity/token/issue";
-  const fallback = "فشل تسجيل الدخول";
-  const localizedDetail = "خدمة تسجيل الدخول غير متاحة مؤقتًا.";
-
-  for (const scenario of ["network failure", "plain gateway error", "localized server problem"] as const) {
-    test(`shows a localized alert for ${scenario}`, async ({ page }) => {
-      if (scenario === "localized server problem") {
-        await mockProblemDetails(page, tokenEndpoint, 503, {
-          title: "الخدمة غير متاحة",
-          detail: localizedDetail,
-        });
-      } else {
-        await page.route(tokenEndpoint, (route) =>
-          scenario === "network failure"
-            ? route.abort("failed")
-            : route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" }),
-        );
-      }
-
-      await page.goto("/login?culture=ar-OM");
-      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-      await page.locator("#tenant").fill("example");
-      await page.locator("#email").fill("sample@example.invalid");
-      await page.locator("#password").fill("synthetic-password");
-      await page.locator('form button[type="submit"]').click();
-
-      await expect(page.getByRole("alert")).toHaveText(
-        scenario === "localized server problem" ? localizedDetail : fallback,
-      );
-      await expect(page.locator("form")).toHaveAttribute("aria-describedby", "login-error");
-      await expect(page).toHaveURL(/\/login\?culture=ar-OM$/);
-    });
+function form(page: Page, arabic = false) {
+  return {
+    tenant: page.getByLabel(arabic ? 'المؤسسة' : 'Tenant', { exact: true }),
+    email: page.getByLabel(arabic ? 'البريد الإلكتروني' : 'Email', { exact: true }),
+    password: page.getByLabel(arabic ? 'كلمة المرور' : 'Password', { exact: true }),
+    submit: page.getByRole('button', { name: arabic ? 'تسجيل الدخول' : 'Sign in', exact: true }),
   }
-});
+}
+
+async function fillForm(page: Page, arabic = false) {
+  const fields = form(page, arabic)
+  const email = 'sign-in+' + randomUUID() + '@example.test'
+  const password = randomUUID()
+  await fields.tenant.fill('acme')
+  await fields.email.fill(email)
+  await fields.password.fill(password)
+  return { email, password }
+}
+
+async function openDemo(page: Page) {
+  await openLogin(page, true)
+  await page.getByRole('button', { name: demoLabel }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+test('the standard login page identifies the product and invites sign-in', async ({ page }) => {
+  await openLogin(page)
+  await expect(page.getByRole('img', { name: 'GhaylStack', exact: true })).toBeVisible()
+  await expect(page.getByText('.NET 11 Starter Kit', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByText('Sign in to your account', { exact: true })).toBeVisible()
+})
+
+test('the account fields are labelled and password recovery is reachable', async ({ page }) => {
+  await openLogin(page)
+  const { tenant, email, password } = form(page)
+  await expect(tenant).toBeVisible()
+  await expect(email).toBeVisible()
+  await expect(password).toBeVisible()
+  const recovery = page.getByRole('link', { name: 'Forgot?' })
+  await expect(recovery).toBeVisible()
+  await expect(recovery).toHaveAttribute('href', '/forgot-password')
+})
+
+test('the password visibility button reveals and masks the same field', async ({ page }) => {
+  await openLogin(page)
+  const { password } = form(page)
+  await password.fill(randomUUID())
+  await expect(password).toHaveAttribute('type', 'password')
+  await page.getByRole('button', { name: 'Show password' }).click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await page.getByRole('button', { name: 'Hide password' }).click()
+  await expect(password).toHaveAttribute('type', 'password')
+})
+
+test('sign-in is disabled until the required fields are filled', async ({ page }) => {
+  await openLogin(page)
+  const { email, tenant, password, submit } = form(page)
+  await expect(submit).toBeDisabled()
+  await tenant.fill('acme')
+  await email.fill('ready+' + randomUUID() + '@example.test')
+  await expect(submit).toBeDisabled()
+  await password.fill(randomUUID())
+  await expect(submit).toBeEnabled()
+})
+
+test('manual sign-in sends the entered credentials in the selected tenant', async ({ page }) => {
+  await openLogin(page)
+  await mockProblemDetails(page, issue, 401, { detail: 'Synthetic sign-in refused.' })
+  const entered = await fillForm(page)
+  const [request] = await Promise.all([page.waitForRequest(issue), form(page).submit.click()])
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON()).toEqual(entered)
+  expect(request.headers().tenant).toBe('acme')
+})
+
+test('a refused login exposes the service detail on the welcome page', async ({ page }) => {
+  await openLogin(page)
+  const detail = 'Invalid email or password.'
+  await mockProblemDetails(page, issue, 401, { detail })
+  await fillForm(page)
+  await form(page).submit.click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(detail)
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+})
+
+test('a disabled demo removes the demo sign-in action', async ({ page }) => {
+  await openLogin(page)
+  await expect(form(page).submit).toBeVisible()
+  await expect(page.getByRole('button', { name: /demo/i, includeHidden: true })).toHaveCount(0)
+})
+
+test('the live demo role chooser exposes three tenant buttons', async ({ page }) => {
+  const dialog = await openDemo(page)
+  await expect(dialog.getByRole('heading', { name: 'Step into any role.', exact: true })).toBeVisible()
+  await expect(dialog.getByText('Live demo', { exact: true })).toBeVisible()
+  for (const name of ['Root', 'Acme Corp', 'Globex']) {
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+})
+
+test('switching from Root to Acme replaces the restricted account with selectable users', async ({ page }) => {
+  const dialog = await openDemo(page)
+  const root = dialog.getByRole('button', { name: /admin@root\.com/ })
+  const alice = dialog.getByRole('button', { name: /Alice Nguyen alice@acme\.com/ })
+  await dialog.getByRole('button', { name: 'Root', exact: true }).click()
+  await expect(root).toBeVisible()
+  await expect(root).toBeDisabled()
+  await expect(dialog.getByText('Use the admin console for this account.', { exact: false })).toBeVisible()
+  await expect(alice).toHaveCount(0)
+
+  await dialog.getByRole('button', { name: 'Acme Corp', exact: true }).click()
+  await expect(root).toHaveCount(0)
+  await expect(alice).toBeVisible()
+  await expect(alice).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: /admin@acme\.com/ })).toBeVisible()
+})
+
+test('choosing an Acme demo user immediately posts that identity', async ({ page }) => {
+  const dialog = await openDemo(page)
+  await mockProblemDetails(page, issue, 401, { detail: 'Synthetic demo response.' })
+  await dialog.getByRole('button', { name: 'Acme Corp', exact: true }).click()
+  const [request] = await Promise.all([
+    page.waitForRequest(issue),
+    dialog.getByRole('button', { name: /Alice Nguyen alice@acme\.com/ }).click(),
+  ])
+  // Only inspect the visible account label and tenant, never the demo password.
+  expect(request.method()).toBe('POST')
+  expect(request.postDataJSON().email).toBe('alice@acme.com')
+  expect(request.headers().tenant).toBe('acme')
+})
+
+const fallback = 'فشل تسجيل الدخول'
+const localized = 'خدمة تسجيل الدخول غير متاحة مؤقتًا. حاول مرة أخرى لاحقًا.'
+for (const scenario of [
+  { cause: 'network interruption', expected: fallback },
+  { cause: 'plain-text 502', expected: fallback },
+  { cause: 'localized 503', expected: localized },
+]) {
+  test('Arabic sign-in keeps its accessible error and URL after ' + scenario.cause, async ({ page }) => {
+    await openLogin(page, false, arabicUrl)
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    if (scenario.cause === 'network interruption') {
+      await page.route(issue, route => route.abort('failed'))
+    } else if (scenario.cause === 'plain-text 502') {
+      await page.route(issue, route =>
+        route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' }),
+      )
+    } else {
+      await mockProblemDetails(page, issue, 503, { detail: localized })
+    }
+
+    await fillForm(page, true)
+    const [request] = await Promise.all([page.waitForRequest(issue), form(page, true).submit.click()])
+    expect(request.method()).toBe('POST')
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expect(alert).toHaveText(scenario.expected)
+    await expect(alert).toHaveAttribute('id', 'login-error')
+    await expect(page.locator('form')).toHaveAttribute('aria-describedby', 'login-error')
+    await expect(page).toHaveURL(arabicUrl)
+  })
+}
