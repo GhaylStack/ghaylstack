@@ -1,128 +1,112 @@
 using GhaylStack.Framework.Core.Domain;
+using Shouldly;
+using Xunit;
 
 namespace Framework.Tests.Core;
 
 public sealed class DomainTests
 {
-    #region Test doubles
-
-    private sealed record SampleDomainEvent(Guid EventId, DateTimeOffset OccurredOnUtc, string? CorrelationId = null, string? TenantId = null)
-        : DomainEvent(EventId, OccurredOnUtc, CorrelationId, TenantId);
-
-    private sealed class SampleEntity : BaseEntity<Guid>
+    private sealed class Draft : BaseEntity<Guid>
     {
-        public SampleEntity(Guid id) => Id = id;
+        public Draft(Guid id) => Id = id;
 
-        public void Raise(IDomainEvent @event) => AddDomainEvent(@event);
+        public void Raise(IDomainEvent change) => AddDomainEvent(change);
     }
 
-    private sealed class SampleAggregate : AggregateRoot<int>
+    private sealed class Folder : AggregateRoot<int>
     {
-        public SampleAggregate(int id) => Id = id;
+        public Folder(int id) => Id = id;
     }
 
-    #endregion
-
-    #region BaseEntity
+    private sealed record DraftSaved(
+        Guid EventId,
+        DateTimeOffset OccurredOnUtc,
+        string? CorrelationId = null,
+        string? TenantId = null)
+        : DomainEvent(EventId, OccurredOnUtc, CorrelationId, TenantId)
+    {
+        public static DraftSaved NewSave() =>
+            DomainEvent.Create(static (id, when) => new DraftSaved(id, when));
+    }
 
     [Fact]
     public void BaseEntity_Should_ExposeId_When_Constructed()
     {
-        // Arrange
-        var id = Guid.NewGuid();
+        var assignedId = Guid.NewGuid();
+        var draft = new Draft(assignedId);
 
-        // Act
-        var entity = new SampleEntity(id);
-
-        // Assert
-        entity.Id.ShouldBe(id);
-        entity.DomainEvents.ShouldBeEmpty();
+        draft.Id.ShouldBe(assignedId);
+        draft.DomainEvents.ShouldBeEmpty();
     }
 
     [Fact]
     public void AddDomainEvent_Should_AppendEvent_When_Raised()
     {
-        // Arrange
-        var entity = new SampleEntity(Guid.NewGuid());
-        var @event = DomainEvent.Create((id, ts) => new SampleDomainEvent(id, ts));
+        var draft = new Draft(Guid.NewGuid());
+        var saved = DraftSaved.NewSave();
 
-        // Act
-        entity.Raise(@event);
+        draft.Raise(saved);
 
-        // Assert
-        entity.DomainEvents.Count.ShouldBe(1);
-        entity.DomainEvents.ShouldContain(@event);
+        var pending = draft.DomainEvents;
+        pending.Count.ShouldBe(1);
+        pending.ShouldContain(saved);
     }
 
     [Fact]
     public void ClearDomainEvents_Should_EmptyCollection_When_EventsExist()
     {
-        // Arrange
-        var entity = new SampleEntity(Guid.NewGuid());
-        entity.Raise(DomainEvent.Create((id, ts) => new SampleDomainEvent(id, ts)));
-        entity.Raise(DomainEvent.Create((id, ts) => new SampleDomainEvent(id, ts)));
+        var draft = new Draft(Guid.NewGuid());
+        draft.Raise(DraftSaved.NewSave());
+        draft.Raise(DraftSaved.NewSave());
 
-        // Act
-        entity.ClearDomainEvents();
+        draft.ClearDomainEvents();
 
-        // Assert
-        entity.DomainEvents.ShouldBeEmpty();
+        draft.DomainEvents.ShouldBeEmpty();
     }
 
     [Fact]
     public void AggregateRoot_Should_InheritBaseEntityBehavior_When_Constructed()
     {
-        // Arrange & Act
-        var aggregate = new SampleAggregate(42);
+        var folder = new Folder(42);
 
-        // Assert
-        aggregate.Id.ShouldBe(42);
-        aggregate.ShouldBeAssignableTo<BaseEntity<int>>();
-        aggregate.ShouldBeAssignableTo<IHasDomainEvents>();
+        folder.Id.ShouldBe(42);
+        folder.ShouldBeAssignableTo<BaseEntity<int>>();
+        folder.ShouldBeAssignableTo<IHasDomainEvents>();
     }
-
-    #endregion
-
-    #region DomainEvent
 
     [Fact]
     public void Create_Should_GenerateIdAndTimestamp_When_FactoryInvoked()
     {
-        // Arrange
-        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+        static DraftSaved WithContext(Guid eventId, DateTimeOffset timestamp) =>
+            new(eventId, timestamp, CorrelationId: "corr", TenantId: "tenant");
 
-        // Act
-        var @event = DomainEvent.Create((id, ts) => new SampleDomainEvent(id, ts, "corr", "tenant"));
+        var earliest = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var saved = DomainEvent.Create(WithContext);
 
-        // Assert
-        @event.EventId.ShouldNotBe(Guid.Empty);
-        @event.OccurredOnUtc.ShouldBeGreaterThan(before);
-        @event.CorrelationId.ShouldBe("corr");
-        @event.TenantId.ShouldBe("tenant");
+        saved.EventId.ShouldNotBe(Guid.Empty);
+        saved.OccurredOnUtc.ShouldBeGreaterThan(earliest);
+        saved.CorrelationId.ShouldBe("corr");
+        saved.TenantId.ShouldBe("tenant");
     }
 
     [Fact]
     public void Create_Should_Throw_When_FactoryIsNull()
     {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            DomainEvent.Create<SampleDomainEvent>(null!));
+        static void CreateWithoutFactory() => DomainEvent.Create<DraftSaved>(null!);
+
+        Should.Throw<ArgumentNullException>(CreateWithoutFactory);
     }
 
     [Fact]
     public void DomainEvent_Should_SupportValueEquality_When_FieldsMatch()
     {
-        // Arrange
-        var id = Guid.NewGuid();
-        var ts = DateTimeOffset.UtcNow;
+        var eventId = Guid.NewGuid();
+        var timestamp = DateTimeOffset.UtcNow;
+        DraftSaved Rehydrate() => new(eventId, timestamp, "c", "t");
 
-        // Act
-        var first = new SampleDomainEvent(id, ts, "c", "t");
-        var second = new SampleDomainEvent(id, ts, "c", "t");
+        var recorded = Rehydrate();
+        var replayed = Rehydrate();
 
-        // Assert
-        first.ShouldBe(second);
+        replayed.ShouldBe(recorded);
     }
-
-    #endregion
 }
