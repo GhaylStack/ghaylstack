@@ -1,24 +1,34 @@
+using System.Text.Json.Serialization;
+
 namespace GhaylStack.Modules.Identity.Domain;
 
 public class PasswordHistory
 {
+    private PasswordHistory(string userId, string passwordHash, DateTime createdAt)
+    {
+        UserId = userId;
+        PasswordHash = passwordHash;
+        CreatedAt = createdAt;
+    }
+
     public int Id { get; init; }
-    public string UserId { get; private set; } = default!;
-    public string PasswordHash { get; private set; } = default!;
+
+    [JsonIgnore]
+    public string UserId { get; private set; }
+
+    [JsonIgnore]
+    public string PasswordHash { get; private set; }
+
     public DateTime CreatedAt { get; private set; }
 
-    // Navigation property (init for EF Core materialization)
-    public virtual GhaylUser? User { get; init; }
+    [JsonIgnore]
+    public GhaylUser? User { get; init; }
 
-    private PasswordHistory() { } // EF Core
-
+    /// <summary>Stores an opaque result from the credential service for later reuse checks.</summary>
     public static PasswordHistory Create(string userId, string passwordHash)
     {
-        return new PasswordHistory
-        {
-            UserId = userId,
-            PasswordHash = passwordHash,
-            CreatedAt = TimeProvider.System.GetUtcNow().UtcDateTime
-        };
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+        return new PasswordHistory(userId, passwordHash, DateTime.UtcNow);
     }
 }

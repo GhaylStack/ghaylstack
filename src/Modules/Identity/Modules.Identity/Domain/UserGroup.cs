@@ -1,26 +1,34 @@
+using System.Text.Json.Serialization;
+
 namespace GhaylStack.Modules.Identity.Domain;
 
 public class UserGroup
 {
-    public string UserId { get; private set; } = default!;
+    private UserGroup(string userId, Guid groupId, DateTime addedAt, string? addedBy)
+    {
+        UserId = userId;
+        GroupId = groupId;
+        AddedAt = addedAt;
+        AddedBy = addedBy;
+    }
+
+    public string UserId { get; private set; }
     public Guid GroupId { get; private set; }
     public DateTime AddedAt { get; private set; }
+
+    [JsonIgnore]
     public string? AddedBy { get; private set; }
 
-    // Navigation properties (init for EF Core materialization)
-    public virtual GhaylUser? User { get; init; }
-    public virtual Group? Group { get; init; }
+    [JsonIgnore]
+    public GhaylUser? User { get; init; }
 
-    private UserGroup() { } // EF Core
+    [JsonIgnore]
+    public Group? Group { get; init; }
 
+    /// <summary>The membership command owns tenant, group eligibility and duplicate checks.</summary>
     public static UserGroup Create(string userId, Guid groupId, string? addedBy = null)
     {
-        return new UserGroup
-        {
-            UserId = userId,
-            GroupId = groupId,
-            AddedAt = TimeProvider.System.GetUtcNow().UtcDateTime,
-            AddedBy = addedBy
-        };
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        return new UserGroup(userId, groupId, DateTime.UtcNow, addedBy);
     }
 }
