@@ -2091,6 +2091,7 @@ src/Modules/Identity/Modules.Identity/Features/v1/Impersonation/StartImpersonati
 src/Modules/Identity/Modules.Identity/Features/v1/Impersonation/StartImpersonation/StartImpersonationCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/ImpersonationOperations.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Permissions/GetPermissionCatalog/GetPermissionCatalogQueryHandler.cs
+src/Modules/Identity/Modules.Identity/Features/v1/Permissions/GetPermissionCatalog/V1PermissionLabels.cs
 src/Modules/Identity/Modules.Identity/Features/v1/PermissionsOperations.cs
 src/Modules/Identity/Modules.Identity/Features/v1/ProfileInput.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Roles/DeleteRole/DeleteRoleCommandHandler.cs
@@ -2822,6 +2823,7 @@ src/Tests/Identity.Tests/Authorization/PermissionDecisionContractTests.cs
 src/Tests/Identity.Tests/Authorization/PermissionSyncLifetimeTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAssigneeContractTests.cs
 src/Tests/Identity.Tests/Authorization/RoleAuthorizationContractTests.cs
+src/Tests/Identity.Tests/Authorization/V1PermissionLabelTests.cs
 src/Tests/Identity.Tests/Data/IdentityDbContextModelTests.cs
 src/Tests/Identity.Tests/Data/IdentityStoreSelectionTests.cs
 src/Tests/Identity.Tests/Data/PasswordPolicyOptionsTests.cs
