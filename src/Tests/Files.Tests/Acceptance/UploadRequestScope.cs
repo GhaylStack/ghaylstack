@@ -61,7 +61,6 @@ internal sealed class UploadRequestScope : IDisposable
         Caller.GetUserId().Returns(Actor);
         Caller.IsAuthenticated().Returns(true);
         Ticket.OwnerType.Returns("Ticket");
-        Ticket.RequiresPrivateFiles.Returns(true);
         Ticket.CanAttachAsync(Owner, Actor.ToString("D"), Arg.Any<CancellationToken>()).Returns(true);
         Quota.CheckAsync(selectedTenant, QuotaResource.StorageBytes, Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(QuotaCheckResult.Unlimited(QuotaResource.StorageBytes, 5));
@@ -77,7 +76,7 @@ internal sealed class UploadRequestScope : IDisposable
                 ["Image"] = new() { AllowedExtensions = [".png"], MaxBytes = ImageLimit }
             }
         };
-        var policies = new FileAccessPolicyRegistry([Ticket, new DefaultUploaderOnlyPolicy("MyFiles")]);
+        var policies = new FileAccessPolicyRegistry([new PrivateOwner(Ticket), new DefaultUploaderOnlyPolicy("MyFiles")]);
         Handler = new(_db, Storage, policies, Quota, Caller, Options.Create(options));
         Caller.ClearReceivedCalls();
         Ticket.ClearReceivedCalls();
@@ -148,6 +147,22 @@ internal sealed class UploadRequestScope : IDisposable
     {
         _db.Dispose();
         _store.Dispose();
+    }
+
+    // Model the private-only owner with a concrete policy. Its permission decisions remain observable.
+    private sealed class PrivateOwner(IFileAccessPolicy decisions) : IFileAccessPolicy
+    {
+        public string OwnerType => decisions.OwnerType;
+        public bool RequiresPrivateFiles => true;
+
+        public Task<bool> CanAttachAsync(Guid? ownerId, string currentUserId, CancellationToken cancellationToken) =>
+            decisions.CanAttachAsync(ownerId, currentUserId, cancellationToken);
+
+        public Task<bool> CanReadAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken) =>
+            decisions.CanReadAsync(context, currentUserId, cancellationToken);
+
+        public Task<bool> CanDeleteAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken) =>
+            decisions.CanDeleteAsync(context, currentUserId, cancellationToken);
     }
 
     private sealed class SaveProbe : SaveChangesInterceptor
