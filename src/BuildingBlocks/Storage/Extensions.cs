@@ -46,12 +46,20 @@ public static partial class Extensions
             : services.AddScoped<IStorageService>(provider => provider.GetRequiredService<LocalStorageService>());
     }
 
-    private static IServiceCollection AddMetered<T>(IServiceCollection services) where T : class, IStorageService =>
-        services.AddScoped<IStorageService>(provider => new QuotaMeteredStorageService(
-            provider.GetRequiredService<T>(),
-            provider.GetRequiredService<IQuotaService>(),
-            provider.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
-            provider.GetRequiredService<ILogger<QuotaMeteredStorageService>>()));
+    private static IServiceCollection AddMetered<T>(IServiceCollection services)
+        where T : class, IStorageService
+    {
+        return services.AddScoped<IStorageService>(CreateMeteredStorage);
+
+        static IStorageService CreateMeteredStorage(IServiceProvider scope)
+        {
+            return new QuotaMeteredStorageService(
+                inner: scope.GetRequiredService<T>(),
+                quotas: scope.GetRequiredService<IQuotaService>(),
+                tenantAccessor: scope.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>(),
+                logger: scope.GetRequiredService<ILogger<QuotaMeteredStorageService>>());
+        }
+    }
 
     private static void RegisterLocal(IServiceCollection services, IConfiguration? configuration = null)
     {

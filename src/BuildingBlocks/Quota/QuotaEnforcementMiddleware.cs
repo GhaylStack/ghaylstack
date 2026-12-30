@@ -38,6 +38,7 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(timeProvider);
+
         _quotaService = quotaService;
         _tenantAccessor = tenantAccessor;
         _options = options;
