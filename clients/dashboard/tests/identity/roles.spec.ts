@@ -1,145 +1,76 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+import { expect, test } from '@playwright/test'
+import { mockJsonResponse } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
 
-// listRoles returns a plain array (or { items }). Use a plain array.
-const ROLES = [
-  {
-    id: "11111111-1111-1111-1111-111111111111",
-    name: "Admin",
-    description: "Full access to everything",
-    permissions: ["Permissions.Users.View", "Permissions.Users.Create"],
-  },
-  {
-    id: "33333333-3333-3333-3333-333333333333",
-    name: "Editor",
-    description: "Can edit catalog content",
-    permissions: ["Permissions.Products.Update"],
-  },
-];
-
-const CATALOG = [
-  {
-    name: "Permissions.Users.View",
-    description: "View users",
-    resource: "Users",
-    action: "View",
-    isBasic: true,
-    isRoot: false,
-  },
-  {
-    name: "Permissions.Users.Create",
-    description: "Create users",
-    resource: "Users",
-    action: "Create",
+const grants = ['Permissions.Roles.View', 'Permissions.Roles.Create', 'Permissions.Roles.Update']
+const editor = { id: 'role-editor', name: 'Editor', description: 'Maintains the release notes' }
+const directory = '/identity/roles'
+const detail = `${directory}/${editor.id}`
+const catalog = ['Users', 'Products'].flatMap(resource =>
+  ['View', 'Update'].map(action => ({
+    name: `Permissions.${resource}.${action}`,
+    description: `${action} ${resource}`,
+    resource,
+    action,
     isBasic: false,
     isRoot: false,
-  },
-  {
-    name: "Permissions.Products.Update",
-    description: "Update products",
-    resource: "Products",
-    action: "Update",
-    isBasic: false,
-    isRoot: false,
-  },
-];
+  })),
+)
 
-test.describe("identity/roles — list", () => {
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, [
-    "Permissions.Roles.View",
-    "Permissions.Roles.Create",
-    "Permissions.Roles.Update",
-  ]);
-    await mockJsonResponse(page, "**/api/v1/identity/roles", ROLES);
-  });
+test.beforeEach(async ({ page }) => {
+  await seedAuthedSession(page, { ...TEST_USER, permissions: grants })
+  await installShellMocks(page, grants)
+  await mockJsonResponse(page, '**/api/v1/identity/roles', [editor], { method: 'GET' })
+  await mockJsonResponse(page, `**/api/v1/identity/${editor.id}/permissions`, {
+    ...editor,
+    permissions: ['Permissions.Users.View'],
+  }, { method: 'GET' })
+  await mockJsonResponse(page, '**/api/v1/identity/permissions/catalog', catalog, { method: 'GET' })
+})
 
-  test("renders the heading and a role row from the mock data", async ({ page }) => {
-    await page.goto("/identity/roles");
+test('the roles directory pairs Editor with its description', async ({ page }) => {
+  await page.goto(directory)
+  await expect(page.getByRole('heading', { name: 'Roles', level: 1, exact: true })).toBeVisible()
+  const row = page.getByRole('row').filter({ hasText: editor.name })
+  await expect(row.getByText(editor.name, { exact: true })).toBeVisible()
+  await expect(row.getByText(editor.description, { exact: true })).toBeVisible()
+})
 
-    await expect(
-      page.getByRole("heading", { name: "Roles", level: 1 }),
-    ).toBeVisible();
+test('the empty search state repeats the unmatched role query', async ({ page }) => {
+  await page.goto(directory)
+  const row = page.getByRole('row').filter({ hasText: editor.name })
+  await expect(row).toBeVisible()
+  const query = 'fjord-rotation'
+  const search = page.getByRole('searchbox', { name: 'Search by name or description…', exact: true })
+  await search.fill(query)
+  await expect(page.getByRole('heading', { name: 'No roles found', level: 2, exact: true })).toBeVisible()
+  await expect(page.getByRole('paragraph').filter({ hasText: query })).toBeVisible()
+  await expect(row).toHaveCount(0)
+})
 
-    // Editor is a non-system role unique to our mock. It appears in both a
-    // hidden mobile card and the desktop row — the desktop row is last in DOM
-    // and visible at the default (lg) viewport.
-    await expect(page.getByText("Editor", { exact: true }).last()).toBeVisible();
-    await expect(page.getByText("Can edit catalog content").last()).toBeVisible();
-  });
+test('new role displays a dialog with the role name control', async ({ page }) => {
+  await page.goto(directory)
+  await page.getByRole('button', { name: 'New role', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Create a role', level: 2, exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
+})
 
-  test("client-side search filters the list to the empty state", async ({ page }) => {
-    await page.goto("/identity/roles");
-    await expect(page.getByText("Editor", { exact: true }).last()).toBeVisible();
+test('the Editor detail form is populated and links to the directory', async ({ page }) => {
+  await page.goto(detail)
+  await expect(page.getByRole('heading', { name: editor.name, level: 1, exact: true })).toBeVisible()
+  const back = page.getByRole('link', { name: 'Back to roles', exact: true })
+  await expect(back).toBeVisible()
+  await expect(back).toHaveAttribute('href', directory)
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(editor.name)
+})
 
-    await page.getByPlaceholder("Search by name or description…").fill("zzzznope");
-
-    await expect(
-      page.getByRole("heading", { name: "No roles found", level: 2 }),
-    ).toBeVisible();
-    await expect(page.getByText(/nothing matches "zzzznope"/i)).toBeVisible();
-  });
-
-  test("opens the Create role dialog", async ({ page }) => {
-    await page.goto("/identity/roles");
-    await page.getByRole("button", { name: /new role/i }).first().click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByRole("heading", { name: /create a role/i }),
-    ).toBeVisible();
-    await expect(dialog.getByLabel("Name")).toBeVisible();
-  });
-});
-
-test.describe("identity/roles/:roleId — detail", () => {
-  const ROLE = ROLES[1]; // Editor — non-system so the editor is interactive
-  const ROLE_ID = ROLE.id;
-
-  test.beforeEach(async ({ page }) => {
-    await seedAuthedSession(page, TEST_USER);
-    await installShellMocks(page, [
-    "Permissions.Roles.View",
-    "Permissions.Roles.Create",
-    "Permissions.Roles.Update",
-  ]);
-    await mockJsonResponse(page, "**/api/v1/identity/permissions/catalog", CATALOG);
-    // getRoleWithPermissions hits /identity/{roleId}/permissions (no /roles/).
-    await mockJsonResponse(page, `**/api/v1/identity/${ROLE_ID}/permissions`, ROLE);
-  });
-
-  test("loads the role and shows the back link + details form", async ({ page }) => {
-    await page.goto(`/identity/roles/${ROLE_ID}`);
-
-    await expect(
-      page.getByRole("heading", { name: "Editor", level: 1 }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /back to roles/i }),
-    ).toBeVisible();
-
-    // Name field is hydrated from the loaded role.
-    await expect(page.getByLabel("Name")).toHaveValue("Editor");
-  });
-
-  test("renders the permissions editor with catalog groups", async ({ page }) => {
-    await page.goto(`/identity/roles/${ROLE_ID}`);
-
-    await expect(
-      page.getByRole("heading", { name: "Permissions" }),
-    ).toBeVisible();
-    // groupPermissions buckets the catalog by resource → Users + Products.
-    // Each group renders a tri-state "Toggle all {resource}" button — assert
-    // on those to avoid colliding with the sidebar "Users" nav link.
-    await expect(
-      page.getByRole("button", { name: "Toggle all Users", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Toggle all Products", exact: true }),
-    ).toBeVisible();
-  });
-});
+test('permissions provide separate toggles for every user and product grant', async ({ page }) => {
+  await page.goto(detail)
+  await expect(page.getByRole('heading', { name: 'Permissions', exact: true })).toBeVisible()
+  for (const name of ['Toggle all Users', 'Toggle all Products']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+})
