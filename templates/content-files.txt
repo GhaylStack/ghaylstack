@@ -2716,6 +2716,7 @@ src/Modules/Workflows/Modules.Workflows/Localization/WorkflowsResources.resx
 src/Modules/Workflows/Modules.Workflows/Modules.Workflows.csproj
 src/Modules/Workflows/Modules.Workflows/WorkflowsModule.cs
 src/Tests/Architecture.Tests/ApiVersioningTests.cs
+src/Tests/Architecture.Tests/ArabicCatalogContractTests.cs
 src/Tests/Architecture.Tests/Architecture.Tests.csproj
 src/Tests/Architecture.Tests/AuthorizationMetadataTests.cs
 src/Tests/Architecture.Tests/BuildingBlocksIndependenceTests.cs

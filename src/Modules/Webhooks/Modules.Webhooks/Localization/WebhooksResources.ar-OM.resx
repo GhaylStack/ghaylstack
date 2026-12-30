@@ -59,7 +59,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Webhooks.SubscriptionNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ?????? Webhook {0}.</value>
+    <value>لم يُعثر على اشتراك Webhook {0}.</value>
   </data>
   <data name="Validation.WebhookUrlInvalid" xml:space="preserve">
     <value>عنوان URL لـ Webhook غير صالح.</value>
