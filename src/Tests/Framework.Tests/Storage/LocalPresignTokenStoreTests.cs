@@ -1,69 +1,49 @@
 using GhaylStack.Framework.Storage.Local;
+using Shouldly;
+using Xunit;
 
 namespace Framework.Tests.Storage;
 
 public sealed class LocalPresignTokenStoreTests
 {
-    #region Happy Path
+    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+    private readonly LocalPresignTokenStore _store = new();
 
     [Fact]
     public void IssueThenConsume_Should_ReturnToken_When_NotExpired()
     {
-        // Arrange
-        var store = new LocalPresignTokenStore();
+        const string key = "uploads/probe/file.png";
+        const string mediaType = "image/png";
+        const int byteLimit = 2048;
 
-        // Act
-        var token = store.Issue("uploads/probe/file.png", "image/png", 2048, TimeSpan.FromMinutes(5));
-        var consumed = store.Consume(token);
+        var issued = _store.Issue(key, mediaType, byteLimit, Lifetime);
+        issued.ShouldNotBeNullOrWhiteSpace();
 
-        // Assert
-        token.ShouldNotBeNullOrWhiteSpace();
-        consumed.ShouldNotBeNull();
-        consumed.StorageKey.ShouldBe("uploads/probe/file.png");
-        consumed.ContentType.ShouldBe("image/png");
-        consumed.MaxBytes.ShouldBe(2048);
+        var upload = _store.Consume(issued).ShouldNotBeNull();
+        upload.StorageKey.ShouldBe(key);
+        upload.ContentType.ShouldBe(mediaType);
+        upload.MaxBytes.ShouldBe(byteLimit);
     }
-
-    #endregion
-
-    #region Edge Cases
 
     [Fact]
     public void Consume_Should_ReturnNull_When_TokenAlreadyConsumed()
     {
-        // Arrange — tokens are one-shot.
-        var store = new LocalPresignTokenStore();
-        var token = store.Issue("k", "text/plain", 1, TimeSpan.FromMinutes(5));
+        var singleUse = _store.Issue("k", "text/plain", 1, Lifetime);
 
-        // Act
-        var first = store.Consume(token);
-        var second = store.Consume(token);
-
-        // Assert
-        first.ShouldNotBeNull();
-        second.ShouldBeNull();
+        _store.Consume(singleUse).ShouldNotBeNull();
+        _store.Consume(singleUse).ShouldBeNull();
     }
 
     [Fact]
     public void Consume_Should_ReturnNull_When_TokenUnknown()
     {
-        // Arrange
-        var store = new LocalPresignTokenStore();
-
-        // Act & Assert
-        store.Consume("does-not-exist").ShouldBeNull();
+        _store.Consume("does-not-exist").ShouldBeNull();
     }
 
     [Fact]
     public void Consume_Should_ReturnNull_When_TokenExpired()
     {
-        // Arrange — negative ttl makes the token expire immediately.
-        var store = new LocalPresignTokenStore();
-        var token = store.Issue("k", "text/plain", 1, TimeSpan.FromMinutes(-5));
-
-        // Act & Assert
-        store.Consume(token).ShouldBeNull();
+        var expired = _store.Issue("k", "text/plain", 1, -Lifetime);
+        _store.Consume(expired).ShouldBeNull();
     }
-
-    #endregion
 }
