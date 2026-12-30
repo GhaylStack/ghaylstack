@@ -1,3 +1,4 @@
+using System.Globalization;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Constants;
@@ -22,256 +23,265 @@ internal sealed class IdentityDbInitializer(
 {
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await context.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+        cancellationToken.ThrowIfCancellationRequested();
+        string? tenantId = multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id;
+        CheckScope(tenantId, cancellationToken);
+        var database = context.Database;
+        var pending = await database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        if (pending.Any())
         {
-            await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation("[{Tenant}] applied database migrations for identity module", context.TenantInfo?.Identifier);
-            }
+            CheckScope(tenantId, cancellationToken);
+            await database.MigrateAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     public async Task SeedAsync(CancellationToken cancellationToken)
     {
-        await SeedRolesAsync(cancellationToken);
-        await SeedSystemGroupsAsync(cancellationToken);
-        await SeedAdminUserAsync(cancellationToken);
-    }
-
-    private async Task SeedRolesAsync(CancellationToken cancellationToken = default)
-    {
-        foreach (string roleName in RoleConstants.DefaultRoles)
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = multiTenantContextAccessor.MultiTenantContext.TenantInfo;
+        if (tenant is null || string.IsNullOrWhiteSpace(tenant.Id))
         {
-            if (await roleManager.Roles.SingleOrDefaultAsync(r => r.Name == roleName, cancellationToken)
-                is not GhaylRole role)
+            return;
+        }
+
+        string tenantId = tenant.Id;
+        string? administratorEmail = tenant.AdminEmail;
+        string? administratorRoleId = null;
+        foreach (string name in RoleConstants.DefaultRoles)
+        {
+            CheckScope(tenantId, cancellationToken);
+            var role = await FindOrCreateRoleAsync(name, tenantId, cancellationToken).ConfigureAwait(false);
+            if (name == RoleConstants.Admin)
             {
-                // create role
-                role = new GhaylRole(roleName, $"{roleName} Role for {multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id} Tenant");
-                await roleManager.CreateAsync(role);
+                administratorRoleId = role.Id;
             }
 
-            // Assign permissions
-            if (roleName == RoleConstants.Basic)
-            {
-                await AssignPermissionsToRoleAsync(context, PermissionConstants.Basic, role, cancellationToken);
-            }
-            else if (roleName == RoleConstants.Admin)
-            {
-                await AssignPermissionsToRoleAsync(context, PermissionConstants.Admin, role, cancellationToken);
+            var permissions = Permissions(name, tenantId);
+            await SupplyClaimsAsync(role, permissions, tenantId, cancellationToken).ConfigureAwait(false);
+        }
 
-                if (multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id == MultitenancyConstants.Root.Id)
-                {
-                    await AssignPermissionsToRoleAsync(context, PermissionConstants.Root, role, cancellationToken);
-                }
-            }
+        CheckScope(tenantId, cancellationToken);
+        await PrepareGroupsAsync(tenantId, administratorRoleId, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(administratorEmail))
+        {
+            await PrepareAdministratorAsync(tenantId, administratorEmail, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task AssignPermissionsToRoleAsync(IdentityDbContext dbContext, IReadOnlyList<GhaylPermission> permissions, GhaylRole role, CancellationToken cancellationToken = default)
+    private void CheckScope(string? tenantId, CancellationToken cancellationToken)
     {
-        var currentClaims = await roleManager.GetClaimsAsync(role);
-        var newClaims = permissions
-            .Where(permission => !currentClaims.Any(c => c.Type == ClaimConstants.Permission && c.Value == permission.Name))
-            .Select(permission => new GhaylRoleClaim
+        cancellationToken.ThrowIfCancellationRequested();
+        if (context.TenantInfo?.Id != tenantId || multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id != tenantId)
+        {
+            throw Failure("The identity store does not match the active tenant.",
+                "مخزن الهوية لا يطابق المستأجر النشط.");
+        }
+    }
+
+    private async Task<GhaylRole> FindOrCreateRoleAsync(string name, string tenantId, CancellationToken cancellationToken)
+    {
+        var role = await roleManager.FindByNameAsync(name).ConfigureAwait(false);
+        if (role is not null)
+        {
+            return role;
+        }
+
+        CheckScope(tenantId, cancellationToken);
+        role = new GhaylRole(name, $"{name} Role for {tenantId} Tenant");
+        var result = await roleManager.CreateAsync(role).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            throw Failure("Identity rejected a required default role.", "تعذّر إنشاء دور افتراضي مطلوب.");
+        }
+
+        return role;
+    }
+
+    private static IEnumerable<GhaylPermission> Permissions(string role, string tenantId) => role switch
+    {
+        RoleConstants.Basic => PermissionConstants.Basic.Where(p => !p.IsRoot),
+        RoleConstants.Admin when tenantId == MultitenancyConstants.Root.Id =>
+            PermissionConstants.Admin.Concat(PermissionConstants.Root),
+        RoleConstants.Admin => PermissionConstants.Admin.Where(p => !p.IsRoot),
+        _ => []
+    };
+
+    private async Task SupplyClaimsAsync(GhaylRole role, IEnumerable<GhaylPermission> permissions,
+        string tenantId, CancellationToken cancellationToken)
+    {
+        CheckScope(tenantId, cancellationToken);
+        var required = permissions.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        if (required.Count == 0)
+        {
+            return;
+        }
+
+        var missing = await MissingAsync().ConfigureAwait(false);
+        bool recovering = false;
+        while (missing.Count != 0)
+        {
+            CheckScope(tenantId, cancellationToken);
+            var now = timeProvider.GetUtcNow();
+            var batch = missing.Select(name => new GhaylRoleClaim
             {
                 RoleId = role.Id,
                 ClaimType = ClaimConstants.Permission,
-                ClaimValue = permission.Name,
+                ClaimValue = name,
                 CreatedBy = "application",
-                CreatedOn = timeProvider.GetUtcNow()
-            })
-            .ToList();
+                CreatedOn = now
+            }).ToArray();
 
-        foreach (var claim in newClaims)
-        {
-            if (logger.IsEnabled(LogLevel.Information))
+            context.RoleClaims.AddRange(batch);
+            try
             {
-                logger.LogInformation("Seeding {Role} Permission '{Permission}' for '{TenantId}' Tenant.", role.Name, claim.ClaimValue, multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id);
+                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             }
-            await dbContext.RoleClaims.AddAsync(claim, cancellationToken);
-        }
-
-        if (newClaims.Count == 0)
-        {
-            return;
-        }
-
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return;
-        }
-        catch (DbUpdateException ex) when (RoleClaimUniqueness.IsDuplicateRoleClaim(ex))
-        {
-            // Another writer (the startup permission sync or a second instance) inserted the same grant
-            // first, so the role already holds it. Drop the rejected entries so later saves don't retry them.
-            dbContext.ChangeTracker.Clear();
-        }
-
-        logger.LogRoleClaimsAlreadyInserted(role.Name, multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id);
-    }
-
-    private async Task SeedSystemGroupsAsync(CancellationToken cancellationToken = default)
-    {
-        var tenantId = multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id;
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            return;
-        }
-
-        // Seed "All Users" default group - all new users are automatically added to this group
-        const string allUsersGroupName = "All Users";
-        var allUsersGroup = await context.Groups
-            .AsNoTracking()
-            .FirstOrDefaultAsync(g => g.Name == allUsersGroupName && g.IsSystemGroup, cancellationToken);
-
-        if (allUsersGroup is null)
-        {
-            allUsersGroup = Group.Create(
-                name: allUsersGroupName,
-                description: "Default group for all users. New users are automatically added to this group.",
-                isDefault: true,
-                isSystemGroup: true,
-                createdBy: "System");
-
-            await context.Groups.AddAsync(allUsersGroup, cancellationToken);
-            if (logger.IsEnabled(LogLevel.Information))
+            catch (DbUpdateException error) when (
+                RoleClaimUniqueness.IsDuplicateRoleClaim(error) &&
+                error.Entries.All(entry => entry.Entity is GhaylRoleClaim candidate && batch.Contains(candidate)))
             {
-                logger.LogInformation("Seeding '{GroupName}' system group for '{TenantId}' Tenant.", allUsersGroupName, tenantId);
-            }
-        }
-
-        // Seed "Administrators" group with Admin role
-        const string administratorsGroupName = "Administrators";
-        var administratorsGroup = await context.Groups
-            .AsNoTracking()
-            .FirstOrDefaultAsync(g => g.Name == administratorsGroupName && g.IsSystemGroup, cancellationToken);
-
-        if (administratorsGroup is null)
-        {
-            administratorsGroup = Group.Create(
-                name: administratorsGroupName,
-                description: "System group for administrators with full administrative privileges.",
-                isDefault: false,
-                isSystemGroup: true,
-                createdBy: "System");
-
-            await context.Groups.AddAsync(administratorsGroup, cancellationToken);
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation("Seeding '{GroupName}' system group for '{TenantId}' Tenant.", administratorsGroupName, tenantId);
-            }
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
-
-        // Assign Admin role to Administrators group
-        var adminRole = await roleManager.FindByNameAsync(RoleConstants.Admin);
-        if (adminRole is not null)
-        {
-            var existingGroupRole = await context.GroupRoles
-                .AsNoTracking()
-                .FirstOrDefaultAsync(gr => gr.GroupId == administratorsGroup.Id && gr.RoleId == adminRole.Id, cancellationToken);
-
-            if (existingGroupRole is null)
-            {
-                context.GroupRoles.Add(GroupRole.Create(administratorsGroup.Id, adminRole.Id));
-
-                await context.SaveChangesAsync(cancellationToken);
-                if (logger.IsEnabled(LogLevel.Information))
+                // PostgreSQL rolls back the whole batch. Retire only our inserts and read the winner's grants.
+                foreach (var claim in batch)
                 {
-                    logger.LogInformation("Assigned Admin role to '{GroupName}' group for '{TenantId}' Tenant.", administratorsGroupName, tenantId);
+                    context.Entry(claim).State = EntityState.Detached;
                 }
-            }
-        }
-    }
 
-    private async Task SeedAdminUserAsync(CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id) || string.IsNullOrWhiteSpace(multiTenantContextAccessor.MultiTenantContext.TenantInfo?.AdminEmail))
-        {
+                logger.LogRoleClaimsAlreadyInserted(role.Name, tenantId);
+                var remaining = await MissingAsync().ConfigureAwait(false);
+                if (remaining.Count >= missing.Count)
+                {
+                    // Every retry must make progress, even when other writers keep colliding.
+                    throw;
+                }
+
+                missing = remaining;
+                recovering = true;
+                continue;
+            }
+
+            if (recovering && (await MissingAsync().ConfigureAwait(false)).Count != 0)
+            {
+                throw Failure("Required permissions are still missing after a concurrent update.",
+                    "لا تزال بعض الصلاحيات المطلوبة مفقودة بعد تحديث متزامن.");
+            }
+
             return;
         }
 
-        if (await userManager.Users.FirstOrDefaultAsync(u => u.Email == multiTenantContextAccessor.MultiTenantContext.TenantInfo.AdminEmail, cancellationToken)
-            is not GhaylUser adminUser)
+        async Task<HashSet<string>> MissingAsync()
         {
-            string adminUserName = $"{multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id.Trim()}.{RoleConstants.Admin}".ToUpperInvariant();
-            adminUser = new GhaylUser
+            CheckScope(tenantId, cancellationToken);
+            var stored = await context.RoleClaims.AsNoTracking()
+                .Where(c => c.RoleId == role.Id && c.ClaimType == ClaimConstants.Permission)
+                .Select(c => c.ClaimValue)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var difference = new HashSet<string>(required, StringComparer.Ordinal);
+            difference.ExceptWith(stored.OfType<string>());
+            return difference;
+        }
+    }
+
+    private async Task PrepareGroupsAsync(string tenantId, string? administratorRoleId, CancellationToken cancellationToken)
+    {
+        const string Everyone = "All Users";
+        const string Administrators = "Administrators";
+        var groups = await context.Groups
+            .Where(g => g.IsSystemGroup && !g.IsDeleted && (g.Name == Everyone || g.Name == Administrators))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        CheckScope(tenantId, cancellationToken);
+        bool changed = false;
+        EnsureGroup(Everyone, isDefault: true);
+        var administrators = EnsureGroup(Administrators, isDefault: false);
+        if (administratorRoleId is not null &&
+            !await context.GroupRoles.AnyAsync(
+                link => link.GroupId == administrators.Id && link.RoleId == administratorRoleId,
+                cancellationToken).ConfigureAwait(false))
+        {
+            context.GroupRoles.Add(GroupRole.Create(administrators.Id, administratorRoleId));
+            changed = true;
+        }
+
+        if (changed)
+        {
+            CheckScope(tenantId, cancellationToken);
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        Group EnsureGroup(string name, bool isDefault)
+        {
+            var group = groups.SingleOrDefault(g => g.Name == name);
+            if (group is null)
             {
-                FirstName = multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id.Trim().ToUpperInvariant(),
+                group = Group.Create(name, isDefault: isDefault, isSystemGroup: true, createdBy: "System");
+                context.Groups.Add(group);
+                changed = true;
+            }
+            else if (group.IsDefault != isDefault)
+            {
+                group.SetAsDefault(isDefault, "System");
+                changed = true;
+            }
+
+            return group;
+        }
+    }
+
+    private async Task PrepareAdministratorAsync(string tenantId, string email, CancellationToken cancellationToken)
+    {
+        CheckScope(tenantId, cancellationToken);
+        var account = await userManager.FindByEmailAsync(email).ConfigureAwait(false);
+        CheckScope(tenantId, cancellationToken);
+        if (account is null)
+        {
+            string? password = passwordBuffer.TryConsume(tenantId);
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                password = configuration["Seed:DefaultAdminPassword"];
+            }
+
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                throw Failure("The new administrator requires an initial password.",
+                    "يلزم توفير كلمة مرور أولية للمسؤول الجديد.");
+            }
+
+            string firstName = tenantId.Trim().ToUpperInvariant();
+            string username = $"{firstName}.{RoleConstants.Admin.ToUpperInvariant()}";
+            account = new GhaylUser
+            {
+                UserName = username,
+                NormalizedUserName = username,
+                FirstName = firstName,
                 LastName = RoleConstants.Admin,
-                Email = multiTenantContextAccessor.MultiTenantContext.TenantInfo?.AdminEmail,
-                UserName = adminUserName,
+                Email = email,
                 EmailConfirmed = true,
                 PhoneNumberConfirmed = true,
-                NormalizedEmail = multiTenantContextAccessor.MultiTenantContext.TenantInfo?.AdminEmail.ToUpperInvariant(),
-                NormalizedUserName = adminUserName.ToUpperInvariant(),
-                // No default avatar: the asset was never shipped, and baking an absolute
-                // {OriginUrl}/… URL at seed time pinned it to the seeder's localhost origin
-                // (migrator has no OriginOptions). Leave null → the SPA renders initials.
-                ImageUrl = null,
-                IsActive = true
+                IsActive = true,
+                ImageUrl = null
             };
-
-            if (logger.IsEnabled(LogLevel.Information))
+            var created = await userManager.CreateAsync(account, password).ConfigureAwait(false);
+            if (!created.Succeeded)
             {
-                logger.LogInformation("Seeding Default Admin User for '{TenantId}' Tenant.", multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id);
-            }
-            var initialPassword = ResolveInitialAdminPassword(multiTenantContextAccessor.MultiTenantContext.TenantInfo!.Id);
-            var password = new PasswordHasher<GhaylUser>();
-            adminUser.PasswordHash = password.HashPassword(adminUser, initialPassword);
-            // MUST check IdentityResult: a silent failure (password-policy reject, transient DB error)
-            // would mark provisioning "Completed" with no admin user; throwing makes it a retryable Failed.
-            var createResult = await userManager.CreateAsync(adminUser);
-            if (!createResult.Succeeded)
-            {
-                throw new InvalidOperationException(
-                    $"Failed to seed admin user for tenant '{multiTenantContextAccessor.MultiTenantContext.TenantInfo.Id}': "
-                    + string.Join("; ", createResult.Errors.Select(e => e.Description)));
+                throw Failure("Identity rejected the initial administrator account.",
+                    "تعذّر إنشاء حساب المسؤول الأول.");
             }
         }
 
-        // Assign role to user
-        if (!await userManager.IsInRoleAsync(adminUser, RoleConstants.Admin))
+        // A previous run may have stopped between creating the account and assigning its role.
+        CheckScope(tenantId, cancellationToken);
+        if (!await userManager.IsInRoleAsync(account, RoleConstants.Admin).ConfigureAwait(false))
         {
-            if (logger.IsEnabled(LogLevel.Information))
+            CheckScope(tenantId, cancellationToken);
+            var assigned = await userManager.AddToRoleAsync(account, RoleConstants.Admin).ConfigureAwait(false);
+            if (!assigned.Succeeded)
             {
-                logger.LogInformation("Assigning Admin Role to Admin User for '{TenantId}' Tenant.", multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id);
+                throw Failure("Identity could not assign the administrator role.",
+                    "تعذّر إسناد دور المسؤول إلى الحساب.");
             }
-            await userManager.AddToRoleAsync(adminUser, RoleConstants.Admin);
         }
     }
 
-    /// <summary>
-    /// Resolve the initial password for the admin user being seeded into a tenant.
-    /// Lookup order:
-    ///   1. <see cref="ITenantInitialPasswordBuffer"/> — set by <c>CreateTenantCommandHandler</c>
-    ///      for runtime-created tenants (atomic consume, gone after this call).
-    ///   2. <c>Seed:DefaultAdminPassword</c> from configuration — covers the framework's
-    ///      root-tenant seed at startup and any test-host bootstrap. Operators set this
-    ///      via env var / user-secrets / production secrets manager.
-    /// Throws if neither source supplies a password — refusing to seed is safer than
-    /// minting an admin user with a predictable secret.
-    /// </summary>
-    private string ResolveInitialAdminPassword(string tenantId)
-    {
-        var buffered = passwordBuffer.TryConsume(tenantId);
-        if (!string.IsNullOrWhiteSpace(buffered))
-        {
-            return buffered;
-        }
-
-        var fromConfig = configuration["Seed:DefaultAdminPassword"];
-        if (!string.IsNullOrWhiteSpace(fromConfig))
-        {
-            return fromConfig;
-        }
-
-        throw new InvalidOperationException(
-            $"No initial admin password available for tenant '{tenantId}'. " +
-            "Supply AdminPassword on the CreateTenant request, or set " +
-            "'Seed:DefaultAdminPassword' in configuration for the root/startup seed.");
-    }
+    private static InvalidOperationException Failure(string english, string arabic) =>
+        new(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar" ? arabic : english);
 }
