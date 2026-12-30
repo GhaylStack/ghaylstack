@@ -4,84 +4,27 @@ The protected review authority fixes the comparison set, plan, release inputs an
 conflicts of interest in advance. Signed records are never their own trust anchor.
 """
 import hashlib
-import json
 import math
 import os
 import re
+from statistics import median
 
+from records import (Failed, Incomplete, canonical, checksum, count, digest, fields, label, passed,
+                     record_fields, require, strict_json, subject, unique_labels)
+from reviews import SNAPSHOTS, review_scope, validate_reviews
 from scan import category
+from sensitive import LOGIC, validate_coverage
 
-HEX = re.compile(r"[a-f0-9]{64}")
 RISK = re.compile(
     r"identity|authoriz|authentica|/auth/|permission|tenan|impersonat|session|password|"
     r"security|cryptogra|protection|persistence|database|storage|webhook|billing|quota|"
     r"realtime|eventing|caching|idempoten|upload|outbox|inbox|/files/|/audit", re.I)
-LOGIC = (".cs", ".fs", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".py", ".sh", ".ps1", ".sql")
 
 
-class Incomplete(ValueError):
-    """A required observation or independently approved policy is missing."""
-
-
-class Failed(ValueError):
-    """Observed evidence contradicts a mandatory criterion."""
-
-
-def require(condition, field):
-    if not condition:
-        raise Incomplete(field)
-
-
-def passed(condition, field):
-    if not condition:
-        raise Failed(field)
-
-
-def count(n):
-    return type(n) is int and n >= 0
-
-
-def digest(s):
-    return isinstance(s, str) and bool(HEX.fullmatch(s)) and s != "0"*64
-
-
-def label(s):
-    return isinstance(s, str) and bool(s.strip()) and s == s.strip() and s.isprintable()
-
-
-def canonical(value):
-    return json.dumps(value, sort_keys=True, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode()
-
-
-def checksum(value):
-    return hashlib.sha256(canonical(value)).hexdigest()
-
-
-def strict_json(raw):
-    def pairs(values):
-        out = {}
-        for key, value in values:
-            require(key not in out, "duplicate JSON key")
-            out[key] = value
-        return out
-
-    def refuse(_):
-        raise Incomplete("non-finite JSON number")
-
-    def finite(value):
-        result = float(value)
-        require(math.isfinite(result), "non-finite JSON number")
-        return result
-
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=refuse, parse_float=finite)
-
-
-def unique_labels(values):
-    return isinstance(values, list) and values and all(label(x) for x in values) and len(set(values)) == len(values)
-
-
-def subject(doc):
-    return {k: doc[k] for k in ("repository", "commit", "tree", "baseline")}
+def case_plan(row):
+    return checksum({"tool": row["tool"], "cases": {
+        name: [case["suite"], case["platform"]] for name, case in row["cases"].items()
+    }})
 
 
 def inventory(doc):
@@ -89,19 +32,25 @@ def inventory(doc):
             for key, entry in doc["files"].items()}
 
 
-def signed_plan(doc, plans, provenance, coverage, performance, releases, dependencies, scope):
+def signed_plan(doc, plans, reports):
     """Calculate the expected commitment. Reviewers compare this with a separately stored plan."""
+    coverage = reports["coverage"]
     return {
-        "schema": "ghayl.plan.v2", **subject(doc),
+        "schema": "ghayl.plan.v3", **subject(doc),
         "repositories": doc["repositories"], "reviewers": doc["reviewers"],
         "references": sorted(doc["references"]), "inventory": checksum(inventory(doc)),
-        "localReview": checksum(provenance["entries"]),
-        "scope": checksum(scope["inventory"]),
-        "cases": plans, "artifacts": checksum(releases["items"]),
-        "dependencies": checksum(dependencies["bom"]),
+        "localReview": checksum(reports["provenance"]["entries"]),
+        "scope": checksum(reports["repositories"]["inventory"]),
+        "cases": plans, "artifacts": checksum(reports["artifacts"]["items"]),
+        "delivery": {key: reports["artifacts"][key] for key in ("version", "manifest")},
+        "dependencies": checksum(reports["sbom"]["bom"]),
+        "reviewScope": checksum(review_scope(reports)),
         "sensitive": {k: value["lines"] for k, value in coverage["modules"].items()},
-        "budgets": {i: {k: value[k] for k in ("metric", "direction", "limit", "unit", "baseline")}
-                    for i, value in performance["measurements"].items()},
+        "sourceLines": checksum(coverage["inventory"]),
+        "collectors": {k: {field: item[field] for field in ("platform", "tool", "suites")}
+                       for k, item in coverage["modules"].items()},
+        "budgets": {i: {k: value[k] for k in ("metric", "direction", "limit", "unit", "baseline", "pairs")}
+                    for i, value in reports["performance"]["measurements"].items()},
     }
 
 
@@ -210,13 +159,17 @@ def validate_artifacts(report, release):
 
 
 def validate_measurements(report):
+    record_fields(report, "measurements", "performance report fields")
     metrics = report["measurements"]
     require(isinstance(metrics, dict) and metrics and all(label(x) for x in metrics), "performance plan")
     dimensions = set()
     for value in metrics.values():
+        fields(value, "metric unit direction limit baseline observed pairs record", "metric fields")
         dimension, direction = value["metric"], value["direction"]
         require(label(dimension) and label(value["unit"]) and direction in ("max", "min")
                 and digest(value["record"]) and count(value["pairs"]) and value["pairs"] > 0, "metric record")
+        require(direction == {"latency": "max", "memory": "max", "throughput": "min"}.get(dimension, direction),
+                "wrong performance budget direction")
         dimensions.add(dimension)
         for field in ("baseline", "observed", "limit"):
             v = value[field]
@@ -224,6 +177,28 @@ def validate_measurements(report):
         passed(value["observed"] <= value["limit"] if direction == "max" else value["observed"] >= value["limit"],
                "approved performance budget exceeded")
     require({"latency", "throughput", "memory"} <= dimensions, "missing measurement dimension")
+
+
+def validate_samples(report, load):
+    """Use the same paired-trial medians as the independent performance probe."""
+    for name, metric in report["measurements"].items():
+        row = load("samples", name, metric["record"])
+        record_fields(row, "metric unit pairs", "sample record fields")
+        pairs = row["pairs"]
+        require(row["metric"] == metric["metric"] and row["unit"] == metric["unit"]
+                and isinstance(pairs, list) and len(pairs) == metric["pairs"], "paired sample scope")
+        for index, pair in enumerate(pairs, 1):
+            fields(pair, "index baseline observed", "sample pair fields")
+            require(count(pair["index"]) and pair["index"] == index, "missing or repeated sample pair")
+            for field in ("baseline", "observed"):
+                value = pair[field]
+                require(type(value) in (float, int) and 0 <= value < math.inf, "invalid raw measurement")
+        observed = median(p["observed"] for p in pairs)
+        limit = metric["limit"]
+        passed(observed <= limit if metric["direction"] == "max" else observed >= limit,
+               "measured performance budget exceeded")
+        require(observed == metric["observed"] and median(p["baseline"] for p in pairs) == metric["baseline"],
+                "performance summary differs from paired medians")
 
 
 def validate_exercises(doc, reports):
@@ -239,7 +214,7 @@ def validate_exercises(doc, reports):
             "migration checkpoints")
     for checkpoint in recovery.values():
         require(checkpoint["isolated"] is True and digest(checkpoint["record"]), "isolated rehearsal")
-        for kind in ("records", "files", "permissions", "users", "protectedData", "audit"):
+        for kind in SNAPSHOTS:
             comparison = checkpoint[kind]
             require(digest(comparison["before"]) and digest(comparison["after"]) and count(comparison["items"])
                     and comparison["items"] > 0, "migration evidence")
@@ -252,9 +227,11 @@ def validate_exercises(doc, reports):
                 and count(entry["compared"]) and entry["compared"] > 0 and digest(entry["comparison"]),
                 "comparison evidence")
         passed(entry["regressions"] == 0, "contract regression")
+    record_fields(reports["acceptance"], "outcomes", "acceptance report fields")
     recorded = reports["acceptance"]["outcomes"]
     require(isinstance(recorded, dict) and set(recorded) == set(doc["checks"]), "acceptance scope")
     for k, outcome in recorded.items():
+        fields(outcome, "required passed failed skipped receipt", "acceptance fields")
         require(all(count(outcome[field]) for field in ("required", "passed", "failed", "skipped"))
                 and outcome["required"] == doc["checks"][k]["executed"]
                 and outcome["required"] == outcome["passed"] + outcome["failed"] + outcome["skipped"]
@@ -262,32 +239,89 @@ def validate_exercises(doc, reports):
         passed(outcome["failed"] == outcome["skipped"] == 0, "missing passing tests")
 
 
-def validate(doc, blobs, release):
-    def load(kind, key, h):
-        row = strict_json(blobs[h])
-        require(isinstance(row, dict) and row["schema"] == "ghayl." + kind + ".v2" and row["name"] == key
-                and subject(row) == subject(doc), "wrong evidence schema, kind or subject")
-        return row
-
-    plans = {}
+def validate_checks(doc, load):
+    checks = {}
     for key, measurement in doc["checks"].items():
+        fields(measurement, "result executed evidence", "check summary fields")
         row = load("check", key, measurement["evidence"])
+        record_fields(row, "tool run cases", "check fields")
         cases = row["cases"]
         require(isinstance(cases, dict) and len(cases) == measurement["executed"]
                 and all(label(k) for k in cases) and label(row["tool"]) and digest(row["run"]), "case plan")
         for item in cases.values():
-            require(item["result"] in ("pass", "fail", "skip") and digest(item["observation"]), "case observation")
+            fields(item, "result suite platform observation", "case fields")
+            require(item["result"] in ("pass", "fail", "skip") and digest(item["observation"])
+                    and label(item["suite"]) and label(item["platform"]), "case observation")
             passed(item["result"] == "pass", "unsuccessful case")
-        plans[key] = checksum(sorted(cases))
+        checks[key] = row
+    return checks
+
+
+def validate_runs(checks, load):
+    executions = set()
+    for key, check in checks.items():
+        run = load("run", key, check["run"])
+        record_fields(run, "id tool suites", "test run fields")
+        suites = run["suites"]
+        cases = check["cases"]
+        require(label(run["id"]) and run["tool"] == check["tool"] and isinstance(suites, dict)
+                and set(suites) == {case["suite"] for case in cases.values()}, "test run scope")
+        seen = set()
+        for suite, report in suites.items():
+            fields(report, "platform discovered total executed passed failed skipped filtered", "suite fields")
+            names = report["discovered"]
+            require(unique_labels(names) and not seen.intersection(names), "duplicate or missing discovered tests")
+            for name in names:
+                require(name in cases and cases[name]["suite"] == suite
+                        and cases[name]["platform"] == report["platform"], "unexpected suite, case or platform")
+                case = cases[name]
+                row = load("observation", key, case["observation"])
+                record_fields(row, "run case suite platform execution result detail", "observation fields")
+                require(row["run"] == check["run"] and row["case"] == name and row["suite"] == suite
+                        and row["platform"] == case["platform"] and label(row["detail"])
+                        and label(row["execution"]), "unbound or empty case observation")
+                execution = (run["tool"], run["id"], row["execution"])
+                require(execution not in executions, "reused test execution")
+                executions.add(execution)
+                passed(row["result"] == case["result"] == "pass", "required case did not pass")
+            seen.update(names)
+            counters = ("total", "executed", "passed", "failed", "skipped", "filtered")
+            require(all(count(report[k]) for k in counters), "invalid suite counters")
+            passed(report["failed"] == report["skipped"] == report["filtered"] == 0, "incomplete or failed suite")
+            require(report["total"] == report["executed"] == report["passed"] == len(names),
+                    "suite counters differ from individual outcomes")
+        require(seen == set(cases), "missing required case")
+
+
+def validate(doc, blobs, release):
+    consumed = set()
+
+    def load(kind, key, h):
+        # Keep direct replay self-contained even when the caller has already checked the bundle.
+        require(digest(h) and h in blobs and blobs[h].strip(), "missing or blank " + kind + " attachment")
+        require(hashlib.sha256(blobs[h]).hexdigest() == h, "invalid " + kind + " attachment digest")
+        require(h not in consumed, "shared " + kind + " attachment")
+        consumed.add(h)
+        row = strict_json(blobs[h].decode("utf-8"))
+        require(isinstance(row, dict) and row.get("schema") == "ghayl." + kind + ".v2"
+                and row.get("name") == key and subject(row) == subject(doc),
+                "wrong evidence schema, kind or subject")
+        return row
+
+    checks = validate_checks(doc, load)
+    plans = {name: case_plan(check) for name, check in checks.items()}
     reports = {key: load("report", key, h) for key, h in doc["reports"].items()}
-    require(len(blobs) == len(reports)+len(plans), "unreferenced or shared attachment")
     validate_provenance(doc, reports["provenance"], reports["coverage"], reports["quality"],
                         reports["repositories"], doc["reports"]["provenance"])
     validate_bom(reports["sbom"], reports["licenses"])
     validate_artifacts(reports["artifacts"], release)
     validate_measurements(reports["performance"])
     validate_exercises(doc, reports)
-    policy = signed_plan(doc, plans, reports["provenance"], reports["coverage"], reports["performance"],
-                         reports["artifacts"], reports["sbom"], reports["repositories"])
+    policy = signed_plan(doc, plans, reports)
     require(os.getenv("GHAYL_REVIEW_POLICY_SHA256") == checksum(policy),
             "no exact independently approved release plan")
+    validate_runs(checks, load)
+    validate_samples(reports["performance"], load)
+    validate_coverage(doc, reports["coverage"], checks, load)
+    validate_reviews(doc, reports, load)
+    require(len(consumed) == len(blobs), "unreferenced attachment")
