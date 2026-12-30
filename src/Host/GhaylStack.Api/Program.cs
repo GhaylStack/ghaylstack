@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using GhaylStack.Api;
 using GhaylStack.Framework.Eventing;
@@ -21,7 +20,9 @@ if (builder.Environment.IsProduction())
 }
 
 var services = builder.Services;
-services.ConfigureHttpJsonOptions(static json => json.SerializerOptions.Converters.Add(new EnumNames()));
+// API v1 exposes known flag combinations by name and unrecognized masks as numbers.
+services.ConfigureHttpJsonOptions(static json =>
+    json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 services.AddMediator(options =>
 {
     options.ServiceLifetime = ServiceLifetime.Scoped;
@@ -128,20 +129,5 @@ static void CheckProductionSettings(IConfiguration configuration)
         || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp))
     {
         throw new InvalidOperationException($"The production setting '{originKey}' must be an absolute HTTP or HTTPS origin.");
-    }
-}
-
-namespace GhaylStack.Api
-{
-    // An explicit converter on a contract enum takes precedence over the API default.
-    file sealed class EnumNames : JsonConverterFactory
-    {
-        private readonly JsonStringEnumConverter _names = new();
-
-        public override bool CanConvert(Type typeToConvert) =>
-            typeToConvert.IsEnum && !typeToConvert.IsDefined(typeof(JsonConverterAttribute), inherit: false);
-
-        public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
-            _names.CreateConverter(typeToConvert, options);
     }
 }
