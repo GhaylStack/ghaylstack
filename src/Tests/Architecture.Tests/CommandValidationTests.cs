@@ -197,7 +197,7 @@ public sealed partial class CommandValidationTests
         foreach (string address in new[] { "a@b", " a@b ", "a b@c d", " @ " })
         {
             request.Email = address;
-            Assert.True(native.Validate(request).IsValid);
+            Assert.True(ValidateSynchronously(native, request).IsValid);
             await Check(validator, request).ConfigureAwait(true);
         }
     }

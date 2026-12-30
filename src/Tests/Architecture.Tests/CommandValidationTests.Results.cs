@@ -64,12 +64,16 @@ public sealed partial class CommandValidationTests
         }
     }
 
+    // Synchronous callers and the asynchronous pipeline must observe the same ordered failures.
+    private static ValidationResult ValidateSynchronously<T>(IValidator<T> validator, T command)
+        where T : class => validator.Validate(command);
+
     private static async Task Check<T>(IValidator<T> validator, T command, params Failure[] expected)
         where T : class
     {
         var properties = typeof(T).GetProperties();
         var before = properties.Select(p => p.GetValue(command)).ToArray();
-        CheckResult(validator.Validate(command), command, expected);
+        CheckResult(ValidateSynchronously(validator, command), command, expected);
         Assert.Equal(before, properties.Select(p => p.GetValue(command)));
         var result = await validator.ValidateAsync(command, TestContext.Current.CancellationToken).ConfigureAwait(true);
         CheckResult(result, command, expected);
