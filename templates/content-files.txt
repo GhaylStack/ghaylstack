@@ -1012,6 +1012,7 @@ src/BuildingBlocks/Core/Localization/SupportedCultures.cs
 src/BuildingBlocks/Core/StoredNameAttribute.cs
 src/BuildingBlocks/Eventing.Abstractions/EventScopes.cs
 src/BuildingBlocks/Eventing.Abstractions/Eventing.Abstractions.csproj
+src/BuildingBlocks/Eventing.Abstractions/ITransactionalOutboxWriter.cs
 src/BuildingBlocks/Eventing.Abstractions/IntegrationContracts.cs
 src/BuildingBlocks/Eventing/AssemblyInfo.cs
 src/BuildingBlocks/Eventing/DefaultScopes.cs
@@ -1023,6 +1024,7 @@ src/BuildingBlocks/Eventing/InMemory/InMemoryEventBus.cs
 src/BuildingBlocks/Eventing/Inbox/EfCoreInboxStore.cs
 src/BuildingBlocks/Eventing/Inbox/InboxMessage.cs
 src/BuildingBlocks/Eventing/Outbox/DeliveryFailure.cs
+src/BuildingBlocks/Eventing/Outbox/EfCoreOutboxStore.Transaction.cs
 src/BuildingBlocks/Eventing/Outbox/EfCoreOutboxStore.cs
 src/BuildingBlocks/Eventing/Outbox/OutboxDispatcher.cs
 src/BuildingBlocks/Eventing/Outbox/OutboxDispatcherHostedService.cs
@@ -2280,8 +2282,10 @@ src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantContextLease.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantExpiryScanJob.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantInitialPasswordBuffer.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantLogoBytes.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantRenewalLock.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantRequestBinding.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantRequestIdentity.cs
+src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantService.Renewal.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantService.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantStoreDrainTargetProvider.cs
 src/Modules/Multitenancy/Modules.Multitenancy/Services/TenantThemeMapping.cs
@@ -3004,6 +3008,7 @@ src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationT
 src/Tests/Integration.Tests/Tests/Multitenancy/MissingTenantTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/MyTenantStatusTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/RenewTenantTests.cs
+src/Tests/Integration.Tests/Tests/Multitenancy/RenewalCommitTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/RetryTenantProvisioningTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantActivationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/TenantCreationTests.cs
@@ -3075,9 +3080,11 @@ src/Tests/Multitenancy.Tests/Services/FinbuckleEventTenantScopeTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceRenewClockTests.cs
 src/Tests/Multitenancy.Tests/Services/TenantServiceStatusBoundaryTests.cs
 src/Tests/Multitenancy.Tests/Support/MultitenancyResourcesLocalizerFactory.cs
+src/Tests/Multitenancy.Tests/TenantEnrollmentBoundaryTests.cs
 src/Tests/Multitenancy.Tests/TenantIsolationRegressionTests.cs
 src/Tests/Multitenancy.Tests/TenantLifecycleTests.cs
 src/Tests/Multitenancy.Tests/TenantProtectionRegressionTests.cs
+src/Tests/Multitenancy.Tests/TenantRenewalTransactionTests.cs
 src/Tests/Multitenancy.Tests/TenantStoreDrainTargetProviderTests.cs
 src/Tests/Multitenancy.Tests/Validators/BrandAssetUrlValidatorTests.cs
 src/Tests/Multitenancy.Tests/Validators/ThemeBoundaryTests.cs

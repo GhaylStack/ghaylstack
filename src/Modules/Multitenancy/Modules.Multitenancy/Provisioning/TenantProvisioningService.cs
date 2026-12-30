@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Jobs.Services;
@@ -8,6 +9,7 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Multitenancy.Contracts.Dtos;
 using GhaylStack.Modules.Multitenancy.Data;
 using GhaylStack.Modules.Multitenancy.Localization;
+using GhaylStack.Modules.Multitenancy.Services;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -34,7 +36,11 @@ public sealed partial class TenantProvisioningService(
         ["host", "server", "user", "uid", "database", "port", "catalog", "data source", "datasource",
             "accountkey", "endpoint"], StringComparison.OrdinalIgnoreCase);
 
-    public async Task<TenantProvisioning> StartAsync(string tenantId, CancellationToken cancellationToken)
+    public Task<TenantProvisioning> StartAsync(string tenantId, CancellationToken cancellationToken)
+        => StartCoreAsync(tenantId, null, cancellationToken);
+
+    internal async Task<TenantProvisioning> StartCoreAsync(string tenantId,
+        TenantInitialPasswordBuffer.Enrollment? enrollment, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tenant = await tenantStore.GetAsync(tenantId).ConfigureAwait(false);
@@ -53,7 +59,7 @@ public sealed partial class TenantProvisioningService(
         }
 
         var inline = !HasJobStorage();
-        var attempt = await ReserveAsync(tenant.Id, inline, cancellationToken).ConfigureAwait(false);
+        var attempt = await ReserveAsync(tenant.Id, inline, enrollment, cancellationToken).ConfigureAwait(false);
         var correlation = attempt.CorrelationId;
         try
         {
@@ -190,7 +196,8 @@ public sealed partial class TenantProvisioningService(
         => attempt.Steps.SingleOrDefault(s => s.Step == step)
             ?? throw new InvalidOperationException("The provisioning attempt does not contain the requested step.");
 
-    private async Task<TenantProvisioning> ReserveAsync(string tenantId, bool inline, CancellationToken ct)
+    private async Task<TenantProvisioning> ReserveAsync(string tenantId, bool inline,
+        TenantInitialPasswordBuffer.Enrollment? enrollment, CancellationToken ct)
     {
         // Only serialize the short eligibility check and insert. The gate is
         // removed on every exit and never holds a per-tenant disposable object.
@@ -220,7 +227,7 @@ public sealed partial class TenantProvisioningService(
                 attempt.SetJobId("inline");
             }
 
-            await InsertAsync(attempt, ct).ConfigureAwait(false);
+            await InsertAsync(attempt, enrollment, ct).ConfigureAwait(false);
             return attempt;
         }
         finally
@@ -230,15 +237,22 @@ public sealed partial class TenantProvisioningService(
         }
     }
 
-    private async Task InsertAsync(TenantProvisioning attempt, CancellationToken ct)
+    private async Task InsertAsync(TenantProvisioning attempt, TenantInitialPasswordBuffer.Enrollment? enrollment,
+        CancellationToken ct)
     {
+        var commitPossible = false;
         try
         {
             if (dbContext.Database.IsRelational())
             {
                 var strategy = dbContext.Database.CreateExecutionStrategy();
                 await strategy.ExecuteInTransactionAsync(
-                    token => CheckAndSaveAsync(attempt, token),
+                    async token =>
+                    {
+                        await CheckAndSaveAsync(attempt, token).ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                        commitPossible = true;
+                    },
                     token => dbContext.TenantProvisionings.AsNoTracking().AnyAsync(
                         p => p.Id == attempt.Id && p.TenantId == attempt.TenantId &&
                             p.CorrelationId == attempt.CorrelationId, token),
@@ -249,12 +263,39 @@ public sealed partial class TenantProvisioningService(
                 await CheckAndSaveAsync(attempt, ct).ConfigureAwait(false);
             }
 
+            // A reservation can be observed before dispatch or job ID storage.
+            // Never revoke its handoff on a subsequent cancellation or fault.
+            enrollment?.Accept();
             dbContext.ChangeTracker.AcceptAllChanges();
         }
         catch
         {
+            if (commitPossible && enrollment is not null && await MayExistAsync(attempt).ConfigureAwait(false))
+            {
+                enrollment.Accept();
+            }
+
             Detach(attempt);
             throw;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Failure to prove rollback must preserve the handoff and the original exception.")]
+    private async Task<bool> MayExistAsync(TenantProvisioning attempt)
+    {
+        // A lost commit acknowledgement is different from a failed insert.
+        // Use the unique attempt, independent of request cancellation.
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            return await dbContext.TenantProvisionings.AsNoTracking().AnyAsync(
+                p => p.Id == attempt.Id && p.TenantId == attempt.TenantId && p.CorrelationId == attempt.CorrelationId,
+                timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return true;
         }
     }
 

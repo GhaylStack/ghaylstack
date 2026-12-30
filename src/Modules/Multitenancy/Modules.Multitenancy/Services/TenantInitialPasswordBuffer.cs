@@ -17,6 +17,12 @@ internal sealed class TenantInitialPasswordBuffer : ITenantInitialPasswordBuffer
     private readonly Dictionary<string, byte[]> _pending = new(StringComparer.OrdinalIgnoreCase);
 
     public void Store(string tenantId, string password)
+        => Publish(tenantId, Protect(tenantId, password));
+
+    internal Enrollment Prepare(string tenantId, string password)
+        => new(this, tenantId, Protect(tenantId, password));
+
+    private byte[] Protect(string tenantId, string password)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
@@ -24,16 +30,18 @@ internal sealed class TenantInitialPasswordBuffer : ITenantInitialPasswordBuffer
         // Copy the UTF-16 code units exactly, including significant whitespace.
         // Only publish a replacement after protection has succeeded.
         var clear = MemoryMarshal.AsBytes(password.AsSpan()).ToArray();
-        byte[] protectedValue;
         try
         {
-            protectedValue = ForTenant(tenantId).Protect(clear);
+            return ForTenant(tenantId).Protect(clear);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(clear);
         }
+    }
 
+    private void Publish(string tenantId, byte[] protectedValue)
+    {
         lock (_gate)
         {
             _pending.TryGetValue(tenantId, out var previous);
@@ -72,4 +80,27 @@ internal sealed class TenantInitialPasswordBuffer : ITenantInitialPasswordBuffer
     }
 
     private IDataProtector ForTenant(string tenantId) => _protector.CreateProtector(tenantId.ToUpperInvariant());
+
+    // Before reservation nobody can consume this protected generation.
+    // Either publish it once or erase only the unpublished byte array.
+    internal sealed class Enrollment(TenantInitialPasswordBuffer owner, string tenantId, byte[] value) : IDisposable
+    {
+        private byte[]? _generation = value;
+
+        internal void Accept()
+        {
+            if (Interlocked.Exchange(ref _generation, null) is { } accepted)
+            {
+                owner.Publish(tenantId, accepted);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _generation, null) is { } abandoned)
+            {
+                CryptographicOperations.ZeroMemory(abandoned);
+            }
+        }
+    }
 }
