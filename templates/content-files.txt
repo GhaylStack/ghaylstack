@@ -2739,6 +2739,7 @@ src/Tests/Auditing.Tests/Http/ContentTypeHelperTests.cs
 src/Tests/Auditing.Tests/Localization/AuditingResourcesTests.cs
 src/Tests/Auditing.Tests/Persistence/AuditingSaveChangesInterceptorTests.cs
 src/Tests/Auditing.Tests/Serialization/JsonMaskingServiceTests.cs
+src/Tests/Billing.Tests/Acceptance/BillingModelContractTests.cs
 src/Tests/Billing.Tests/Billing.Tests.csproj
 src/Tests/Billing.Tests/Domain/BillingPlanTests.cs
 src/Tests/Billing.Tests/Domain/EnumOrderingTests.cs
@@ -2769,6 +2770,7 @@ src/Tests/Caching.Tests/GlobalUsings.cs
 src/Tests/Caching.Tests/HybridCacheBehaviorTests.cs
 src/Tests/Caching.Tests/ObservableHybridCacheTests.cs
 src/Tests/Caching.Tests/ScopedAddressTests.cs
+src/Tests/Catalog.Tests/Acceptance/ProductModelContractTests.cs
 src/Tests/Catalog.Tests/Catalog.Tests.csproj
 src/Tests/Catalog.Tests/Domain/BrandTests.cs
 src/Tests/Catalog.Tests/Domain/CategoryTests.cs
