@@ -1753,6 +1753,7 @@ src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCo
 src/Modules/Catalog/Modules.Catalog/Features/v1/Brands/UpdateBrand/UpdateBrandCommandValidator.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/BrandsOperations.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogErrors.cs
+src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogInputRules.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogPages.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/CatalogRules.cs
 src/Modules/Catalog/Modules.Catalog/Features/v1/Categories/CategoryChanges.cs

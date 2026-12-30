@@ -7,9 +7,7 @@ public sealed class CreateCategoryCommandValidator : AbstractValidator<CreateCat
 {
     public CreateCategoryCommandValidator()
     {
-        RuleFor(static command => command.Name)
-            .NotEmpty()
-            .MaximumLength(128);
-        RuleFor(static command => command.Description).MaximumLength(1024);
+        this.RequireText(category => category.Name, maxLength: 128);
+        RuleFor(category => category.Description).MaximumLength(1024);
     }
 }
