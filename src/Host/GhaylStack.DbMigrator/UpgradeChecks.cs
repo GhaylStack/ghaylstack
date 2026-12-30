@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -22,22 +23,19 @@ internal sealed class UpgradeChecks(NpgsqlConnectionStringBuilder platform)
     {
         // Check all known dedicated targets before starting any module initializer.
         // Configuration strings are never sent to telemetry or recorded in receipts.
-        bool sharedChecked = false;
-        foreach (var tenant in selection)
+        var destinations = selection.Select(tenant =>
+            string.IsNullOrWhiteSpace(tenant.ConnectionString) ? null : tenant.ConnectionString);
+        foreach (string? destination in destinations.Distinct(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(tenant.ConnectionString))
+            if (destination is null)
             {
-                if (!sharedChecked)
-                {
-                    await VerifyPlatformAsync(catalogOnly: false, complete: seedingOnly, cancellationToken)
-                        .ConfigureAwait(false);
-                    sharedChecked = true;
-                }
+                await VerifyPlatformAsync(catalogOnly: false, complete: seedingOnly, cancellationToken)
+                    .ConfigureAwait(false);
                 continue;
             }
 
-            var target = new NpgsqlConnectionStringBuilder(tenant.ConnectionString);
+            var target = new NpgsqlConnectionStringBuilder(destination);
             try
             {
                 await InspectAsync(target, IsDedicated(platform, target), catalogOnly: false,
