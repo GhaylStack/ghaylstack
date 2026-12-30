@@ -13,8 +13,9 @@ public class SingleDatabaseDrainTargetProviderTests
 
         var targets = await provider.GetTargetsAsync(CancellationToken.None);
 
-        targets.Count.ShouldBe(1, "a single-database deployment must drain exactly once per cycle");
-        targets[0].TenantId.ShouldBeNull();
-        targets[0].ConnectionString.ShouldBeNull("null means the configured default connection");
+        targets.Count.ShouldBe(1);
+        var target = targets.Single();
+        target.TenantId.ShouldBeNull();
+        target.ConnectionString.ShouldBeNull();
     }
 }

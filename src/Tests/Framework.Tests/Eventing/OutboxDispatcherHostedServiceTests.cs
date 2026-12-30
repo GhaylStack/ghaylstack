@@ -3,6 +3,7 @@ using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Eventing.Outbox;
 using GhaylStack.Framework.Eventing.Serialization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -19,51 +20,49 @@ public class OutboxDispatcherHostedServiceTests
     [Fact]
     public async Task Drains_Once_Per_Target()
     {
-        var targets = new List<EventingDrainTarget> { Default, Acme };
-        var recording = new RecordingDrainScope();
         var store = EmptyStore();
+        var trace = new RecordingDrainScope();
 
-        await RunOneCycleAsync(targets, recording, store);
+        await RunOneCycleAsync([Default, Acme], trace, store);
 
-        recording.Begun.ShouldBe(targets, "every database holding outbox rows must be drained each cycle");
-        await store.Received(2).ClaimBatchAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        trace.Visits.ShouldBe(new[] { Default, Acme });
+        await AnyClaim(store.Received(2));
     }
 
     [Fact]
     public async Task Single_Target_Behaves_As_Before()
     {
-        var recording = new RecordingDrainScope();
         var store = EmptyStore();
+        var trace = new RecordingDrainScope();
 
-        await RunOneCycleAsync([Default], recording, store);
+        await RunOneCycleAsync([Default], trace, store);
 
-        recording.Begun.ShouldHaveSingleItem();
-        await store.Received(1).ClaimBatchAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        trace.Visits.ShouldHaveSingleItem();
+        await AnyClaim(store.Received(1));
     }
 
     [Fact]
     public async Task One_Unreachable_Database_Does_Not_Stop_The_Others()
     {
-        var recording = new RecordingDrainScope();
         var store = Substitute.For<IOutboxStore>();
-        store.ClaimBatchAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(
-                _ => throw new InvalidOperationException("acme is down"),
-                _ => Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
+        AnyClaim(store).Returns(
+            _ => throw new InvalidOperationException("acme is down"),
+            _ => Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
+        var trace = new RecordingDrainScope();
 
-        await RunOneCycleAsync([Acme, Default], recording, store);
+        await RunOneCycleAsync([Acme, Default], trace, store);
 
-        recording.Begun.Count.ShouldBe(
-            2,
-            "a tenant database being down must not strand every other tenant's outbox for the cycle");
-        recording.Disposed.ShouldBe(2, "each drain scope must be released even when the drain throws");
+        trace.Visits.Count.ShouldBe(2);
+        trace.Disposals.ShouldBe(2);
     }
+
+    private static Task<IReadOnlyList<OutboxMessage>> AnyClaim(IOutboxStore store) =>
+        store.ClaimBatchAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
 
     private static IOutboxStore EmptyStore()
     {
         var store = Substitute.For<IOutboxStore>();
-        store.ClaimBatchAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
+        AnyClaim(store).Returns(Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
         return store;
     }
 
@@ -72,48 +71,42 @@ public class OutboxDispatcherHostedServiceTests
         IEventingDrainScope drainScope,
         IOutboxStore store)
     {
-        var provider = Substitute.For<IEventingDrainTargetProvider>();
-        provider.GetTargetsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(targets));
+        var plan = Substitute.For<IEventingDrainTargetProvider>();
+        plan.GetTargetsAsync(Arg.Any<CancellationToken>()).Returns(targets);
 
-        var services = new ServiceCollection();
-        services.AddSingleton(store);
-        services.AddSingleton(Substitute.For<IEventBus>());
-        services.AddSingleton<IEventSerializer, JsonEventSerializer>();
-        services.AddSingleton(provider);
-        services.AddSingleton(drainScope);
-        services.AddSingleton(Options.Create(new EventingOptions()));
-        services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
-        services.AddScoped<OutboxDispatcher>();
+        await using var root = new ServiceCollection()
+            .AddSingleton(store)
+            .AddSingleton(Substitute.For<IEventBus>())
+            .AddSingleton<IEventSerializer, JsonEventSerializer>()
+            .AddSingleton(plan)
+            .AddSingleton(drainScope)
+            .AddSingleton(Options.Create(new EventingOptions()))
+            .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
+            .AddScoped<OutboxDispatcher>()
+            .BuildServiceProvider();
 
-        await using var root = services.BuildServiceProvider();
-
-        using var sut = new OutboxDispatcherHostedService(
+        using var worker = new OutboxDispatcherHostedService(
             root.GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new EventingOptions()),
             NullLogger<OutboxDispatcherHostedService>.Instance);
 
-        await sut.DispatchOutboxAsync(CancellationToken.None);
+        await worker.DispatchOutboxAsync(CancellationToken.None);
     }
 
     private sealed class RecordingDrainScope : IEventingDrainScope
     {
-        public List<EventingDrainTarget> Begun { get; } = [];
-
-        public int Disposed { get; private set; }
+        public List<EventingDrainTarget> Visits { get; } = [];
+        public int Disposals { get; private set; }
 
         public IDisposable Begin(EventingDrainTarget target)
         {
-            Begun.Add(target);
-            return new Handle(this);
+            Visits.Add(target);
+            return new Visit(this);
         }
 
-        private sealed class Handle : IDisposable
+        private sealed class Visit(RecordingDrainScope trace) : IDisposable
         {
-            private readonly RecordingDrainScope _owner;
-
-            public Handle(RecordingDrainScope owner) => _owner = owner;
-
-            public void Dispose() => _owner.Disposed++;
+            public void Dispose() => trace.Disposals++;
         }
     }
 }
