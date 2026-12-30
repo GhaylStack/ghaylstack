@@ -65,6 +65,9 @@ public static class PostgresScript
                    pg_catalog.to_regclass('public."__EFMigrationsHistory"') THEN
                     RAISE EXCEPTION 'Unsupported PostgreSQL target or search path';
                 END IF;
+                IF {PostgresTransition.OtherHistory} THEN
+                    RAISE EXCEPTION 'Ambiguous migration history';
+                END IF;
                 IF pg_catalog.to_regclass('public."__EFMigrationsHistory"') IS NOT NULL THEN
                     IF NOT {PostgresTransition.ValidHistory} THEN
                         RAISE EXCEPTION 'Invalid history target for {owner}.';
