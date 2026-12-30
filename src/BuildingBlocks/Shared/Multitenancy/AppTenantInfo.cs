@@ -1,17 +1,15 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Quota;
-using System.Diagnostics.CodeAnalysis;
 
 namespace GhaylStack.Framework.Shared.Multitenancy;
 
 public class AppTenantInfo : TenantInfo, IAppTenantInfo
 {
-    // Parameterless constructor for tooling/EF.
     [SetsRequiredMembers]
-    public AppTenantInfo()
+    public AppTenantInfo() : this(string.Empty, string.Empty)
     {
-        Id = string.Empty;
-        Identifier = string.Empty;
     }
 
     [SetsRequiredMembers]
@@ -28,59 +26,58 @@ public class AppTenantInfo : TenantInfo, IAppTenantInfo
     {
         ConnectionString = connectionString ?? string.Empty;
         AdminEmail = adminEmail;
-        IsActive = true;
         Issuer = issuer;
-
-        // Add Default 1 Month Validity for all new tenants. Something like a DEMO period for tenants.
-        ValidUpto = TimeProvider.System.GetUtcNow().UtcDateTime.AddMonths(1);
+        IsActive = true;
+        ValidUpto = DateTime.UtcNow.AddMonths(1);
     }
 
     public string ConnectionString { get; set; } = string.Empty;
-    public string AdminEmail { get; set; } = default!;
+    public string AdminEmail { get; set; } = string.Empty;
     public bool IsActive { get; set; }
     public DateTime ValidUpto { get; set; }
     public string? Issuer { get; set; }
-
-    /// <summary>Plan name used to resolve quota defaults (e.g. "free", "pro"). Null falls back to <c>QuotaOptions.DefaultPlan</c>.</summary>
     public string? Plan { get; set; }
-
-    /// <summary>Per-tenant quota overrides. Serialized as JSON by the tenant store; empty by default.</summary>
-    public Dictionary<QuotaResource, long> QuotaLimits { get; set; } = new();
-
-    public void AddValidity(int months) =>
-        ValidUpto = ValidUpto.AddMonths(months);
-
-    public void SetValidity(in DateTime validTill)
-    {
-        var normalized = validTill;
-        ValidUpto = ValidUpto < normalized
-            ? normalized
-            : throw new InvalidOperationException("Subscription cannot be backdated.");
-    }
-
-    public void Activate()
-    {
-        if (Id == MultitenancyConstants.Root.Id)
-        {
-            throw new InvalidOperationException("Invalid Tenant");
-        }
-
-        IsActive = true;
-    }
-
-    public void Deactivate()
-    {
-        if (Id == MultitenancyConstants.Root.Id)
-        {
-            throw new InvalidOperationException("Invalid Tenant");
-        }
-
-        IsActive = false;
-    }
+    public Dictionary<QuotaResource, long> QuotaLimits { get; set; } = [];
 
     string? IAppTenantInfo.ConnectionString
     {
         get => ConnectionString;
-        set => ConnectionString = value ?? throw new InvalidOperationException("ConnectionString can't be null.");
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            ConnectionString = value;
+        }
     }
+
+    public void AddValidity(int months) => ValidUpto = ValidUpto.AddMonths(months);
+
+    public void SetValidity(in DateTime validTill)
+    {
+        if (validTill <= ValidUpto)
+        {
+            throw new InvalidOperationException(UseArabic
+                ? "يجب أن يكون تاريخ الانتهاء الجديد بعد التاريخ الحالي."
+                : "The new expiry date must be later than the existing expiry date.");
+        }
+
+        ValidUpto = validTill;
+    }
+
+    public void Activate() => SetActive(true);
+
+    public void Deactivate() => SetActive(false);
+
+    private void SetActive(bool active)
+    {
+        if (string.Equals(Id, MultitenancyConstants.Root.Id, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(UseArabic
+                ? "لا يمكن تغيير حالة تفعيل المستأجر الجذر."
+                : "The root tenant's activation status cannot be changed.");
+        }
+
+        IsActive = active;
+    }
+
+    private static bool UseArabic => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
 }

@@ -8,8 +8,10 @@ namespace GhaylStack.Modules.Multitenancy.Features.v1.GetTenantTheme;
 public sealed class GetTenantThemeQueryHandler(ITenantThemeService themeService)
     : IQueryHandler<GetTenantThemeQuery, TenantThemeDto>
 {
-    public async ValueTask<TenantThemeDto> Handle(GetTenantThemeQuery query, CancellationToken cancellationToken)
+    public ValueTask<TenantThemeDto> Handle(GetTenantThemeQuery query, CancellationToken cancellationToken)
     {
-        return await themeService.GetCurrentTenantThemeAsync(cancellationToken);
+        ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ValueTask<TenantThemeDto>(themeService.GetCurrentTenantThemeAsync(cancellationToken));
     }
 }
