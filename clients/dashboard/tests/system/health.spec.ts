@@ -1,116 +1,89 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installShellMocks } from "../helpers/shell-mocks";
+import { expect, test, type Page } from '@playwright/test'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installShellMocks } from '../helpers/shell-mocks'
+import { mockJsonResponse } from '../helpers/api-mocks'
 
-// The readiness probe lives at the ORIGIN (no /api/v1 prefix) and is
-// fetched anonymously by src/api/health.ts → `${env.apiBase}/health/ready`.
-// In the test config apiBase is "" (see public/config.json), so the call
-// resolves same-origin to /health/ready.
-const READY = "**/health/ready";
-
-function readiness(
-  status: "Healthy" | "Degraded" | "Unhealthy",
-  results: Array<{
-    name: string;
-    status: "Healthy" | "Degraded" | "Unhealthy";
-    description?: string | null;
-    durationMs: number;
-    details?: Record<string, unknown> | null;
-  }>,
-) {
-  return { status, results };
+type Status = 'Healthy' | 'Unhealthy'
+type Dependency = {
+  name: string
+  status: Status
+  durationMs: number
+  description: string
+  details?: Record<string, unknown>
 }
 
-test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, TEST_USER);
-  await installShellMocks(page);
-});
+const database: Dependency = {
+  name: 'postgres-db',
+  status: 'Healthy',
+  durationMs: 15,
+  description: 'Probe query succeeded.',
+  details: { connections: 3 },
+}
 
-test.describe("system/health", () => {
-  test("renders the 'All systems operational' headline + mocked checks when Healthy", async ({
-    page,
-  }) => {
-    await mockJsonResponse(
-      page,
-      READY,
-      readiness("Healthy", [
-        { name: "self", status: "Healthy", description: "Liveness", durationMs: 1.2 },
-        { name: "postgres-db", status: "Healthy", description: "Primary database", durationMs: 12 },
-        { name: "redis", status: "Healthy", durationMs: 3 },
-      ]),
-    );
+const cache: Dependency = {
+  name: 'redis',
+  status: 'Healthy',
+  durationMs: 4,
+  description: 'Ping returned.',
+}
 
-    await page.goto("/system/health");
+async function openReadiness(page: Page, status: Status, results: Dependency[]) {
+  await seedAuthedSession(page, TEST_USER)
+  await installShellMocks(page)
+  await mockJsonResponse(page, '**/health/ready', { status, results }, {
+    method: 'GET',
+    status: status === 'Healthy' ? 200 : 503,
+  })
+  await page.goto('/system/health')
+}
 
-    // Hero status headline (Outfit h2) for the Healthy path.
-    await expect(
-      page.getByRole("heading", { name: /all systems operational/i }),
-    ).toBeVisible();
-    // Status pill word.
-    await expect(page.getByText("Healthy", { exact: true }).first()).toBeVisible();
+test('a healthy probe identifies both operational dependencies', async ({ page }) => {
+  await openReadiness(page, 'Healthy', [database, cache])
+  await expect(page.getByRole('heading', { name: 'All systems operational', exact: true })).toBeVisible()
+  const dependencies = page.getByRole('region', { name: 'Dependencies' })
+  await expect(dependencies.getByRole('heading', { name: 'Dependencies', level: 2 })).toBeVisible()
+  for (const name of ['postgres-db', 'redis']) {
+    const heading = dependencies.getByRole('heading', { name, level: 3 })
+    await expect(heading).toBeVisible()
+    await expect(heading.getByText('Healthy', { exact: true })).toBeVisible()
+  }
+})
 
-    // Dependencies section + one mocked check name.
-    await expect(
-      page.getByRole("heading", { name: "Dependencies", level: 2 }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "postgres-db" }),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "redis" })).toBeVisible();
-  });
+test('a failed cache probe reports a disruption', async ({ page }) => {
+  const stalled: Dependency = {
+    ...cache,
+    status: 'Unhealthy',
+    description: 'No response before timeout.',
+    durationMs: 2100,
+  }
+  await openReadiness(page, 'Unhealthy', [database, stalled])
+  await expect(page.getByRole('heading', { name: 'Disruption detected', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'redis Unhealthy', level: 3 })).toBeVisible()
+})
 
-  test("shows the 'Disruption detected' headline when Unhealthy", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      READY,
-      readiness("Unhealthy", [
-        { name: "self", status: "Healthy", durationMs: 1 },
-        { name: "redis", status: "Unhealthy", description: "Connection refused", durationMs: 5000 },
-      ]),
-    );
+test('an empty readiness report explains the lack of registered checks', async ({ page }) => {
+  await openReadiness(page, 'Healthy', [])
+  await expect(page.getByRole('heading', { name: 'No checks registered', exact: true })).toBeVisible()
+  await expect(page.getByText('None are reporting yet.')).toBeVisible()
+})
 
-    await page.goto("/system/health");
-
-    await expect(
-      page.getByRole("heading", { name: /disruption detected/i }),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "redis" })).toBeVisible();
-  });
-
-  test("renders the empty-checks state when no checks are registered", async ({ page }) => {
-    await mockJsonResponse(page, READY, readiness("Healthy", []));
-
-    await page.goto("/system/health");
-
-    // EmptyChecks renders its headline as a styled <p>, not a heading.
-    await expect(page.getByText(/no checks registered/i)).toBeVisible();
-    await expect(page.getByText(/none are reporting yet/i)).toBeVisible();
-  });
-
-  test("expanding a dependency row reveals its detail panel", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      READY,
-      readiness("Healthy", [
-        {
-          name: "hangfire",
-          status: "Healthy",
-          description: "Background jobs",
-          durationMs: 8,
-          details: { serverCount: "1", queues: "default" },
-        },
-      ]),
-    );
-
-    await page.goto("/system/health");
-
-    const row = page.getByRole("button", { name: /hangfire/i });
-    await expect(row).toBeVisible();
-    await row.click();
-
-    // Expanded panel exposes the latency-budget label + a detail key.
-    await expect(page.getByText(/latency budget/i)).toBeVisible();
-    await expect(page.getByText("serverCount")).toBeVisible();
-  });
-});
+test('opening the hangfire dependency reveals its latency budget and server count', async ({ page }) => {
+  const worker: Dependency = {
+    name: 'hangfire',
+    status: 'Healthy',
+    description: 'Worker heartbeat received.',
+    durationMs: 41,
+    details: { serverCount: 7 },
+  }
+  await openReadiness(page, 'Healthy', [worker])
+  const row = page.getByRole('article').filter({ hasText: 'hangfire' })
+  const toggle = row.getByRole('button', { name: 'hangfire' })
+  await expect(toggle).toBeVisible()
+  await expect(row.getByText('serverCount', { exact: true })).toBeHidden()
+  await toggle.click()
+  await expect(row.getByText(worker.description, { exact: true })).toBeVisible()
+  await expect(row.getByText('Latency budget', { exact: true })).toBeVisible()
+  await expect(row.getByRole('meter', { name: 'Latency budget' })).toBeVisible()
+  await expect(row.getByText('serverCount', { exact: true })).toBeVisible()
+  await expect(row.getByRole('definition')).toHaveText('7')
+})
