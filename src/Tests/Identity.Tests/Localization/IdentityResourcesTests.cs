@@ -1,82 +1,80 @@
+using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Localization;
 
-// Proves the IdentityResources catalog is embedded under the correct manifest name (ResourcesPath="" =>
-// co-located marker + resx). A wrong manifest name flips ResourceNotFound and leaks raw keys; a
-// pt-BR key the neutral catalog lacks is an orphan of a rename or delete. Both are caught here.
-// A missing pt-BR entry is allowed: it falls back to English.
 public sealed class IdentityResourcesTests
 {
-    private static IStringLocalizer BuildLocalizer()
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddLocalization(o => o.ResourcesPath = "");
-        return services.BuildServiceProvider()
-            .GetRequiredService<IStringLocalizerFactory>()
-            .Create(typeof(IdentityResources));
-    }
-
-    private static List<string> KeysFor(string culture)
-    {
-        var localizer = BuildLocalizer();
-        var previous = CultureInfo.CurrentUICulture;
-        try
-        {
-            CultureInfo.CurrentUICulture = culture.Length == 0
-                ? CultureInfo.InvariantCulture
-                : new CultureInfo(culture);
-            return localizer.GetAllStrings(includeParentCultures: false)
-                .Select(s => s.Name)
-                .ToList();
-        }
-        finally
-        {
-            CultureInfo.CurrentUICulture = previous;
-        }
-    }
-
     [Fact]
     public void Every_ptBR_key_exists_in_the_neutral_catalog()
     {
-        var neutral = KeysFor(string.Empty);   // IdentityResources.resx (English / fallback)
-        var pt = KeysFor("pt-BR");                 // IdentityResources.pt-BR.resx
+        var neutral = KeysFor(string.Empty);
+        var brazilian = KeysFor("pt-BR");
 
         neutral.ShouldNotBeEmpty();
-        pt.Except(neutral, StringComparer.Ordinal)
-            .OrderBy(k => k, StringComparer.Ordinal)
-            .ShouldBeEmpty();
+        var ordinal = StringComparer.Ordinal;
+        brazilian.Except(neutral, ordinal).Order(ordinal).ShouldBeEmpty();
     }
 
     [Fact]
     public void Known_key_resolves_and_differs_between_en_and_pt()
     {
-        var localizer = BuildLocalizer();
-        var previous = CultureInfo.CurrentUICulture;
+        const string key = "Identity.UserNotFound";
+        var catalog = BuildLocalizer();
+        var saved = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = new CultureInfo("en-US");
-            var en = localizer["Identity.UserNotFound"];
-            en.ResourceNotFound.ShouldBeFalse(
-                "resx did not resolve 'Identity.UserNotFound' for en-US — check ResourcesPath/resx manifest name.");
-            en.Value.ShouldBe("User not found.");
+            var english = catalog[key];
+            english.ResourceNotFound.ShouldBeFalse($"Missing English resource {key}");
+            english.Value.ShouldBe("User not found.");
 
             CultureInfo.CurrentUICulture = new CultureInfo("pt-BR");
-            var pt = localizer["Identity.UserNotFound"];
-            pt.ResourceNotFound.ShouldBeFalse(
-                "resx did not resolve 'Identity.UserNotFound' for pt-BR — check the .pt-BR catalog manifest name.");
-            pt.Value.ShouldBe("Usuário não encontrado.");
-
-            pt.Value.ShouldNotBe(en.Value);
+            var portuguese = catalog[key];
+            portuguese.ResourceNotFound.ShouldBeFalse($"Missing Brazilian Portuguese resource {key}");
+            portuguese.Value.ShouldBe("Usuário não encontrado.");
+            portuguese.Value.ShouldNotBe(english.Value);
         }
         finally
         {
-            CultureInfo.CurrentUICulture = previous;
+            CultureInfo.CurrentUICulture = saved;
+        }
+    }
+
+    private static IStringLocalizer BuildLocalizer()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddLocalization(options => options.ResourcesPath = string.Empty);
+
+        using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IStringLocalizerFactory>();
+        return factory.Create(typeof(IdentityResources));
+    }
+
+    private static List<string> KeysFor(string culture)
+    {
+        var catalog = BuildLocalizer();
+        var saved = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = culture.Length == 0
+                ? CultureInfo.InvariantCulture
+                : new CultureInfo(culture);
+            return catalog.GetAllStrings(includeParentCultures: false)
+                .Select(resource => resource.Name)
+                .ToList();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = saved;
         }
     }
 }
