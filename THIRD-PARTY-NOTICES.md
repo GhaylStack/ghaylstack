@@ -1,3 +1,37 @@
+# Current distribution notes
+
+Keep this supplement together with the complete original notices below. The version details in this supplement take precedence for the components it covers. All copyrights, license terms, modification notices and source offers remain in effect.
+
+## Dependency versions
+
+### Optional RedisInsight image
+
+The [maintenance image build](deploy/docker/maintenance/Dockerfile) pins the following versions. The original notice records older versions of minimatch, @isaacs/nonrecursive-glob-match and brace-expansion.
+
+The optional RedisInsight 3.10.2 image services cross-spawn 7.1.2, Engine.IO 6.6.13, Socket.IO Adapter 2.5.9, ws 8.23.0 and qs 6.16.1. The build checks each npm archive SHA-512 and retains its license in the installed module directory. The serviced RedisInsight image reuses its packaged Babel Runtime 7.29.7 and file-type 21.3.4 (MIT). The TypeORM dependency tree uses glob 14.0.6, minimatch 11.0.31, path-scurry 3.0.0, lru-cache 11.6.0 and @isaacs/nonrecursive-glob-match 1.1.14 (Blue Oak Model License 1.0.0), plus brace-expansion 5.1.6 and balanced-match 4.0.4 (MIT). The build verifies the added npm archives against pinned SHA-512 digests and retains their licenses.
+
+### Finbuckle package version clarification
+
+The 10.2.0 binary version in the preserved text below is outdated. Both the baseline and the current project select version 10.2.1 for these binaries. The two locally compiled adapter sources retain their 10.2.0 attribution and modification notices. The current central [package declarations](src/Directory.Packages.props) select 10.2.1 for the three binary packages below.
+
+| NuGet package | Version | License expression in the package |
+| --- | --- | --- |
+| [Finbuckle.MultiTenant](https://www.nuget.org/packages/Finbuckle.MultiTenant/10.2.1) | 10.2.1 | Apache-2.0 |
+| [Finbuckle.MultiTenant.Abstractions](https://www.nuget.org/packages/Finbuckle.MultiTenant.Abstractions/10.2.1) | 10.2.1 | Apache-2.0 |
+| [Finbuckle.MultiTenant.AspNetCore](https://www.nuget.org/packages/Finbuckle.MultiTenant.AspNetCore/10.2.1) | 10.2.1 | Apache-2.0 |
+
+The three 10.2.1 archives identify [the same upstream revision](https://github.com/Finbuckle/Finbuckle.MultiTenant/commit/fcb24bb18470898e9ec9f808643b9689cb6cc211). This clarification preserves the original notices and does not change any license or dependency.
+
+## Browser distributions
+
+Both portals ship the unmodified Lucide and Feather notices at /licenses/lucide-react/LICENSE. Production builds also generate /licenses/bundled-dependencies.txt from the modules included by Vite. Include these files and the public font directories when copying, serving or packaging a portal. Check that the response is the notice itself and that the reverse proxy does not substitute the application HTML. Review the generated list against the lockfile and shipped assets after dependency changes. The generated bundle index does not cover unrelated assets or dynamically loaded third-party services.
+
+---
+
+**Historical notices**
+
+The following text is preserved in full from the baseline revision 8ba1565bdec4e6360fae0c0ca2978efc185b7490. See the current distribution notes above for version corrections and browser distribution requirements.
+
 # Third-party notices
 
 The root LICENSE applies to the original starter and to GhaylStack contributions for which the project holds the rights. The original copyright and MIT permission notice remain in that file. Dependency publishers retain their rights. Repackaging libraries, browser binaries, typefaces or container layers carries the terms of those particular components.
@@ -27,7 +61,7 @@ Docker configuration references third-party images. They are downloaded separate
 
 The RedisInsight 3.10.2 source license includes the Server Side Public License. Review RedisInsight's terms separately for hosted services and redistribution. The GhaylStack source kit contains the development sidecar reference, not a RedisInsight image. [Versioned RedisInsight license](https://github.com/redis/RedisInsight/blob/3.10.2/LICENSE).
 
-The optional RedisInsight 3.10.2 image services cross-spawn 7.1.2, Engine.IO 6.6.13, Socket.IO Adapter 2.5.9, ws 8.23.0 and qs 6.16.1. The build checks each npm archive SHA-512 and retains its license in the installed module directory. The serviced RedisInsight image reuses its packaged Babel Runtime 7.29.7 and file-type 21.3.4 (MIT). The TypeORM dependency tree uses glob 14.0.6, minimatch 11.0.31, path-scurry 3.0.0, lru-cache 11.6.0 and @isaacs/nonrecursive-glob-match 1.1.14 (Blue Oak Model License 1.0.0), plus brace-expansion 5.1.6 and balanced-match 4.0.4 (MIT). The build verifies the added npm archives against pinned SHA-512 digests and retains their licenses.
+The optional RedisInsight 3.10.2 image services cross-spawn 7.1.2, Engine.IO 6.6.13, Socket.IO Adapter 2.5.9, ws 8.23.0 and qs 6.16.1. The build checks each npm archive SHA-512 and retains its license in the installed module directory. The serviced RedisInsight image reuses its packaged Babel Runtime 7.29.7 and file-type 21.3.4 (MIT). The TypeORM dependency tree uses glob 14.0.6, minimatch 11.0.12, path-scurry 3.0.0, lru-cache 11.6.0 and @isaacs/nonrecursive-glob-match 1.1.0 (Blue Oak Model License 1.0.0), plus brace-expansion 5.0.12 and balanced-match 4.0.4 (MIT). The build verifies the added npm archives against pinned SHA-512 digests and retains their licenses.
 
 The RedisInsight runtime stage leaves the analytics write key unset. Operators may supply their own key at runtime if they choose to use analytics. [RedisInsight source and terms](https://github.com/redis/RedisInsight/tree/3.10.2).
 
@@ -46,20 +80,3 @@ Finbuckle.MultiTenant 10.2.0 is Apache-2.0. The two EF Core adapters are compile
 The Terraform CLI is optional. HashiCorp distributes its current CLI under BUSL-1.1 with an additional use grant. Review [HashiCorp licensing](https://www.hashicorp.com/en/license) before using it in a competing hosted offering. Running this kit locally requires no paid NuGet or npm subscription. Cloud resources, store distribution and optional hosted services may have separate charges.
 
 The source kit uses Playwright for PDF rendering. The supplied showcase and brand artwork are separate from third-party library licenses. Keep the attribution and applicable source offers for redistributed MPL components. Review the individual package files flagged in the inventories before shipping binaries.
-
-
-### Finbuckle package version clarification
-
-The 10.2.0 binary version in the historical paragraph above describes an earlier dependency set. The two locally compiled adapter sources retain their 10.2.0 attribution and modification notices. The current central [package declarations](src/Directory.Packages.props) select 10.2.1 for the three binary packages below.
-
-| NuGet package | Version | License expression in the package |
-| --- | --- | --- |
-| [Finbuckle.MultiTenant](https://www.nuget.org/packages/Finbuckle.MultiTenant/10.2.1) | 10.2.1 | Apache-2.0 |
-| [Finbuckle.MultiTenant.Abstractions](https://www.nuget.org/packages/Finbuckle.MultiTenant.Abstractions/10.2.1) | 10.2.1 | Apache-2.0 |
-| [Finbuckle.MultiTenant.AspNetCore](https://www.nuget.org/packages/Finbuckle.MultiTenant.AspNetCore/10.2.1) | 10.2.1 | Apache-2.0 |
-
-The three 10.2.1 archives identify [the same upstream revision](https://github.com/Finbuckle/Finbuckle.MultiTenant/commit/fcb24bb18470898e9ec9f808643b9689cb6cc211). This clarification preserves the original notices and does not change any license or dependency.
-
-## Browser distributions
-
-Both portals ship the unmodified Lucide and Feather notices at /licenses/lucide-react/LICENSE. Production builds also generate /licenses/bundled-dependencies.txt from the modules included by Vite. Include these files and the public font directories when copying, serving or packaging a portal. Check that the response is the notice itself and that the reverse proxy does not substitute the application HTML. Review the generated list against the lockfile and shipped assets after dependency changes. The generated bundle index does not cover unrelated assets or dynamically loaded third-party services.
