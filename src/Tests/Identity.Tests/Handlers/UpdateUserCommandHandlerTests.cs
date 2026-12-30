@@ -1,80 +1,66 @@
 using AutoFixture;
+using GhaylStack.Framework.Shared.Storage;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.UpdateUser;
 using GhaylStack.Modules.Identity.Features.v1.Users.UpdateUser;
+using Mediator;
 using NSubstitute;
 using Shouldly;
 using Xunit;
-using Mediator;
 
 namespace Identity.Tests.Handlers;
 
 public sealed class UpdateUserCommandHandlerTests
 {
-    private readonly IUserService _userService;
-    private readonly UpdateUserCommandHandler _sut;
-    private readonly IFixture _fixture;
+    private readonly Fixture _values = new();
+    private readonly IUserService _users = Substitute.For<IUserService>();
+    private readonly UpdateUserCommandHandler _handler;
 
-    public UpdateUserCommandHandlerTests()
-    {
-        _userService = Substitute.For<IUserService>();
-        _sut = new UpdateUserCommandHandler(_userService);
-        _fixture = new Fixture();
-    }
+    public UpdateUserCommandHandlerTests() => _handler = new(_users);
 
     [Fact]
     public async Task Handle_Should_CallUpdateAsync_WithCorrectParameters()
     {
-        // Arrange
-        var command = _fixture.Create<UpdateUserCommand>();
+        var update = _values.Create<UpdateUserCommand>();
 
-        // Act
-        var result = await _sut.Handle(command, CancellationToken.None);
+        var result = await _handler.Handle(update, CancellationToken.None);
 
-        // Assert
         result.ShouldBe(Unit.Value);
-        await _userService.Received(1).UpdateAsync(
-            command.Id,
-            command.FirstName ?? string.Empty,
-            command.LastName ?? string.Empty,
-            command.PhoneNumber ?? string.Empty,
-            command.Image!,
-            command.DeleteCurrentImage,
-            command.Locale,
-            command.ExpectedConcurrencyStamps);
+        await _users.Received(1).UpdateAsync(
+            update.Id,
+            update.FirstName ?? string.Empty,
+            update.LastName ?? string.Empty,
+            update.PhoneNumber ?? string.Empty,
+            Arg.Is<FileUploadRequest>(image => image == update.Image),
+            update.DeleteCurrentImage,
+            update.Locale,
+            update.ExpectedConcurrencyStamps,
+            CancellationToken.None);
     }
 
     [Fact]
     public async Task Handle_Should_ForwardExpectedConcurrencyStamps_When_CallerSentIfMatch()
     {
-        // Arrange — the endpoint fills ExpectedConcurrencyStamps from the If-Match header; the
-        // handler has to carry it through or the precondition is silently dropped.
-        var command = _fixture.Create<UpdateUserCommand>();
-        var stamps = new List<string> { "stamp-a", "stamp-b" };
-        command.ExpectedConcurrencyStamps = stamps;
+        var update = _values.Create<UpdateUserCommand>();
+        update.ExpectedConcurrencyStamps = new List<string> { "stamp-a", "stamp-b" };
 
-        // Act
-        await _sut.Handle(command, CancellationToken.None);
+        await _handler.Handle(update, CancellationToken.None);
 
-        // Assert
-        await _userService.Received(1).UpdateAsync(
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<string>(),
-            Arg.Any<GhaylStack.Framework.Shared.Storage.FileUploadRequest>(),
-            Arg.Any<bool>(),
-            Arg.Any<string?>(),
-            Arg.Is<IReadOnlyList<string>?>(actual => actual != null && actual.SequenceEqual(stamps)));
+        await _users.Received(1).UpdateAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<FileUploadRequest>(), Arg.Any<bool>(), Arg.Any<string?>(),
+            Arg.Is<IReadOnlyList<string>?>(stamps =>
+                stamps != null && stamps.SequenceEqual(new[] { "stamp-a", "stamp-b" })),
+            CancellationToken.None);
     }
 
     [Fact]
     public async Task Handle_Should_HandleNullOptionalFields_WithEmptyStrings()
     {
-        // Arrange
-        var command = new UpdateUserCommand
+        var id = _values.Create<string>();
+        var update = new UpdateUserCommand
         {
-            Id = _fixture.Create<string>(),
+            Id = id,
             FirstName = null,
             LastName = null,
             PhoneNumber = null,
@@ -82,42 +68,33 @@ public sealed class UpdateUserCommandHandlerTests
             DeleteCurrentImage = true
         };
 
-        // Act
-        await _sut.Handle(command, CancellationToken.None);
+        await _handler.Handle(update, CancellationToken.None);
 
-        // Assert
-        await _userService.Received(1).UpdateAsync(
-            command.Id,
-            string.Empty,
-            string.Empty,
-            string.Empty,
-            null!,
-            true,
-            command.Locale,
-            null);
+        await _users.Received(1).UpdateAsync(
+            id, string.Empty, string.Empty, string.Empty,
+            Arg.Is<FileUploadRequest>(image => image == null), true, update.Locale, null, CancellationToken.None);
     }
 
     [Fact]
     public async Task Handle_Should_ThrowArgumentNullException_When_CommandIsNull()
     {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _sut.Handle(null!, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentNullException>(
+            async () => await _handler.Handle(null!, CancellationToken.None).ConfigureAwait(true));
     }
 
     [Fact]
     public async Task Handle_Should_ThrowException_When_UserServiceThrows()
     {
-        // Arrange
-        var command = _fixture.Create<UpdateUserCommand>();
-        var expectedExceptionMessage = "Update failed";
-        _userService.UpdateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<GhaylStack.Framework.Shared.Storage.FileUploadRequest>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<IReadOnlyList<string>?>())
-            .Returns(x => throw new InvalidOperationException(expectedExceptionMessage));
+        var update = _values.Create<UpdateUserCommand>();
+        _users.When(service => service.UpdateAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<FileUploadRequest>(), Arg.Any<bool>(), Arg.Any<string?>(),
+            Arg.Any<IReadOnlyList<string>?>()))
+            .Do(_ => throw new InvalidOperationException("Update failed"));
 
-        // Act & Assert
-        var exception = await Should.ThrowAsync<InvalidOperationException>(
-            async () => await _sut.Handle(command, CancellationToken.None));
+        var error = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await _handler.Handle(update, CancellationToken.None).ConfigureAwait(true));
 
-        exception.Message.ShouldBe(expectedExceptionMessage);
+        error.Message.ShouldBe("Update failed");
     }
 }
