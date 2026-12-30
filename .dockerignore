@@ -27,6 +27,7 @@ LICENSE
 !**/.env.example
 deploy/
 docs/
+tools/compatibility/
 clients/dashboard/public/config.json
 clients/admin/public/config.json
 

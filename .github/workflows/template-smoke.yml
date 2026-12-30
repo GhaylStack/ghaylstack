@@ -11,6 +11,9 @@ on:
     branches: [main]
     paths:
       - '.template.config/**'
+      - 'deploy/docker/**'
+      - '.github/scripts/test_compose_inputs.py'
+      - '.dockerignore'
       - 'templates/**'
       - 'clients/**'
       - 'src/**'
@@ -63,6 +66,9 @@ jobs:
           filters: |
             template:
               - '.template.config/**'
+              - 'deploy/docker/**'
+              - '.github/scripts/test_compose_inputs.py'
+              - '.dockerignore'
               - 'templates/**'
               - 'clients/**'
               - 'src/**'
@@ -107,6 +113,9 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props') }}
           restore-keys: ${{ runner.os }}-nuget-
 
+      - name: Test deployment settings and distribution boundaries
+        run: python3 -B -E -s .github/scripts/test_compose_inputs.py
+
       # Pack then install from the nupkg — exercises the exact artifact shipped to
       # consumers, not just the in-repo folder.
       - name: Pack template
@@ -117,6 +126,8 @@ jobs:
 
       - name: Scaffold project
         run: dotnet new ghaylstack -n Smoke.App -o "$RUNNER_TEMP/smoke" --aspire true --frontend true --skipRestore true
+      - name: Check generated deployment settings
+        run: python3 -B -E -s .github/scripts/test_compose_inputs.py --generated-web "$RUNNER_TEMP/smoke"
       - name: Check g run from the generated project's parent directory
         run: |
           set -euo pipefail
@@ -200,6 +211,8 @@ jobs:
 
       - name: Scaffold project
         run: dotnet new ghaylstack -n Latest.App -o "$RUNNER_TEMP/latest" --frontend false --skipRestore true
+      - name: Check generated deployment settings
+        run: python3 -B -E -s .github/scripts/test_compose_inputs.py --generated-api "$RUNNER_TEMP/latest"
 
       - name: Build generated backend (warnings as errors)
         working-directory: ${{ runner.temp }}/latest
@@ -235,6 +248,8 @@ jobs:
       # (!aspire) conditional gating in AppHost.cs and the solution.
       - name: Scaffold backend-only project
         run: dotnet new ghaylstack -n Smoke.Api -o "$RUNNER_TEMP/min" --aspire false --frontend false --skipRestore true
+      - name: Check generated deployment settings
+        run: python3 -B -E -s .github/scripts/test_compose_inputs.py --generated-api "$RUNNER_TEMP/min"
 
       - name: Verify opt-out keeps generated app free of agent files
         run: |

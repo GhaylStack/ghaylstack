@@ -20,15 +20,13 @@ The base compose file does **not** include a reverse proxy or TLS terminator. Fo
 
 ## Environment names on upgrade
 
-New installations use the `GHAYL_*` names in `.env.example`. Existing compatibility aliases remain supported. If both names are set, their nonempty values must match.
-The Compose configuration check stops a conflicting startup and reports only the
-variable names. Unset and empty values use the corresponding fallback. The
-same rule applies to direct Admin and Dashboard container deployments.
-Preserve the values of your Redis namespace, endpoint URLs, credentials, Compose
-project name and storage locations when replacing an old variable name.
-See the [state compatibility guide](../../docs/STATE-COMPATIBILITY.md) before changing the Redis namespace.
+Compose and the web containers use the `GHAYL_*` settings from `.env.example`. Before upgrading, use the separately maintained offline upgrade kit on a protected copy of each environment file and any mounted web configuration templates. Review CI settings, host overrides and container definitions as well. Shell variables can override values in the selected file. Remove obsolete settings after verifying the effective values and retain the originals for rollback. Never commit the files or log resolved configuration.
 
-للتثبيت الجديد، استخدم أسماء `GHAYL_*` الواردة في `.env.example`. عند الترقية، احتفظ بقيم التخزين والعناوين واسم المشروع. إذا عُرّف المتغيّر بالاسمين القديم والجديد بقيمتين مختلفتين، يتوقّف التشغيل حتى توحيدهما.
+The networkless `config-check` job receives only public origins and the web requirement flag. It runs before the data services. Set `GHAYL_ADMIN_URL`, `GHAYL_DASHBOARD_URL` and `GHAYL_S3_PUBLIC_URL`. Builds that include the web clients also require `GHAYL_API_URL`. Keep the API URL set for browser asset delivery. The web clients default to English (`en-US`). Use `GHAYL_DEFAULT_LANGUAGE=ar` for Arabic. The two clients also recognize regional Arabic and English tags.
+
+Preserve the Redis namespace, endpoint URLs, credentials, Compose project name, volume names and storage locations. For an existing fleet, review [Sharing a Redis server](#sharing-a-redis-server) before starting any updated replica.
+
+عند الترقية، استخدم أداة التحويل المنفصلة على نسخة محمية من ملفات الإعداد وقوالب الواجهات. راجع متغيّرات المضيف والنشر، واعتمد أسماء `GHAYL_*` الواردة في `.env.example`. احتفظ بالأصول للتراجع ولا تسجّل القيم أو الأسرار. حافظ على اسم المشروع ووحدات التخزين وبادئة Redis، وثبّت قناة البث نفسها في جميع النسخ حتى تفريغ الاتصالات قبل تبديل القناة.
 
 ## Prerequisites
 
@@ -117,20 +115,13 @@ docker compose up -d --build
 
 The `migrator` re-runs and applies any new migrations idempotently before `api` restarts.
 
-Upgrading from a release where public files had no `public/` prefix: `rustfs-init` re-applies the bucket policy on every `up`, and on start the API moves those files under `public/` (and rewrites the avatar and product-image URLs that point at them) in a background job. Watch `docker compose logs api` for `[Files] moved … legacy public file(s)`; failures are logged, retried by the job scheduler with backoff, and retried again on every API start. Uploads that were presigned before the upgrade are moved when they finalize.
+For an existing deployment, complete the environment and channel checks above first. Rehearse the update against a restored copy. Confirm the API gateway delivers old file references and that direct, unsigned object reads remain denied. Never restore anonymous access to correct a broken asset URL.
 
 ## Backing up
 
-The three named volumes hold all state:
+Record the effective Compose project name and the actual volume or managed service identifiers privately. Changing the project name can attach fresh volumes. The base service volumes are `pg18_alpine_data`, `redis_data` and `rustfs_data`. The HTTPS overlay also uses `caddy_data` and `caddy_config`. Preserve any overrides.
 
-```bash
-docker run --rm \
-  -v ghaylstack_pg_data:/source:ro \
-  -v "$PWD":/backup \
-  alpine \
-  tar czf /backup/pg_data-$(date +%Y%m%d).tar.gz -C /source .
-# Repeat for ghaylstack_redis_data and ghaylstack_rustfs_data.
-```
+Take consistent database, Valkey and object backups with the services' supported procedures. Preserve the complete key ring, wrapping keys, credentials, metadata, access policies and application name. Verify restoration to isolated storage and check protected data, existing links and tenant isolation before changing the deployment.
 
 ## Swapping in managed services
 
@@ -143,20 +134,19 @@ Single-host compose is the default story; production deployments often point at 
    - `Storage__Provider`, `Storage__S3__*` → your S3-compatible store (drop `Storage__S3__PresignServiceUrl` when the store's own endpoint is reachable from browsers, as with AWS S3)
 3. `docker compose up -d`.
 
-The data-plane volumes (`pg_data`, `redis_data`, `rustfs_data`) can be deleted once you've migrated.
+Retain the previous data volumes and backups until restore and rollback checks are complete.
 
 ## Sharing a Redis server
 
-Every key the API writes to Redis (cache entries, the Data Protection key ring, idempotency locks, quota counters) is unprefixed by default, and the SignalR backplane uses the historical default channel. When two applications, or the QA and production deployments of one, point at the same Redis server, set `GHAYL_REDIS_KEY_PREFIX` (→ `CachingOptions__KeyPrefix` on `api` **and** `migrator`) to a distinct value per app and environment, e.g. `MyApp:prod`. A `defaultDatabase=N` index is not enough: Redis pub/sub ignores the database, so the SignalR backplanes would still cross.
+For a new installation sharing Valkey, choose a distinct `GHAYL_REDIS_KEY_PREFIX` per application and environment before first use. Compose passes it unchanged to `CachingOptions__KeyPrefix` on the API and migrator. With a nonempty prefix such as `portal:prod` the SignalR channel is `portal:prod:signalr`. Redis database numbers do not isolate pub/sub. Prefer dedicated infrastructure for separate trust domains.
 
-Turning the prefix on for a deployment that already has data:
+For a new unprefixed deployment, `GHAYL_REALTIME_CHANNEL` defaults to `ghayl-signalr`. Compose maps it to `RealtimeOptions__UnprefixedChannel` on the API. It applies only to the unprefixed backplane. Changing this setting leaves the cache keys and Data Protection ring in place.
 
-1. **Copy the Data Protection key ring first.** It moves from `DataProtection-Keys` to `<prefix>:DataProtection-Keys`, and an empty ring cannot unprotect anything protected with the old one: sign-in cookies, reset and confirmation links, and **the webhook signing secrets stored in the database**. Before restarting:
-   ```bash
-   docker compose exec redis sh -c 'valkey-cli -a "$REDIS_PASSWORD" COPY DataProtection-Keys MyApp:prod:DataProtection-Keys'
-   ```
-2. Expect a cold cache: cached entries are rebuilt under the new prefix on first use.
-3. On a multi-replica (rolling) deploy, old and new pods sit on different SignalR channels until the rollout finishes, so realtime broadcasts between them are lost for that window.
+1. During an upgrade preserve the effective key prefix on all replicas. For an existing unprefixed fleet, set `GHAYL_REALTIME_CHANNEL` to the exact active channel before starting the first new API. Retain that setting throughout mixed-version operation.
+2. To switch channels, first retire all older replicas. Close traffic and drain connections, publishers and subscribers across the whole fleet. Switch every unprefixed replica together, restart and reconnect. Different channels cannot exchange broadcasts.
+3. Verify cross-replica delivery, membership revocation, tenant isolation and protected data before reopening traffic. For rollback, drain again and restore the previous channel across the fleet before restarting an older replica.
+
+A key prefix change moves the Data Protection ring and other state. Plan it separately using the [state compatibility guide](../../docs/STATE-COMPATIBILITY.md).
 
 ## Troubleshooting
 
@@ -167,11 +157,11 @@ Turning the prefix on for a deployment that already has data:
 | `OptionsValidationException: SigningKey looks like a sample placeholder` | `JWT_SIGNING_KEY` contains `replace-with` (the framework's placeholder detector). Generate a real key: `openssl rand -base64 48`. |
 | API up but admin shows a CORS error | `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` in `.env` doesn't match what your external proxy serves. Both go on the CORS allow-list. |
 | A reset or confirmation e-mail links to the API instead of the app | Same cause: `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` don't match the origins the browser actually uses. Both also feed `FrontendOptions__AllowedOrigins`, and `GHAYL_DASHBOARD_URL` feeds `FrontendOptions__DefaultOrigin`. |
-| An avatar or product image doesn't render (`403 AccessDenied` on the image URL) | The URL's key doesn't start with `public/`, or the bucket policy is missing. Check `docker compose logs rustfs-init` (it must exit 0) and the API log for the legacy-file migration. |
+| An avatar or product image doesn't render (`403 AccessDenied` on the image URL) | Verify the asset URL uses the API gateway and that the referenced object and metadata exist. The private origin should reject unsigned reads. |
 | File upload fails in the browser (network error, CORS error, or `403 SignatureDoesNotMatch`) | `GHAYL_S3_PUBLIC_URL` doesn't match what your proxy serves on the S3 port, the proxy rewrites the `Host` header, or the page's origin isn't `GHAYL_ADMIN_URL` / `GHAYL_DASHBOARD_URL` (the RustFS CORS allow-list). |
 | No e-mail arrives, or the API logs `The SMTP server does not support the STARTTLS extension` | `GHAYL_SMTP_SECURITY` does not match the server. The bundled Mailpit needs `None`; a provider on port 587 needs `StartTls`, on 465 `SslOnConnect`. |
 | `Cannot load library libgssapi_krb5.so.2` in the API or migrator log | A connection string without `GSS Encryption Mode=Disable`. Npgsql tries GSS encryption by default and the chiseled images do not ship the Kerberos library. Harmless, but append the setting to silence it. |
-| `migrator` retries Postgres for 2 minutes then fails | Postgres didn't come up — check `docker compose logs postgres`. Most often a `POSTGRES_PASSWORD` change against an existing `pg_data` volume; delete the volume with `docker compose down -v` (destructive) and start over. |
+| `migrator` retries Postgres for 2 minutes then fails | Review PostgreSQL readiness privately. Verify the expected project, attached volume and existing credentials before retrying. Keep the original volume intact. |
 
 The maintenance Dockerfile keeps the pinned cache, object storage, database administration, mail and bootstrap tools on their upstream images. Each named build stage applies targeted updates from that image’s OS repositories and preserves its original service user. The web builds also apply the audited Alpine fixes.
 
