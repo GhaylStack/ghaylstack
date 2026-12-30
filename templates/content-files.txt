@@ -1256,6 +1256,7 @@ src/Host/GhaylStack.DbMigrator/PostgresMigratorLock.cs
 src/Host/GhaylStack.DbMigrator/Program.cs
 src/Host/GhaylStack.DbMigrator/Properties/launchSettings.json
 src/Host/GhaylStack.DbMigrator/README.md
+src/Host/GhaylStack.DbMigrator/UpgradeChecks.cs
 src/Host/GhaylStack.PdfWorker/GhaylStack.PdfWorker.csproj
 src/Host/GhaylStack.PdfWorker/Program.cs
 src/Host/GhaylStack.PostgresSchema/GhaylStack.PostgresSchema.csproj
