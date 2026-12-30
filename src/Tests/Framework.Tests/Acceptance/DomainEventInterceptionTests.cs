@@ -91,8 +91,9 @@ public sealed class DomainEventInterceptionTests
         parcel.Scan();
         var interceptor = CreateInterceptor();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        _publisher.Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask(stop.CancelAsync()));
+        SubstituteExtensions.Returns<ValueTask>(
+            _publisher.Publish(Arg.Any<IDomainEvent>(), Arg.Any<CancellationToken>()),
+            _ => new ValueTask(stop.CancelAsync()));
 
         var error = await Assert.ThrowsAsync<OperationCanceledException>(
             () => interceptor.SavedChangesAsync(Completion(db), 1, stop.Token).AsTask());
