@@ -4,18 +4,31 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Organizations.Data;
 
-public sealed class OrganizationsDbInitializer(
+public sealed partial class OrganizationsDbInitializer(
     OrganizationsDbContext dbContext,
     ILogger<OrganizationsDbInitializer> logger) : IDbInitializer
 {
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
-        if ((await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+        cancellationToken.ThrowIfCancellationRequested();
+        var database = dbContext.Database;
+        var pending = await database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
+        if (!pending.Any())
         {
-            await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("[Organizations] applied migrations");
+            return;
         }
+
+        await database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        ReportMigration(logger);
     }
 
-    public Task SeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task SeedAsync(CancellationToken cancellationToken)
+    {
+        // Departments and membership always originate from the tenant.
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
+
+    [LoggerMessage(1, LogLevel.Information, "Applied pending organization migrations.")]
+    private static partial void ReportMigration(ILogger logger);
 }
