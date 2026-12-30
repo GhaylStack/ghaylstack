@@ -2764,6 +2764,7 @@ src/Tests/Framework.Tests/Persistence/PersistenceRegistrationTests.cs
 src/Tests/Framework.Tests/Persistence/PersistenceTenantBoundaryTests.cs
 src/Tests/Framework.Tests/Persistence/SpecificationTests.cs
 src/Tests/Framework.Tests/Persistence/TestAsyncQueryable.cs
+src/Tests/Framework.Tests/Quota/QuotaEnforcementMiddlewareTests.cs
 src/Tests/Framework.Tests/Quota/QuotaExtensionsTests.cs
 src/Tests/Framework.Tests/Quota/QuotaPeriodTests.cs
 src/Tests/Framework.Tests/Realtime/MembershipInvalidationTests.cs
