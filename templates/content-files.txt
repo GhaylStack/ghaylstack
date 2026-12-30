@@ -2635,6 +2635,7 @@ src/Tests/Architecture.Tests/MigrationContractTests.cs
 src/Tests/Architecture.Tests/ModuleArchitectureTests.cs
 src/Tests/Architecture.Tests/ModuleAssemblyDiscovery.cs
 src/Tests/Architecture.Tests/NamespaceConventionsTests.cs
+src/Tests/Architecture.Tests/PublicContractDefaultsTests.cs
 src/Tests/Architecture.Tests/TenantIsolationTests.cs
 src/Tests/Auditing.Tests/Auditing.Tests.csproj
 src/Tests/Auditing.Tests/Contracts/AuditEnvelopeTests.cs
