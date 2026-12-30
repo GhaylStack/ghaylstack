@@ -185,12 +185,14 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("contents: read", workflow)
         self.assertIn(f"BASE_SHA: '{BASE}'", workflow)
         from rotation import KIT
-        self.assertEqual(workflow.count("persist-credentials: false"), 4)
-        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 4)
+        from run import OLD_PROBE, PROBE_DIR
+        self.assertEqual(workflow.count("persist-credentials: false"), 5)
+        self.assertEqual(workflow.count("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"), 5)
+        self.assertIn(f"ref: '{OLD_PROBE}'\n          path: previous-probe\n          persist-credentials: false\n          sparse-checkout: {PROBE_DIR}", workflow)
         self.assertIn(f"ref: '{KIT}'\n          path: operator\n          persist-credentials: false", workflow)
         self.assertEqual(workflow.count("path: operator"), 1)
         self.assertEqual(workflow.count("uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73"), 1)
-        self.assertEqual(workflow.count("uses:"), 5)
+        self.assertEqual(workflow.count("uses:"), 6)
         for forbidden in ["pull_request", "workflow_dispatch", "secrets.", "vars.", "environment:",
                           "upload-artifact", ": write", "self-hosted"]:
             self.assertNotIn(forbidden, workflow)
