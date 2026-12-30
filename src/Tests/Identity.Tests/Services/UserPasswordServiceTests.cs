@@ -145,6 +145,24 @@ public sealed class UserPasswordServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Password_recovery_does_not_issue_tokens_or_jobs_for_a_different_tenant()
+    {
+        const string email = "foreign@example.test";
+        var ct = TestContext.Current.CancellationToken;
+        await using var other = _accounts.OpenOtherTenant();
+        other.Users.Add(new GhaylUser
+        {
+            Id = "different", Email = email, NormalizedEmail = email.ToUpperInvariant(),
+            UserName = "different", NormalizedUserName = "DIFFERENT", EmailConfirmed = true, IsActive = true,
+        });
+        await other.SaveChangesAsync(ct);
+        await _accounts.BindAsync(_userManager);
+        await CreateSut().ForgotPasswordAsync(email, "https://appbase.example.test/", ct);
+        await _userManager.DidNotReceive().GeneratePasswordResetTokenAsync(Arg.Any<GhaylUser>());
+        _jobService.DidNotReceive().Enqueue(Arg.Any<Expression<Func<Task>>>());
+    }
+
+    [Fact]
     public async Task ForgotPasswordAsync_Should_NotEnqueueMail_When_UserIsUnknown()
     {
         // Arrange — anti-enumeration: unknown user silently no-ops (no mail), still a 200 upstream.

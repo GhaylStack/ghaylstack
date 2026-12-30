@@ -15,6 +15,8 @@ internal sealed class ScopedAccountStore(string tenant) : IAsyncLifetime
 
     internal IdentityDbContext Database { get; private set; } = null!;
 
+    internal IdentityDbContext OpenOtherTenant() => _store.Open("other");
+
     internal IMultiTenantContextAccessor<AppTenantInfo> Selection { get; } =
         new StaticMultiTenantContextAccessor<AppTenantInfo>(new AppTenantInfo(tenant, tenant) { IsActive = true });
 

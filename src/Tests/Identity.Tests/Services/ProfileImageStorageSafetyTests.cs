@@ -89,8 +89,67 @@ public sealed class ProfileImageStorageSafetyTests : IAsyncLifetime
             ImageUrl = imageUrl is null ? null : new Uri(imageUrl, UriKind.RelativeOrAbsolute),
         };
         await _accounts.BindAsync(_userManager, user);
-        _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
+        _userManager.UpdateAsync(user).Returns(_ => SaveProfileAsync());
         return user;
+    }
+
+    private async Task<IdentityResult> SaveProfileAsync()
+    {
+        await _accounts.Database.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return IdentityResult.Success;
+    }
+
+    [Fact]
+    public async Task Deletion_retains_an_avatar_still_referenced_by_a_second_account()
+    {
+        var user = await UserWithImageAsync(OwnUpload);
+        var second = new GhaylUser
+        {
+            Id = "u2", UserName = "second", Email = "second@example.test", ImageUrl = user.ImageUrl,
+        };
+        await _accounts.BindAsync(_userManager, second);
+        await CreateSut().UpdateAsync("u1", "First", "Last", string.Empty, null!, true, null, null,
+            TestContext.Current.CancellationToken);
+        user.ImageUrl.ShouldBeNull();
+        second.ImageUrl!.OriginalString.ShouldBe(OwnUpload);
+        await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task A_failed_profile_update_cannot_remove_the_prior_file()
+    {
+        var user = await UserWithImageAsync(OwnUpload);
+        _userManager.UpdateAsync(user).Returns(IdentityResult.Failed(new IdentityError { Code = "Rejected" }));
+        await Should.ThrowAsync<CustomException>(() => CreateSut().UpdateAsync(
+            "u1", "First", "Last", string.Empty, null!, true, null, null, TestContext.Current.CancellationToken));
+        user.ImageUrl!.OriginalString.ShouldBe(OwnUpload);
+        await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Foreign_profiles_are_absent_from_lists_reads_and_updates()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var other = _accounts.OpenOtherTenant();
+        var foreign = new GhaylUser
+        {
+            Id = "foreign", UserName = "foreign", Email = "foreign@example.test",
+            ImageUrl = new Uri(OwnUpload, UriKind.Relative),
+        };
+        other.Users.Add(foreign);
+        await other.SaveChangesAsync(ct);
+        await _accounts.BindAsync(_userManager);
+        var service = CreateSut();
+        (await service.GetCountAsync(ct)).ShouldBe(0);
+        (await service.GetListAsync(ct)).ShouldBeEmpty();
+        await Should.ThrowAsync<CustomException>(() => service.GetAsync(foreign.Id, ct));
+        await Should.ThrowAsync<CustomException>(() => service.SetImageUrlAsync(foreign.Id, null, ct));
+        await Should.ThrowAsync<CustomException>(() => service.UpdateAsync(
+            foreign.Id, "First", "Last", string.Empty, null!, true, null, null, ct));
+        await other.Entry(foreign).ReloadAsync(ct);
+        foreign.ImageUrl!.OriginalString.ShouldBe(OwnUpload);
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<GhaylUser>());
+        await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
     }
 
     [Theory]
