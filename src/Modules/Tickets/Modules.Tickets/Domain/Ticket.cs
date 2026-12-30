@@ -154,7 +154,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 
         if (Status != TicketStatus.Resolved)
         {
-            throw Conflict("Tickets.OnlyResolvedCanClose").Localized<TicketsResources>("Tickets.OnlyResolvedCanClose");
+            throw Conflict("Tickets.OnlyResolvedCanClose").Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
         }
 
         var now = DateTime.UtcNow;
