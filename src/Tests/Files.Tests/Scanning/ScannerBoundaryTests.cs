@@ -132,6 +132,34 @@ public sealed class ScannerBoundaryTests
     }
 
     [Fact]
+    public async Task Missing_scanner_without_a_confirmed_local_host_fails_closed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scanner = new NoOpFileScanner();
+        Assert.Equal(ScanStatus.ScanFailed, await scanner.ScanAsync(Key, ct));
+        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await canceled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await scanner.ScanAsync(Key, canceled.Token));
+    }
+
+    [Fact]
+    public async Task Local_permission_does_not_survive_host_or_scanner_reconfiguration()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var environment = ScannerFixture.Environment("Development");
+        var settings = Configuration();
+        using var services = new ServiceCollection().AddFileScanning(settings, environment).BuildServiceProvider();
+        var scanner = services.GetRequiredService<IFileScanner>();
+        Assert.Equal(ScanStatus.Clean, await scanner.ScanAsync(Key, ct));
+        environment.EnvironmentName.Returns("Production");
+        Assert.Equal(ScanStatus.ScanFailed, await scanner.ScanAsync(Key, ct));
+        environment.EnvironmentName.Returns("Development");
+        settings["Files:Scanner:Host"] = "localhost";
+        Assert.Equal(ScanStatus.ScanFailed, await scanner.ScanAsync(Key, ct));
+    }
+
+    [Fact]
     public async Task Production_rejects_even_a_factory_providing_the_builtin_noop()
     {
         var services = new ServiceCollection();

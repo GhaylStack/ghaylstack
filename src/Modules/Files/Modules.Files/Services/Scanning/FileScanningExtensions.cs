@@ -22,7 +22,10 @@ public static class FileScanningExtensions
             (environment?.IsDevelopment() == true || environment?.IsEnvironment("Testing") == true);
 
         if (HasCustomScanner(services, allowNoOp)) return services;
-        if (allowNoOp) return services.AddSingleton<IFileScanner, NoOpFileScanner>();
+        if (allowNoOp && environment is not null)
+        {
+            return services.AddSingleton<IFileScanner>(new NoOpFileScanner(environment, section));
+        }
 
         // Bind once. A partial or malformed configuration never selects a bypass.
         var endpoint = ClamAvConnectionSettings.Parse(section);
