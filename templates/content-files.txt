@@ -2852,6 +2852,7 @@ src/Tests/Identity.Tests/Localization/IdentityResourcesTests.cs
 src/Tests/Identity.Tests/Services/AdministrativeRoleTransactionTests.cs
 src/Tests/Identity.Tests/Services/ClientAppHeaderTests.cs
 src/Tests/Identity.Tests/Services/ConfirmEmailMessageTests.cs
+src/Tests/Identity.Tests/Services/ConfirmationFailureTests.cs
 src/Tests/Identity.Tests/Services/CreateBasicClaimsTests.cs
 src/Tests/Identity.Tests/Services/CurrentUserServiceTests.cs
 src/Tests/Identity.Tests/Services/DeviceTypeClassifierTests.cs

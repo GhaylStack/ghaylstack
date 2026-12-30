@@ -197,7 +197,7 @@
     <value>An error occurred while confirming E-Mail.</value>
   </data>
   <data name="Identity.EmailConfirmationFailedFor" xml:space="preserve">
-    <value>An error occurred while confirming {0}.</value>
+    <value>حدث خطأ أثناء تأكيد عنوان البريد الإلكتروني.</value>
   </data>
   <data name="Identity.EmailConfirmed" xml:space="preserve">
     <value>Your email {0} is confirmed. You can now sign in.</value>
