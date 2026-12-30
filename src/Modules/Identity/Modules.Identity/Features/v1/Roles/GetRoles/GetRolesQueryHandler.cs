@@ -6,22 +6,18 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Roles.GetRoles;
 
-public sealed class GetRolesQueryHandler : IQueryHandler<GetRolesQuery, PagedResponse<RoleDto>>
+public sealed class GetRolesQueryHandler(IRoleService roleService)
+    : IQueryHandler<GetRolesQuery, PagedResponse<RoleDto>>
 {
-    private readonly IRoleService _roleService;
-
-    public GetRolesQueryHandler(IRoleService roleService)
-    {
-        _roleService = roleService;
-    }
-
-    public async ValueTask<PagedResponse<RoleDto>> Handle(GetRolesQuery query, CancellationToken cancellationToken)
+    public ValueTask<PagedResponse<RoleDto>> Handle(GetRolesQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return await _roleService.GetRolesAsync(
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return new(roleService.GetRolesAsync(
             query.PageNumber ?? 1,
             query.PageSize ?? 20,
             query.Search,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken));
     }
 }

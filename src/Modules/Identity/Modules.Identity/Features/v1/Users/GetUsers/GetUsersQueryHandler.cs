@@ -5,17 +5,14 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Users.GetUsers;
 
-public sealed class GetUsersQueryHandler : IQueryHandler<GetUsersQuery, List<UserDto>>
+public sealed class GetUsersQueryHandler(IUserService userService)
+    : IQueryHandler<GetUsersQuery, List<UserDto>>
 {
-    private readonly IUserService _userService;
-
-    public GetUsersQueryHandler(IUserService userService)
+    public ValueTask<List<UserDto>> Handle(GetUsersQuery query, CancellationToken cancellationToken)
     {
-        _userService = userService;
-    }
+        ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-    public async ValueTask<List<UserDto>> Handle(GetUsersQuery query, CancellationToken cancellationToken)
-    {
-        return await _userService.GetListAsync(cancellationToken).ConfigureAwait(false);
+        return new(userService.GetListAsync(cancellationToken));
     }
 }

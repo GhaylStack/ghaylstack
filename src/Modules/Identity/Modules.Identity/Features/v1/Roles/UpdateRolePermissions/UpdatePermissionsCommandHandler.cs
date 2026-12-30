@@ -4,18 +4,15 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Roles.UpdateRolePermissions;
 
-public sealed class UpdatePermissionsCommandHandler : ICommandHandler<UpdatePermissionsCommand, string>
+public sealed class UpdatePermissionsCommandHandler(IRoleService roleService)
+    : ICommandHandler<UpdatePermissionsCommand, string>
 {
-    private readonly IRoleService _roleService;
-
-    public UpdatePermissionsCommandHandler(IRoleService roleService)
-    {
-        _roleService = roleService;
-    }
-
-    public async ValueTask<string> Handle(UpdatePermissionsCommand command, CancellationToken cancellationToken)
+    public ValueTask<string> Handle(UpdatePermissionsCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        return await _roleService.UpdatePermissionsAsync(command.RoleId, command.Permissions, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(command.Permissions);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return new(roleService.UpdatePermissionsAsync(command.RoleId, command.Permissions, cancellationToken));
     }
 }

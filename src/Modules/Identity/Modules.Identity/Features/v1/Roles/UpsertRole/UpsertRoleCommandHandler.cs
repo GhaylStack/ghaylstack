@@ -5,20 +5,18 @@ using Mediator;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Roles.UpsertRole;
 
-public sealed class UpsertRoleCommandHandler : ICommandHandler<UpsertRoleCommand, RoleDto>
+public sealed class UpsertRoleCommandHandler(IRoleService roleService)
+    : ICommandHandler<UpsertRoleCommand, RoleDto>
 {
-    private readonly IRoleService _roleService;
-
-    public UpsertRoleCommandHandler(IRoleService roleService)
-    {
-        _roleService = roleService;
-    }
-
-    public async ValueTask<RoleDto> Handle(UpsertRoleCommand command, CancellationToken cancellationToken)
+    public ValueTask<RoleDto> Handle(UpsertRoleCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return await _roleService.CreateOrUpdateRoleAsync(command.Id, command.Name, command.Description ?? string.Empty, cancellationToken)
-            .ConfigureAwait(false);
+        return new(roleService.CreateOrUpdateRoleAsync(
+            command.Id,
+            command.Name,
+            command.Description ?? string.Empty,
+            cancellationToken));
     }
 }

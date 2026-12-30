@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Persistence;
@@ -8,170 +9,179 @@ using GhaylStack.Modules.Identity.Domain;
 using Mediator;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Linq.Expressions;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Users.SearchUsers;
 
-public sealed class SearchUsersQueryHandler : IQueryHandler<SearchUsersQuery, PagedResponse<UserDto>>
+public sealed class SearchUsersQueryHandler(
+    UserManager<GhaylUser> userManager,
+    IdentityDbContext dbContext,
+    IRequestContext requestContext)
+    : IQueryHandler<SearchUsersQuery, PagedResponse<UserDto>>
 {
-    private readonly UserManager<GhaylUser> _userManager;
-    private readonly IdentityDbContext _dbContext;
-    private readonly IRequestContext _requestContext;
-
-    public SearchUsersQueryHandler(
-        UserManager<GhaylUser> userManager,
-        IdentityDbContext dbContext,
-        IRequestContext requestContext)
-    {
-        _userManager = userManager;
-        _dbContext = dbContext;
-        _requestContext = requestContext;
-    }
-
-    public async ValueTask<PagedResponse<UserDto>> Handle(SearchUsersQuery query, CancellationToken cancellationToken)
+    public ValueTask<PagedResponse<UserDto>> Handle(SearchUsersQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        IQueryable<GhaylUser> users = _userManager.Users.AsNoTracking();
+        var origin = requestContext.Origin;
+        var projected = Order(Filter(query), query.Sort).Select(user => new UserDto
+        {
+            Id = user.Id,
+            UserName = user.UserName,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            EmailConfirmed = user.EmailConfirmed,
+            PhoneNumber = user.PhoneNumber,
+            IsActive = user.IsActive,
+            ImageUrl = DisplayImage(user.ImageUrl, origin)
+        });
 
-        // Apply filters
+        return new(projected.ToPagedResponseAsync(query, cancellationToken));
+    }
+
+    private IQueryable<GhaylUser> Filter(SearchUsersQuery query)
+    {
+        var tenantId = dbContext.TenantInfo?.Id;
+        var users = userManager.Users.AsNoTracking();
+        if (string.IsNullOrWhiteSpace(tenantId))
+        {
+            return users.Where(_ => false);
+        }
+
+        users = users.Where(user => EF.Property<string>(user, "TenantId") == tenantId);
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            string term = query.Search.ToLowerInvariant();
-            users = users.Where(u =>
-                (u.FirstName != null && u.FirstName.ToLower().Contains(term)) ||
-                (u.LastName != null && u.LastName.ToLower().Contains(term)) ||
-                (u.Email != null && u.Email.ToLower().Contains(term)) ||
-                (u.UserName != null && u.UserName.ToLower().Contains(term)));
+            users = Match(users, query.Search.Trim());
         }
 
-        if (query.IsActive.HasValue)
+        if (query.IsActive is bool active)
         {
-            users = users.Where(u => u.IsActive == query.IsActive.Value);
+            users = users.Where(user => user.IsActive == active);
         }
 
-        if (query.EmailConfirmed.HasValue)
+        if (query.EmailConfirmed is bool confirmed)
         {
-            users = users.Where(u => u.EmailConfirmed == query.EmailConfirmed.Value);
+            users = users.Where(user => user.EmailConfirmed == confirmed);
         }
 
         if (!string.IsNullOrWhiteSpace(query.RoleId))
         {
-            var userIdsInRole = await _dbContext.UserRoles
-                .Where(ur => ur.RoleId == query.RoleId)
-                .Select(ur => ur.UserId)
-                .ToListAsync(cancellationToken);
-
-            users = users.Where(u => userIdsInRole.Contains(u.Id));
+            var roleId = query.RoleId;
+            var members = from role in dbContext.Roles
+                          join link in dbContext.UserRoles on role.Id equals link.RoleId
+                          where role.Id == roleId && EF.Property<string>(role, "TenantId") == tenantId
+                          select link.UserId;
+            users = users.Where(user => members.Contains(user.Id));
         }
 
-        // Apply sorting
-        users = ApplySorting(users, query.Sort);
-
-        // Project to DTO
-        var projected = users.Select(u => new UserDto
-        {
-            Id = u.Id,
-            UserName = u.UserName,
-            FirstName = u.FirstName,
-            LastName = u.LastName,
-            Email = u.Email,
-            IsActive = u.IsActive,
-            EmailConfirmed = u.EmailConfirmed,
-            PhoneNumber = u.PhoneNumber,
-            ImageUrl = u.ImageUrl != null ? u.ImageUrl.ToString() : null
-        });
-
-        var pagedResult = await projected.ToPagedResponseAsync(query, cancellationToken).ConfigureAwait(false);
-
-        // Resolve image URLs in place — the page is already-materialized UserDto instances we own,
-        // so there is no need to allocate a second full list reconstructing every DTO.
-        foreach (var u in pagedResult.Items)
-        {
-            u.ImageUrl = ResolveImageUrl(u.ImageUrl);
-        }
-
-        return pagedResult;
+        return users;
     }
 
-    private static readonly Dictionary<string, Expression<Func<GhaylUser, object?>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
+    private IQueryable<GhaylUser> Match(IQueryable<GhaylUser> users, string term)
     {
-        ["firstname"] = u => u.FirstName,
-        ["lastname"] = u => u.LastName,
-        ["email"] = u => u.Email,
-        ["username"] = u => u.UserName,
-        ["isactive"] = u => u.IsActive
-    };
+        // Treat wildcard characters in a directory search as literal user input.
+        const string Escape = "~";
+        var literal = term.Replace(Escape, "~~", StringComparison.Ordinal)
+            .Replace("%", "~%", StringComparison.Ordinal)
+            .Replace("_", "~_", StringComparison.Ordinal)
+            .Replace("[", "~[", StringComparison.Ordinal);
+        var pattern = "%" + literal + "%";
 
-    private static IQueryable<GhaylUser> ApplySorting(IQueryable<GhaylUser> query, string? sort)
-    {
-        if (string.IsNullOrWhiteSpace(sort))
+        if (dbContext.Database.IsNpgsql())
         {
-            return query.OrderBy(u => u.FirstName).ThenBy(u => u.LastName);
+            return users.Where(user =>
+                EF.Functions.ILike(user.FirstName!, pattern, Escape) ||
+                EF.Functions.ILike(user.LastName!, pattern, Escape) ||
+                EF.Functions.ILike(user.Email!, pattern, Escape) ||
+                EF.Functions.ILike(user.UserName!, pattern, Escape));
         }
 
-        var sortParts = sort.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        IOrderedQueryable<GhaylUser>? orderedQuery = null;
-
-        foreach (var part in sortParts)
+        if (dbContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer")
         {
-            var (field, descending) = ParseSortField(part);
+            const string Collation = "Latin1_General_100_CI_AS_SC";
+            return users.Where(user =>
+                EF.Functions.Like(EF.Functions.Collate(user.FirstName!, Collation), pattern, Escape) ||
+                EF.Functions.Like(EF.Functions.Collate(user.LastName!, Collation), pattern, Escape) ||
+                EF.Functions.Like(EF.Functions.Collate(user.Email!, Collation), pattern, Escape) ||
+                EF.Functions.Like(EF.Functions.Collate(user.UserName!, Collation), pattern, Escape));
+        }
 
-            if (!SortableFields.TryGetValue(field, out var selector))
+        return users.Where(user =>
+            EF.Functions.Like(user.FirstName, pattern, Escape) ||
+            EF.Functions.Like(user.LastName, pattern, Escape) ||
+            EF.Functions.Like(user.Email, pattern, Escape) ||
+            EF.Functions.Like(user.UserName, pattern, Escape));
+    }
+
+    private static IOrderedQueryable<GhaylUser> Order(IQueryable<GhaylUser> users, string? sort)
+    {
+        IOrderedQueryable<GhaylUser>? ordered = null;
+        foreach (var field in sort?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [])
+        {
+            bool descending = field[0] == '-';
+            var key = descending ? field[1..].TrimStart() : field;
+            ordered = key.ToUpperInvariant() switch
             {
-                selector = u => u.FirstName; // Default fallback
-            }
-
-            orderedQuery = ApplySortExpression(query, orderedQuery, selector, descending);
+                "LASTNAME" => Apply(users, ordered, descending, user => user.LastName),
+                "EMAIL" => Apply(users, ordered, descending, user => user.Email),
+                "USERNAME" => Apply(users, ordered, descending, user => user.UserName),
+                "ISACTIVE" => Apply(users, ordered, descending, user => user.IsActive),
+                _ => Apply(users, ordered, descending, user => user.FirstName)
+            };
         }
 
-        return orderedQuery ?? query.OrderBy(u => u.FirstName);
+        // Equal display fields must not move rows between adjacent pages.
+        ordered ??= users.OrderBy(user => user.FirstName).ThenBy(user => user.LastName);
+        return ordered.ThenBy(user => user.Id);
     }
 
-    private static (string field, bool descending) ParseSortField(string part)
+    private static IOrderedQueryable<GhaylUser> Apply<T>(
+        IQueryable<GhaylUser> users,
+        IOrderedQueryable<GhaylUser>? ordered,
+        bool descending,
+        Expression<Func<GhaylUser, T>> selector)
     {
-        var descending = part.StartsWith('-', StringComparison.Ordinal);
-        var field = descending ? part[1..] : part;
-        return (field, descending);
-    }
-
-    private static IOrderedQueryable<GhaylUser> ApplySortExpression(
-        IQueryable<GhaylUser> query,
-        IOrderedQueryable<GhaylUser>? orderedQuery,
-        Expression<Func<GhaylUser, object?>> selector,
-        bool descending)
-    {
-        if (orderedQuery is null)
+        if (ordered is null)
         {
-            return descending
-                ? query.OrderByDescending(selector)
-                : query.OrderBy(selector);
+            return descending ? users.OrderByDescending(selector) : users.OrderBy(selector);
         }
 
-        return descending
-            ? orderedQuery.ThenByDescending(selector)
-            : orderedQuery.ThenBy(selector);
+        return descending ? ordered.ThenByDescending(selector) : ordered.ThenBy(selector);
     }
 
-    private string? ResolveImageUrl(string? imageUrl)
+    private static string? DisplayImage(Uri? image, string? origin)
     {
-        if (string.IsNullOrWhiteSpace(imageUrl))
+        if (image is null || string.IsNullOrWhiteSpace(image.OriginalString)
+            || image.OriginalString.Length != image.OriginalString.Trim().Length
+            || image.OriginalString.Any(char.IsControl))
         {
             return null;
         }
 
-        if (Uri.TryCreate(imageUrl, UriKind.Absolute, out _))
+        if (image.IsAbsoluteUri)
         {
-            return imageUrl;
+            return IsWebAddress(image) ? image.OriginalString : null;
         }
 
-        var origin = _requestContext.Origin;
-        if (string.IsNullOrEmpty(origin))
+        var path = image.OriginalString;
+        int suffix = path.AsSpan().IndexOfAny('?', '#');
+        var decoded = Uri.UnescapeDataString(suffix >= 0 ? path[..suffix] : path);
+        if (decoded.Trim('/').Length == 0
+            || decoded.StartsWith("//", StringComparison.Ordinal)
+            || decoded.Contains('\\', StringComparison.Ordinal)
+            || decoded.Any(char.IsControl)
+            || decoded.Split('/').Any(part => part is "." or ".."))
         {
-            return imageUrl;
+            return null;
         }
 
-        var relativePath = imageUrl.TrimStart('/');
-        return $"{origin}/{relativePath}";
+        return Uri.TryCreate(origin, UriKind.Absolute, out var root) && IsWebAddress(root)
+            ? root.GetLeftPart(UriPartial.Authority) + "/" + path.TrimStart('/')
+            : path;
     }
+
+    private static bool IsWebAddress(Uri address) =>
+        address.Scheme is "http" or "https" && address.UserInfo.Length == 0 && address.Host.Length != 0;
 }
