@@ -1,30 +1,20 @@
-using System.ComponentModel;
 using GhaylStack.Framework.Shared.Storage;
 
 namespace GhaylStack.Modules.Multitenancy.Contracts.Dtos;
 
-/// <remarks>
-/// Marked <see cref="ImmutableObjectAttribute"/> + <c>sealed</c> so HybridCache can reuse the
-/// in-process instance across requests without re-deserializing the JSON payload on every L1 hit.
-/// DO NOT add mutable properties or make this class open — it would break HybridCache's L1
-/// reuse optimization.
-/// </remarks>
-[ImmutableObject(true)]
 public sealed record TenantThemeDto
 {
-    public PaletteDto LightPalette { get; init; } = new();
+    public static TenantThemeDto Default => new();
+
+    public PaletteDto LightPalette { get; init; } = PaletteDto.DefaultLight;
     public PaletteDto DarkPalette { get; init; } = PaletteDto.DefaultDark;
     public BrandAssetsDto BrandAssets { get; init; } = new();
     public TypographyDto Typography { get; init; } = new();
     public LayoutDto Layout { get; init; } = new();
-    /// <summary>True when a tenant row supplied this response, including rows reset to defaults.</summary>
     public bool HasStoredTheme { get; init; }
     public bool IsDefault { get; init; }
-
-    public static TenantThemeDto Default => new();
 }
 
-[ImmutableObject(true)]
 public sealed record PaletteDto
 {
     public string Primary { get; init; } = "#2563EB";
@@ -53,36 +43,33 @@ public sealed record PaletteDto
     };
 }
 
-[ImmutableObject(true)]
 public sealed record BrandAssetsDto
 {
-    // Current URLs (returned from API)
     public string? LogoUrl { get; init; }
-    public string? LogoDarkUrl { get; init; }
-    public string? FaviconUrl { get; init; }
-
-    // File uploads (same pattern as profile picture)
     public FileUploadRequest? Logo { get; init; }
-    public FileUploadRequest? LogoDark { get; init; }
-    public FileUploadRequest? Favicon { get; init; }
-
-    // Flags to delete current assets
     public bool DeleteLogo { get; init; }
+
+    public string? LogoDarkUrl { get; init; }
+    public FileUploadRequest? LogoDark { get; init; }
     public bool DeleteLogoDark { get; init; }
+
+    public string? FaviconUrl { get; init; }
+    public FileUploadRequest? Favicon { get; init; }
     public bool DeleteFavicon { get; init; }
 }
 
-[ImmutableObject(true)]
 public sealed record TypographyDto
 {
-    public string FontFamily { get; init; } = "Inter, sans-serif";
-    public string HeadingFontFamily { get; init; } = "Inter, sans-serif";
+    private const string DefaultFont = "Inter, sans-serif";
+
+    public string FontFamily { get; init; } = DefaultFont;
+    public string HeadingFontFamily { get; init; } = DefaultFont;
     public double FontSizeBase { get; init; } = 14;
     public double LineHeightBase { get; init; } = 1.5;
 
-    public static IReadOnlyList<string> WebSafeFonts => new[]
-    {
-        "Inter, sans-serif",
+    public static IReadOnlyList<string> WebSafeFonts { get; } = Array.AsReadOnly<string>(
+    [
+        DefaultFont,
         "Arial, sans-serif",
         "Helvetica, sans-serif",
         "Georgia, serif",
@@ -96,10 +83,9 @@ public sealed record TypographyDto
         "Roboto, sans-serif",
         "Open Sans, sans-serif",
         "system-ui, sans-serif"
-    };
+    ]);
 }
 
-[ImmutableObject(true)]
 public sealed record LayoutDto
 {
     public string BorderRadius { get; init; } = "4px";
