@@ -15,20 +15,31 @@ public sealed class InvoiceIssuedEmailHandler(
     public async Task HandleAsync(InvoiceIssuedIntegrationEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        if (string.IsNullOrWhiteSpace(@event.TenantId))
+
+        string? recipient = await FindAdministratorAsync(@event.TenantId);
+        if (!string.IsNullOrWhiteSpace(recipient))
         {
-            return;
+            await SendInvoiceAsync(@event, recipient, ct);
+        }
+    }
+
+    private async Task<string?> FindAdministratorAsync(string? tenantId)
+    {
+        if (string.IsNullOrWhiteSpace(tenantId))
+        {
+            return null;
         }
 
-        var tenant = await tenantStore.GetAsync(@event.TenantId).ConfigureAwait(false);
-        if (tenant is null)
-        {
-            return;
-        }
+        AppTenantInfo? tenant = await tenantStore.GetAsync(tenantId);
+        return tenant?.AdminEmail;
+    }
 
+    private Task SendInvoiceAsync(InvoiceIssuedIntegrationEvent invoice, string recipient, CancellationToken ct)
+    {
+        // Rendering failures must reach the event dispatcher. The sender owns delivery diagnostics.
         var (subject, html, text) = BillingEmailBodies.InvoiceIssued(
-            @event.InvoiceNumber, @event.Amount, @event.Currency, @event.DueAtUtc);
-        await BillingEmailSender.SendAsync(
-            mailService, logger, tenant.AdminEmail, subject, html, text, "invoice-issued", ct).ConfigureAwait(false);
+            invoice.InvoiceNumber, invoice.Amount, invoice.Currency, invoice.DueAtUtc);
+
+        return BillingEmailSender.SendAsync(mailService, logger, recipient, subject, html, text, "invoice-issued", ct);
     }
 }
