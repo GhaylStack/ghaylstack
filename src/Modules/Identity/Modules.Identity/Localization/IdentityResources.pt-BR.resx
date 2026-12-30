@@ -271,4 +271,7 @@
   <data name="Identity.InScopeInitializationOnly" xml:space="preserve">
     <value>Método reservado para inicialização em escopo.</value>
   </data>
+  <data name="Identity.PhoneConfirmed" xml:space="preserve">
+    <value>Número de telefone {0} confirmado com sucesso.</value>
+  </data>
 </root>

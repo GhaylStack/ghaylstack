@@ -18,8 +18,22 @@ namespace Identity.Tests.Services;
 /// Covers the User.Locale foundation: UpdateAsync persists the locale onto the entity and
 /// GetAsync projects it back onto the DTO.
 /// </summary>
-public sealed class UserLocaleTests
+public sealed class UserLocaleTests : IAsyncLifetime
 {
+    private readonly ScopedAccountStore _accounts = new("root");
+    public ValueTask InitializeAsync() => _accounts.InitializeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            _userManager.Dispose();
+        }
+        finally
+        {
+            await _accounts.DisposeAsync();
+        }
+    }
+
     private readonly UserManager<GhaylUser> _userManager;
     private readonly SignInManager<GhaylUser> _signInManager;
     private readonly IStorageService _storageService;
@@ -39,7 +53,7 @@ public sealed class UserLocaleTests
             Substitute.For<IUserConfirmation<GhaylUser>>());
         _signInManager.RefreshSignInAsync(Arg.Any<GhaylUser>()).Returns(Task.CompletedTask);
         _storageService = Substitute.For<IStorageService>();
-        _tenantAccessor = Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>();
+        _tenantAccessor = _accounts.Selection;
     }
 
     private UserProfileService CreateSut() =>
@@ -51,7 +65,7 @@ public sealed class UserLocaleTests
     {
         // Arrange
         var user = new GhaylUser { Id = "u1", Email = "u@example.test", UserName = "u" };
-        _userManager.FindByIdAsync("u1").Returns(user);
+        await _accounts.BindAsync(_userManager, user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
         var sut = CreateSut();
 
@@ -67,7 +81,7 @@ public sealed class UserLocaleTests
     {
         // Arrange — a text-only edit forwards a null locale; the user already chose en-US.
         var user = new GhaylUser { Id = "u1", Email = "u@example.test", UserName = "u", Locale = "en-US" };
-        _userManager.FindByIdAsync("u1").Returns(user);
+        await _accounts.BindAsync(_userManager, user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
         var sut = CreateSut();
 
@@ -83,7 +97,7 @@ public sealed class UserLocaleTests
     {
         // Arrange
         var user = new GhaylUser { Id = "u1", Email = "u@example.test", UserName = "u", Locale = "pt-BR" };
-        _userManager.Users.Returns(new[] { user }.AsAsyncQueryable());
+        await _accounts.BindAsync(_userManager, user);
         var sut = CreateSut();
 
         // Act

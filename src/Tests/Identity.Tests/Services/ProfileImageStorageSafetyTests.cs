@@ -9,6 +9,7 @@ using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Identity.Tests.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -21,8 +22,22 @@ namespace Identity.Tests.Services;
 /// SetImageUrlAsync. "Delete current image" used to hand whatever was stored to the storage layer, so
 /// a user could store <c>../../web.config</c> (or another user's avatar key) and then have it deleted.
 /// </summary>
-public sealed class ProfileImageStorageSafetyTests
+public sealed class ProfileImageStorageSafetyTests : IAsyncLifetime
 {
+    private readonly ScopedAccountStore _accounts = new("root");
+    public ValueTask InitializeAsync() => _accounts.InitializeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            _userManager.Dispose();
+        }
+        finally
+        {
+            await _accounts.DisposeAsync();
+        }
+    }
+
     private const string OwnUpload = "uploads/fshuser/0123456789abcdef0123456789abcdef_me.png";
 
     [Fact]
@@ -64,7 +79,7 @@ public sealed class ProfileImageStorageSafetyTests
             Substitute.For<IRequestContextService>(), new IdentityErrorDescriber());
     }
 
-    private GhaylUser UserWithImage(string? imageUrl)
+    private async Task<GhaylUser> UserWithImageAsync(string? imageUrl)
     {
         var user = new GhaylUser
         {
@@ -73,9 +88,68 @@ public sealed class ProfileImageStorageSafetyTests
             UserName = "u",
             ImageUrl = imageUrl is null ? null : new Uri(imageUrl, UriKind.RelativeOrAbsolute),
         };
-        _userManager.FindByIdAsync("u1").Returns(user);
-        _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
+        await _accounts.BindAsync(_userManager, user);
+        _userManager.UpdateAsync(user).Returns(_ => SaveProfileAsync());
         return user;
+    }
+
+    private async Task<IdentityResult> SaveProfileAsync()
+    {
+        await _accounts.Database.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return IdentityResult.Success;
+    }
+
+    [Fact]
+    public async Task Deletion_retains_an_avatar_still_referenced_by_a_second_account()
+    {
+        var user = await UserWithImageAsync(OwnUpload);
+        var second = new GhaylUser
+        {
+            Id = "u2", UserName = "second", Email = "second@example.test", ImageUrl = user.ImageUrl,
+        };
+        await _accounts.BindAsync(_userManager, second);
+        await CreateSut().UpdateAsync("u1", "First", "Last", string.Empty, null!, true, null, null,
+            TestContext.Current.CancellationToken);
+        user.ImageUrl.ShouldBeNull();
+        second.ImageUrl!.OriginalString.ShouldBe(OwnUpload);
+        await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task A_failed_profile_update_cannot_remove_the_prior_file()
+    {
+        var user = await UserWithImageAsync(OwnUpload);
+        _userManager.UpdateAsync(user).Returns(IdentityResult.Failed(new IdentityError { Code = "Rejected" }));
+        await Should.ThrowAsync<CustomException>(() => CreateSut().UpdateAsync(
+            "u1", "First", "Last", string.Empty, null!, true, null, null, TestContext.Current.CancellationToken));
+        user.ImageUrl!.OriginalString.ShouldBe(OwnUpload);
+        await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Foreign_profiles_are_absent_from_lists_reads_and_updates()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var other = _accounts.OpenOtherTenant();
+        var foreign = new GhaylUser
+        {
+            Id = "foreign", UserName = "foreign", Email = "foreign@example.test",
+            ImageUrl = new Uri(OwnUpload, UriKind.Relative),
+        };
+        other.Users.Add(foreign);
+        await other.SaveChangesAsync(ct);
+        await _accounts.BindAsync(_userManager);
+        var service = CreateSut();
+        (await service.GetCountAsync(ct)).ShouldBe(0);
+        (await service.GetListAsync(ct)).ShouldBeEmpty();
+        await Should.ThrowAsync<CustomException>(() => service.GetAsync(foreign.Id, ct));
+        await Should.ThrowAsync<CustomException>(() => service.SetImageUrlAsync(foreign.Id, null, ct));
+        await Should.ThrowAsync<CustomException>(() => service.UpdateAsync(
+            foreign.Id, "First", "Last", string.Empty, null!, true, null, null, ct));
+        await other.Entry(foreign).ReloadAsync(ct);
+        foreign.ImageUrl.OriginalString.ShouldBe(OwnUpload);
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<GhaylUser>());
+        await _storageService.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
     }
 
     [Theory]
@@ -85,7 +159,7 @@ public sealed class ProfileImageStorageSafetyTests
     [InlineData("https://cdn.example.com/avatars/me.png")]
     public async Task UpdateAsync_Should_NotDeleteTheStoredValue_When_ItIsNotAnAvatarThisServiceUploaded(string storedImageUrl)
     {
-        UserWithImage(storedImageUrl);
+        await UserWithImageAsync(storedImageUrl);
 
         await CreateSut().UpdateAsync("u1", "First", "Last", string.Empty, null!, deleteCurrentImage: true, null, null, CancellationToken.None);
 
@@ -95,7 +169,7 @@ public sealed class ProfileImageStorageSafetyTests
     [Fact]
     public async Task UpdateAsync_Should_DeleteTheAvatar_When_ThisServiceUploadedIt()
     {
-        var user = UserWithImage(OwnUpload);
+        var user = await UserWithImageAsync(OwnUpload);
 
         await CreateSut().UpdateAsync("u1", "First", "Last", string.Empty, null!, deleteCurrentImage: true, null, null, CancellationToken.None);
 
@@ -106,7 +180,7 @@ public sealed class ProfileImageStorageSafetyTests
     [Fact]
     public async Task SetImageUrlAsync_Should_Reject_AnotherStoredUpload()
     {
-        UserWithImage(OwnUpload);
+        await UserWithImageAsync(OwnUpload);
         const string victimsAvatar = "/uploads/fshuser/fedcba9876543210fedcba9876543210_victim.png";
 
         var ex = await Should.ThrowAsync<CustomException>(
@@ -119,7 +193,7 @@ public sealed class ProfileImageStorageSafetyTests
     [Fact]
     public async Task SetImageUrlAsync_Should_Accept_AnExternalUrl_And_TheCurrentAvatar()
     {
-        var user = UserWithImage(OwnUpload);
+        var user = await UserWithImageAsync(OwnUpload);
 
         await CreateSut().SetImageUrlAsync("u1", OwnUpload, CancellationToken.None);
         await CreateSut().SetImageUrlAsync("u1", "https://cdn.example.com/avatars/me.png", CancellationToken.None);

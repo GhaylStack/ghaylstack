@@ -22,8 +22,12 @@ namespace Identity.Tests.Services;
 /// The confirm-email success text is rendered verbatim by both SPAs' confirmation page, so it has to
 /// follow the caller's language like every other server message.
 /// </summary>
-public sealed class ConfirmEmailMessageTests
+public sealed class ConfirmEmailMessageTests : IAsyncLifetime
 {
+    private readonly ScopedAccountStore _accounts = new("root");
+    public ValueTask InitializeAsync() => _accounts.InitializeAsync();
+    public ValueTask DisposeAsync() => _accounts.DisposeAsync();
+
     [Theory]
     [InlineData("en-US", "Your email u@example.test is confirmed. You can now sign in.")]
     [InlineData("pt-BR", "Seu e-mail u@example.test foi confirmado. Agora você já pode entrar.")]
@@ -33,7 +37,7 @@ public sealed class ConfirmEmailMessageTests
         var user = new GhaylUser { Id = "u1", Email = "u@example.test", UserName = "u", EmailConfirmed = false };
         var userManager = Substitute.For<UserManager<GhaylUser>>(
             Substitute.For<IUserStore<GhaylUser>>(), null, null, null, null, null, null, null, null);
-        userManager.Users.Returns(new[] { user }.AsAsyncQueryable());
+        await _accounts.BindAsync(userManager, user);
         userManager.ConfirmEmailAsync(user, "token").Returns(IdentityResult.Success);
 
         var tenant = Substitute.For<IMultiTenantContextAccessor<AppTenantInfo>>();
@@ -46,7 +50,7 @@ public sealed class ConfirmEmailMessageTests
 
         var sut = new UserRegistrationService(
             userManager,
-            db: null!,
+            db: _accounts.Database,
             Substitute.For<IJobService>(),
             Substitute.For<IMailService>(),
             tenant,

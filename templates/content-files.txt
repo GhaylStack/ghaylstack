@@ -2868,6 +2868,7 @@ src/Tests/Identity.Tests/Services/UserLocaleTests.cs
 src/Tests/Identity.Tests/Services/UserPasswordServiceTests.cs
 src/Tests/Identity.Tests/StoredNameTests.cs
 src/Tests/Identity.Tests/Support/IdentityAcceptanceStore.cs
+src/Tests/Identity.Tests/Support/ScopedAccountStore.cs
 src/Tests/Identity.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Identity.Tests/Support/TestAsyncQueryable.cs
 src/Tests/Identity.Tests/Support/TestUiCulture.cs

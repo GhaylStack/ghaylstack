@@ -1,5 +1,9 @@
+using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+using System.Text;
+using System.Text.Encodings.Web;
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Jobs.Services;
 using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
@@ -7,11 +11,9 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
-using GhaylStack.Modules.Identity.Localization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
-using System.Collections.ObjectModel;
-using System.Text;
+using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Identity.Services;
 
@@ -26,105 +28,203 @@ internal sealed class UserPasswordService(
 {
     public async Task ForgotPasswordAsync(string email, string origin, CancellationToken cancellationToken)
     {
-        EnsureValidTenant();
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        var frontend = AccountLinks.Origin(origin);
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return;
+        }
 
-        var user = await userManager.FindByEmailAsync(email);
-
-        // Anti-enumeration: respond identically regardless of registration — a real user gets the
-        // reset email; an unknown or email-less account silently no-ops with the same 200.
+        var user = await ByEmailAsync(email, tenant, cancellationToken).ConfigureAwait(false);
         if (user is null || string.IsNullOrWhiteSpace(user.Email))
         {
             return;
         }
 
-        var token = await userManager.GeneratePasswordResetTokenAsync(user);
-        token = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-
-        // Build the SPA reset link with QueryHelpers (matches GetEmailVerificationUriAsync): trim any trailing
-        // slash from the configured origin (Uri.ToString adds one for a host-only URL → "//reset-password"
-        // misses the client route) and include the tenant the reset page requires. QueryHelpers URL-encodes
-        // each value, so reserved chars in the email (e.g. '+') survive.
-        var resetPasswordUri = QueryHelpers.AddQueryString(
-            $"{origin.TrimEnd('/')}/reset-password",
-            new Dictionary<string, string?>
+        var token = await userManager.GeneratePasswordResetTokenAsync(user).ConfigureAwait(false);
+        string url = QueryHelpers.AddQueryString(new Uri(frontend, "/reset-password").AbsoluteUri,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
             {
-                ["token"] = token,
-                ["email"] = email,
-                ["tenant"] = multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id,
+                ["token"] = AccountLinks.Encode(token),
+                ["email"] = user.Email,
+                [MultitenancyConstants.Identifier] = tenant,
             });
-        // The body is sent as text/html, so the link has to be an anchor: a bare URL in an HTML part is
-        // not auto-linked by most clients, which is how the reset link reached users as dead text.
-        var mailRequest = new MailRequest(
-            new Collection<string> { user.Email },
-            "Reset Password",
-            HtmlEmail.LinkAction(
-                heading: "Reset your password",
-                intro: "Use the link below to choose a new password.",
-                actionUrl: resetPasswordUri,
-                actionLabel: "Reset password"),
-            textBody: $"Please reset your password using the following link: {resetPasswordUri}");
 
-        jobService.Enqueue(() => mailService.SendAsync(mailRequest, CancellationToken.None));
+        var mail = AccountLinks.Message(user.Email, "Reset Password", url);
+        cancellationToken.ThrowIfCancellationRequested();
+        jobService.Enqueue(() => mailService.SendAsync(mail, CancellationToken.None));
     }
 
-    public async Task ResetPasswordAsync(string email, string password, string token, CancellationToken cancellationToken)
+    public async Task ResetPasswordAsync(
+        string email, string password, string token, CancellationToken cancellationToken)
     {
-        EnsureValidTenant();
-
-        var user = await userManager.FindByEmailAsync(email);
-        if (user == null)
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        var user = await ByEmailAsync(email, tenant, cancellationToken).ConfigureAwait(false)
+            ?? throw AccountScope.UserNotFound();
+        if (string.IsNullOrWhiteSpace(user.Email) || !AccountLinks.TryDecode(token, out var decoded))
         {
-            throw new NotFoundException("user not found").Localized<IdentityResources>("Identity.UserNotFound");
+            throw AccountScope.ErrorResettingPassword();
         }
 
-        token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
-        var result = await userManager.ResetPasswordAsync(user, token, password);
-
-        if (!result.Succeeded)
-        {
-            var errors = result.Errors.Select(e => e.Description).ToList();
-            throw new CustomException("error resetting password", errors)
-                .Localized<IdentityResources>("Identity.ErrorResettingPassword");
-        }
-
-        // Raise domain event for password reset
-        var tenantId = multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        user.RecordPasswordChanged(wasReset: true, tenantId);
-        await db.SaveChangesAsync(cancellationToken);
+        await ReplaceAsync(user, tenant, password, decoded, wasReset: true, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task ChangePasswordAsync(string password, string newPassword, string confirmNewPassword, string userId, CancellationToken cancellationToken = default)
+    public async Task ChangePasswordAsync(
+        string password, string newPassword, string confirmNewPassword, string userId,
+        CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(userId);
-
-        _ = user ?? throw new NotFoundException("user not found").Localized<IdentityResources>("Identity.UserNotFound");
-
-        var result = await userManager.ChangePasswordAsync(user, password, newPassword);
-
-        if (!result.Succeeded)
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        if (!string.Equals(newPassword, confirmNewPassword, StringComparison.Ordinal))
         {
-            var errors = result.Errors.Select(e => e.Description).ToList();
-            throw new CustomException("failed to change password", errors)
-                .Localized<IdentityResources>("Identity.FailedToChangePassword");
+            throw AccountScope.PasswordsDoNotMatch();
         }
 
-        // Raise domain event for password change
-        var tenantId = multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id;
-        user.RecordPasswordChanged(wasReset: false, tenantId);
-        await db.SaveChangesAsync(cancellationToken);
-
-        // Update password expiry date
-        await passwordExpiryService.UpdateLastPasswordChangeDateAsync(userId, cancellationToken);
-
-        // Save to history
-        await passwordHistoryService.SavePasswordHistoryAsync(userId, cancellationToken);
+        // The authenticated command supplies its subject. Identity still verifies the current password.
+        var user = await AccountScope.Users(userManager, tenant)
+            .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken)
+            .ConfigureAwait(false) ?? throw AccountScope.UserNotFound();
+        await ReplaceAsync(user, tenant, newPassword, password, wasReset: false, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    private void EnsureValidTenant()
+    private Task<GhaylUser?> ByEmailAsync(string email, string tenant, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id))
+        if (string.IsNullOrWhiteSpace(email))
         {
-            throw new UnauthorizedException("invalid tenant").Localized("Error.InvalidTenant");
+            return Task.FromResult<GhaylUser?>(null);
         }
+
+        var normalized = userManager.NormalizeEmail(email);
+        return AccountScope.Users(userManager, tenant)
+            .SingleOrDefaultAsync(user => user.NormalizedEmail == normalized, cancellationToken);
+    }
+
+    private async Task ReplaceAsync(
+        GhaylUser user, string tenant, string newPassword, string proof, bool wasReset,
+        CancellationToken cancellationToken)
+    {
+        static GhaylStack.Framework.Core.Exceptions.CustomException Failure(bool reset) =>
+            reset ? AccountScope.ErrorResettingPassword() : AccountScope.FailedToChangePassword();
+        if (await passwordHistoryService.IsPasswordInHistoryAsync(user.Id, newPassword, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            throw Failure(wasReset);
+        }
+
+        await AccountWrites.ExecuteAsync(db, async token =>
+        {
+            token.ThrowIfCancellationRequested();
+            var change = wasReset
+                ? await userManager.ResetPasswordAsync(user, proof, newPassword).ConfigureAwait(false)
+                : await userManager.ChangePasswordAsync(user, proof, newPassword).ConfigureAwait(false);
+            if (!change.Succeeded)
+            {
+                throw Failure(wasReset);
+            }
+
+            user.RecordPasswordChanged(wasReset, tenant);
+            user.RefreshToken = null;
+            user.RefreshTokenExpiryTime = DateTime.UnixEpoch;
+            await passwordExpiryService.UpdateLastPasswordChangeDateAsync(user.Id, token).ConfigureAwait(false);
+            await passwordHistoryService.SavePasswordHistoryAsync(user.Id, token).ConfigureAwait(false);
+            await db.SaveChangesAsync(token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+internal static class AccountWrites
+{
+    internal static string Tenant(IMultiTenantContextAccessor<AppTenantInfo> accessor, IdentityDbContext db)
+    {
+        string tenant = AccountScope.RequireTenant(accessor.MultiTenantContext.TenantInfo?.Id);
+        return db.TenantInfo?.Id == tenant ? tenant : throw AccountScope.InvalidTenant();
+    }
+
+    internal static async Task ExecuteAsync(
+        IdentityDbContext db, Func<CancellationToken, Task> write, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null ||
+            System.Transactions.Transaction.Current is not null)
+        {
+            await write(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // Let the provider retry opening the transaction. Once the write starts, an outbox delivery
+        // or an ambiguous commit may have succeeded, so propagate the original error outside the strategy.
+        var strategy = db.Database.CreateExecutionStrategy();
+        var failure = await strategy.ExecuteAsync(async token =>
+        {
+            var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+            try
+            {
+                await using (transaction.ConfigureAwait(false))
+                {
+                    await write(token).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                }
+
+                return null;
+            }
+            catch (Exception error)
+            {
+                return ExceptionDispatchInfo.Capture(error);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        failure?.Throw();
+    }
+}
+
+internal static class AccountLinks
+{
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    // Host authorization is performed by the caller's frontend origin resolver.
+    internal static bool TryOrigin(string? value, [NotNullWhen(true)] out Uri? origin) =>
+        Uri.TryCreate(value, UriKind.Absolute, out origin) && origin.IsWellFormedOriginalString() &&
+        (origin.Scheme == Uri.UriSchemeHttps || (origin.Scheme == Uri.UriSchemeHttp && origin.IsLoopback)) &&
+        origin.UserInfo.Length == 0 && origin.Query.Length == 0 && origin.Fragment.Length == 0 &&
+        origin.AbsolutePath == "/" && !value.Contains('\\', StringComparison.Ordinal);
+
+    internal static Uri Origin(string value) => TryOrigin(value, out var origin)
+        ? origin
+        : throw new ArgumentException("Expected a resolved frontend origin.", nameof(value));
+
+    internal static string Encode(string token) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(token));
+
+    internal static bool TryDecode(string value, [NotNullWhen(true)] out string? token)
+    {
+        token = null;
+        if (string.IsNullOrWhiteSpace(value) || !Base64Url.IsValid(value))
+        {
+            return false;
+        }
+
+        try
+        {
+            var bytes = Base64Url.DecodeFromChars(value);
+            if (Base64Url.EncodeToString(bytes) != value)
+            {
+                return false;
+            }
+
+            token = StrictUtf8.GetString(bytes);
+            return token.Length != 0;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    internal static MailRequest Message(string recipient, string subject, string url)
+    {
+        var encoder = HtmlEncoder.Default;
+        string html = $"<p><a href=\"{encoder.Encode(url)}\">{encoder.Encode(subject)}</a></p>";
+        return new MailRequest([recipient], subject, body: html, textBody: $"{subject}\n{url}");
     }
 }

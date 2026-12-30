@@ -1,9 +1,9 @@
+using System.Security.Claims;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Common;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Eventing.Outbox;
 using GhaylStack.Framework.Jobs.Services;
-using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -16,11 +16,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
-using System.Collections.ObjectModel;
-using System.Globalization;
-using System.Net;
-using System.Security.Claims;
-using System.Text;
 
 namespace GhaylStack.Modules.Identity.Services;
 
@@ -33,414 +28,273 @@ internal sealed class UserRegistrationService(
     IOutboxStore outboxStore,
     IStringLocalizer<IdentityResources> localizer) : IUserRegistrationService
 {
-    public async Task<string> GetOrCreateFromPrincipalAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-        ArgumentNullException.ThrowIfNull(principal);
-
-        var email = ExtractEmailFromPrincipal(principal);
-
-        var existingUser = await userManager.FindByEmailAsync(email);
-        if (existingUser is not null)
-        {
-            return existingUser.Id;
-        }
-
-        var user = await CreateUserFromPrincipalAsync(principal, email);
-        await AssignDefaultRoleAndGroupsAsync(user, "ExternalAuth", cancellationToken);
-        await PublishUserRegisteredAsync(user, "Identity.ExternalAuth", cancellationToken);
-
-        return user.Id;
-    }
-
     public async Task<string> RegisterAsync(
-        string firstName,
-        string lastName,
-        string email,
-        string userName,
-        string password,
-        string confirmPassword,
-        string phoneNumber,
-        string origin,
-        CancellationToken cancellationToken)
+        string firstName, string lastName, string email, string userName, string password, string confirmPassword,
+        string phoneNumber, string origin, CancellationToken cancellationToken)
     {
-        ValidatePasswordMatch(password, confirmPassword);
-
-        var user = await CreateUserWithPasswordAsync(firstName, lastName, email, userName, password, phoneNumber);
-        await AssignDefaultRoleAndGroupsAsync(user, "System", cancellationToken);
-        await SendConfirmationEmailAsync(user, origin, cancellationToken);
-        await PublishUserRegisteredAsync(user, "Identity", cancellationToken);
-
-        return user.Id;
-    }
-
-    public async Task<string> ConfirmEmailAsync(string userId, string code, string tenant, CancellationToken cancellationToken)
-    {
-        EnsureValidTenant();
-
-        var user = await userManager.Users
-            .Where(u => u.Id == userId && !u.EmailConfirmed)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        _ = user ?? throw new CustomException("An error occurred while confirming E-Mail.")
-            .Localized<IdentityResources>("Identity.EmailConfirmationError");
-
-        code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
-        var result = await userManager.ConfirmEmailAsync(user, code);
-
-        return result.Succeeded
-            // The success text is what the confirm-email page shows the user, so it localizes like the
-            // failure below; the old developer hint about /api/tokens is gone from the user's screen.
-            ? localizer["Identity.EmailConfirmed", user.Email!].Value
-            : throw new CustomException(string.Format(CultureInfo.InvariantCulture, "An error occurred while confirming {0}", user.Email))
-                .Localized<IdentityResources>("Identity.EmailConfirmationFailedFor", user.Email!);
-    }
-
-    public async Task AdminConfirmEmailAsync(string userId, CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var user = await userManager.Users
-            .Where(u => u.Id == userId)
-            .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new NotFoundException($"User {userId} was not found.")
-                .Localized<IdentityResources>("Identity.UserNotFoundById", userId);
-
-        // Idempotent: a second confirm is a no-op rather than an error.
-        if (user.EmailConfirmed)
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        if (password is null || !string.Equals(password, confirmPassword, StringComparison.Ordinal))
         {
-            return;
+            throw AccountScope.PasswordsDoNotMatch();
         }
 
-        user.EmailConfirmed = true;
-        var result = await userManager.UpdateAsync(user);
-        if (!result.Succeeded)
+        if (string.IsNullOrWhiteSpace(email))
         {
-            throw new CustomException(string.Format(
-                CultureInfo.InvariantCulture,
-                "An error occurred while confirming the email for {0}: {1}",
-                user.Email,
-                string.Join("; ", result.Errors.Select(e => e.Description))))
-                .Localized<IdentityResources>("Identity.EmailConfirmationFailedWithErrors", user.Email!, string.Join("; ", result.Errors.Select(e => e.Description)));
-        }
-    }
-
-    public async Task ResendConfirmationEmailAsync(string userId, string origin, CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var user = await userManager.Users
-            .Where(u => u.Id == userId)
-            .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new NotFoundException($"User {userId} was not found.")
-                .Localized<IdentityResources>("Identity.UserNotFoundById", userId);
-
-        if (user.EmailConfirmed)
-        {
-            throw new CustomException(string.Format(
-                CultureInfo.InvariantCulture,
-                "The email for {0} is already confirmed.",
-                user.Email))
-                .Localized<IdentityResources>("Identity.EmailAlreadyConfirmed", user.Email!);
+            throw AccountScope.UnableToRegisterUser();
         }
 
-        await SendConfirmationEmailAsync(user, origin, cancellationToken);
-    }
-
-    public async Task<string> ConfirmPhoneNumberAsync(string userId, string code, CancellationToken cancellationToken = default)
-    {
-        EnsureValidTenant();
-
-        var user = await userManager.Users
-            .Where(u => u.Id == userId && !u.PhoneNumberConfirmed)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        _ = user ?? throw new CustomException("An error occurred while confirming phone number.")
-            .Localized<IdentityResources>("Identity.PhoneConfirmationError");
-
-        code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
-        var result = await userManager.ChangePhoneNumberAsync(user, user.PhoneNumber!, code);
-
-        return result.Succeeded
-            ? string.Format(CultureInfo.InvariantCulture, "Phone number {0} confirmed successfully.", user.PhoneNumber)
-            : throw new CustomException(string.Format(CultureInfo.InvariantCulture, "An error occurred while confirming phone number {0}", user.PhoneNumber))
-                .Localized<IdentityResources>("Identity.PhoneConfirmationFailedFor", user.PhoneNumber!);
-    }
-
-    private void EnsureValidTenant()
-    {
-        if (string.IsNullOrWhiteSpace(multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id))
-        {
-            throw new UnauthorizedException("invalid tenant").Localized("Error.InvalidTenant");
-        }
-    }
-
-    private static string ExtractEmailFromPrincipal(ClaimsPrincipal principal)
-    {
-        return principal.FindFirstValue(ClaimTypes.Email)
-            ?? principal.FindFirstValue("email")
-            ?? throw new CustomException("Email claim is required for external authentication.")
-                .Localized<IdentityResources>("Identity.EmailClaimRequired");
-    }
-
-    private async Task<GhaylUser> CreateUserFromPrincipalAsync(ClaimsPrincipal principal, string email)
-    {
-        var (firstName, lastName, userName) = ExtractUserInfoFromPrincipal(principal, email);
-
-        userName = await EnsureUniqueUserNameAsync(userName);
-
+        var frontend = AccountLinks.Origin(origin);
         var user = new GhaylUser
         {
-            Email = email,
-            UserName = userName,
             FirstName = firstName,
             LastName = lastName,
-            EmailConfirmed = true,
-            PhoneNumberConfirmed = false,
-            IsActive = true
-        };
-
-        var result = await userManager.CreateAsync(user);
-        if (!result.Succeeded)
-        {
-            var errors = result.Errors.Select(e => e.Description).ToList();
-            throw new CustomException(
-                "Failed to create user from external principal.",
-                errors,
-                HttpStatusCode.BadRequest)
-                .Localized<IdentityResources>("Identity.FailedToCreateUserFromPrincipal");
-        }
-
-        return user;
-    }
-
-    private static (string firstName, string lastName, string userName) ExtractUserInfoFromPrincipal(
-        ClaimsPrincipal principal, string email)
-    {
-        var firstName = principal.FindFirstValue(ClaimTypes.GivenName)
-            ?? principal.FindFirstValue("given_name")
-            ?? string.Empty;
-
-        var lastName = principal.FindFirstValue(ClaimTypes.Surname)
-            ?? principal.FindFirstValue("family_name")
-            ?? string.Empty;
-
-        var userName = principal.FindFirstValue(ClaimTypes.Name)
-            ?? principal.FindFirstValue("preferred_username")
-            ?? email.Split('@')[0];
-
-        return (firstName, lastName, userName);
-    }
-
-    private async Task<string> EnsureUniqueUserNameAsync(string userName)
-    {
-        if (await userManager.FindByNameAsync(userName) is not null)
-        {
-            // Cap the base, not the whole string: the result is still at most 20 characters, but at
-            // least 8 random hex characters survive however long the colliding name is.
-            return $"{userName[..Math.Min(userName.Length, 11)]}_{Guid.NewGuid():N}"[..20];
-        }
-        return userName;
-    }
-
-    private static void ValidatePasswordMatch(string password, string confirmPassword)
-    {
-        if (password != confirmPassword)
-        {
-            throw new CustomException(
-                "Passwords do not match.",
-                errors: null,
-                HttpStatusCode.BadRequest)
-                .Localized<IdentityResources>("Identity.PasswordsDoNotMatch");
-        }
-    }
-
-    private async Task<GhaylUser> CreateUserWithPasswordAsync(
-        string firstName,
-        string lastName,
-        string email,
-        string userName,
-        string password,
-        string phoneNumber)
-    {
-        var user = new GhaylUser
-        {
             Email = email,
-            FirstName = firstName,
-            LastName = lastName,
             UserName = userName,
             PhoneNumber = phoneNumber,
             IsActive = true,
             EmailConfirmed = false,
             PhoneNumberConfirmed = false,
         };
-
-        var result = await userManager.CreateAsync(user, password);
-        if (!result.Succeeded)
-        {
-            // Identity create failures (duplicate email/username, password policy, …) are
-            // client-input errors, not server faults — surface them as 400 with the specific
-            // reasons so the caller sees *why* registration failed, not a bare 500.
-            var errors = result.Errors.Select(error => error.Description).ToList();
-            throw new CustomException(
-                "Unable to register the user.",
-                errors,
-                HttpStatusCode.BadRequest)
-                .Localized<IdentityResources>("Identity.UnableToRegisterUser");
-        }
-
-        return user;
+        await AccountWrites.ExecuteAsync(db, token => CreateAsync(user, tenant, password, token), cancellationToken)
+            .ConfigureAwait(false);
+        await QueueConfirmationAsync(user, tenant, frontend, cancellationToken).ConfigureAwait(false);
+        return user.Id;
     }
 
-    private async Task AssignDefaultRoleAndGroupsAsync(
-        GhaylUser user,
-        string source,
-        CancellationToken cancellationToken = default)
+    public async Task<string> GetOrCreateFromPrincipalAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken = default)
     {
-        await userManager.AddToRoleAsync(user, RoleConstants.Basic);
+        ArgumentNullException.ThrowIfNull(principal);
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
 
-        var defaultGroups = await db.Groups
-            .AsNoTracking()
-            .Where(g => g.IsDefault && !g.IsDeleted)
-            .ToListAsync(cancellationToken);
-
-        foreach (var group in defaultGroups)
+        // The external authentication handler validates the issuer. Keep all claims on that one identity.
+        if (principal.Identity is not ClaimsIdentity { IsAuthenticated: true } identity ||
+            identity.FindAll("email_verified").Any(claim => !bool.TryParse(claim.Value, out bool ok) || !ok))
         {
-            db.UserGroups.Add(UserGroup.Create(user.Id, group.Id, source));
+            throw new UnauthorizedException().Localized<IdentityResources>("Identity.FailedToCreateUserFromPrincipal");
         }
 
-        if (defaultGroups.Count > 0)
+        if (identity.FindAll(MultitenancyConstants.Identifier).Any(claim => claim.Value != tenant))
         {
-            await db.SaveChangesAsync(cancellationToken);
+            throw AccountScope.InvalidTenant();
+        }
+
+        string email = Read(ClaimTypes.Email, "email");
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw AccountScope.EmailClaimRequired();
+        }
+
+        var users = AccountScope.Users(userManager, tenant);
+        string? normalized = userManager.NormalizeEmail(email);
+        var existing = await users.Where(user => user.NormalizedEmail == normalized)
+            .Select(user => user.Id).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        string name = Read(ClaimTypes.Name, "preferred_username");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            int separator = email.IndexOf('@', StringComparison.Ordinal);
+            name = separator < 0 ? email : email[..separator];
+        }
+
+        string? login = userManager.NormalizeName(name);
+        if (await users.AnyAsync(user => user.NormalizedUserName == login, cancellationToken).ConfigureAwait(false))
+        {
+            int keep = Math.Min(name.Length, 11);
+            name = string.Concat(name.AsSpan(0, keep), "_", Guid.NewGuid().ToString("N").AsSpan(0, 19 - keep));
+        }
+
+        var account = new GhaylUser
+        {
+            UserName = name,
+            FirstName = Read(ClaimTypes.GivenName, "given_name"),
+            LastName = Read(ClaimTypes.Surname, "family_name"),
+            Email = email,
+            EmailConfirmed = true,
+            PhoneNumberConfirmed = false,
+            IsActive = true,
+        };
+        await AccountWrites.ExecuteAsync(db, token => CreateAsync(account, tenant, password: null, token),
+            cancellationToken).ConfigureAwait(false);
+        return account.Id;
+
+        string Read(string standard, string alternative)
+        {
+            string? preferred = identity.FindFirst(standard)?.Value;
+            return string.IsNullOrWhiteSpace(preferred)
+                ? identity.FindFirst(alternative)?.Value ?? string.Empty
+                : preferred;
         }
     }
 
-    private async Task SendConfirmationEmailAsync(GhaylUser user, string origin, CancellationToken cancellationToken)
+    private async Task CreateAsync(GhaylUser user, string tenant, string? password, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(user.Email))
+        bool external = password is null;
+        static CustomException Failure(bool externalAccount) =>
+            externalAccount ? AccountScope.FailedToCreateUserFromPrincipal() : AccountScope.UnableToRegisterUser();
+        cancellationToken.ThrowIfCancellationRequested();
+        var created = password is null
+            ? await userManager.CreateAsync(user).ConfigureAwait(false)
+            : await userManager.CreateAsync(user, password).ConfigureAwait(false);
+        if (!created.Succeeded)
+        {
+            throw Failure(external);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var role = await userManager.AddToRoleAsync(user, RoleConstants.Basic).ConfigureAwait(false);
+        if (!role.Succeeded)
+        {
+            throw Failure(external);
+        }
+
+        var groups = await db.Groups
+            .Where(group => group.IsDefault && !group.IsDeleted && EF.Property<string>(group, "TenantId") == tenant)
+            .Select(group => group.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var group in groups)
+        {
+            db.UserGroups.Add(UserGroup.Create(user.Id, group, external ? "ExternalAuth" : "System"));
+        }
+
+        user.RecordRegistered(tenant);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var registration = new UserRegisteredIntegrationEvent(
+            Id: Guid.NewGuid(),
+            OccurredOnUtc: DateTime.UtcNow,
+            TenantId: tenant,
+            CorrelationId: Guid.NewGuid().ToString("N"),
+            Source: external ? "Identity.ExternalAuth" : "Identity",
+            UserId: user.Id,
+            Email: user.Email!,
+            FirstName: user.FirstName ?? string.Empty,
+            LastName: user.LastName ?? string.Empty);
+        await outboxStore.AddAsync(registration, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<string> ConfirmEmailAsync(
+        string userId, string code, string tenant, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string current = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        if (!string.Equals(current, tenant, StringComparison.Ordinal))
+        {
+            throw AccountScope.InvalidTenant();
+        }
+
+        var user = await AccountScope.Users(userManager, current)
+            .SingleOrDefaultAsync(candidate => candidate.Id == userId && !candidate.EmailConfirmed, cancellationToken)
+            .ConfigureAwait(false);
+        if (user is null || string.IsNullOrWhiteSpace(user.Email))
+        {
+            throw AccountScope.EmailConfirmationError();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!AccountLinks.TryDecode(code, out var token) ||
+            !(await userManager.ConfirmEmailAsync(user, token).ConfigureAwait(false)).Succeeded)
+        {
+            throw AccountScope.EmailConfirmationFailedFor(user.Email);
+        }
+
+        return localizer["Identity.EmailConfirmed", user.Email];
+    }
+
+    public async Task AdminConfirmEmailAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        var user = await FindAsync(userId, tenant, cancellationToken).ConfigureAwait(false);
+        if (user.EmailConfirmed)
         {
             return;
         }
 
-        string emailVerificationUri = await GetEmailVerificationUriAsync(user, origin);
-        string emailBody = BuildConfirmationEmailHtml(user.FirstName ?? user.UserName ?? "User", emailVerificationUri);
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            throw AccountScope.EmailConfirmationError();
+        }
 
-        var mailRequest = new MailRequest(
-            new Collection<string> { user.Email },
-            "Confirm Your Email Address",
-            emailBody,
-            textBody: $"Please confirm your email address using the following link: {emailVerificationUri}");
-
-        jobService.Enqueue("email", () => mailService.SendAsync(mailRequest, cancellationToken));
+        cancellationToken.ThrowIfCancellationRequested();
+        user.EmailConfirmed = true;
+        var result = await userManager.UpdateAsync(user).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            user.EmailConfirmed = false;
+            throw AccountScope.EmailConfirmationFailedWithErrors(user.Email,
+                string.Join("; ", result.Errors.Select(error => error.Description)));
+        }
     }
 
-    private async Task PublishUserRegisteredAsync(
-        GhaylUser user,
-        string source,
-        CancellationToken cancellationToken = default)
+    public async Task ResendConfirmationEmailAsync(
+        string userId, string origin, CancellationToken cancellationToken = default)
     {
-        var tenantId = multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id;
-        user.RecordRegistered(tenantId);
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        var user = await FindAsync(userId, tenant, cancellationToken).ConfigureAwait(false);
+        if (user.EmailConfirmed)
+        {
+            throw AccountScope.EmailAlreadyConfirmed(user.Email ?? string.Empty);
+        }
 
-        await db.SaveChangesAsync(cancellationToken);
-
-        var integrationEvent = new UserRegisteredIntegrationEvent(
-            Id: Guid.NewGuid(),
-            OccurredOnUtc: TimeProvider.System.GetUtcNow().UtcDateTime,
-            TenantId: tenantId,
-            CorrelationId: Guid.NewGuid().ToString(),
-            Source: source,
-            UserId: user.Id,
-            Email: user.Email ?? string.Empty,
-            FirstName: user.FirstName ?? string.Empty,
-            LastName: user.LastName ?? string.Empty);
-
-        await outboxStore.AddAsync(integrationEvent, cancellationToken).ConfigureAwait(false);
+        await QueueConfirmationAsync(user, tenant, AccountLinks.Origin(origin), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<string> GetEmailVerificationUriAsync(GhaylUser user, string origin)
+    private async Task<GhaylUser> FindAsync(string userId, string tenant, CancellationToken cancellationToken) =>
+        await AccountScope.Users(userManager, tenant)
+            .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken).ConfigureAwait(false)
+        ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFoundById", userId);
+
+    private async Task QueueConfirmationAsync(
+        GhaylUser user, string tenant, Uri frontend, CancellationToken cancellationToken)
     {
-        EnsureValidTenant();
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            throw AccountScope.EmailConfirmationError();
+        }
 
-        string code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
+        cancellationToken.ThrowIfCancellationRequested();
+        var code = await userManager.GenerateEmailConfirmationTokenAsync(user).ConfigureAwait(false);
+        var link = QueryHelpers.AddQueryString(new Uri(frontend, "/confirm-email").AbsoluteUri,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                [QueryStringKeys.UserId] = user.Id,
+                [QueryStringKeys.Code] = AccountLinks.Encode(code),
+                [MultitenancyConstants.Identifier] = tenant,
+            });
 
-        // Point at the SPA confirm-email page on the front-end the user registered from, which in turn
-        // calls the API. The origin argument is the already-resolved front-end origin.
-        const string route = "confirm-email";
-        var endpointUri = new Uri(string.Concat($"{origin.TrimEnd('/')}/", route));
-
-        string verificationUri = QueryHelpers.AddQueryString(endpointUri.ToString(), QueryStringKeys.UserId, user.Id);
-        verificationUri = QueryHelpers.AddQueryString(verificationUri, QueryStringKeys.Code, code);
-        verificationUri = QueryHelpers.AddQueryString(
-            verificationUri,
-            MultitenancyConstants.Identifier,
-            multiTenantContextAccessor?.MultiTenantContext?.TenantInfo?.Id!);
-
-        return verificationUri;
+        var mail = AccountLinks.Message(user.Email, "Confirm Your Email Address", link);
+        cancellationToken.ThrowIfCancellationRequested();
+        jobService.Enqueue("email", () => mailService.SendAsync(mail, CancellationToken.None));
     }
 
-    private static string BuildConfirmationEmailHtml(string userName, string confirmationUrl)
+    public async Task<string> ConfirmPhoneNumberAsync(
+        string userId, string code, CancellationToken cancellationToken = default)
     {
-        return $"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="utf-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>Confirm Your Email</title>
-            </head>
-            <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f8fafc;">
-                <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                    <tr>
-                        <td align="center" style="padding: 40px 0;">
-                            <table role="presentation" style="width: 100%; max-width: 600px; border-collapse: collapse; background-color: #ffffff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);">
-                                <tr>
-                                    <td style="padding: 40px 40px 30px 40px; text-align: center; background-color: #2563eb; border-radius: 8px 8px 0 0;">
-                                        <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 600;">Confirm Your Email Address</h1>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 40px;">
-                                        <p style="margin: 0 0 20px 0; color: #334155; font-size: 16px; line-height: 1.6;">
-                                            Hi {System.Net.WebUtility.HtmlEncode(userName)},
-                                        </p>
-                                        <p style="margin: 0 0 20px 0; color: #334155; font-size: 16px; line-height: 1.6;">
-                                            Thank you for registering! Please confirm your email address by clicking the button below:
-                                        </p>
-                                        <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                                            <tr>
-                                                <td align="center" style="padding: 30px 0;">
-                                                    <a href="{System.Net.WebUtility.HtmlEncode(confirmationUrl)}" style="display: inline-block; padding: 14px 32px; background-color: #2563eb; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: 600; border-radius: 6px;">
-                                                        Confirm Email Address
-                                                    </a>
-                                                </td>
-                                            </tr>
-                                        </table>
-                                        <p style="margin: 0 0 20px 0; color: #64748b; font-size: 14px; line-height: 1.6;">
-                                            If the button doesn't work, copy and paste this link into your browser:
-                                        </p>
-                                        <p style="margin: 0 0 20px 0; color: #2563eb; font-size: 14px; line-height: 1.6; word-break: break-all;">
-                                            {System.Net.WebUtility.HtmlEncode(confirmationUrl)}
-                                        </p>
-                                        <p style="margin: 30px 0 0 0; color: #64748b; font-size: 14px; line-height: 1.6;">
-                                            If you didn't create an account, you can safely ignore this email.
-                                        </p>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 20px 40px; background-color: #f1f5f9; border-radius: 0 0 8px 8px; text-align: center;">
-                                        <p style="margin: 0; color: #94a3b8; font-size: 12px;">
-                                            This is an automated message. Please do not reply to this email.
-                                        </p>
-                                    </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-                </table>
-            </body>
-            </html>
-            """;
+        cancellationToken.ThrowIfCancellationRequested();
+        string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
+        var user = await AccountScope.Users(userManager, tenant)
+            .SingleOrDefaultAsync(candidate => candidate.Id == userId && !candidate.PhoneNumberConfirmed,
+                cancellationToken).ConfigureAwait(false);
+        if (user is null || string.IsNullOrWhiteSpace(user.PhoneNumber))
+        {
+            throw AccountScope.PhoneConfirmationError();
+        }
+
+        string phone = user.PhoneNumber;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!AccountLinks.TryDecode(code, out var token) ||
+            !(await userManager.ChangePhoneNumberAsync(user, phone, token).ConfigureAwait(false)).Succeeded)
+        {
+            throw AccountScope.PhoneConfirmationFailedFor(phone);
+        }
+
+        return localizer["Identity.PhoneConfirmed", phone];
     }
 }

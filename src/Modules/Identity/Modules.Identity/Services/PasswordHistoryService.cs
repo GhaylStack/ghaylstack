@@ -7,106 +7,95 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-internal sealed class PasswordHistoryService : IPasswordHistoryService
+internal sealed class PasswordHistoryService(
+    IdentityDbContext db,
+    UserManager<GhaylUser> userManager,
+    IOptions<PasswordPolicyOptions> passwordPolicyOptions) : IPasswordHistoryService
 {
-    private readonly IdentityDbContext _db;
-    private readonly UserManager<GhaylUser> _userManager;
-    private readonly PasswordPolicyOptions _passwordPolicyOptions;
-
-    public PasswordHistoryService(
-        IdentityDbContext db,
-        UserManager<GhaylUser> userManager,
-        IOptions<PasswordPolicyOptions> passwordPolicyOptions)
-    {
-        _db = db;
-        _userManager = userManager;
-        _passwordPolicyOptions = passwordPolicyOptions.Value;
-    }
-
-    public async Task<bool> IsPasswordInHistoryAsync(string userId, string newPassword, CancellationToken cancellationToken = default)
+    public async Task<bool> IsPasswordInHistoryAsync(
+        string userId, string newPassword, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(newPassword);
+        cancellationToken.ThrowIfCancellationRequested();
+        int limit = passwordPolicyOptions.Value.PasswordHistoryCount;
+        if (limit <= 0)
+        {
+            return false;
+        }
 
-        var user = await _userManager.FindByIdAsync(userId);
+        var tenant = AccountScope.RequireTenant(db.TenantInfo?.Id);
+        var user = await AccountScope.Users(userManager, tenant)
+            .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return false;
         }
 
-        // Get the last N passwords from history (where N = PasswordHistoryCount)
-        var passwordHistoryCount = _passwordPolicyOptions.PasswordHistoryCount;
-        if (passwordHistoryCount <= 0)
+        var hashes = await History(tenant, userId).Take(limit).Select(row => row.PasswordHash)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (string hash in hashes)
         {
-            return false; // Password history check disabled
-        }
-
-        var recentPasswordHashes = await _db.Set<PasswordHistory>()
-            .Where(ph => ph.UserId == userId)
-            .OrderByDescending(ph => ph.CreatedAt)
-            .Take(passwordHistoryCount)
-            .Select(ph => ph.PasswordHash)
-            .ToListAsync(cancellationToken);
-
-        // Check if the new password matches any recent password
-        foreach (var passwordHash in recentPasswordHashes)
-        {
-            var passwordHasher = _userManager.PasswordHasher;
-            var result = passwordHasher.VerifyHashedPassword(user, passwordHash, newPassword);
-
-            if (result == PasswordVerificationResult.Success || result == PasswordVerificationResult.SuccessRehashNeeded)
+            cancellationToken.ThrowIfCancellationRequested();
+            var match = userManager.PasswordHasher.VerifyHashedPassword(user, hash, newPassword);
+            if (match is PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded)
             {
-                return true; // Password is in history
+                return true;
             }
         }
 
-        return false; // Password is not in history
+        return false;
     }
 
     public async Task SavePasswordHistoryAsync(string userId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(userId);
-
-        var user = await _userManager.FindByIdAsync(userId);
-        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenant = AccountScope.RequireTenant(db.TenantInfo?.Id);
+        string? hash = await AccountScope.Users(userManager, tenant)
+            .Where(user => user.Id == userId)
+            .Select(user => user.PasswordHash)
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(hash))
         {
             return;
         }
 
-        var passwordHistoryEntry = PasswordHistory.Create(userId, user.PasswordHash);
-
-        _db.Set<PasswordHistory>().Add(passwordHistoryEntry);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        // Clean up old password history entries
-        await CleanupOldPasswordHistoryAsync(userId, cancellationToken);
+        // The retention policy controls pruning and matching independently of capturing the current hash.
+        db.PasswordHistories.Add(PasswordHistory.Create(userId, hash));
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await CleanupOldPasswordHistoryAsync(userId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task CleanupOldPasswordHistoryAsync(string userId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(userId);
-
-        var passwordHistoryCount = _passwordPolicyOptions.PasswordHistoryCount;
-        if (passwordHistoryCount <= 0)
+        cancellationToken.ThrowIfCancellationRequested();
+        int limit = passwordPolicyOptions.Value.PasswordHistoryCount;
+        if (limit <= 0)
         {
-            return; // Password history disabled
+            return;
         }
 
-        // Get all password history entries for the user, ordered by most recent
-        var allPasswordHistories = await _db.Set<PasswordHistory>()
-            .Where(ph => ph.UserId == userId)
-            .OrderByDescending(ph => ph.CreatedAt)
-            .ToListAsync(cancellationToken);
-
-        // Keep only the configured number of passwords
-        if (allPasswordHistories.Count > passwordHistoryCount)
+        var tenant = AccountScope.RequireTenant(db.TenantInfo?.Id);
+        var expired = History(tenant, userId).Skip(limit);
+        if (db.Database.IsRelational())
         {
-            var oldPasswordHistories = allPasswordHistories
-                .Skip(passwordHistoryCount)
-                .ToList();
+            await expired.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
-            _db.Set<PasswordHistory>().RemoveRange(oldPasswordHistories);
-            await _db.SaveChangesAsync(cancellationToken);
+        var rows = await expired.ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (rows.Count > 0)
+        {
+            db.PasswordHistories.RemoveRange(rows);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private IOrderedQueryable<PasswordHistory> History(string tenant, string userId) =>
+        db.PasswordHistories
+            .Where(row => row.UserId == userId && EF.Property<string>(row, "TenantId") == tenant)
+            .OrderByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id);
 }
