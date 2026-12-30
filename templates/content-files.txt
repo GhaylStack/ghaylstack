@@ -2754,6 +2754,7 @@ src/Tests/Auditing.Tests/Serialization/JsonMaskingServiceTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingModelContractTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingValidationContractTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingViewContractTests.cs
+src/Tests/Billing.Tests/Acceptance/MeteringRecordContractTests.cs
 src/Tests/Billing.Tests/Acceptance/PlanUpdateContractTests.cs
 src/Tests/Billing.Tests/Billing.Tests.csproj
 src/Tests/Billing.Tests/Domain/BillingPlanTests.cs
@@ -2831,6 +2832,7 @@ src/Tests/Files.Tests/Services/RelocationFixture.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Acceptance/EventValueContractTests.cs
+src/Tests/Framework.Tests/Acceptance/MoneyValueContractTests.cs
 src/Tests/Framework.Tests/Acceptance/OccurrenceMetadataContractTests.cs
 src/Tests/Framework.Tests/Acceptance/PlatformServicesContractTests.cs
 src/Tests/Framework.Tests/Acceptance/QuotaConstructionContractTests.cs
