@@ -1,309 +1,175 @@
-import { expect, test } from "@playwright/test";
-import { mockJsonResponse } from "../helpers/api-mocks";
-import { seedAuthedSession, TEST_USER } from "../helpers/auth-seed";
-import { installAdminShellMocks, ADMIN_PERMS, paged } from "../helpers/shell-mocks";
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page, type Request } from '@playwright/test'
+import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
+import { installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
-// Shared role list used by the directory's role filter dropdown.
-const ROLES = [
-  { id: "role-admin", name: "Admin", description: "Full access" },
-  { id: "role-manager", name: "Manager", description: "Manages a team" },
-];
-
-const USERS = [
+const directoryAccess = [
+  'Permissions.Users.Search',
+  'Permissions.Users.View',
+  'Permissions.Users.Create',
+  'Permissions.Roles.View',
+  'Permissions.UserRoles.View',
+  'Permissions.Sessions.ViewAll',
+  'Permissions.Sessions.View',
+]
+const members = [
   {
-    id: "u-bob",
-    userName: "bob.patel",
-    firstName: "Bob",
-    lastName: "Patel",
-    email: "bob.patel@root.com",
-    isActive: true,
-    emailConfirmed: true,
-    phoneNumber: "+1 555 0100",
+    id: 'm-cyan', firstName: 'Julep', lastName: 'Teal', userName: 'julep',
+    email: 'julep@example.test', isActive: true, emailConfirmed: true,
   },
   {
-    id: "u-dana",
-    userName: "dana.lee",
-    firstName: "Dana",
-    lastName: "Lee",
-    email: "dana.lee@root.com",
-    isActive: false,
-    emailConfirmed: false,
+    id: 'm-indigo', firstName: 'Leon', lastName: 'Indigrove', userName: 'leon.i',
+    email: 'leon@example.test', isActive: false, emailConfirmed: false,
   },
-];
+]
+const roles = [
+  { id: 'role-admin', name: 'Admin', description: 'Tenant administration' },
+  { id: 'role-manager', name: 'Manager', description: 'Review membership' },
+]
+const search = '/api/v1/identity/users/search'
+const register = '/api/v1/identity/register'
 
 test.beforeEach(async ({ page }) => {
-  await seedAuthedSession(page, { ...TEST_USER, permissions: [...ADMIN_PERMS] });
-  await installAdminShellMocks(page);
-  // Role filter dropdown source — page-specific, registered after shell.
-  // The roles endpoint is paged (`PagedResponse<RoleDto>`); listRoles unwraps `.items`.
-  await mockJsonResponse(page, "**/api/v1/identity/roles", paged(ROLES));
-});
+  await page.route('**/api/v1/**', route => {
+    const request = route.request()
+    throw new Error(`Unexpected API call: ${request.method()} ${new URL(request.url()).pathname}`)
+  })
+  await seedAuthedSession(page, { ...TEST_USER, permissions: directoryAccess })
+  await installAdminShellMocks(page, directoryAccess)
+  await mockJsonResponse(page, '**/api/v1/identity/roles', roles, { method: 'GET' })
+  await mockJsonResponse(page, `**${search}**`, paged(members), { method: 'GET' })
+  for (const member of members) {
+    const profile = `**/api/v1/identity/users/${member.id}`
+    await mockJsonResponse(page, profile, member, { method: 'GET' })
+    await mockJsonResponse(page, `${profile}/roles`, roles.map(role => ({
+      roleId: role.id, roleName: role.name, description: role.description, enabled: role.name === 'Manager',
+    })), { method: 'GET' })
+    const sessions = member.isActive ? [{
+      id: 'device-azure', userId: member.id, browser: 'Chrome', browserVersion: '120',
+      operatingSystem: 'Windows', isActive: true, ipAddress: '192.0.2.19',
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    }] : []
+    await mockJsonResponse(page, `${profile}/sessions`, sessions, { method: 'GET' })
+  }
+})
 
-test.describe("users directory list", () => {
-  test("renders the Directory heading and a user row from the mock data", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/users/search**",
-      paged(USERS, { pageSize: 12, totalCount: 2 }),
-    );
+test('the tenant directory shows two distinct interactive member rows and handles', async ({ page }) => {
+  await page.goto('/users')
+  await expect(page.getByRole('heading', { name: 'Directory', exact: true, level: 1 })).toBeVisible()
+  await expect(page.getByText('2 accounts on this tenant.', { exact: true })).toBeVisible()
+  const table = page.getByRole('table', { name: 'Directory' })
+  await expect(table.getByRole('row').filter({ has: page.getByRole('button') })).toHaveCount(2)
+  for (const member of members) {
+    const name = `${member.firstName} ${member.lastName}`
+    const row = table.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) })
+    await expect(row.getByRole('button', { name, exact: true })).toBeVisible()
+    await expect(row.getByText(`@${member.userName}`, { exact: true })).toBeVisible()
+  }
+})
 
-    await page.goto("/users");
+test('an empty directory invites registration of the first member', async ({ page }) => {
+  await mockJsonResponse(page, `**${search}**`, paged([]), { method: 'GET' })
+  await page.goto('/users')
+  await expect(page.getByRole('heading', { name: 'No matches.', exact: true })).toBeVisible()
+  await expect(page.getByText('Register the first member to seed this tenant.', { exact: true })).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-    await expect(main.getByRole("heading", { name: "Directory", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-    // Account count line.
-    await expect(main.getByText(/2 accounts on this tenant\./i)).toBeVisible();
-    // A row from the mock. The name renders in both the mobile card and the
-    // desktop row (responsive duplication) — scope to the desktop row's
-    // username chip (`@bob.patel`, desktop-only) and the row buttons' names.
-    await expect(main.getByText("@bob.patel", { exact: true })).toBeVisible();
-    await expect(
-      main.getByRole("button", { name: /^Bob Patel/ }).first(),
-    ).toBeVisible();
-    await expect(
-      main.getByRole("button", { name: /^Dana Lee/ }).first(),
-    ).toBeVisible();
-  });
+test('a surname entered in the search box reaches the tenant search query', async ({ page }) => {
+  await page.goto('/users')
+  const input = page.getByRole('searchbox', { name: 'Search users' })
+  await expect(input).toBeVisible()
+  const term = members[1].lastName
+  const [request] = await Promise.all([
+    page.waitForRequest(request => {
+      const url = new URL(request.url())
+      return request.method() === 'GET' && url.pathname === search && url.searchParams.get('Search') === term
+    }),
+    input.fill(term),
+  ])
+  expect(request.headers().tenant).toBe(TEST_USER.tenant)
+  expect(new URL(request.url()).searchParams.getAll('Search')).toEqual([term])
+})
 
-  test("shows the empty state when the search returns no users", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/users/search**",
-      paged([], { pageSize: 12, totalCount: 0 }),
-    );
+async function registration(page: Page) {
+  const posts: Request[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === register) posts.push(request)
+  })
+  await mockJsonResponse(page, `**${register}`, JSON.stringify('m-fern'), { method: 'POST' })
+  await page.goto('/users')
+  await page.getByRole('button', { name: 'New user', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'New account', exact: true })
+  const field = (label: string) => dialog.getByLabel(label, { exact: true })
+  const fields = {
+    firstName: field('First name'),
+    lastName: field('Last name'),
+    userName: field('Username'),
+    email: field('Email'),
+    password: field('Password'),
+    confirmPassword: field('Confirm password'),
+  }
+  const submit = dialog.getByRole('button', { name: 'Create account', exact: true })
+  return { dialog, fields, submit, posts }
+}
 
-    await page.goto("/users");
+test('New user opens a named account dialog with six labeled inputs', async ({ page }) => {
+  const { dialog, fields, submit } = await registration(page)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'New account', exact: true })).toBeVisible()
+  for (const input of Object.values(fields)) await expect(input).toBeVisible()
+  await expect(submit).toBeVisible()
+})
 
-    const main = page.getByRole("main");
-    await expect(main.getByText("No matches.", { exact: true })).toBeVisible({ timeout: 10_000 });
-    // No search term / filters are active here, so the empty state shows the
-    // "seed this tenant" prompt (the "adjust filters" copy only renders when a
-    // search/filter is active).
-    await expect(
-      main.getByText("Register the first member to seed this tenant."),
-    ).toBeVisible();
-  });
+async function submitAccount(page: Page, userName: string) {
+  const form = await registration(page)
+  const password = `J7!s${randomUUID()}`
+  const account = {
+    firstName: 'Aster', lastName: 'Fern', userName, email: 'aster@example.test',
+    password, confirmPassword: password,
+  }
+  for (const key of Object.keys(account) as Array<keyof typeof account>) {
+    await form.fields[key].fill(account[key])
+  }
+  await form.submit.click()
+  return { ...form, account }
+}
 
-  test("typing in the search box issues a search request with the term", async ({ page }) => {
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/users/search**",
-      paged(USERS, { pageSize: 12, totalCount: 2 }),
-    );
+test('the register POST carries all six account values exactly', async ({ page }) => {
+  const { account, posts } = await submitAccount(page, 'aster.fern')
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0].headers().tenant).toBe(TEST_USER.tenant)
+  expect(posts[0].postDataJSON()).toMatchObject(account)
+})
 
-    await page.goto("/users");
-    const search = page.getByPlaceholder("Search name, username, email…");
-    await expect(search).toBeVisible({ timeout: 10_000 });
+test('a leading digit blocks registration even with all other fields valid', async ({ page }) => {
+  const { dialog, fields, posts } = await submitAccount(page, '5aster')
+  await expect(dialog.getByRole('alert')).toContainText(/start with a letter/i)
+  await expect(fields.userName).toHaveAttribute('aria-invalid', 'true')
+  expect(posts).toHaveLength(0)
+})
 
-    const reqPromise = page.waitForRequest(
-      (r) =>
-        r.url().includes("/api/v1/identity/users/search") &&
-        /[?&]Search=patel/i.test(r.url()),
-      { timeout: 5_000 },
-    );
-    await search.fill("patel");
-    const req = await reqPromise;
-    expect(req.url()).toMatch(/Search=patel/i);
-  });
-});
+test('the selected account includes identity, assigned roles and a browser session', async ({ page }) => {
+  const [member] = members
+  await page.goto(`/users/${member.id}`)
+  const main = page.getByRole('main')
+  const name = `${member.firstName} ${member.lastName}`
+  await expect(main.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
+  await expect(main.getByText('Active', { exact: true }).and(page.locator(':not(article *)'))).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Identity card', exact: true })).toBeVisible()
+  await expect(main.getByText('Email confirmed', { exact: true })).toBeVisible()
+  await expect(main.getByRole('definition').filter({ hasText: /^Yes$/ })).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Role assignment', exact: true })).toBeVisible()
+  for (const role of roles) await expect(main.getByText(role.name, { exact: true })).toBeVisible()
+  await expect(main.getByRole('heading', { name: /\bSessions$/, level: 2 })).toBeVisible()
+  await expect(main.getByRole('article').getByRole('heading', { name: 'Chrome 120 on Windows', exact: true })).toBeVisible()
+})
 
-test.describe("users create form", () => {
-  test("renders the identity + credential fields and the create action", async ({ page }) => {
-    // /users/new now redirects to /users — creation is a modal dialog opened
-    // from the list's "New user" trigger.
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/users/search**",
-      paged(USERS, { pageSize: 12, totalCount: 2 }),
-    );
-    await page.goto("/users");
-    await page.getByRole("button", { name: "New user", exact: true }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: "New account", exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    await expect(dialog.getByLabel(/^First name/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Last name/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Username/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Email/)).toBeVisible();
-    await expect(dialog.getByLabel(/^Password/, { exact: false })).toBeVisible();
-    await expect(dialog.getByLabel(/^Confirm password/)).toBeVisible();
-
-    await expect(
-      dialog.getByRole("button", { name: "Create account", exact: true }),
-    ).toBeVisible();
-  });
-
-  test("filling the form and submitting POSTs to /register", async ({ page }) => {
-    await page.route("**/api/v1/identity/register", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: "u-new", message: "Confirmation email queued." }),
-      });
-    });
-    // Success navigates to the new user's detail page — mock its loads.
-    await mockJsonResponse(page, "**/api/v1/identity/users/u-new", {
-      ...USERS[0],
-      id: "u-new",
-      userName: "m.chen",
-    });
-    await mockJsonResponse(page, "**/api/v1/identity/users/u-new/roles", []);
-    await mockJsonResponse(page, "**/api/v1/identity/users/u-new/sessions", []);
-    // Need the list to render so the "New user" dialog trigger is present.
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/users/search**",
-      paged(USERS, { pageSize: 12, totalCount: 2 }),
-    );
-
-    await page.goto("/users");
-    await page.getByRole("button", { name: "New user", exact: true }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^First name/)).toBeVisible({ timeout: 10_000 });
-
-    await dialog.getByLabel(/^First name/).fill("Mei");
-    await dialog.getByLabel(/^Last name/).fill("Chen");
-    await dialog.getByLabel(/^Username/).fill("m.chen");
-    await dialog.getByLabel(/^Email/).fill("m.chen@root.com");
-    await dialog.getByLabel(/^Password/, { exact: false }).first().fill("Sup3rSecret!");
-    await dialog.getByLabel(/^Confirm password/).fill("Sup3rSecret!");
-
-    const reqPromise = page.waitForRequest(
-      (r) => r.url().endsWith("/api/v1/identity/register") && r.method() === "POST",
-      { timeout: 5_000 },
-    );
-    await dialog.getByRole("button", { name: "Create account", exact: true }).click();
-    const req = await reqPromise;
-
-    const body = JSON.parse(req.postData() ?? "{}");
-    expect(body).toMatchObject({
-      firstName: "Mei",
-      lastName: "Chen",
-      userName: "m.chen",
-      email: "m.chen@root.com",
-      password: "Sup3rSecret!",
-      confirmPassword: "Sup3rSecret!",
-    });
-  });
-
-  test("client-side validation blocks submit on an invalid username", async ({ page }) => {
-    let posted = false;
-    await page.route("**/api/v1/identity/register", async (route) => {
-      if (route.request().method() === "POST") posted = true;
-      await route.fulfill({
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: "x" }),
-      });
-    });
-
-    // Need the list to render so the "New user" dialog trigger is present.
-    await mockJsonResponse(
-      page,
-      "**/api/v1/identity/users/search**",
-      paged(USERS, { pageSize: 12, totalCount: 2 }),
-    );
-
-    await page.goto("/users");
-    await page.getByRole("button", { name: "New user", exact: true }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel(/^First name/)).toBeVisible({ timeout: 10_000 });
-
-    // Leave email blank so native email validation doesn't pre-empt zod.
-    // Username "1x" violates the start-with-a-letter / length rule.
-    await dialog.getByLabel(/^First name/).fill("Mei");
-    await dialog.getByLabel(/^Last name/).fill("Chen");
-    await dialog.getByLabel(/^Username/).fill("1x");
-    await dialog.getByLabel(/^Password/, { exact: false }).first().fill("Sup3rSecret!");
-    await dialog.getByLabel(/^Confirm password/).fill("Sup3rSecret!");
-
-    await dialog.getByRole("button", { name: "Create account", exact: true }).click();
-
-    await expect(dialog.getByText(/Start with a letter\./i)).toBeVisible();
-    expect(posted).toBe(false);
-  });
-});
-
-test.describe("user detail page", () => {
-  const USER = USERS[0];
-
-  test("loads the user and renders identity, roles, and sessions sections", async ({ page }) => {
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER.id}`, USER);
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER.id}/roles`, [
-      { roleId: "role-admin", roleName: "Admin", description: "Full access", enabled: true },
-      { roleId: "role-manager", roleName: "Manager", description: "Manages a team", enabled: false },
-    ]);
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER.id}/sessions`, [
-      {
-        id: "s-1",
-        userId: USER.id,
-        ipAddress: "10.0.0.1",
-        deviceType: "desktop",
-        browser: "Chrome",
-        browserVersion: "120",
-        operatingSystem: "Windows",
-        createdAt: "2026-05-20T10:00:00Z",
-        lastActivityAt: "2026-05-23T09:00:00Z",
-        expiresAt: "2026-06-23T09:00:00Z",
-        isActive: true,
-        isCurrentSession: true,
-      },
-    ]);
-
-    await page.goto(`/users/${USER.id}`);
-
-    const main = page.getByRole("main");
-    // Heading shows the full name (appears in PageHeader h1 + header h2 → use heading role + first).
-    await expect(
-      main.getByRole("heading", { name: "Bob Patel" }).first(),
-    ).toBeVisible({ timeout: 10_000 });
-
-    // Status + email badges.
-    await expect(main.getByText("Active", { exact: true }).first()).toBeVisible();
-    await expect(main.getByText(/Email confirmed/i).first()).toBeVisible();
-
-    // Section headings. Identity + roles now render via SettingsSection (h2
-    // with plain titles); the sessions card still uses FormSection ("\ Sessions").
-    await expect(
-      main.getByRole("heading", { name: "Identity card", exact: true }),
-    ).toBeVisible();
-    await expect(
-      main.getByRole("heading", { name: "Role assignment", exact: true }),
-    ).toBeVisible();
-    await expect(main.getByText(/\\ Sessions/i).first()).toBeVisible();
-
-    // Role chips rendered from the roles endpoint.
-    await expect(main.getByText("Admin", { exact: true })).toBeVisible();
-    await expect(main.getByText("Manager", { exact: true })).toBeVisible();
-
-    // Session row rendered from the sessions endpoint.
-    await expect(main.getByText(/Chrome 120 on Windows/i)).toBeVisible();
-  });
-
-  test("surfaces a server error band when the user fails to load", async ({ page }) => {
-    await page.route(`**/api/v1/identity/users/${USER.id}`, (route) =>
-      route.fulfill({
-        status: 404,
-        headers: { "Content-Type": "application/problem+json" },
-        body: JSON.stringify({ title: "Not Found", status: 404, detail: "User not found." }),
-      }),
-    );
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER.id}/roles`, []);
-    await mockJsonResponse(page, `**/api/v1/identity/users/${USER.id}/sessions`, []);
-
-    await page.goto(`/users/${USER.id}`);
-
-    await expect(page.getByText(/User not found\./i)).toBeVisible({ timeout: 10_000 });
-  });
-});
+test('a missing account shows the server’s user-not-found message', async ({ page }) => {
+  const missing = members[1].id
+  const detail = 'User not found in this tenant directory.'
+  await mockProblemDetails(page, `**/api/v1/identity/users/${missing}`, 404, { title: 'Directory lookup failed', detail })
+  await page.goto(`/users/${missing}`)
+  await expect(page.getByText(detail, { exact: true })).toBeVisible()
+})
