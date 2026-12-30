@@ -74,7 +74,8 @@ public sealed class FileAsset : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status != FileAssetStatus.PendingUpload)
         {
-            throw Conflict($"Cannot finalize file in status {Status}.", "Files.CannotFinalizeInStatus");
+            throw Conflict($"Cannot finalize file in status {Status}.")
+                .Localized<FilesResources>("Files.CannotFinalizeInStatus", Status);
         }
 
         if (actualSize <= 0)
@@ -106,9 +107,8 @@ public sealed class FileAsset : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status != FileAssetStatus.Available)
         {
-            throw Conflict(
-                $"Cannot change visibility while file is in status {Status}.",
-                "Files.CannotChangeVisibilityInStatus");
+            throw Conflict($"Cannot change visibility while file is in status {Status}.")
+                .Localized<FilesResources>("Files.CannotChangeVisibilityInStatus", Status);
         }
 
         if (next != Visibility)
@@ -141,8 +141,8 @@ public sealed class FileAsset : AggregateRoot<Guid>, ISoftDeletable
         DeletedBy = null;
     }
 
-    private Exception Conflict(string message, string key) =>
-        new CustomException(message, errors: null, HttpStatusCode.Conflict).Localized<FilesResources>(key, Status);
+    private static CustomException Conflict(string message) =>
+        new CustomException(message, errors: null, HttpStatusCode.Conflict);
 
     private DateTime NextRevision()
     {
