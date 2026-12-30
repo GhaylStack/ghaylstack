@@ -29,7 +29,7 @@ jobs:
       - name: Check out the independently pinned test subject
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: '41b52bf5ae7b8d73593156c232413a5b075ce7b6'
+          ref: 'b7c462aa79eea80c94a1fe2a0b71cf298acaf7dc'
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
