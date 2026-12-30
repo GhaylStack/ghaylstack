@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 50
     env:
       BASE_SHA: '8ba1565bdec4e6360fae0c0ca2978efc185b7490'
-      CANDIDATE_SHA: 'f88a36c28cbd40e8b18b1d646f9d6e747eb44c49'
+      CANDIDATE_SHA: 'cf3963ff8b2c006999a05c222832edade5d3dee8'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
