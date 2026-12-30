@@ -1,9 +1,6 @@
 namespace GhaylStack.Modules.Identity;
 
-/// <summary>
-/// Login-side view of the tenant billing grace period (config section <c>"Billing"</c>). A tenant
-/// whose subscription has lapsed can still authenticate until <c>ValidUpto + GracePeriodDays</c>.
-/// </summary>
+/// <summary>Supplies the billing grace period used when checking tenant access at sign-in.</summary>
 public sealed class TenantGraceOptions
 {
     public const string SectionName = "Billing";
