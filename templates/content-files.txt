@@ -2799,6 +2799,7 @@ src/Tests/Files.Tests/Scanning/ClamAvProtocolTests.cs
 src/Tests/Files.Tests/Scanning/ScannerBoundaryTests.cs
 src/Tests/Files.Tests/Scanning/ScannerFixture.cs
 src/Tests/Files.Tests/Services/FileAccessPolicyRegistryTests.cs
+src/Tests/Files.Tests/Services/FileStorageRelocatorGuardTests.cs
 src/Tests/Files.Tests/Services/LocalUploadHttpTests.cs
 src/Tests/Files.Tests/Services/PublicBrandImagesTests.cs
 src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
