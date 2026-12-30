@@ -2785,6 +2785,7 @@ src/Tests/Catalog.Tests/Localization/CatalogResourcesTests.cs
 src/Tests/Catalog.Tests/Support/CatalogResourcesLocalizerFactory.cs
 src/Tests/Catalog.Tests/Support/TestUiCulture.cs
 src/Tests/Catalog.Tests/Validators/AdjustProductStockCommandValidatorTests.cs
+src/Tests/Chat.Tests/Acceptance/ChatValidationContractTests.cs
 src/Tests/Chat.Tests/Chat.Tests.csproj
 src/Tests/Chat.Tests/Domain/ChatChannelTests.cs
 src/Tests/Chat.Tests/Domain/MessageTests.cs
