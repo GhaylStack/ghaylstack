@@ -34,7 +34,7 @@ namespace Integration.Tests.Tests.Files;
 /// and <see cref="MigrateLegacyPublicFileKeysJob"/> moves public files uploaded before the change (and
 /// the URLs other modules persisted for them) so nothing breaks on upgrade. Runs against real RustFS.
 /// </summary>
-[Collection(GhaylCollectionDefinition.Name)]
+[Collection(StorageVisibilityCollectionDefinition.Name)]
 public sealed class StorageVisibilityRootTests : IAsyncDisposable
 {
     private bool _legacyPolicy;
@@ -44,10 +44,10 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
     private readonly GhaylWebApplicationFactory _factory;
     private readonly AuthHelper _auth;
 
-    public StorageVisibilityRootTests(GhaylWebApplicationFactory factory)
+    public StorageVisibilityRootTests(ScannedStorageFixture fixture)
     {
-        _factory = factory;
-        _auth = new AuthHelper(factory);
+        _factory = fixture.Factory;
+        _auth = new AuthHelper(_factory);
     }
 
     #region New uploads
@@ -152,6 +152,32 @@ public sealed class StorageVisibilityRootTests : IAsyncDisposable
     #endregion
 
     #region Legacy public-key migration
+
+    [Fact]
+    public async Task Scanner_Should_RejectAnUnrelatedDigest_ForTheSameCleanSnapshot()
+    {
+        using var scope = _factory.Services.CreateScope();
+        SetTenant(scope, TestConstants.RootTenantId);
+        var store = scope.ServiceProvider.GetRequiredService<IUploadSnapshotStore>();
+        var scanner = Assert.IsAssignableFrom<IContentBoundFileScanner>(scope.ServiceProvider.GetRequiredService<IFileScanner>());
+        var key = $"staging/tenants/{TestConstants.RootTenantId}/snapshots/{Guid.NewGuid():N}/{Guid.NewGuid():N}/probe.txt";
+        var token = TestContext.Current.CancellationToken;
+        var bytes = "Disposable upload scanner check"u8.ToArray();
+        using var stream = new MemoryStream(bytes, writable: false);
+        (await store.TryCreateAsync(key, stream, bytes.Length, "text/plain", token)).ShouldBeTrue();
+        try
+        {
+            var digest = SHA256.HashData(bytes);
+            (await scanner.ScanAsync(key, digest, token)).ShouldBe(ScanStatus.Clean);
+            digest[0] ^= 1;
+            (await scanner.ScanAsync(key, digest, token)).ShouldBe(ScanStatus.ScanFailed);
+        }
+        finally
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await store.RemoveStagingAsync(key, cleanup.Token);
+        }
+    }
 
     [Fact]
     public async Task MigrationJob_Should_MoveLegacyPublicFiles_InEveryTenant_RewriteTheirUrls_And_BeIdempotent()
