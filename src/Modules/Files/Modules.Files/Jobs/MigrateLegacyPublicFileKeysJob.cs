@@ -1,13 +1,12 @@
-using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Framework.Storage;
+using GhaylStack.Framework.Storage.Services;
 using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 using GhaylStack.Modules.Files.Data;
 using GhaylStack.Modules.Files.Domain;
 using GhaylStack.Modules.Files.Services;
-using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,176 +14,157 @@ using Microsoft.Extensions.Options;
 
 namespace GhaylStack.Modules.Files.Jobs;
 
-/// <summary>
-/// Upgrade step for #1410. Bucket policies now grant anonymous read on <c>public/*</c> only, and files
-/// uploaded before visibility lived in the storage key sit under <c>tenants/â€¦</c>. This moves every such
-/// <see cref="Visibility.Public"/>, Available file to its <c>public/â€¦</c> key through
-/// <see cref="FileStorageRelocator"/> (row-locked copy â†’ commit row + event â†’ delete old object), so public
-/// URLs keep working after the upgrade. Legacy private files stay where they are: no policy grants
-/// anonymous read on them any more, which is the point.
-/// <para>
-/// <b>Cost when there is nothing to do.</b> The scan reads <c>IX_FileAsset_LegacyKey</c>, a partial index over
-/// exactly the rows this job moves: Available public files whose key has no visibility root (legacy private,
-/// pending and quarantined rows are not in it). New keys always have a root and moved rows leave it, so once
-/// a tenant is migrated the index is empty and each start costs one index probe per tenant database â€” no completion marker to keep in
-/// sync, and new tenants are "done" from the start. Files finalized with a legacy key after the upgrade
-/// (presigned before it) are relocated by <c>FinalizeUpload</c> itself, and would otherwise still show up here.
-/// </para>
-/// <para>
-/// <b>Progress past failures.</b> Rows are read in id order with keyset pagination, one DI scope per page
-/// (so change trackers don't grow), and a row that fails â€” e.g. its object is missing â€” is logged and
-/// skipped rather than re-read. If anything failed the run throws at the end, so Hangfire retries it with
-/// backoff; per-file row locks make an overlapping or repeated run safe.
-/// </para>
-/// </summary>
 public sealed partial class MigrateLegacyPublicFileKeysJob(
     IServiceScopeFactory scopeFactory,
     IOptions<FilesOptions> options,
     ILogger<MigrateLegacyPublicFileKeysJob> logger)
 {
-    private readonly int _batchSize = Math.Max(1, options.Value.LegacyKeyMigrationBatchSize);
-
-    [AutomaticRetry(Attempts = 3, DelaysInSeconds = [60, 300, 1800])]
-    [DisableConcurrentExecution(timeoutInSeconds: 600)]
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<AppTenantInfo> tenants;
-        using (var scope = scopeFactory.CreateScope())
-        {
-            var tenantStore = scope.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            tenants = (await tenantStore.GetAllAsync().ConfigureAwait(false)).MaterializeTenants();
-        }
-
-        var moved = 0;
-        var failed = 0;
+        cancellationToken.ThrowIfCancellationRequested();
+        var tenants = await ReadTenantsAsync(cancellationToken).ConfigureAwait(false);
+        var batchSize = Math.Max(1, options.Value.LegacyKeyMigrationBatchSize);
+        var failed = false;
         foreach (var tenant in tenants)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (tenantMoved, tenantFailed) = await MigrateTenantAsync(tenant, cancellationToken).ConfigureAwait(false);
-            moved += tenantMoved;
-            failed += tenantFailed;
-        }
-
-        if (moved > 0)
-        {
-            LogMigrated(logger, moved, tenants.Count);
-        }
-
-        if (failed > 0)
-        {
-            // Surfaces to Hangfire so it retries with backoff; everything that did move stays moved.
-            throw new InvalidOperationException(
-                $"Legacy public-key migration left {failed} file(s) or tenant(s) unmigrated; see the preceding errors.");
-        }
-    }
-
-    private async Task<(int Moved, int Failed)> MigrateTenantAsync(AppTenantInfo tenant, CancellationToken cancellationToken)
-    {
-        var moved = 0;
-        var failed = 0;
-        Guid? lastId = null;
-        try
-        {
-            while (!cancellationToken.IsCancellationRequested)
+            try
             {
-                // One scope per page. The tenant context goes on before anything resolves FilesDbContext:
-                // BaseDbContext captures the tenant (and its connection string) at construction.
-                using var scope = scopeFactory.CreateScope();
-                scope.ServiceProvider.GetRequiredService<IMultiTenantContextSetter>()
-                    .MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
-                var db = scope.ServiceProvider.GetRequiredService<FilesDbContext>();
-                var relocator = scope.ServiceProvider.GetRequiredService<FileStorageRelocator>();
-
-                var page = await LegacyPublicIdsAsync(db, lastId, cancellationToken).ConfigureAwait(false);
-                if (page.Count == 0)
-                {
-                    break;
-                }
-
-                foreach (var id in page)
-                {
-                    if (await TryRelocateAsync(relocator, id, tenant.Id, cancellationToken).ConfigureAwait(false))
-                    {
-                        moved++;
-                    }
-                    else
-                    {
-                        failed++;
-                    }
-                }
-
-                // Keyset: the next page starts after this one, so failed rows don't come back first.
-                lastId = page[^1];
+                failed |= await ProcessTenantAsync(tenant, batchSize, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                TenantFailed(logger, tenant.Id, error.GetType().Name);
+                failed = true;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // One tenant's database being unreachable must not keep the other tenants' files unmigrated.
-            LogTenantFailed(logger, ex, tenant.Id);
-            failed++;
-        }
 
-        return (moved, failed);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (failed)
+        {
+            throw new InvalidOperationException("One or more public file relocations failed.");
+        }
     }
 
-    // These four predicates are the filter of IX_FileAsset_LegacyKey (Visibility = 0, Status = 1), so
-    // PostgreSQL can answer this from that (normally empty) partial index. Soft-deleted files are included, since a
-    // restore must bring back a working public URL; the tenant filter stays on. Pending uploads are left
-    // to FinalizeUpload, which relocates them when they complete.
-    private Task<List<Guid>> LegacyPublicIdsAsync(FilesDbContext db, Guid? lastId, CancellationToken ct)
+    private async Task<IReadOnlyList<AppTenantInfo>> ReadTenantsAsync(CancellationToken cancellationToken)
     {
-        var query = db.FileAssets
-            .IgnoreQueryFilters([QueryFilters.SoftDelete])
-            .AsNoTracking()
-            .Where(f => !EF.Functions.Like(f.StorageKey, StorageVisibilityRoot.Public + "%")
-                && !EF.Functions.Like(f.StorageKey, StorageVisibilityRoot.Private + "%")
-                && f.Visibility == Visibility.Public
-                && f.Status == FileAssetStatus.Available);
-
-        if (lastId is { } after)
-        {
-            query = query.Where(f => f.Id > after);
-        }
-
-        return query
-            .OrderBy(f => f.Id)
-            .Select(f => f.Id)
-            .Take(_batchSize)
-            .ToListAsync(ct);
+        var catalog = scopeFactory.CreateAsyncScope();
+        await using var lease = catalog.ConfigureAwait(false);
+        var store = catalog.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
+        var tenants = await store.GetAllAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return TenantEnumeration.MaterializeTenants(tenants);
     }
 
-    private async Task<bool> TryRelocateAsync(
-        FileStorageRelocator relocator, Guid fileAssetId, string? tenantId, CancellationToken cancellationToken)
+    private async Task<bool> ProcessTenantAsync(AppTenantInfo tenant, int size, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenant.Id);
+        var binding = scopeFactory.CreateAsyncScope();
+        await using var lease = binding.ConfigureAwait(false);
+        var services = binding.ServiceProvider;
+        var setter = services.GetRequiredService<IMultiTenantContextSetter>();
+        var prior = services.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>().MultiTenantContext;
         try
         {
-            // Re-checked under the row lock: a concurrent visibility flip or another run may have got there
-            // first, in which case the file is left as that writer left it.
-            await relocator.ApplyAsync(
-                fileAssetId,
-                asset => asset.Visibility == Visibility.Public
-                    && asset.Status == FileAssetStatus.Available
-                    && !StorageKeyBuilder.IsUnderVisibilityRoot(asset.StorageKey, Visibility.Public)
-                    && !StorageKeyBuilder.IsUnderVisibilityRoot(asset.StorageKey, Visibility.Private),
-                cancellationToken).ConfigureAwait(false);
-            return true;
+            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            var failed = false;
+            Guid? after = null;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var page = await ReadPageAsync(tenant.Id, after, size, cancellationToken).ConfigureAwait(false);
+                if (page.Count == 0)
+                {
+                    return failed;
+                }
+
+                foreach (var file in page)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        await RelocateAsync(tenant.Id, file, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        FileFailed(logger, file.Id, error.GetType().Name);
+                        failed = true;
+                    }
+                }
+
+                // Keep advancing even if a failing object remains eligible for the next run.
+                after = page[^1].Id;
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
-            LogFileFailed(logger, ex, fileAssetId, tenantId);
-            return false;
+            setter.MultiTenantContext = prior;
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information,
-        Message = "[Files] moved {Count} legacy public file(s) under public/ across {TenantCount} tenant(s)")]
-    private static partial void LogMigrated(ILogger logger, int count, int tenantCount);
+    private async Task<List<FileAsset>> ReadPageAsync(string tenantId, Guid? after, int size, CancellationToken cancellationToken)
+    {
+        var page = scopeFactory.CreateAsyncScope();
+        await using var lease = page.ConfigureAwait(false);
+        var db = BoundDatabase(page.ServiceProvider, tenantId);
+        var files = db.FileAssets.AsNoTracking().IgnoreQueryFilters([QueryFilters.SoftDelete])
+            .Where(file => EF.Property<string>(file, "TenantId") == tenantId
+                && file.Status == FileAssetStatus.Available && file.Visibility == Visibility.Public
+                && !EF.Functions.Like(file.StorageKey, StorageVisibilityRoot.Public + "%")
+                && !EF.Functions.Like(file.StorageKey, StorageVisibilityRoot.Private + "%"));
+        if (after is { } cursor)
+        {
+            files = files.Where(file => file.Id.CompareTo(cursor) > 0);
+        }
 
-    [LoggerMessage(Level = LogLevel.Error,
-        Message = "[Files] legacy public-key migration failed for tenant {TenantId}; the job is retried")]
-    private static partial void LogTenantFailed(ILogger logger, Exception exception, string? tenantId);
+        return await files.OrderBy(file => file.Id).Take(size).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
 
-    [LoggerMessage(Level = LogLevel.Error,
-        Message = "[Files] could not move legacy public file {FileAssetId} (tenant {TenantId}); the job is retried")]
-    private static partial void LogFileFailed(ILogger logger, Exception exception, Guid fileAssetId, string? tenantId);
+    private async Task RelocateAsync(string tenantId, FileAsset snapshot, CancellationToken cancellationToken)
+    {
+        // Isolate every write so a failed relocation cannot be flushed by the next item.
+        var write = scopeFactory.CreateAsyncScope();
+        await using var lease = write.ConfigureAwait(false);
+        var services = write.ServiceProvider;
+        BoundDatabase(services, tenantId);
+        var policies = services.GetRequiredService<FileAccessPolicyRegistry>();
+        if (snapshot.ScanStatus is not (ScanStatus.Clean or ScanStatus.NotScanned)
+            || policies.ForGenericListing(snapshot.OwnerType) is null
+            || !FileListing.MatchesPublicKey(snapshot, tenantId, rooted: false)
+            || services.GetService<IFileScanner>() is not IContentBoundFileScanner
+            || services.GetService<IUploadSnapshotStore>() is null
+            || services.GetService<IUploadRetirementStore>() is null)
+        {
+            throw new InvalidOperationException("Public relocation prerequisites were not met.");
+        }
+
+        // The relocator owns verification, publication and evidence-based retirement.
+        var relocator = services.GetRequiredService<FileStorageRelocator>();
+        await relocator.ApplyAsync(snapshot.Id, current => StillEligible(snapshot, current, tenantId),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool StillEligible(FileAsset snapshot, FileAsset current, string tenantId)
+        => current.Id == snapshot.Id && current.OwnerId == snapshot.OwnerId
+            && current.Visibility == Visibility.Public && current.Status == FileAssetStatus.Available
+            && current.SizeBytes == snapshot.SizeBytes && current.ScanStatus == snapshot.ScanStatus
+            && current.IsDeleted == snapshot.IsDeleted && current.UpdatedAtUtc == snapshot.UpdatedAtUtc
+            && string.Equals(current.OwnerType, snapshot.OwnerType, StringComparison.Ordinal)
+            && string.Equals(current.CreatedByUserId, snapshot.CreatedByUserId, StringComparison.Ordinal)
+            && string.Equals(current.StorageKey, snapshot.StorageKey, StringComparison.Ordinal)
+            && FileListing.MatchesPublicKey(current, tenantId, rooted: false);
+
+    private static FilesDbContext BoundDatabase(IServiceProvider services, string tenantId)
+    {
+        var db = services.GetRequiredService<FilesDbContext>();
+        return string.Equals(db.TenantInfo?.Id, tenantId, StringComparison.Ordinal)
+            ? db
+            : throw new InvalidOperationException("The file database is outside the requested tenant scope.");
+    }
+
+    [LoggerMessage(1, LogLevel.Error, "File relocation failed for asset {AssetId} ({Failure}).")]
+    private static partial void FileFailed(ILogger logger, Guid assetId, string failure);
+
+    [LoggerMessage(2, LogLevel.Error, "File relocation failed for tenant {TenantId} ({Failure}).")]
+    private static partial void TenantFailed(ILogger logger, string tenantId, string failure);
 }
