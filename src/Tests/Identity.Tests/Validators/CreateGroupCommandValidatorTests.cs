@@ -1,29 +1,24 @@
 using GhaylStack.Modules.Identity.Contracts.v1.Groups.CreateGroup;
 using GhaylStack.Modules.Identity.Features.v1.Groups.CreateGroup;
 using Identity.Tests.Support;
+using Shouldly;
+using Xunit;
 
 namespace Identity.Tests.Validators;
 
-/// <summary>
-/// Tests for CreateGroupCommandValidator - validates group creation requests.
-/// </summary>
 public sealed class CreateGroupCommandValidatorTests
 {
-    private readonly CreateGroupCommandValidator _sut = new(SharedResourcesLocalizerFactory.Create());
+    private readonly CreateGroupCommandValidator _validator = new(SharedResourcesLocalizerFactory.Create());
 
-    #region Name Validation
+    private static CreateGroupCommand Group(string name = "Developers", string? description = null) =>
+        new(name, description, false, null);
 
     [Fact]
     public void Name_Should_Pass_When_Valid()
     {
-        // Arrange
-        var command = new CreateGroupCommand("Developers", null, false, null);
+        var result = _validator.Validate(Group());
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Name");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Name");
     }
 
     [Theory]
@@ -32,183 +27,108 @@ public sealed class CreateGroupCommandValidatorTests
     [InlineData(null)]
     public void Name_Should_Fail_When_Empty(string? name)
     {
-        // Arrange
-        var command = new CreateGroupCommand(name!, null, false, null);
+        var result = _validator.Validate(Group(name: name!));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Name");
+        result.Errors.ShouldContain(error => error.PropertyName == "Name");
     }
 
     [Fact]
     public void Name_Should_Fail_When_ExceedsMaxLength()
     {
-        // Arrange
-        var longName = new string('a', 257);
-        var command = new CreateGroupCommand(longName, null, false, null);
+        var result = _validator.Validate(Group(name: new string('a', 257)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Name");
+        result.Errors.ShouldContain(error => error.PropertyName == "Name");
     }
 
     [Fact]
     public void Name_Should_Pass_When_ExactlyMaxLength()
     {
-        // Arrange
-        var maxLengthName = new string('a', 256);
-        var command = new CreateGroupCommand(maxLengthName, null, false, null);
+        var result = _validator.Validate(Group(name: new string('a', 256)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Name");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Name");
     }
 
     [Fact]
     public void Name_Should_Have_CorrectErrorMessage_When_Empty()
     {
-        // Arrange
-        var command = new CreateGroupCommand("", null, false, null);
+        var result = _validator.Validate(Group(name: ""));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors
-            .Where(e => e.PropertyName == "Name")
-            .ShouldContain(e => e.ErrorMessage == "Group name is required.");
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == "Name" && error.ErrorMessage == "Group name is required.");
     }
 
     [Fact]
     public void Name_Should_Have_CorrectErrorMessage_When_TooLong()
     {
-        // Arrange
-        var longName = new string('a', 257);
-        var command = new CreateGroupCommand(longName, null, false, null);
+        var result = _validator.Validate(Group(name: new string('a', 257)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors
-            .Where(e => e.PropertyName == "Name")
-            .ShouldContain(e => e.ErrorMessage == "Group name must not exceed 256 characters.");
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == "Name" && error.ErrorMessage == "Group name must not exceed 256 characters.");
     }
-
-    #endregion
-
-    #region Description Validation
 
     [Fact]
     public void Description_Should_Pass_When_Null()
     {
-        // Arrange
-        var command = new CreateGroupCommand("Developers", null, false, null);
+        var result = _validator.Validate(Group());
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Description");
     }
 
     [Fact]
     public void Description_Should_Pass_When_Empty()
     {
-        // Arrange
-        var command = new CreateGroupCommand("Developers", "", false, null);
+        var result = _validator.Validate(Group(description: ""));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Description");
     }
 
     [Fact]
     public void Description_Should_Pass_When_Valid()
     {
-        // Arrange
-        var command = new CreateGroupCommand("Developers", "Software development team", false, null);
+        var result = _validator.Validate(Group(description: "Software development team"));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Description");
     }
 
     [Fact]
     public void Description_Should_Fail_When_ExceedsMaxLength()
     {
-        // Arrange
-        var longDescription = new string('a', 1025);
-        var command = new CreateGroupCommand("Developers", longDescription, false, null);
+        var result = _validator.Validate(Group(description: new string('a', 1025)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Description");
+        result.Errors.ShouldContain(error => error.PropertyName == "Description");
     }
 
     [Fact]
     public void Description_Should_Pass_When_ExactlyMaxLength()
     {
-        // Arrange
-        var maxLengthDescription = new string('a', 1024);
-        var command = new CreateGroupCommand("Developers", maxLengthDescription, false, null);
+        var result = _validator.Validate(Group(description: new string('a', 1024)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors.ShouldNotContain(e => e.PropertyName == "Description");
+        result.Errors.ShouldNotContain(error => error.PropertyName == "Description");
     }
 
     [Fact]
     public void Description_Should_Have_CorrectErrorMessage_When_TooLong()
     {
-        // Arrange
-        var longDescription = new string('a', 1025);
-        var command = new CreateGroupCommand("Developers", longDescription, false, null);
+        var result = _validator.Validate(Group(description: new string('a', 1025)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.Errors
-            .Where(e => e.PropertyName == "Description")
-            .ShouldContain(e => e.ErrorMessage == "Description must not exceed 1024 characters.");
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == "Description" && error.ErrorMessage == "Description must not exceed 1024 characters.");
     }
-
-    #endregion
-
-    #region Combined Validation
 
     [Fact]
     public void Validate_Should_Pass_When_AllFieldsValid()
     {
-        // Arrange
-        var command = new CreateGroupCommand(
+        var group = new CreateGroupCommand(
             "Engineering Team",
             "All software engineers",
             true,
             ["role-1", "role-2"]);
 
-        // Act
-        var result = _sut.Validate(command);
+        var result = _validator.Validate(group);
 
-        // Assert
         result.IsValid.ShouldBeTrue();
         result.Errors.ShouldBeEmpty();
     }
@@ -216,29 +136,17 @@ public sealed class CreateGroupCommandValidatorTests
     [Fact]
     public void Validate_Should_Pass_When_OptionalFieldsAreNull()
     {
-        // Arrange
-        var command = new CreateGroupCommand("Basic Group", null, false, null);
+        var result = _validator.Validate(Group(name: "Basic Group"));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeTrue();
     }
 
     [Fact]
     public void Validate_Should_Fail_When_BothNameAndDescriptionInvalid()
     {
-        // Arrange
-        var command = new CreateGroupCommand("", new string('a', 1025), false, null);
+        var result = _validator.Validate(Group(name: "", description: new string('a', 1025)));
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
         result.IsValid.ShouldBeFalse();
         result.Errors.Count.ShouldBe(2);
     }
-
-    #endregion
 }
