@@ -2118,6 +2118,7 @@ src/Modules/Identity/Modules.Identity/Features/v1/Sessions/RevokeAllSessions/Rev
 src/Modules/Identity/Modules.Identity/Features/v1/Sessions/RevokeSession/RevokeSessionCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Sessions/RevokeSession/RevokeSessionCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/SessionsOperations.cs
+src/Modules/Identity/Modules.Identity/Features/v1/ToggleUserStatusEndpoint.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Tokens/RefreshToken/RefreshTokenCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Tokens/RefreshToken/RefreshTokenCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Tokens/TokenGeneration/GenerateTokenCommandHandler.cs

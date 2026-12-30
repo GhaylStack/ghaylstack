@@ -11,13 +11,16 @@ public sealed class ToggleUserStatusCommandHandler(IUserService userService)
     {
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(command.UserId))
-        {
-            throw new ArgumentException("UserId must be provided.", nameof(command.UserId));
-        }
 
-        await userService.ToggleStatusAsync(command.ActivateUser, command.UserId, cancellationToken)
+        var target = RequireText(command.UserId, nameof(command.UserId));
+
+        await userService.ToggleStatusAsync(command.ActivateUser, target, cancellationToken)
             .ConfigureAwait(false);
         return default;
     }
+
+    private static string RequireText(string? value, string fieldName)
+        => string.IsNullOrWhiteSpace(value)
+            ? throw new ArgumentException("A user identifier is required.", fieldName)
+            : value;
 }

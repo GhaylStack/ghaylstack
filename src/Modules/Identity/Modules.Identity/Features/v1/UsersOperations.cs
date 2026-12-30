@@ -22,7 +22,6 @@ using GhaylStack.Modules.Identity.Contracts.v1.Users.ResendConfirmationEmail;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.ResetPassword;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.SearchUsers;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.SetProfileImage;
-using GhaylStack.Modules.Identity.Contracts.v1.Users.ToggleUserStatus;
 using GhaylStack.Modules.Identity.Contracts.v1.Users.UpdateUser;
 using Mediator;
 using Microsoft.AspNetCore.Builder;
@@ -382,35 +381,6 @@ namespace GhaylStack.Modules.Identity.Features.v1.Users.SetProfileImage
                     "Set the authenticated user's avatar URL",
                     "Persists a durable image URL on the current user's profile. Typically called after the Files module's presigned-upload flow returns a publicUrl. Pass a null/empty body to clear.")
                 .Reports(204, 401, 400);
-    }
-}
-
-namespace GhaylStack.Modules.Identity.Features.v1.Users.ToggleUserStatus
-{
-    public static class ToggleUserStatusEndpoint
-    {
-        internal static RouteHandlerBuilder MapToggleUserStatusEndpoint(this IEndpointRouteBuilder endpoints) =>
-            endpoints.MapPatch("/users/{id:guid}",
-                static async Task<Results<NoContent, BadRequest>> (
-                    string id,
-                    [FromBody] ToggleUserStatusCommand command,
-                    IMediator mediator,
-                    CancellationToken cancellationToken) =>
-                {
-                    if (string.IsNullOrWhiteSpace(command.UserId))
-                    {
-                        command.UserId = id;
-                    }
-                    if (!string.Equals(id, command.UserId, StringComparison.Ordinal))
-                    {
-                        return TypedResults.BadRequest();
-                    }
-                    await mediator.Send(command, cancellationToken).ConfigureAwait(false);
-                    return TypedResults.NoContent();
-                })
-                .RequirePermission(IdentityPermissions.Users.Update)
-                .DescribeOperation("ToggleUserStatus", "Toggle user status", "Activate or deactivate a user account.")
-                .Reports(204, 401, 403, 400);
     }
 }
 
