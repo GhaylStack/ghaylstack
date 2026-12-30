@@ -65,11 +65,7 @@ internal static class Probe
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(settings);
         services.AddLogging();
-#if PREVIOUS_INSTALLATION
-        services.AddHeroCaching(settings);
-#else
         services.AddGhaylCaching(settings);
-#endif
         using var provider = services.BuildServiceProvider();
         using var redis = provider.GetRequiredService<IConnectionMultiplexer>();
         var cache = redis.GetDatabase();
@@ -99,7 +95,6 @@ internal static class Probe
             Password = Value("POSTGRES_PASSWORD"), Pooling = false, CommandTimeout = 20
         }.ConnectionString);
         await db.OpenAsync();
-#if !PREVIOUS_INSTALLATION
         if (action == "inspect")
         {
             // Return a fixed enumeration only. No driver exception text or connection values.
@@ -125,7 +120,6 @@ internal static class Probe
             Console.WriteLine(result);
             return;
         }
-#endif
         var actors = await CheckAccountsAsync(db);
         var protector = new WebhookSecretProtector(provider.GetRequiredService<IDataProtectionProvider>());
         if (action == "seed")
