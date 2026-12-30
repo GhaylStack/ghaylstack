@@ -23,7 +23,7 @@ public sealed class DisableTwoFactorCommandHandler(
         if (string.IsNullOrEmpty(command.CurrentPassword)
             || !await userManager.CheckPasswordAsync(user, command.CurrentPassword).ConfigureAwait(false))
         {
-            throw new CustomException("Identity.CurrentPasswordIncorrect", errors: null, statusCode: HttpStatusCode.BadRequest)
+            throw new CustomException("Identity.CurrentPasswordIncorrect", errors: null, statusCode: HttpStatusCode.Unauthorized)
                 .Localized<IdentityResources>("Identity.CurrentPasswordIncorrect");
         }
 
