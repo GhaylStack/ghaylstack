@@ -4,9 +4,11 @@ using GhaylStack.Modules.Files.Contracts;
 using GhaylStack.Modules.Identity.Services;
 using Microsoft.AspNetCore.Http;
 using Xunit;
-using static Identity.Tests.Authorization.FileGrantIdentityFixture;
 
 namespace Identity.Tests.Authorization;
+
+// Resolve fixture members before global namespaces chosen by template users.
+using static global::Identity.Tests.Authorization.FileGrantIdentityFixture;
 
 public sealed class FileGrantIdentityTests : IAsyncLifetime
 {
