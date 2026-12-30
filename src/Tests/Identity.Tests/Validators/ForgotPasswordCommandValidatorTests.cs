@@ -7,19 +7,14 @@ namespace Identity.Tests.Validators;
 
 public sealed class ForgotPasswordCommandValidatorTests
 {
-    private readonly ForgotPasswordCommandValidator _sut = new();
+    private readonly ForgotPasswordCommandValidator _validator = new();
 
     [Fact]
     public void Validate_Should_Pass_When_EmailIsValid()
     {
-        // Arrange
-        var command = new ForgotPasswordCommand { Email = "test@example.com" };
+        var request = new ForgotPasswordCommand { Email = "test@example.com" };
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeTrue();
+        _validator.Validate(request).IsValid.ShouldBeTrue();
     }
 
     [Theory]
@@ -28,15 +23,10 @@ public sealed class ForgotPasswordCommandValidatorTests
     [InlineData(null)]
     public void Validate_Should_Fail_When_EmailIsEmpty(string? email)
     {
-        // Arrange
-        var command = new ForgotPasswordCommand { Email = email! };
+        var outcome = _validator.Validate(new ForgotPasswordCommand { Email = email! });
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Email");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Email");
     }
 
     [Theory]
@@ -45,14 +35,9 @@ public sealed class ForgotPasswordCommandValidatorTests
     [InlineData("@example.com")]
     public void Validate_Should_Fail_When_EmailIsInvalid(string email)
     {
-        // Arrange
-        var command = new ForgotPasswordCommand { Email = email };
+        var outcome = _validator.Validate(new ForgotPasswordCommand { Email = email });
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Email");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error => error.PropertyName == "Email");
     }
 }

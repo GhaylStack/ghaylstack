@@ -8,19 +8,14 @@ namespace Identity.Tests.Validators;
 
 public sealed class DeleteUserCommandValidatorTests
 {
-    private readonly DeleteUserCommandValidator _sut = new(SharedResourcesLocalizerFactory.Create());
+    private readonly DeleteUserCommandValidator _validator = new(SharedResourcesLocalizerFactory.Create());
 
     [Fact]
     public void Validate_Should_Pass_When_IdIsProvided()
     {
-        // Arrange
-        var command = new DeleteUserCommand("user-123");
+        var deletion = new DeleteUserCommand("user-123");
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeTrue();
+        _validator.Validate(deletion).IsValid.ShouldBeTrue();
     }
 
     [Theory]
@@ -29,14 +24,11 @@ public sealed class DeleteUserCommandValidatorTests
     [InlineData(null)]
     public void Validate_Should_Fail_When_IdIsEmpty(string? id)
     {
-        // Arrange
-        var command = new DeleteUserCommand(id!);
+        var deletion = new DeleteUserCommand(id!);
+        var outcome = _validator.Validate(deletion);
 
-        // Act
-        var result = _sut.Validate(command);
-
-        // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == "Id" && e.ErrorMessage == "User ID is required.");
+        outcome.IsValid.ShouldBeFalse();
+        outcome.Errors.ShouldContain(error =>
+            error.PropertyName == "Id" && error.ErrorMessage == "User ID is required.");
     }
 }
