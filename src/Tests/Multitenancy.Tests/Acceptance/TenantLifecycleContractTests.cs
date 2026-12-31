@@ -109,8 +109,8 @@ public sealed class TenantLifecycleContractTests
         var handler = flow.Handler(Substitute.For<ITenantProvisioningService>());
         using var request = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await request.CancelAsync();
-        await Assert.ThrowsAsync<ArgumentNullException>("command", () =>
-            handler.Handle(null!, request.Token).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>("command",
+            async () => await handler.Handle(null!, request.Token).ConfigureAwait(true));
         var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             handler.Handle(flow.Command, request.Token).AsTask());
         Assert.Equal(request.Token, canceled.CancellationToken);
