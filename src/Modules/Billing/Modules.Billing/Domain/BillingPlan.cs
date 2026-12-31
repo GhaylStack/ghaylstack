@@ -1,3 +1,8 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Framework.Shared.Quota;
 using GhaylStack.Modules.Billing.Contracts;
@@ -6,7 +11,7 @@ namespace GhaylStack.Modules.Billing.Domain;
 
 public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
 {
-    private Dictionary<QuotaResource, decimal> _overageRates = [];
+    private Dictionary<QuotaResource, decimal> _overageRates = new();
 
     private BillingPlan() { }
 
@@ -19,24 +24,30 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
     public bool IsActive { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
-    public IReadOnlyDictionary<QuotaResource, decimal> OverageRates => _overageRates.AsReadOnly();
+
+    public IReadOnlyDictionary<QuotaResource, decimal> OverageRates =>
+        new ReadOnlyDictionary<QuotaResource, decimal>(_overageRates);
+
     public int TermMonths => Interval == PlanInterval.Yearly ? 12 : 1;
+
     public Money TermPrice => Interval == PlanInterval.Yearly
-        ? AnnualPrice ?? MonthlyBasePrice.Multiply(12m)
+        ? AnnualPrice ?? MonthlyBasePrice * TermMonths
         : MonthlyBasePrice;
 
-    // Database, subscription and tenant configuration keys share this lowercase wire format.
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308",
-        Justification = "Plan keys must remain compatible with the existing lowercase identifiers in persistent storage.")]
     internal static string CanonicalKey(string key) => key.ToLowerInvariant();
 
     public static BillingPlan Create(
-        string key, string name, string currency, decimal monthlyBasePrice,
+        string key,
+        string name,
+        string currency,
+        decimal monthlyBasePrice,
         IReadOnlyDictionary<QuotaResource, decimal>? overageRates = null,
-        PlanInterval interval = PlanInterval.Monthly, decimal? annualPrice = null)
+        PlanInterval interval = PlanInterval.Monthly,
+        decimal? annualPrice = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentException.ThrowIfNullOrWhiteSpace(currency);
+        var terms = PrepareTerms(name, currency, monthlyBasePrice, overageRates, interval, annualPrice);
         var plan = new BillingPlan
         {
             Id = Guid.CreateVersion7(),
@@ -44,15 +55,19 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
             IsActive = true,
             CreatedAtUtc = DateTime.UtcNow
         };
-        plan.SetTerms(name, currency, monthlyBasePrice, overageRates, interval, annualPrice);
+        plan.Adopt(terms);
         return plan;
     }
 
     public void Update(
-        string name, decimal monthlyBasePrice, IReadOnlyDictionary<QuotaResource, decimal>? overageRates,
-        PlanInterval interval = PlanInterval.Monthly, decimal? annualPrice = null)
+        string name,
+        decimal monthlyBasePrice,
+        IReadOnlyDictionary<QuotaResource, decimal>? overageRates,
+        PlanInterval interval = PlanInterval.Monthly,
+        decimal? annualPrice = null)
     {
-        SetTerms(name, Currency, monthlyBasePrice, overageRates, interval, annualPrice);
+        var terms = PrepareTerms(name, Currency, monthlyBasePrice, overageRates, interval, annualPrice);
+        Adopt(terms);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
@@ -62,32 +77,59 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public decimal GetOverageRate(QuotaResource resource) => _overageRates.GetValueOrDefault(resource);
+    public decimal GetOverageRate(QuotaResource resource) =>
+        _overageRates.TryGetValue(resource, out var rate) ? rate : 0m;
 
-    private void SetTerms(
-        string name, string currency, decimal monthlyBasePrice,
-        IReadOnlyDictionary<QuotaResource, decimal>? overageRates, PlanInterval interval, decimal? annualPrice)
+    // Only a complete, independently owned set of terms can replace the current one.
+    private readonly record struct Terms(
+        string Name,
+        Money Monthly,
+        Money? Annual,
+        PlanInterval Interval,
+        Dictionary<QuotaResource, decimal> Rates);
+
+    private static Terms PrepareTerms(
+        string name,
+        string currency,
+        decimal monthlyBasePrice,
+        IReadOnlyDictionary<QuotaResource, decimal>? overageRates,
+        PlanInterval interval,
+        decimal? annualPrice)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (monthlyBasePrice < 0)
+        if (monthlyBasePrice < 0m)
         {
             throw new ArgumentOutOfRangeException(nameof(monthlyBasePrice), "Price cannot be negative.");
         }
 
-        if (annualPrice < 0)
+        if (annualPrice is < 0m)
         {
             throw new ArgumentOutOfRangeException(nameof(annualPrice), "Annual price cannot be negative.");
         }
 
-        // Construct the full replacement before changing a tracked plan.
-        var monthly = new Money(monthlyBasePrice, currency);
-        var annual = annualPrice is { } amount ? new Money(amount, monthly.Currency) : null;
-        var rates = overageRates is null ? [] : new Dictionary<QuotaResource, decimal>(overageRates);
+        var rates = new Dictionary<QuotaResource, decimal>();
+        if (overageRates is not null)
+        {
+            foreach (var (resource, rate) in overageRates)
+            {
+                rates.Add(resource, rate);
+            }
+        }
 
-        Name = name;
-        Interval = interval;
-        MonthlyBasePrice = monthly;
-        AnnualPrice = annual;
-        _overageRates = rates;
+        return new Terms(
+            name,
+            new Money(monthlyBasePrice, currency),
+            annualPrice is decimal price ? new Money(price, currency) : null,
+            interval,
+            rates);
+    }
+
+    private void Adopt(Terms terms)
+    {
+        Name = terms.Name;
+        MonthlyBasePrice = terms.Monthly;
+        AnnualPrice = terms.Annual;
+        Interval = terms.Interval;
+        _overageRates = terms.Rates;
     }
 }
