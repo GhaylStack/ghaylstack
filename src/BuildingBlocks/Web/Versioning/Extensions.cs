@@ -20,20 +20,26 @@ public static class Extensions
             }
         }
 
-        services.AddApiVersioning(static policy =>
-        {
-            policy.ApiVersionReader = new UrlSegmentApiVersionReader();
-            policy.DefaultApiVersion = new ApiVersion(1, 0);
-            policy.AssumeDefaultVersionWhenUnspecified = true;
-            policy.ReportApiVersions = true;
-        }).AddApiExplorer(static explorer =>
-        {
-            explorer.GroupNameFormat = "'v'VVV";
-            explorer.SubstituteApiVersionInUrl = true;
-        });
-
-        return services.AddSingleton(new Registration());
+        return new Registration().Install(services);
     }
 
-    private sealed class Registration { }
+    private sealed class Registration
+    {
+        public IServiceCollection Install(IServiceCollection services)
+        {
+            services.AddApiVersioning(static policy =>
+            {
+                policy.ApiVersionReader = new UrlSegmentApiVersionReader();
+                policy.DefaultApiVersion = new ApiVersion(1, 0);
+                policy.AssumeDefaultVersionWhenUnspecified = true;
+                policy.ReportApiVersions = true;
+            }).AddApiExplorer(static explorer =>
+            {
+                explorer.GroupNameFormat = "'v'VVV";
+                explorer.SubstituteApiVersionInUrl = true;
+            });
+
+            return services.AddSingleton(this);
+        }
+    }
 }
