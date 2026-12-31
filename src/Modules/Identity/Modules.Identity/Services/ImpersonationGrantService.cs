@@ -235,17 +235,7 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
         InStoreAsync<IReadOnlyList<ImpersonationGrantDto>>(async (db, token) =>
         {
             var now = Now;
-            var query = db.Set<ImpersonationGrant>().AsNoTracking();
-            if (!string.IsNullOrWhiteSpace(impersonatedTenantId))
-            {
-                query = query.Where(g => g.ImpersonatedTenantId == impersonatedTenantId);
-            }
-
-            if (!string.IsNullOrWhiteSpace(actorUserId))
-            {
-                query = query.Where(g => g.ActorUserId == actorUserId);
-            }
-
+            var query = SelectByParties(db, impersonatedTenantId, actorUserId);
             query = status switch
             {
                 ImpersonationGrantStatus.Revoked => query.Where(g => g.RevokedAtUtc != null),
@@ -261,6 +251,22 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
                 .Take(Math.Clamp(take, 1, 500));
             return (await Display(page, now).ToListAsync(token)).AsReadOnly();
         }, ct);
+
+    private static IQueryable<ImpersonationGrant> SelectByParties(
+        IdentityDbContext db, string? targetTenant, string? actor)
+    {
+        var grants = db.Set<ImpersonationGrant>().AsNoTracking();
+        var hasTenant = !string.IsNullOrWhiteSpace(targetTenant);
+        var hasActor = !string.IsNullOrWhiteSpace(actor);
+
+        return (hasTenant, hasActor) switch
+        {
+            (true, true) => grants.Where(g => g.ImpersonatedTenantId == targetTenant && g.ActorUserId == actor),
+            (true, false) => grants.Where(g => g.ImpersonatedTenantId == targetTenant),
+            (false, true) => grants.Where(g => g.ActorUserId == actor),
+            (false, false) => grants
+        };
+    }
 
     private static IQueryable<ImpersonationGrantDto> Display(IQueryable<ImpersonationGrant> rows, DateTime now) =>
         from g in rows
