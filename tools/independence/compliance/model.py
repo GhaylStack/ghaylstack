@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 from urllib.parse import quote
@@ -79,10 +80,24 @@ def safe_relative(s):
             and all(part not in ("", ".", "..") for part in s.split("/")))
 
 
+def _windows_volume(root):
+    """Use extended syntax only for absolute paths on local drive letters."""
+    check(root.is_absolute() and re.fullmatch(r"(?:\\\\\?\\)?[A-Za-z]:", root.drive)
+          and ".." not in root.parts, "expected an absolute local drive")
+    if len(root.drive) == 2:
+        return type(root)("\\\\?\\" + str(root))
+    return root
+
+
 def read_local(root, relative):
     check(safe_relative(relative), "unsafe relative path")
-    path = root / relative
-    check(path.resolve().is_relative_to(root.resolve()), "external linked file")
+    # An ordinary Windows open can report a present restore file as missing at MAX_PATH.
+    # Resolve and open in the same namespace, including when a link targets a different drive.
+    if os.name == "nt":
+        root = _windows_volume(Path(os.path.abspath(root)))
+    base = root.resolve(strict=True)
+    path = (base / relative).resolve(strict=True)
+    check(path.is_relative_to(base), "external linked file")
     return path.read_bytes()
 
 
