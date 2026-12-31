@@ -12,6 +12,7 @@ public sealed class UpdateChannelCommandHandler(ChatDbContext db, ICurrentUser c
     public async ValueTask<Unit> Handle(UpdateChannelCommand cmd, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cmd);
+
         var caller = ChannelAuthorization.CallerId(currentUser);
         var channel = await ChannelAuthorization.LoadForAdminAsync(db, cmd.ChannelId, caller, cancellationToken)
             .ConfigureAwait(false);
