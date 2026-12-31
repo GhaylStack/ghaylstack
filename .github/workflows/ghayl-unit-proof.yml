@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     env:
-      CANDIDATE_SHA: '3207fda4bfd43859b7d74eb54a41441fdb07fa13'
+      CANDIDATE_SHA: 'af1546ea1041f2e1dac7bdd81d04b605e91038ad'
       VALKEY_IMAGE: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
       TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED: 'false'
       TESTCONTAINERS_RYUK_CONTAINER_IMAGE: testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
