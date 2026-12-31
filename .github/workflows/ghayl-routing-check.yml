@@ -1,0 +1,73 @@
+name: GhaylStack focused routing integration
+
+on:
+  push:
+    branches: [codex/qa-tenant-routing]
+    paths:
+      - .github/workflows/ghayl-routing-check.yml
+      - .github/scripts/routing/ticket_probe.py
+      - .github/scripts/routing/fixture_packages.json
+      - .github/scripts/routing/approved.json
+
+permissions: {}
+
+jobs:
+  exercise:
+    name: PostgreSQL / routing / 8fd690868629
+    if: >-
+      github.repository == 'GhaylStack/ghaylstack' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/codex/qa-tenant-routing' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.event.deleted == false &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      FIXTURE_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Check the public driver and test disposable resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$FIXTURE_VISIBILITY" = public
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          python3 -I -B - <<'PY'
+          import hashlib, os, pathlib, re, subprocess, sys, tempfile
+          revision = os.environ['GITHUB_SHA']
+          public = 'https://github.com/GhaylStack/ghaylstack.git'
+          approved = {
+              'ticket_probe.py': '8efab9bed8abe3379b4c272bd7be51841108afac1d67401d195eb842e4cd71b8',
+              'fixture_packages.json': '06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb',
+              'approved.json': '513add8cf4b974e3b732dfd407bdb3957a06f33b6fbf48501c9397adcb83800b'
+          }
+          env = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0', 'HOME': '/nonexistent',
+                 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+          checked = ('GITHUB_REPOSITORY', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_ACTIONS', 'GITHUB_SHA',
+                     'RUNNER_ENVIRONMENT', 'RUNNER_OS', 'RUNNER_ARCH', 'GITHUB_RUN_ATTEMPT', 'FIXTURE_VISIBILITY')
+          if re.fullmatch('[0-9a-f]{40}', revision) is None:
+              sys.exit('Invalid driver identifier')
+          with tempfile.TemporaryDirectory() as path:
+              root = pathlib.Path(path)
+              def git(*args, output=subprocess.DEVNULL):
+                  rc = subprocess.run(['/usr/bin/git', '-c', 'credential.helper=', *args], env=env, cwd=root,
+                                      stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL, timeout=120)
+                  if rc.returncode:
+                      sys.exit('Cannot read the public driver revision')
+                  return rc.stdout
+              git('init', '--quiet', '--bare')
+              git('fetch', '--quiet', '--depth=1', '--no-tags', public, revision)
+              if git('rev-parse', 'FETCH_HEAD', output=subprocess.PIPE).strip() != revision.encode():
+                  sys.exit('Unexpected driver revision')
+              for filename, digest in approved.items():
+                  data = git('show', revision + ':.github/scripts/routing/' + filename, output=subprocess.PIPE)
+                  if hashlib.sha256(data).hexdigest() != digest:
+                      sys.exit('Unexpected driver input')
+                  (root / filename).write_bytes(data)
+              child = {**env, **{k: os.environ[k] for k in checked}}
+              result = subprocess.run([sys.executable, '-I', '-B', str(root / 'ticket_probe.py')], env=child,
+                                      cwd=root, stdin=subprocess.DEVNULL)
+              sys.exit(result.returncode)
+          PY

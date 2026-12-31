@@ -1,0 +1,60 @@
+{
+  "directories": [
+    "src/BuildingBlocks/Caching",
+    "src/BuildingBlocks/Core",
+    "src/BuildingBlocks/Eventing",
+    "src/BuildingBlocks/Eventing.Abstractions",
+    "src/BuildingBlocks/Jobs",
+    "src/BuildingBlocks/Mailing",
+    "src/BuildingBlocks/Persistence",
+    "src/BuildingBlocks/Quota",
+    "src/BuildingBlocks/Shared",
+    "src/BuildingBlocks/Storage",
+    "src/BuildingBlocks/Web",
+    "src/Host/GhaylStack.Api",
+    "src/Host/GhaylStack.PostgresSchema",
+    "src/Modules/Auditing/Modules.Auditing",
+    "src/Modules/Auditing/Modules.Auditing.Contracts",
+    "src/Modules/Billing/Modules.Billing",
+    "src/Modules/Billing/Modules.Billing.Contracts",
+    "src/Modules/Catalog/Modules.Catalog",
+    "src/Modules/Catalog/Modules.Catalog.Contracts",
+    "src/Modules/Chat/Modules.Chat",
+    "src/Modules/Chat/Modules.Chat.Contracts",
+    "src/Modules/Files/Modules.Files",
+    "src/Modules/Files/Modules.Files.Contracts",
+    "src/Modules/Identity/Modules.Identity",
+    "src/Modules/Identity/Modules.Identity.Contracts",
+    "src/Modules/Multitenancy/Modules.Multitenancy",
+    "src/Modules/Multitenancy/Modules.Multitenancy.Contracts",
+    "src/Modules/Notifications/Modules.Notifications",
+    "src/Modules/Notifications/Modules.Notifications.Contracts",
+    "src/Modules/Organizations/Modules.Organizations",
+    "src/Modules/Organizations/Modules.Organizations.Contracts",
+    "src/Modules/Reporting/Modules.Reporting",
+    "src/Modules/Reporting/Modules.Reporting.Contracts",
+    "src/Modules/Tickets/Modules.Tickets",
+    "src/Modules/Tickets/Modules.Tickets.Contracts",
+    "src/Modules/Webhooks/Modules.Webhooks",
+    "src/Modules/Webhooks/Modules.Webhooks.Contracts",
+    "src/Modules/Workflows/Modules.Workflows",
+    "src/Modules/Workflows/Modules.Workflows.Contracts",
+    "src/Tests/Integration.Tests"
+  ],
+  "examples": {
+    "routing": {
+      "Integration.Tests.Tests.Eventing.DedicatedTenantRoutingTests.DispatchAsync_Should_WriteConsumerAndInboxOnlyToDedicatedDatabase": [
+        [
+          "bb6434e5e06ea422fdd9f980c7995b9a02e9306c2ccb17d0d68daeb63fa08ee2"
+        ]
+      ]
+    }
+  },
+  "factory_after": "ba454c2690a7461c2669ad316b3492c65e912084a7d860346ff021722cd99bad",
+  "factory_before": "e405e8b5f54d414be39728ef79f284dcaff4d550a85da4c2b154793bfeb27cc8",
+  "graph_sha": "b5110ecb8d64d7c98bed13d49825f1037df54f3e3cdc34d1147a3ccabcf3d099",
+  "selector": "164c76e9f61b93e26765fe214c08b88fa73c413358073498cf7a0ce8bb66b766",
+  "subject": "8fd690868629e598167db6fe8367c5848db7e3c2",
+  "tree": "c4a5245e4dfc4b019faa2e15c6c4a51dc12b2cc9",
+  "tree_sha": "ec93127e8cc751a3632139834a60c7a5d09a9555c705068736b6a19fe4451398"
+}
