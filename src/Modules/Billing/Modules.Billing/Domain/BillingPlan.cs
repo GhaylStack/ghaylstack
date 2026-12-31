@@ -37,12 +37,21 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
     public IReadOnlyDictionary<QuotaResource, decimal> OverageRates =>
         new ReadOnlyDictionary<QuotaResource, decimal>(_overageRates);
 
-    public int TermMonths => Interval == PlanInterval.Yearly ? 12 : 1;
+    public int TermMonths => CurrentTerm.Months;
 
-    public Money TermPrice => TermMonths switch
+    public Money TermPrice
     {
-        1 => MonthlyBasePrice,
-        var months => AnnualPrice ?? MonthlyBasePrice * months
+        get
+        {
+            var (months, quotedPrice) = CurrentTerm;
+            return quotedPrice ?? MonthlyBasePrice * months;
+        }
+    }
+
+    private (int Months, Money? QuotedPrice) CurrentTerm => Interval switch
+    {
+        PlanInterval.Yearly => (12, AnnualPrice),
+        _ => (1, MonthlyBasePrice)
     };
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -74,17 +83,19 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
     {
         var monthly = MonthlyBasePrice with { Amount = monthlyBasePrice };
         Adopt(PrepareTerms(name, monthly, annualPrice, interval, overageRates));
-        UpdatedAtUtc = DateTime.UtcNow;
+        RecordRevision();
     }
 
     public void Deactivate()
     {
         IsActive = false;
-        UpdatedAtUtc = DateTime.UtcNow;
+        RecordRevision();
     }
 
     public decimal GetOverageRate(QuotaResource resource) =>
-        _overageRates.TryGetValue(resource, out var rate) ? rate : 0m;
+        _overageRates.GetValueOrDefault(resource, 0m);
+
+    private void RecordRevision() => UpdatedAtUtc = DateTime.UtcNow;
 
     private readonly record struct Terms(
         string Name,
