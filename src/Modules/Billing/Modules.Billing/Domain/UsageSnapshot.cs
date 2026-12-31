@@ -1,3 +1,6 @@
+#nullable enable
+
+using System;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Framework.Shared.Quota;
 
@@ -14,16 +17,19 @@ public sealed class UsageSnapshot : BaseEntity<Guid>
     public long UsedUnits { get; private set; }
     public long LimitUnits { get; private set; }
     public DateTime CapturedAtUtc { get; private set; }
-    public long Overage => UsedUnits <= LimitUnits ? 0 : checked(UsedUnits - LimitUnits);
+
+    public long Overage => UsedUnits > LimitUnits ? checked(UsedUnits - LimitUnits) : 0L;
 
     public static UsageSnapshot Capture(
-        string tenantId, int periodYear, int periodMonth, QuotaResource resource, long usedUnits, long limitUnits)
+        string tenantId,
+        int periodYear,
+        int periodMonth,
+        QuotaResource resource,
+        long usedUnits,
+        long limitUnits)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        ArgumentOutOfRangeException.ThrowIfLessThan(periodYear, 2000);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(periodYear, 2100);
-        ArgumentOutOfRangeException.ThrowIfLessThan(periodMonth, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(periodMonth, 12);
+        ValidatePeriod(periodYear, periodMonth);
 
         return new UsageSnapshot
         {
@@ -36,5 +42,13 @@ public sealed class UsageSnapshot : BaseEntity<Guid>
             LimitUnits = limitUnits,
             CapturedAtUtc = DateTime.UtcNow
         };
+    }
+
+    private static void ValidatePeriod(int periodYear, int periodMonth)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(periodYear, 2000);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(periodYear, 2100);
+        ArgumentOutOfRangeException.ThrowIfLessThan(periodMonth, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(periodMonth, 12);
     }
 }
