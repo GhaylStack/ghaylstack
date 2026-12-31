@@ -45,7 +45,8 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
         int stock)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sku);
-        ValidatePrice(price, nameof(price));
+        ArgumentNullException.ThrowIfNull(price);
+        ValidateAmount(price.Amount, nameof(price));
         ArgumentOutOfRangeException.ThrowIfNegative(stock);
 
         var product = new Product
@@ -72,7 +73,8 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
 
     public void ChangePrice(Money newPrice)
     {
-        ValidatePrice(newPrice, nameof(newPrice));
+        ArgumentNullException.ThrowIfNull(newPrice);
+        ValidateAmount(newPrice.Amount, nameof(newPrice));
         if (Price == newPrice)
         {
             return;
@@ -187,12 +189,11 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
         _images.Find(image => image.Id == imageId)
         ?? throw new InvalidOperationException("The image does not belong to this product.");
 
-    private static void ValidatePrice(Money value, string parameter)
+    private static void ValidateAmount(decimal amount, string parameter)
     {
-        ArgumentNullException.ThrowIfNull(value, parameter);
-        if (value.Amount < 0)
+        if (amount < 0)
         {
-            throw new ArgumentOutOfRangeException(parameter, value.Amount, "A price cannot be negative.");
+            throw new ArgumentOutOfRangeException(parameter, amount, "A price cannot be negative.");
         }
     }
 
@@ -237,7 +238,7 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
                 separator = false;
             }
 
-            result.Append(Rune.ToLowerInvariant(scalar).ToString());
+            result.Append(Rune.ToLowerInvariant(scalar));
         }
 
         return result.ToString();

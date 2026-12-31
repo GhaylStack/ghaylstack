@@ -17,41 +17,41 @@ public sealed class FileStorageKeyChangedProductImageHandler(CatalogDbContext db
 {
     public async Task HandleAsync(FileStorageKeyChangedIntegrationEvent @event, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(@event, nameof(@event));
-        if (!string.Equals(@event.OwnerType, "Product", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(@event.Source, "Files", StringComparison.Ordinal)
-            || string.IsNullOrWhiteSpace(@event.TenantId)
-            || @event.FileAssetId == Guid.Empty
-            || string.IsNullOrWhiteSpace(@event.OldStorageKey)
-            || string.IsNullOrWhiteSpace(@event.NewStorageKey)
-            || (@event.NewPublicUrl is not null && @event.Visibility != Visibility.Public)
-            || !string.Equals(@event.TenantId, db.TenantInfo?.Id, StringComparison.Ordinal))
+        var message = @event ?? throw new ArgumentNullException(nameof(@event));
+        if (!string.Equals(message.OwnerType, "Product", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(message.Source, "Files", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(message.TenantId)
+            || message.FileAssetId == Guid.Empty
+            || string.IsNullOrWhiteSpace(message.OldStorageKey)
+            || string.IsNullOrWhiteSpace(message.NewStorageKey)
+            || (message.NewPublicUrl is not null && message.Visibility != Visibility.Public)
+            || !string.Equals(message.TenantId, db.TenantInfo?.Id, StringComparison.Ordinal))
         {
             return;
         }
 
         // ProductId is the entire foreign key. Require a tenant-filtered match on both sides.
         var products = db.Products.IgnoreQueryFilters([QueryFilters.SoftDelete]);
-        if (@event.OwnerId is Guid ownerId)
+        if (message.OwnerId is Guid ownerId)
         {
             products = products.Where(product => product.Id == ownerId);
         }
 
         var images = await db.Set<ProductImage>()
             .AsTracking()
-            .Where(image => image.FileAssetId == @event.FileAssetId
+            .Where(image => image.FileAssetId == message.FileAssetId
                 && products.Any(product => product.Id == image.ProductId))
             .ToListAsync(ct);
 
         bool changed = false;
         foreach (var image in images)
         {
-            if (image.Url.Contains('?') || image.Url.Contains('#'))
+            if (image.Url.Contains('?', StringComparison.Ordinal) || image.Url.Contains('#', StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var candidate = @event.ResolveUrl(image.Url);
+            var candidate = message.ResolveUrl(image.Url);
             if (candidate is null || string.Equals(candidate, image.Url, StringComparison.Ordinal)
                 || !IsAllowedUrl(candidate))
             {
@@ -72,7 +72,7 @@ public sealed class FileStorageKeyChangedProductImageHandler(CatalogDbContext db
     {
         if (string.IsNullOrWhiteSpace(candidate)
             || candidate.Any(char.IsControl)
-            || candidate.Contains('\\')
+            || candidate.Contains('\\', StringComparison.Ordinal)
             || candidate.TrimStart().StartsWith("//", StringComparison.Ordinal)
             || !Uri.TryCreate(candidate, UriKind.RelativeOrAbsolute, out var uri))
         {
