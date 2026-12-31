@@ -66,7 +66,7 @@ public sealed class MembershipRecoveryTests(GhaylWebApplicationFactory factory)
         Assert.NotEqual(write.BaseAddress!.Port, read.BaseAddress!.Port);
         var hub = receiver.Services.GetRequiredService<IHubContext<AppHub>>();
         var worker = receiver.Services.GetRequiredService<Worker>();
-        var url = new Uri(read.BaseAddress!, "/api/v1/realtime/hub");
+        var url = new Uri(read.BaseAddress, "/api/v1/realtime/hub");
         var input = publisher.GetSubscriber();
         var output = subscriber.GetSubscriber();
         var server = publisher.GetServer(loopback);
