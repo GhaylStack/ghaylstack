@@ -10,8 +10,10 @@ public sealed record QuotaCheckResult(
     long Limit,
     DateTimeOffset? ResetAtUtc)
 {
+    internal const long UnlimitedLimit = long.MaxValue;
+
     public static QuotaCheckResult Unlimited(QuotaResource resource, long currentUsage) =>
-        new(true, resource, currentUsage, long.MaxValue, null);
+        new(true, resource, currentUsage, UnlimitedLimit, null);
 }
 
 internal readonly record struct CounterDecision(bool Accepted, long Usage)
@@ -20,7 +22,7 @@ internal readonly record struct CounterDecision(bool Accepted, long Usage)
     {
         // A finite limit can reject a proposal before its balance needs to fit in storage.
         Int128 proposed = (Int128)current + amount;
-        if (limit != long.MaxValue && proposed > limit)
+        if (limit != QuotaCheckResult.UnlimitedLimit && proposed > limit)
         {
             return new(false, current);
         }

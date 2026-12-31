@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Auditing;
@@ -16,18 +17,13 @@ namespace GhaylStack.Framework.Quota;
 
 public sealed class QuotaEnforcementMiddleware : IMiddleware
 {
-    private static readonly PathString[] ExemptPaths =
-        ["/health", "/healthz", "/ready", "/live", "/alive", "/metrics"];
-
     private static readonly Action<ILogger, QuotaResource, long, long, Exception?> LogRejection =
         LoggerMessage.Define<QuotaResource, long, long>(
             LogLevel.Warning,
             new EventId(1502, "Rejected"),
             "Quota refused for {Resource} at usage {CurrentUsage} with limit {Limit}.");
 
-    private readonly IQuotaService _quotaService;
-    private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantAccessor;
-    private readonly QuotaOptions _options;
+    private readonly ApiCallAccounting _accounting;
     private readonly ILogger<QuotaEnforcementMiddleware> _logger;
     private readonly TimeProvider _timeProvider;
 
@@ -38,15 +34,10 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ILogger<QuotaEnforcementMiddleware> logger,
         TimeProvider timeProvider)
     {
-        ArgumentNullException.ThrowIfNull(quotaService);
-        ArgumentNullException.ThrowIfNull(tenantAccessor);
-        ArgumentNullException.ThrowIfNull(options);
+        _accounting = new ApiCallAccounting(quotaService, tenantAccessor, options);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
-        _quotaService = quotaService;
-        _tenantAccessor = tenantAccessor;
-        _options = options;
         _logger = logger;
         _timeProvider = timeProvider;
     }
@@ -56,11 +47,9 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        var tenantId = GetChargeableTenantId(context);
-        if (!string.IsNullOrWhiteSpace(tenantId))
+        if (_accounting.GetChargeableTenantId(context) is { } tenantId)
         {
-            var decision = await _quotaService.CheckAndRecordAsync(
-                tenantId, QuotaResource.ApiCalls, 1L, context.RequestAborted).ConfigureAwait(false);
+            var decision = await _accounting.ChargeAsync(tenantId, context.RequestAborted).ConfigureAwait(false);
             if (!decision.Allowed)
             {
                 await RejectAsync(context, decision).ConfigureAwait(false);
@@ -70,19 +59,6 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
 
         await next(context).ConfigureAwait(false);
     }
-
-    private string? GetChargeableTenantId(HttpContext context)
-    {
-        if (!_options.Enabled || IsExempt(context.Request.Path))
-        {
-            return null;
-        }
-
-        return _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
-    }
-
-    private static bool IsExempt(PathString path) =>
-        ExemptPaths.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase));
 
     private Task RejectAsync(HttpContext context, QuotaCheckResult decision)
     {
@@ -131,5 +107,47 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
             options: JsonSerializerOptions.Web,
             contentType: "application/problem+json",
             cancellationToken: context.RequestAborted);
+    }
+
+    private readonly struct ApiCallAccounting
+    {
+        private const long UnitsPerRequest = 1L;
+        private static readonly PathString[] ExemptPaths =
+            ["/health", "/healthz", "/ready", "/live", "/alive", "/metrics"];
+
+        private readonly IQuotaService _quotaService;
+        private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantAccessor;
+        private readonly QuotaOptions _options;
+
+        public ApiCallAccounting(
+            IQuotaService quotaService,
+            IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor,
+            QuotaOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(quotaService);
+            ArgumentNullException.ThrowIfNull(tenantAccessor);
+            ArgumentNullException.ThrowIfNull(options);
+
+            _quotaService = quotaService;
+            _tenantAccessor = tenantAccessor;
+            _options = options;
+        }
+
+        public string? GetChargeableTenantId(HttpContext context)
+        {
+            if (!_options.Enabled || IsExempt(context.Request.Path))
+            {
+                return null;
+            }
+
+            var id = _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
+            return string.IsNullOrWhiteSpace(id) ? null : id;
+        }
+
+        public ValueTask<QuotaCheckResult> ChargeAsync(string tenantId, CancellationToken requestAborted) =>
+            _quotaService.CheckAndRecordAsync(tenantId, QuotaResource.ApiCalls, UnitsPerRequest, requestAborted);
+
+        private static bool IsExempt(PathString path) =>
+            ExemptPaths.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -4,8 +4,18 @@ namespace GhaylStack.Framework.Web.Idempotency;
 
 public sealed class IdempotencyOptions
 {
-    public string HeaderName { get; set; } = "Idempotency-Key";
-    public TimeSpan DefaultTtl { get; set; } = TimeSpan.FromHours(24);
-    public TimeSpan ReservationTtl { get; set; } = TimeSpan.FromMinutes(1);
-    public int MaxKeyLength { get; set; } = 128;
+    // The endpoint filter can also construct this policy without a configuration provider.
+    public IdempotencyOptions()
+    {
+        HeaderName = "Idempotency-Key";
+        MaxKeyLength = 128;
+
+        DefaultTtl = TimeSpan.FromHours(24);
+        ReservationTtl = TimeSpan.FromMinutes(1);
+    }
+
+    public string HeaderName { get; set; }
+    public TimeSpan DefaultTtl { get; set; }
+    public TimeSpan ReservationTtl { get; set; }
+    public int MaxKeyLength { get; set; }
 }

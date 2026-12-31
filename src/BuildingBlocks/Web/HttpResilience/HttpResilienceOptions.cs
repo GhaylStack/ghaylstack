@@ -4,12 +4,27 @@ namespace GhaylStack.Framework.Web.HttpResilience;
 
 public sealed class HttpResilienceOptions
 {
-    public bool Enabled { get; set; } = true;
-    public int MaxRetryAttempts { get; set; } = 3;
-    public TimeSpan MedianFirstRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
-    public TimeSpan TotalTimeout { get; set; } = TimeSpan.FromSeconds(30);
-    public TimeSpan AttemptTimeout { get; set; } = TimeSpan.FromSeconds(10);
-    public TimeSpan CircuitBreakerBreakDuration { get; set; } = TimeSpan.FromSeconds(5);
-    public double CircuitBreakerFailureRatio { get; set; } = 0.5;
-    public int CircuitBreakerMinimumThroughput { get; set; } = 10;
+    public HttpResilienceOptions()
+    {
+        Enabled = true;
+
+        MaxRetryAttempts = 3;
+        MedianFirstRetryDelay = TimeSpan.FromSeconds(1);
+
+        TotalTimeout = TimeSpan.FromSeconds(30);
+        AttemptTimeout = TimeSpan.FromSeconds(10);
+
+        CircuitBreakerBreakDuration = TimeSpan.FromSeconds(5);
+        CircuitBreakerFailureRatio = 0.5;
+        CircuitBreakerMinimumThroughput = 10;
+    }
+
+    public bool Enabled { get; set; }
+    public int MaxRetryAttempts { get; set; }
+    public TimeSpan MedianFirstRetryDelay { get; set; }
+    public TimeSpan TotalTimeout { get; set; }
+    public TimeSpan AttemptTimeout { get; set; }
+    public TimeSpan CircuitBreakerBreakDuration { get; set; }
+    public double CircuitBreakerFailureRatio { get; set; }
+    public int CircuitBreakerMinimumThroughput { get; set; }
 }
