@@ -129,7 +129,7 @@ public sealed partial class AuditBackgroundWorker(
         // channel can still supply an item, so keep its wait alive.
         if (!first.IsCompletedSuccessfully || await first.ConfigureAwait(false))
         {
-            wake.Cancel();
+            await wake.CancelAsync().ConfigureAwait(false);
         }
 
         var ready = await Task.WhenAll(security, ordinary).ConfigureAwait(false);
