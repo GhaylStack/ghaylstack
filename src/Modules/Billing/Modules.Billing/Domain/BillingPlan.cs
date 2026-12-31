@@ -34,6 +34,9 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
         ? AnnualPrice ?? MonthlyBasePrice * TermMonths
         : MonthlyBasePrice;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Globalization", "CA1308",
+        Justification = "Plan lookups require invariant lowercase for compatibility with persisted plan keys.")]
     internal static string CanonicalKey(string key) => key.ToLowerInvariant();
 
     public static BillingPlan Create(
