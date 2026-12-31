@@ -1,35 +1,39 @@
+using System;
 using Asp.Versioning;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GhaylStack.Framework.Web.Versioning;
 
+/// <summary>Configures versioned routes and their API descriptions.</summary>
 public static class Extensions
 {
+    /// <summary>Installs the URL segment policy once in this service collection.</summary>
     public static IServiceCollection AddGhaylVersioning(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.Any(entry => entry.ServiceType == typeof(VersioningRegistration)))
+
+        foreach (var descriptor in services)
         {
-            return services;
+            if (descriptor.ServiceType == typeof(Registration))
+            {
+                return services;
+            }
         }
 
-        services.AddApiVersioning(options =>
+        services.AddApiVersioning(static policy =>
         {
-            options.ApiVersionReader = new UrlSegmentApiVersionReader();
-            options.AssumeDefaultVersionWhenUnspecified = true;
-            options.DefaultApiVersion = new ApiVersion(1, 0);
-            options.ReportApiVersions = true;
-        }).AddApiExplorer(options =>
+            policy.ApiVersionReader = new UrlSegmentApiVersionReader();
+            policy.DefaultApiVersion = new ApiVersion(1, 0);
+            policy.AssumeDefaultVersionWhenUnspecified = true;
+            policy.ReportApiVersions = true;
+        }).AddApiExplorer(static explorer =>
         {
-            options.GroupNameFormat = "'v'VVV";
-            options.SubstituteApiVersionInUrl = true;
+            explorer.GroupNameFormat = "'v'VVV";
+            explorer.SubstituteApiVersionInUrl = true;
         });
 
-        return services.AddSingleton(VersioningRegistration.Instance);
+        return services.AddSingleton(new Registration());
     }
 
-    private sealed class VersioningRegistration
-    {
-        internal static VersioningRegistration Instance { get; } = new();
-    }
+    private sealed class Registration { }
 }
