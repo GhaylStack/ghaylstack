@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from contextlib import redirect_stderr
 import io
+import stat
+from types import SimpleNamespace
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -83,6 +85,53 @@ class OptionalPeerTests(unittest.TestCase):
         self.assertEqual(bare["requests"][0]["lookup"], ["node_modules/@alias/native"])
         self.assertEqual(bare["requests"][0]["requirement"], "npm:@name/native@1")
         self.assertEqual(data, diagnostic(tree, files))
+
+    def test_relative_sources_cannot_enter_the_published_request_list(self):
+        for raw in ["../local/item", "npm:../local/item", "npm:@scope/../local", "/local/item",
+                    "file:./artifact.tgz", "repo/example", "npm://user@example.invalid/project"]:
+            with self.subTest(raw=raw):
+                packages = fixture()
+                packages[BARE]["peerDependencies"]["@alias/native"] = raw
+                doc = diagnostic(*inputs(packages))
+                entry = doc["locks"][0]["parents"][1]["requests"][0]
+                self.assertEqual(entry["requirement"], "source-reference-sha256-" + sha(raw.encode()))
+                self.assertNotIn(raw, encode(doc).decode())
+
+    def test_only_an_explicit_registry_archive_can_support_a_parent(self):
+        for suffix in ["", "../x/-/bad.tgz", "other", "pkg/-/pkg.tgz?private=value",
+                       "pkg/-/pkg.tgz#ref", "pkg/-/..", "%2e%2e/pkg/-/bad.tgz"]:
+            with self.subTest(suffix=suffix):
+                packages = fixture()
+                packages[BARE]["resolved"] = "https://registry.npmjs.org/" + suffix
+                data = diagnostic(*inputs(packages))
+                self.assertEqual([p["location"] for p in data["locks"][0]["parents"]], [PLUGIN])
+
+    def test_evidence_with_a_reparse_parent_or_leaf_is_rejected_before_reading(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp) / "observations"
+            folder.mkdir()
+            marker = folder / "summary.json"
+            marker.write_bytes(b"{}")
+            report = folder / "result.json"
+            report.write_bytes(b"ok")
+            self.assertEqual(peers.ordinary(report), report)
+            real_lstat = Path.lstat
+            for blocked, read in [
+                (Path(temp), lambda: peers.read_observation(folder, sha(b"{}"))),
+                (folder, lambda: peers.ordinary(report)),
+                (marker, lambda: peers.read_observation(folder, sha(b"{}"))),
+                (report, lambda: peers.ordinary(report)),
+            ]:
+                def observe(path):
+                    value = real_lstat(path)
+                    if path != blocked:
+                        return value
+                    return SimpleNamespace(st_mode=value.st_mode,
+                                           st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+                with self.subTest(blocked=blocked), patch.object(Path, "lstat", observe):
+                    with self.assertRaisesRegex(ValueError, "linked input"):
+                        read()
 
     def test_complex_source_requests_retain_only_the_ledger_digest(self):
         packages = fixture()

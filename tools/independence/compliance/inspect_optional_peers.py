@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
+import os
 import posixpath
+import stat
 import re
 import subprocess
 import sys
@@ -31,6 +33,37 @@ from model import MAIN, Tree, check, encode, safe_relative, sha, strict, table
 
 KEY = re.compile(r"(?:@[\w.~+-]+/)?[\w.~+-]+", re.ASCII)
 OPTIONAL_PEER = "peerDependencies-optional"
+REGISTRY_ARCHIVE = re.compile(
+    r"https://registry\.npmjs\.org/(?:@[\w~-][\w.~-]*/)?[\w~-][\w.~-]*/-/[\w~-][\w.+~-]*\.tgz",
+    re.ASCII,
+)
+NPM_ALIAS = re.compile(r"npm:(?:@[\w~-][\w.~-]*/)?[\w~-][\w.~-]*(?:@[\w.*^~+-]+)?", re.ASCII)
+
+
+def display_requirement(value):
+    """Do not propagate source locations from historical lock observations."""
+    if NPM_ALIAS.fullmatch(value):
+        return value
+    if not re.fullmatch(r"[a-zA-Z0-9*^=<|>.~+ -]+", value) or value.startswith(("npm:", ".")):
+        return "source-reference-sha256-" + sha(value.encode())
+    return safe_requirement(value)
+
+
+def ordinary(path, directory=False):
+    """Inspect local, stationary evidence only. Reject links throughout the chain."""
+    path = path.absolute()
+    check(".." not in path.parts, "unexpected parent reference")
+    if os.name == "nt":
+        check(re.fullmatch(r"[A-Za-z]:", path.drive) and all(":" not in p for p in path.parts[1:]),
+              "expected a local drive path")
+    for current in (*reversed(path.parents), path):
+        meta = current.lstat()
+        check(not stat.S_ISLNK(meta.st_mode) and
+              not getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+              "linked input")
+    check((stat.S_ISDIR if directory else stat.S_ISREG)(meta.st_mode), "invalid input type")
+    check(path.resolve(strict=True) == path, "redirected input")
+    return path
 
 
 def enclosing(location):
@@ -99,7 +132,7 @@ def inspect_lock(report, path, partial, disconnected):
             resolved = packages[loc].get("resolved", "")
             if (valid and source == "npm-lock-package" and ref not in disconnected
                     and integrity.startswith(("sha256:", "sha384:", "sha512:"))
-                    and resolved.startswith("https://registry.npmjs.org/")):
+                    and isinstance(resolved, str) and REGISTRY_ARCHIVE.fullmatch(resolved)):
                 trusted.add(ref)
     check(refs.keys() == packages.keys(), "missing lock occurrence")
     parents, records, edges = [], [], []
@@ -126,7 +159,8 @@ def inspect_lock(report, path, partial, disconnected):
                 missing[relation] += 1
             request = safe_requirement(requirement)
             edges.append((path, ref, child, relation, key, request))
-            requests.append({"group": group, "key": key, "requirement": request, "optional": optional,
+            requests.append({"group": group, "key": key, "requirement": display_requirement(requirement),
+                             "optional": optional,
                              "lookup": chain, "selected": selected})
         if not requests:
             continue
@@ -170,9 +204,8 @@ def diagnose(tree, files, digest):
 
 
 def read_observation(folder, digest):
-    check(folder.is_dir() and not folder.is_symlink(), "invalid observation directory")
-    paths = {path.name: path for path in folder.iterdir()}
-    check(all(not p.is_symlink() and p.is_file() for p in paths.values()), "invalid observation file")
+    folder = ordinary(folder, directory=True)
+    paths = {path.name: ordinary(path) for path in folder.iterdir()}
     summary = paths.pop("summary.json").read_bytes()
     check(sha(summary) == digest, "observation pin mismatch")
     check(paths.keys() == strict(summary)["files"].keys(), "unexpected observation files")
@@ -191,8 +224,7 @@ def main():
         files = read_observation(args.observation, args.summary_sha256)
         result = diagnose(Tree.load(args.repo, MAIN, args.commit), files, args.summary_sha256)
         if args.check:
-            check(args.check.is_file() and not args.check.is_symlink()
-                  and args.check.read_bytes() == result, "diagnostic mismatch")
+            check(ordinary(args.check).read_bytes() == result, "diagnostic mismatch")
         else:
             sys.stdout.buffer.write(result)
     except (KeyError, IndexError, AttributeError, ValueError, TypeError, OSError, subprocess.SubprocessError) as err:
