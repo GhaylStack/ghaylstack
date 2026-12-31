@@ -1,10 +1,10 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 
-import arCommon from '../../src/locales/ar-OM/common.json'
-import arPalette from '../../src/locales/ar-OM/commandPalette.json'
-import enCatalog from '../../src/locales/en-US/catalog.json'
-import enCommon from '../../src/locales/en-US/common.json'
-import enPalette from '../../src/locales/en-US/commandPalette.json'
+import arCommon from '../../src/locales/ar-OM/common.json' with { type: 'json' }
+import arPalette from '../../src/locales/ar-OM/commandPalette.json' with { type: 'json' }
+import enCatalog from '../../src/locales/en-US/catalog.json' with { type: 'json' }
+import enCommon from '../../src/locales/en-US/common.json' with { type: 'json' }
+import enPalette from '../../src/locales/en-US/commandPalette.json' with { type: 'json' }
 import { mockJsonResponse } from '../helpers/api-mocks'
 import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
 import { DEFAULT_PROFILE, installShellMocks, paged } from '../helpers/shell-mocks'
