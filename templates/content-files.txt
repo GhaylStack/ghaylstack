@@ -3337,6 +3337,7 @@ src/Tests/Integration.Tests/Tests/Workflows/WorkflowParticipantTests.cs
 src/Tests/Integration.Tests/Tests/Workflows/WorkflowTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/DesignTimeCatalogTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantLifecycleContractTests.cs
+src/Tests/Multitenancy.Tests/Acceptance/TenantLimitTrackingTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantMissingBindingCleanupTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantPageContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantRequestBindingContractTests.cs
