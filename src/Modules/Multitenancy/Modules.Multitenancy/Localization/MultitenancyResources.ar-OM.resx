@@ -65,96 +65,96 @@
     <value>انتهت صلاحية اشتراك المستأجر.</value>
   </data>
   <data name="Multitenancy.TenantNotFoundDuringProvisioning" xml:space="preserve">
-    <value>?? ??? ?????? ??? ???????? {0} ????? ???????.</value>
+    <value>لم يُعثر على المؤسسة {0} أثناء التهيئة.</value>
   </data>
   <data name="Multitenancy.TenantNotFoundForProvisioning" xml:space="preserve">
-    <value>?? ??? ?????? ??? ???????? {0} ???????.</value>
+    <value>لم يُعثر على المؤسسة {0} المطلوب تهيئتها.</value>
   </data>
   <data name="Multitenancy.ProvisioningAlreadyRunning" xml:space="preserve">
-    <value>??????? ??? ??????? ?????? ???????? {0}.</value>
+    <value>تجري تهيئة المؤسسة {0} بالفعل.</value>
   </data>
   <data name="Multitenancy.ProvisioningNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ??? ????? ???????? {0}.</value>
+    <value>لم يُعثر على عملية تهيئة للمؤسسة {0}.</value>
   </data>
   <data name="Multitenancy.TenantNotProvisioned" xml:space="preserve">
-    <value>?? ??? ????? ???????? {0} (??????: {1}).</value>
+    <value>لم تُهيّأ المؤسسة {0} بعد. الحالة الحالية هي «{1}».</value>
   </data>
   <data name="Multitenancy.ProvisioningCorrelationNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ?????? ??????? {0} ???????? {1}.</value>
+    <value>لم يُعثر على عملية التهيئة {0} للمؤسسة {1}.</value>
   </data>
   <data name="Multitenancy.TenantAlreadyActivated" xml:space="preserve">
-    <value>???????? {0} ????? ??????.</value>
+    <value>المؤسسة {0} مفعّلة بالفعل.</value>
   </data>
   <data name="Multitenancy.TenantAlreadyDeactivated" xml:space="preserve">
-    <value>???????? {0} ????? ??????.</value>
+    <value>المؤسسة {0} معطّلة بالفعل.</value>
   </data>
   <data name="Multitenancy.AtLeastOneActiveTenantRequired" xml:space="preserve">
-    <value>At least one active tenant is required.</value>
+    <value>يجب أن تكون هناك مؤسسة نشطة واحدة على الأقل.</value>
   </data>
   <data name="Multitenancy.RootTenantCannotBeDeactivated" xml:space="preserve">
-    <value>The root tenant cannot be deactivated.</value>
+    <value>لا يمكن تعطيل المؤسسة الجذرية.</value>
   </data>
   <data name="Multitenancy.TenantNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ???????? {0}.</value>
+    <value>لم يُعثر على سجلّ المؤسسة AppTenantInfo {0}.</value>
   </data>
   <data name="Multitenancy.OnlyRootCanSetDefaultTheme" xml:space="preserve">
-    <value>Only the root tenant can set the default theme</value>
+    <value>يمكن للمؤسسة الجذرية وحدها تحديد المظهر الافتراضي.</value>
   </data>
   <data name="Multitenancy.TenantThemeNotFound" xml:space="preserve">
-    <value>Theme for tenant {0} not found</value>
+    <value>لم يُعثر على مظهر المؤسسة {0}.</value>
   </data>
   <data name="Validation.RootTenantValidityImmutable" xml:space="preserve">
-    <value>The root operator tenant's validity cannot be adjusted.</value>
+    <value>لا يمكن تعديل مدة صلاحية المؤسسة الجذرية التابعة للمشغّل.</value>
   </data>
   <data name="Validation.ValidUptoRequired" xml:space="preserve">
-    <value>A valid 'validUpto' date is required.</value>
+    <value>أدخل تاريخًا صالحًا في الحقل 'validUpto'.</value>
   </data>
   <data name="Validation.TenantAlreadyExists" xml:space="preserve">
-    <value>Tenant {0} already exists.</value>
+    <value>المؤسسة {0} موجودة بالفعل.</value>
   </data>
   <data name="Validation.ConnectionStringInvalid" xml:space="preserve">
-    <value>Connection string invalid.</value>
+    <value>سلسلة الاتصال غير صالحة.</value>
   </data>
   <data name="Validation.AdminPasswordMinLength" xml:space="preserve">
-    <value>Admin password must be at least 8 characters.</value>
+    <value>يجب أن تتكوّن كلمة مرور المسؤول من 8 أحرف على الأقل.</value>
   </data>
   <data name="Validation.PlanKeySlug" xml:space="preserve">
-    <value>Plan key must be a lowercase slug (a-z, 0-9, hyphen).</value>
+    <value>يجب أن يكون مفتاح الخطة معرّفًا مختصرًا (slug) يقتصر على الأحرف الإنجليزية الصغيرة (a-z) والأرقام (0-9) والشرطة (-).</value>
   </data>
   <data name="Validation.ThemeRequired" xml:space="preserve">
-    <value>Theme is required.</value>
+    <value>يجب تحديد المظهر.</value>
   </data>
   <data name="Validation.ColorMustBeHex" xml:space="preserve">
-    <value>{0} must be a valid hex color.</value>
+    <value>يجب أن تكون قيمة {0} رمز لون صالحًا بالنظام الست عشري.</value>
   </data>
   <data name="Validation.FontFamilyWebSafe" xml:space="preserve">
-    <value>{0} must be a valid web-safe font.</value>
+    <value>يجب أن تكون قيمة {0} اسم خط صالح وآمن للاستخدام على الويب.</value>
   </data>
   <data name="Validation.FontSizeBaseRange" xml:space="preserve">
-    <value>FontSizeBase must be between 10 and 24.</value>
+    <value>يجب أن تتراوح قيمة FontSizeBase بين 10 و24.</value>
   </data>
   <data name="Validation.LineHeightBaseRange" xml:space="preserve">
-    <value>LineHeightBase must be between 1.0 and 2.5.</value>
+    <value>يجب أن تتراوح قيمة LineHeightBase بين 1.0 و2.5.</value>
   </data>
   <data name="Validation.BorderRadiusInvalid" xml:space="preserve">
-    <value>BorderRadius must be a valid CSS value (e.g., '4px', '0.5rem').</value>
+    <value>يجب أن تكون قيمة BorderRadius صالحة في CSS، مثل '4px' أو '0.5rem'.</value>
   </data>
   <data name="Validation.DefaultElevationRange" xml:space="preserve">
-    <value>DefaultElevation must be between 0 and 24.</value>
+    <value>يجب أن تتراوح قيمة DefaultElevation بين 0 و24.</value>
   </data>
   <data name="Validation.BrandAssetUrlInvalid" xml:space="preserve">
-    <value>{0} must be an http(s) URL or a server-relative path.</value>
+    <value>يجب أن تكون قيمة {0} عنوان URL يستخدم بروتوكول http(s) أو مسارًا نسبيًا إلى جذر الخادم.</value>
   </data>
   <data name="TenantProvisioningStatus.Pending" xml:space="preserve">
-    <value>Pending</value>
+    <value>قيد الانتظار</value>
   </data>
   <data name="TenantProvisioningStatus.Running" xml:space="preserve">
-    <value>Running</value>
+    <value>قيد التنفيذ</value>
   </data>
   <data name="TenantProvisioningStatus.Completed" xml:space="preserve">
-    <value>Completed</value>
+    <value>اكتملت التهيئة</value>
   </data>
   <data name="TenantProvisioningStatus.Failed" xml:space="preserve">
-    <value>Failed</value>
+    <value>فشلت التهيئة</value>
   </data>
 </root>

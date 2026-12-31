@@ -7,9 +7,7 @@ public sealed class RemoveReactionCommandValidator : AbstractValidator<RemoveRea
 {
     public RemoveReactionCommandValidator()
     {
-        RuleFor(static command => command.MessageId).NotEmpty();
-        RuleFor(static command => command.Emoji)
-            .NotEmpty()
-            .MaximumLength(64);
+        RuleFor(command => command.MessageId).NotEmpty();
+        RuleFor(command => command.Emoji).RequiredReactionText();
     }
 }

@@ -6,7 +6,8 @@ import { useColorScheme } from "react-native";
 import { type Label, type Language, label } from "./labels";
 import { api, call } from "./native";
 import { useHub } from "./realtime";
-import { guid, tenantLogo } from "./resources";
+import { guid } from "./resources";
+import { selectTenantMark } from "./tenant-mark";
 import { refreshRejected } from "./session";
 
 type Mode = "system" | "dark" | "light";
@@ -16,8 +17,7 @@ type Palette = { background?: string; surface?: string; primary?: string };
 type Theme = {
   lightPalette?: Palette;
   darkPalette?: Palette;
-  logoUrl?: string;
-  logoDarkUrl?: string;
+  brandAssets?: { logoUrl?: string | null; logoDarkUrl?: string | null } | null;
 };
 type Identity = {
   permissions: string[];
@@ -193,9 +193,7 @@ function useApplication() {
   const bg = color(palette?.background, dark ? "#0F172A" : "#F8FAFC");
   const card = color(palette?.surface, dark ? "#182438" : "#FFFFFF");
   const accent = color(palette?.primary, dark ? "#82ADFF" : "#2563EB");
-  const logo =
-    (dark ? tenantLogo(theme?.logoDarkUrl, api.origin) : undefined) ??
-    tenantLogo(theme?.logoUrl, api.origin);
+  const logo = selectTenantMark(theme, dark, api.origin);
   const ink = foreground(card);
   return {
     lang,

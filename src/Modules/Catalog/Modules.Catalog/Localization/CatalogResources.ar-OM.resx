@@ -59,54 +59,54 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Catalog.ProductNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ?????? {0}.</value>
+    <value>لم يُعثر على المنتج {0}.</value>
   </data>
   <data name="Catalog.BrandNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ??????? ???????? {0}.</value>
+    <value>لم يُعثر على العلامة التجارية {0}.</value>
   </data>
   <data name="Catalog.CategoryNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ????? {0}.</value>
+    <value>لم يُعثر على الفئة {0}.</value>
   </data>
   <data name="Catalog.ParentCategoryNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ????? ????? {0}.</value>
+    <value>لم يُعثر على الفئة الأم {0}.</value>
   </data>
   <data name="Catalog.ProductImageNotFound" xml:space="preserve">
-    <value>?? ??? ?????? ??? ???? ?????? {0} ?????? {1}.</value>
+    <value>لم يُعثر على الصورة {0} ضمن صور المنتج {1}.</value>
   </data>
   <data name="Catalog.ProductSkuAlreadyExists" xml:space="preserve">
-    <value>???? ???? ???? ??? SKU {0} ??????.</value>
+    <value>يوجد بالفعل منتج برمز SKU '{0}'.</value>
   </data>
   <data name="Catalog.ProductNameAlreadyExists" xml:space="preserve">
-    <value>???? ???? ???? ????? {0} ??????.</value>
+    <value>يوجد بالفعل منتج باسم '{0}'.</value>
   </data>
   <data name="Catalog.AnotherProductNameAlreadyExists" xml:space="preserve">
-    <value>???? ???? ??? ???? ????? {0} ??????.</value>
+    <value>يوجد بالفعل منتج آخر باسم '{0}'.</value>
   </data>
   <data name="Catalog.BrandNameAlreadyExists" xml:space="preserve">
-    <value>???? ????? ?????? ???? ????? {0} ??????.</value>
+    <value>توجد بالفعل علامة تجارية باسم '{0}'.</value>
   </data>
   <data name="Catalog.AnotherBrandNameAlreadyExists" xml:space="preserve">
-    <value>???? ????? ?????? ???? ???? ????? {0} ??????.</value>
+    <value>توجد بالفعل علامة تجارية أخرى باسم '{0}'.</value>
   </data>
   <data name="Catalog.CategoryNameAlreadyExists" xml:space="preserve">
-    <value>???? ??? ???? ????? {0} ??????.</value>
+    <value>توجد بالفعل فئة باسم '{0}'.</value>
   </data>
   <data name="Catalog.AnotherCategoryNameAlreadyExists" xml:space="preserve">
-    <value>???? ??? ???? ???? ????? {0} ??????.</value>
+    <value>توجد بالفعل فئة أخرى باسم '{0}'.</value>
   </data>
   <data name="Catalog.CategoryCannotBeOwnParent" xml:space="preserve">
-    <value>A category cannot be its own parent.</value>
+    <value>لا يمكن اختيار الفئة نفسها بوصفها الفئة الأم.</value>
   </data>
   <data name="Catalog.CategoryParentCycle" xml:space="preserve">
-    <value>Setting this parent would create a cycle.</value>
+    <value>سيؤدي اختيار هذه الفئة الأم إلى إنشاء حلقة في تسلسل الفئات.</value>
   </data>
   <data name="Catalog.CategoryHasChildren" xml:space="preserve">
     <value>لا يمكن حذف فئة تحتوي على فئات فرعية.</value>
   </data>
   <data name="Validation.DeltaNonZero" xml:space="preserve">
-    <value>Delta must be non-zero.</value>
+    <value>يجب ألا تساوي قيمة التغيير (Delta) صفرًا.</value>
   </data>
   <data name="Catalog.StockAdjustmentNegative" xml:space="preserve">
-    <value>Stock adjustment of {0} would result in negative stock (current: {1}).</value>
+    <value>سيؤدي تعديل المخزون بمقدار {0} إلى رصيد سالب. الرصيد الحالي هو {1}.</value>
   </data>
 </root>
