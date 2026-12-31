@@ -8,7 +8,8 @@ public sealed class GenerateTokenCommandValidator : AbstractValidator<GenerateTo
     public GenerateTokenCommandValidator()
     {
         RuleLevelCascadeMode = CascadeMode.Stop;
-        RuleFor(credentials => credentials.Email).NotEmpty().EmailAddress();
-        RuleFor(credentials => credentials.Password).NotEmpty();
+
+        RequiredEmailPolicy.Apply(RuleFor(command => command.Email));
+        RuleFor(command => command.Password).NotEmpty();
     }
 }

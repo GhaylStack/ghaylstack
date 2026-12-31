@@ -7,9 +7,6 @@ public sealed class ForgotPasswordCommandValidator : AbstractValidator<ForgotPas
 {
     public ForgotPasswordCommandValidator()
     {
-        RuleFor(command => command.Email)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty()
-            .EmailAddress();
+        RequiredEmailPolicy.Apply(RuleFor(command => command.Email).Cascade(CascadeMode.Stop));
     }
 }
