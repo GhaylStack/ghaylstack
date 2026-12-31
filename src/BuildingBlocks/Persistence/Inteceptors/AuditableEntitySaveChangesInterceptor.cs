@@ -8,29 +8,37 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace GhaylStack.Framework.Persistence.Inteceptors;
 
-public sealed class AuditableEntitySaveChangesInterceptor(
-    ICurrentUser currentUser,
-    TimeProvider timeProvider) : SaveChangesInterceptor
+/// <summary>Applies audit stamps and converts soft deletions before EF saves tracked changes.</summary>
+/// <param name="currentUser">Provides the actor for each save.</param>
+/// <param name="timeProvider">Provides the UTC time for each save.</param>
+public sealed class AuditableEntitySaveChangesInterceptor(ICurrentUser currentUser, TimeProvider timeProvider)
+    : SaveChangesInterceptor
 {
-    private readonly ConcurrentDictionary<DbContext, byte> _inProgress = new(ReferenceEqualityComparer.Instance);
+    private readonly ConcurrentDictionary<DbContext, byte> _active = new(ReferenceEqualityComparer.Instance);
 
+    /// <inheritdoc />
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
         ArgumentNullException.ThrowIfNull(eventData);
-        Stamp(eventData.Context);
+        Prepare(eventData.Context);
         return result;
     }
 
+    /// <inheritdoc />
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        DbContextEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(SavingChanges(eventData, result));
+        ArgumentNullException.ThrowIfNull(eventData);
+        Prepare(eventData.Context);
+        return ValueTask.FromResult(result);
     }
 
-    private void Stamp(DbContext? context)
+    private void Prepare(DbContext? context)
     {
-        if (context is null || !_inProgress.TryAdd(context, 0))
+        if (context is null || !_active.TryAdd(context, 0))
         {
             return;
         }
@@ -38,44 +46,30 @@ public sealed class AuditableEntitySaveChangesInterceptor(
         try
         {
             var now = timeProvider.GetUtcNow();
-            var actor = currentUser.IsAuthenticated() ? currentUser.GetUserId().ToString() : null;
-            var entries = context.ChangeTracker.Entries().ToArray();
-            var owned = new OwnedEntries(entries);
+            var actor = currentUser.IsAuthenticated() ? currentUser.GetUserId().ToString("D") : null;
+            var rows = SaveRow.Capture(context);
 
-            foreach (var entry in entries)
+            // Keep pending edits on the removed row and undo cascade deletions in owner-first order.
+            foreach (var row in rows)
             {
-                if (entry.State == EntityState.Deleted && entry.Entity is ISoftDeletable)
+                if (row.SoftDelete)
                 {
-                    entry.State = EntityState.Modified;
-                    entry.Property(nameof(ISoftDeletable.IsDeleted)).CurrentValue = true;
-                    entry.Property(nameof(ISoftDeletable.DeletedOnUtc)).CurrentValue = now;
-                    entry.Property(nameof(ISoftDeletable.DeletedBy)).CurrentValue = actor;
-                    owned.RestoreDeleted(entry);
+                    row.Entry.State = EntityState.Modified;
                 }
-                else if (entry.Entity is IAuditableEntity)
+                else if (row.Restore)
                 {
-                    StampAudit(entry, owned, now, actor);
+                    row.Entry.State = EntityState.Unchanged;
                 }
+            }
+
+            foreach (var row in rows)
+            {
+                row.Stamp(actor, now);
             }
         }
         finally
         {
-            _inProgress.TryRemove(context, out _);
-        }
-    }
-
-    private static void StampAudit(EntityEntry entry, OwnedEntries owned, DateTimeOffset now, string? actor)
-    {
-        if (entry.State == EntityState.Added)
-        {
-            entry.Property(nameof(IAuditableEntity.CreatedOnUtc)).CurrentValue = now;
-            entry.Property(nameof(IAuditableEntity.CreatedBy)).CurrentValue = actor;
-        }
-        else if (entry.State == EntityState.Modified ||
-                 (entry.State == EntityState.Unchanged && owned.HasChanges(entry)))
-        {
-            entry.Property(nameof(IAuditableEntity.LastModifiedOnUtc)).CurrentValue = now;
-            entry.Property(nameof(IAuditableEntity.LastModifiedBy)).CurrentValue = actor;
+            _active.TryRemove(context, out _);
         }
     }
 }
@@ -83,68 +77,167 @@ public sealed class AuditableEntitySaveChangesInterceptor(
 internal static class EntityEntryExtensions
 {
     public static bool HasChangedOwnedEntities(this EntityEntry entry)
-        => new OwnedEntries(entry.Context.ChangeTracker.Entries()).HasChanges(entry);
+    {
+        foreach (var row in SaveRow.Capture(entry.Context))
+        {
+            if (ReferenceEquals(row.Entry.Metadata, entry.Metadata) && ReferenceEquals(row.Entry.Entity, entry.Entity))
+            {
+                return row.HasChangedDescendant;
+            }
+        }
+
+        return false;
+    }
 }
 
-// Index the ownership edges once per save, including removed collection members.
-// Matching through EF's comparers respects composite, converted and shadow keys.
-internal sealed class OwnedEntries(IEnumerable<EntityEntry> entries)
+// Only the captured state participates in decisions, even if EF fixes up relationships during writes.
+file sealed class SaveRow(EntityEntry entry)
 {
-    private readonly ILookup<OwnerKey, EntityEntry> _children = entries
-        .Where(entry => entry.Metadata.IsOwned())
-        .ToLookup(child =>
-        {
-            var ownership = child.Metadata.FindOwnership()!;
-            return new OwnerKey(ownership.PrincipalKey, child, ownership.Properties);
-        });
+    private readonly IForeignKey? _ownership = entry.Metadata.FindOwnership();
+    private List<SaveRow>? _children;
+    private bool _belowSoftDelete;
 
-    internal bool HasChanges(EntityEntry owner)
-        => Children(owner).Any(child => child.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
-            || HasChanges(child));
+    internal EntityEntry Entry { get; } = entry;
+    internal EntityState State { get; } = entry.State;
+    internal bool HasChangedDescendant { get; private set; }
+    internal bool Restore => State == EntityState.Deleted && _belowSoftDelete;
+    internal bool SoftDelete => State == EntityState.Deleted && !_belowSoftDelete && Entry.Entity is ISoftDeletable;
 
-    internal void RestoreDeleted(EntityEntry owner)
+    internal void Stamp(string? actor, DateTimeOffset now)
     {
-        foreach (var child in Children(owner))
+        if (SoftDelete)
         {
-            if (child.State == EntityState.Deleted)
-            {
-                child.State = EntityState.Unchanged;
-            }
+            Entry.Property(nameof(ISoftDeletable.IsDeleted)).CurrentValue = true;
+            Entry.Property(nameof(ISoftDeletable.DeletedBy)).CurrentValue = actor;
+            Entry.Property(nameof(ISoftDeletable.DeletedOnUtc)).CurrentValue = now;
+            return;
+        }
 
-            RestoreDeleted(child);
+        if (Entry.Entity is not IAuditableEntity)
+        {
+            return;
+        }
+
+        if (State == EntityState.Added)
+        {
+            Entry.Property(nameof(IAuditableEntity.CreatedBy)).CurrentValue = actor;
+            Entry.Property(nameof(IAuditableEntity.CreatedOnUtc)).CurrentValue = now;
+        }
+        else if (State == EntityState.Modified || (State == EntityState.Unchanged && HasChangedDescendant))
+        {
+            Entry.Property(nameof(IAuditableEntity.LastModifiedBy)).CurrentValue = actor;
+            Entry.Property(nameof(IAuditableEntity.LastModifiedOnUtc)).CurrentValue = now;
         }
     }
 
-    private IEnumerable<EntityEntry> Children(EntityEntry owner)
+    internal static List<SaveRow> Capture(DbContext context)
     {
-        if (_children.Count == 0)
+        var rows = context.ChangeTracker.Entries().Select(static e => new SaveRow(e)).ToList();
+        var indexes = IndexPrincipals(rows);
+        if (indexes.Count == 0)
         {
-            yield break;
+            return rows;
         }
 
-        foreach (var key in owner.Metadata.GetKeys())
+        var ordered = new List<SaveRow>(rows.Count);
+        foreach (var row in rows)
         {
-            foreach (var child in _children[new OwnerKey(key, owner, key.Properties)])
+            if (row._ownership is { } link
+                && row.ReadKey(link.Properties) is { } values
+                && indexes[link.PrincipalKey].TryGetValue(values, out var owner)
+                && link.PrincipalEntityType.IsAssignableFrom(owner.Entry.Metadata))
             {
-                yield return child;
+                (owner._children ??= []).Add(row);
+            }
+            else
+            {
+                ordered.Add(row);
             }
         }
+
+        // EF ownership is a forest. Grow the root list into a breadth-first traversal.
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var parent = ordered[i];
+            if (parent._children is not { } children)
+            {
+                continue;
+            }
+
+            foreach (var child in children)
+            {
+                child._belowSoftDelete = parent._belowSoftDelete || parent.SoftDelete;
+                ordered.Add(child);
+            }
+        }
+
+        for (var i = ordered.Count - 1; i >= 0; i--)
+        {
+            var parent = ordered[i];
+            parent.HasChangedDescendant = parent._children?.Exists(static child =>
+                child.HasChangedDescendant || child.State is EntityState.Added or EntityState.Modified or EntityState.Deleted) == true;
+        }
+
+        return ordered;
     }
 
-    private readonly record struct OwnerKey(IKey Key, EntityEntry Entry, IReadOnlyList<IProperty> Fields)
+    private static Dictionary<IKey, Dictionary<object[], SaveRow>> IndexPrincipals(List<SaveRow> rows)
     {
-        private object? Value(int index) => Entry.Property(Fields[index].Name).CurrentValue;
-
-        public bool Equals(OwnerKey other)
+        // Several ownerships may share a key. A different key on the same entity has its own index.
+        Dictionary<IKey, Dictionary<object[], SaveRow>> indexes = new(ReferenceEqualityComparer.Instance);
+        foreach (var row in rows)
         {
-            if (!ReferenceEquals(Key, other.Key))
+            if (row._ownership?.PrincipalKey is { } key && !indexes.ContainsKey(key))
             {
-                return false;
+                indexes[key] = new Dictionary<object[], SaveRow>(new KeyComparer(key));
+            }
+        }
+
+        if (indexes.Count != 0)
+        {
+            foreach (var row in rows)
+            {
+                foreach (var key in row.Entry.Metadata.GetKeys())
+                {
+                    if (indexes.TryGetValue(key, out var owners) && row.ReadKey(key.Properties) is { } values)
+                    {
+                        owners[values] = row;
+                    }
+                }
+            }
+        }
+
+        return indexes;
+    }
+
+    private object[]? ReadKey(IReadOnlyList<IProperty> properties)
+    {
+        var values = new object[properties.Count];
+        for (var i = 0; i < properties.Count; i++)
+        {
+            if (Entry.Property(properties[i].Name).CurrentValue is not { } value)
+            {
+                return null;
             }
 
-            for (var i = 0; i < Fields.Count; i++)
+            values[i] = value;
+        }
+
+        return values;
+    }
+
+    private sealed class KeyComparer(IKey key) : IEqualityComparer<object[]>
+    {
+        public bool Equals(object[]? x, object[]? y)
+        {
+            if (x is null || y is null)
             {
-                if (!Key.Properties[i].GetKeyValueComparer().Equals(Value(i), other.Value(i)))
+                return ReferenceEquals(x, y);
+            }
+
+            for (var i = 0; i < key.Properties.Count; i++)
+            {
+                if (!key.Properties[i].GetKeyValueComparer().Equals(x[i], y[i]))
                 {
                     return false;
                 }
@@ -153,14 +246,12 @@ internal sealed class OwnedEntries(IEnumerable<EntityEntry> entries)
             return true;
         }
 
-        public override int GetHashCode()
+        public int GetHashCode(object[] obj)
         {
             var hash = new HashCode();
-            hash.Add(Key);
-            for (var i = 0; i < Fields.Count; i++)
+            for (var i = 0; i < key.Properties.Count; i++)
             {
-                var value = Value(i);
-                hash.Add(value is null ? 0 : Key.Properties[i].GetKeyValueComparer().GetHashCode(value));
+                hash.Add(key.Properties[i].GetKeyValueComparer().GetHashCode(obj[i]));
             }
 
             return hash.ToHashCode();
