@@ -28,8 +28,8 @@ public sealed class ListTicketCommentsQueryHandler(TicketsDbContext dbContext, T
         var id = query.TicketId;
         if (!await visible.AsNoTracking().AnyAsync(ticket => ticket.Id == id, cancellationToken))
         {
-            const string key = "Tickets.TicketNotFound";
-            throw new NotFoundException(key).Localized<TicketsResources>(key, id);
+            throw new NotFoundException("Tickets.TicketNotFound")
+                .Localized<TicketsResources>("Tickets.TicketNotFound", id);
         }
 
         return await dbContext.TicketComments.AsNoTracking()

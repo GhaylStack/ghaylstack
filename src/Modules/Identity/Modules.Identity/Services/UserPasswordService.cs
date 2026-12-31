@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Transactions;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
+using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Jobs.Services;
 using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
@@ -15,6 +16,7 @@ using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
+using GhaylStack.Modules.Identity.Localization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +64,8 @@ internal sealed class UserPasswordService(
         cancellationToken.ThrowIfCancellationRequested();
         string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
         var user = await ByEmailAsync(tenant, email, cancellationToken)
-            ?? throw AccountScope.UserNotFound();
+            ?? throw new NotFoundException("Resource not found.")
+                .Localized<IdentityResources>("Identity.UserNotFound");
         if (string.IsNullOrWhiteSpace(user.Email) || !AccountLinks.TryDecode(token, out var proof))
         {
             throw AccountScope.ErrorResettingPassword();
@@ -87,7 +90,8 @@ internal sealed class UserPasswordService(
 
         var user = await AccountScope.Users(userManager, tenant)
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken)
-            ?? throw AccountScope.UserNotFound();
+            ?? throw new NotFoundException("Resource not found.")
+                .Localized<IdentityResources>("Identity.UserNotFound");
         await ReplaceAsync(tenant, user, password, newPassword, wasReset: false, cancellationToken);
     }
 
@@ -153,7 +157,8 @@ internal static class AccountWrites
         string selected = AccountScope.RequireTenant(accessor.MultiTenantContext?.TenantInfo?.Id);
         if (!string.Equals(selected, db.TenantInfo?.Id, StringComparison.Ordinal))
         {
-            throw AccountScope.InvalidTenant();
+            throw new UnauthorizedException("Authentication failed.")
+                .Localized<SharedResources>("Error.InvalidTenant");
         }
 
         return selected;

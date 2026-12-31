@@ -217,8 +217,8 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
     {
         if (reason is { Length: > 500 })
         {
-            throw new CustomException("Reason cannot exceed 500 characters.", errors: null, statusCode: HttpStatusCode.BadRequest)
-                .Localized<SharedResources>("Validation.ReasonMaxLength", 500);
+            throw new CustomException("Validation.ReasonMaxLength", errors: null, statusCode: HttpStatusCode.BadRequest)
+                .Localized<SharedResources>("Validation.ReasonMaxLength");
         }
     }
 

@@ -38,15 +38,15 @@ namespace GhaylStack.Modules.Billing.Features.v1.Wallets.ApproveTopupRequest
 
 namespace GhaylStack.Modules.Billing.Features.v1.Wallets
 {
-    internal sealed class TopupAuthorization(string key, string fallback)
+    internal sealed class TopupAuthorization(Func<CustomException> createDenial)
     {
-        internal static TopupAuthorization Approval { get; } = new(
-            "Billing.CannotApproveTopupForOtherTenant",
-            "You can only approve top-up requests for your own tenant.");
+        internal static TopupAuthorization Approval { get; } = new(static () =>
+            new UnauthorizedException("You can only approve top-up requests for your own tenant.")
+                .Localized<BillingResources>("Billing.CannotApproveTopupForOtherTenant"));
 
-        internal static TopupAuthorization Rejection { get; } = new(
-            "Billing.CannotRejectTopupForOtherTenant",
-            "You can only reject top-up requests for your own tenant.");
+        internal static TopupAuthorization Rejection { get; } = new(static () =>
+            new UnauthorizedException("You can only reject top-up requests for your own tenant.")
+                .Localized<BillingResources>("Billing.CannotRejectTopupForOtherTenant"));
 
         internal Task<Guid> ApplyAsync(
             BillingDbContext db,
@@ -64,7 +64,7 @@ namespace GhaylStack.Modules.Billing.Features.v1.Wallets
             {
                 if (!scope.CanAccess(request.TenantId))
                 {
-                    throw new UnauthorizedException(fallback).Localized<BillingResources>(key);
+                    throw createDenial();
                 }
 
                 return decide(request, token);
