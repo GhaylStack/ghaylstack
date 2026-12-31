@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Security.Claims;
 using System.Text;
 using System.Threading;
@@ -27,6 +28,13 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
     private const string FailureKey = "JwtAuthFailure";
     private const string Rejected = "Rejected bearer token";
     private const string Inactive = "Inactive session or impersonation grant";
+    private static readonly TimeSpan TokenClockSkew = TimeSpan.FromMinutes(2);
+    private static readonly ImmutableArray<PathString> QueryTokenRoots =
+    [
+        new("/notifications"),
+        new("/api/v1/realtime/hub")
+    ];
+
     private readonly JwtOptions _policy;
     private readonly IHostEnvironment _environment;
 
@@ -52,11 +60,8 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
             return;
         }
 
-        options.RequireHttpsMetadata = true;
-        options.SaveToken = false;
-        options.IncludeErrorDetails = false;
-        options.TokenValidationParameters = ValidationPolicy(_policy);
-        options.Events = new JwtBearerEvents
+        var validation = ValidationPolicy(_policy);
+        var events = new JwtBearerEvents
         {
             OnMessageReceived = ReadHubToken,
             OnTokenValidated = VerifySessionAsync,
@@ -64,6 +69,12 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
             OnForbidden = static _ => throw new ForbiddenException(),
             OnChallenge = ChallengeAsync
         };
+
+        options.RequireHttpsMetadata = true;
+        options.SaveToken = false;
+        options.IncludeErrorDetails = false;
+        options.TokenValidationParameters = validation;
+        options.Events = events;
     }
 
     private static TokenValidationParameters ValidationPolicy(JwtOptions policy) => new()
@@ -79,26 +90,39 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
         ValidAudience = policy.Audience,
         RequireExpirationTime = true,
         ValidateLifetime = true,
-        ClockSkew = TimeSpan.FromMinutes(2),
+        ClockSkew = TokenClockSkew,
         RoleClaimType = ClaimTypes.Role
     };
 
+    private static bool AllowsQueryToken(PathString path)
+    {
+        foreach (var root in QueryTokenRoots)
+        {
+            if (path.StartsWithSegments(root, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static Task ReadHubToken(MessageReceivedContext context)
     {
-        var path = context.Request.Path;
-        if (path.StartsWithSegments("/notifications", StringComparison.OrdinalIgnoreCase) ||
-            path.StartsWithSegments("/api/v1/realtime/hub", StringComparison.OrdinalIgnoreCase))
+        if (!AllowsQueryToken(context.Request.Path))
         {
-            var values = context.Request.Query["access_token"];
-            if (values.Count > 1)
-            {
-                Record(context.HttpContext, Rejected);
-                context.Fail(Rejected);
-            }
-            else if (values.Count == 1 && !string.IsNullOrEmpty(values[0]))
-            {
-                context.Token = values[0];
-            }
+            return Task.CompletedTask;
+        }
+
+        var values = context.Request.Query["access_token"];
+        if (values.Count > 1)
+        {
+            Record(context.HttpContext, Rejected);
+            context.Fail(Rejected);
+        }
+        else if (values.Count == 1 && !string.IsNullOrEmpty(values[0]))
+        {
+            context.Token = values[0];
         }
 
         return Task.CompletedTask;
