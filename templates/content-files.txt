@@ -3306,6 +3306,7 @@ src/Tests/Multitenancy.Tests/Acceptance/TenantPageContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantRequestBindingContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantSelectionContractTests.cs
 src/Tests/Multitenancy.Tests/Acceptance/TenantThemeContractTests.cs
+src/Tests/Multitenancy.Tests/Acceptance/TenantThemePersistenceTests.cs
 src/Tests/Multitenancy.Tests/Domain/TenantThemeTests.cs
 src/Tests/Multitenancy.Tests/GlobalUsings.cs
 src/Tests/Multitenancy.Tests/Handlers/ChangeTenantActivationCommandHandlerTests.cs
