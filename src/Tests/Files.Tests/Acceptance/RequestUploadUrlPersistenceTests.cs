@@ -62,7 +62,10 @@ public sealed class RequestUploadUrlPersistenceTests
         var pending = attempt.RequestAsync(source.Token);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+            var first = await Task.WhenAny(entered.Task, pending).WaitAsync(TimeSpan.FromSeconds(10), Stop);
+            if (first == pending)
+                await pending;
+            Assert.Same(entered.Task, first);
             Assert.False(pending.IsCompleted);
             Assert.Empty(attempt.Db.ChangeTracker.Entries());
             Assert.Empty(attempt.Saves);
@@ -156,6 +159,22 @@ public sealed class RequestUploadUrlPersistenceTests
         await attempt.VerifyAsync(saveReached: true, committed: true, Stop);
     }
 
+    // Keep the default interface property out of the proxy. Attachment decisions remain observable.
+    private sealed class PersonalOwner(IFileAccessPolicy decisions) : IFileAccessPolicy
+    {
+        public string OwnerType => decisions.OwnerType;
+        public bool RequiresPrivateFiles => false;
+
+        public Task<bool> CanAttachAsync(Guid? ownerId, string currentUserId, CancellationToken cancellationToken) =>
+            decisions.CanAttachAsync(ownerId, currentUserId, cancellationToken);
+
+        public Task<bool> CanReadAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken) =>
+            decisions.CanReadAsync(context, currentUserId, cancellationToken);
+
+        public Task<bool> CanDeleteAsync(FileAccessContext context, string currentUserId, CancellationToken cancellationToken) =>
+            decisions.CanDeleteAsync(context, currentUserId, cancellationToken);
+    }
+
     private sealed class Attempt : SaveChangesInterceptor, IDisposable
     {
         private readonly RelocationFixture _store = new();
@@ -194,7 +213,8 @@ public sealed class RequestUploadUrlPersistenceTests
                 UploadUrlTtlMinutes = minutes,
                 Categories = { ["Document"] = new() { MaxBytes = DocumentLimit, AllowedExtensions = [".pdf"] } }
             };
-            _handler = new(Db, Storage, new FileAccessPolicyRegistry([_policy]), _quota, Caller, Options.Create(options));
+            var registry = new FileAccessPolicyRegistry([new PersonalOwner(_policy)]);
+            _handler = new(Db, Storage, registry, _quota, Caller, Options.Create(options));
         }
 
         internal Task InitializeAsync() => _store.InitializeAsync();
