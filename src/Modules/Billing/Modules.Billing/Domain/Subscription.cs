@@ -1,3 +1,6 @@
+#nullable enable
+
+using System;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Modules.Billing.Contracts;
 
@@ -22,42 +25,41 @@ public sealed class Subscription : BaseEntity<Guid>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentOutOfRangeException.ThrowIfEqual(planId, Guid.Empty);
+
         return new Subscription
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
             PlanId = planId,
-            StartUtc = DateTime.SpecifyKind(startUtc, DateTimeKind.Utc),
-            EndUtc = endUtc is { } end ? DateTime.SpecifyKind(end, DateTimeKind.Utc) : null,
+            StartUtc = MarkUtc(startUtc),
+            EndUtc = endUtc is DateTime end ? MarkUtc(end) : null,
             Status = SubscriptionStatus.Active,
             CreatedAtUtc = DateTime.UtcNow
         };
     }
 
-    public void Suspend() => ChangeStatus(SubscriptionStatus.Suspended);
+    public void Suspend() => ReviseTerm(SubscriptionStatus.Suspended, EndUtc);
 
-    public void Reactivate() => ChangeStatus(SubscriptionStatus.Active);
+    public void Reactivate() => ReviseTerm(SubscriptionStatus.Active, EndUtc);
 
-    public void Cancel(DateTime endUtc)
-    {
-        EndUtc = DateTime.SpecifyKind(endUtc, DateTimeKind.Utc);
-        ChangeStatus(SubscriptionStatus.Cancelled);
-    }
+    public void Cancel(DateTime endUtc) => ReviseTerm(SubscriptionStatus.Cancelled, MarkUtc(endUtc));
 
     public void Extend(DateTime endUtc)
     {
-        if (EndUtc is { } current && endUtc <= current)
+        if (EndUtc is DateTime current && endUtc.Ticks <= current.Ticks)
         {
             return;
         }
 
-        EndUtc = DateTime.SpecifyKind(endUtc, DateTimeKind.Utc);
+        ReviseTerm(Status, MarkUtc(endUtc));
+    }
+
+    private void ReviseTerm(SubscriptionStatus status, DateTime? endUtc)
+    {
+        Status = status;
+        EndUtc = endUtc;
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    private void ChangeStatus(SubscriptionStatus status)
-    {
-        Status = status;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
+    private static DateTime MarkUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 }
