@@ -7,6 +7,8 @@ namespace GhaylStack.Modules.Chat.Domain;
 
 public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
 {
+    private readonly record struct InitialMember(string UserId, ChannelMemberRole Role = ChannelMemberRole.Member);
+
     private readonly List<ChannelMember> _members = [];
     private readonly IReadOnlyList<ChannelMember> _membershipView;
 
@@ -18,7 +20,7 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
     private ChatChannel(
         ChannelType kind,
         string creator,
-        IEnumerable<string> participants,
+        IReadOnlyList<InitialMember> participants,
         bool isPrivate,
         string? directKey = null,
         (string Name, string? Description, string Slug)? details = null) : this()
@@ -35,11 +37,10 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
             (Name, Description, Slug) = text;
         }
 
+        _members.EnsureCapacity(participants.Count);
         foreach (var participant in participants)
         {
-            var isAdmin = kind != ChannelType.DirectMessage && StringComparer.Ordinal.Equals(participant, creator);
-            var role = isAdmin ? ChannelMemberRole.Admin : ChannelMemberRole.Member;
-            _members.Add(ChannelMember.Create(Id, participant, role));
+            _members.Add(ChannelMember.Create(Id, participant.UserId, participant.Role));
         }
 
         AddDomainEvent(new ChannelCreatedDomainEvent(Id, kind, Name, creator, Guid.CreateVersion7(created), created));
@@ -62,9 +63,9 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
 
     public static ChatChannel CreateChannel(string name, string? description, bool isPrivate, string creatorUserId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(creatorUserId);
+        var admin = CreatorMembership(creatorUserId);
         return new ChatChannel(
-            ChannelType.Channel, creatorUserId, [creatorUserId], isPrivate,
+            ChannelType.Channel, creatorUserId, [admin], isPrivate,
             details: NormalizeDetails(name, description));
     }
 
@@ -80,32 +81,46 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
             _ => throw new ArgumentException("A direct conversation requires two different users.", nameof(userBId))
         };
 
-        return new ChatChannel(ChannelType.DirectMessage, userAId, [userAId, userBId], isPrivate: true, directKey: key);
+        return new ChatChannel(
+            ChannelType.DirectMessage, userAId, [new InitialMember(userAId), new InitialMember(userBId)],
+            isPrivate: true, directKey: key);
     }
 
     public static ChatChannel CreateGroupDm(IReadOnlyList<string> userIds, string creatorUserId)
     {
         ArgumentNullException.ThrowIfNull(userIds);
+        var admin = CreatorMembership(creatorUserId);
+        var participants = PrepareGroupMembers(userIds, admin);
+        return new ChatChannel(ChannelType.GroupMessage, creatorUserId, participants, isPrivate: true);
+    }
+
+    private static InitialMember CreatorMembership(string creatorUserId)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(creatorUserId);
+        return new InitialMember(creatorUserId, ChannelMemberRole.Admin);
+    }
+
+    private static List<InitialMember> PrepareGroupMembers(IReadOnlyList<string> userIds, InitialMember admin)
+    {
+        // Eligibility uses the supplied entry count, even when several entries belong to one user.
         if (userIds.Count < 3)
         {
             throw new ArgumentException("A group conversation requires at least three entries.", nameof(userIds));
         }
 
-        return new ChatChannel(ChannelType.GroupMessage, creatorUserId, GroupParticipants(userIds), isPrivate: true);
-    }
-
-    private static IEnumerable<string> GroupParticipants(IReadOnlyList<string> userIds)
-    {
+        var participants = new List<InitialMember>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var userId in userIds)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(userId);
             if (seen.Add(userId))
             {
-                yield return userId;
+                var role = StringComparer.Ordinal.Equals(userId, admin.UserId) ? admin.Role : ChannelMemberRole.Member;
+                participants.Add(new InitialMember(userId, role));
             }
         }
+
+        return participants;
     }
 
     public void Rename(string name, string? description)
