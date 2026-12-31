@@ -25,7 +25,7 @@ public sealed class SmtpMailContractTests
     {
         var settings = Substitute.For<IOptions<MailOptions>>();
         settings.Value.Returns(new MailOptions());
-        IMailService mail = new SmtpMailService(settings, NullLogger<SmtpMailService>.Instance);
+        var mail = new SmtpMailService(settings, NullLogger<SmtpMailService>.Instance);
         var cancelled = new CancellationToken(canceled: true);
 
         Task missing = mail.SendAsync(null!, cancelled);
@@ -142,8 +142,9 @@ public sealed class SmtpMailContractTests
         request.AttachmentData.Add("a.bin", []);
 
         Task prepared = SmtpMailService.AddAttachmentsAsync(email, request, CancellationToken.None);
-        Assert.True(prepared.IsCompletedSuccessfully);
+        var completedImmediately = prepared.IsCompletedSuccessfully;
         await prepared;
+        Assert.True(completedImmediately);
         bytes[0] = 0;
 
         Assert.Equal("Existing subject", email.Subject);

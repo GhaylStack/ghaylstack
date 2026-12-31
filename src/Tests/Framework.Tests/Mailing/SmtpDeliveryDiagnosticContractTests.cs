@@ -406,7 +406,7 @@ public sealed class SmtpDeliveryDiagnosticContractTests
             Settings.Password = nameof(Request);
         }
 
-        public override Task ConnectAsync(string host, int port, SecureSocketOptions options, CancellationToken cancellationToken)
+        public override Task ConnectAsync(string host, int port = 0, SecureSocketOptions options = SecureSocketOptions.Auto, CancellationToken cancellationToken = default)
         {
             Record("connect", cancellationToken);
             Endpoint = (host, port, options);
@@ -414,20 +414,20 @@ public sealed class SmtpDeliveryDiagnosticContractTests
             return Task.CompletedTask;
         }
 
-        public override Task AuthenticateAsync(Encoding encoding, ICredentials credentials, CancellationToken cancellationToken)
+        public override Task AuthenticateAsync(Encoding encoding, ICredentials credentials, CancellationToken cancellationToken = default)
         {
             Record("authenticate", cancellationToken);
             return Task.CompletedTask;
         }
 
-        public override Task<SendResult> SendAsync(FormatOptions options, ISendRequest request, CancellationToken cancellationToken)
+        public override Task<SendResult> SendAsync(FormatOptions options, ISendRequest request, CancellationToken cancellationToken = default)
         {
             Record("send", cancellationToken);
             Inspect?.Invoke(request);
             return Task.FromResult<SendResult>(new SmtpSendResult(SmtpStatusCode.Ok, "offline", [], []));
         }
 
-        public override Task DisconnectAsync(bool quit, CancellationToken cancellationToken)
+        public override Task DisconnectAsync(bool quit, CancellationToken cancellationToken = default)
         {
             Steps.Add(quit ? "quit" : "abort");
             QuitToken = cancellationToken;
