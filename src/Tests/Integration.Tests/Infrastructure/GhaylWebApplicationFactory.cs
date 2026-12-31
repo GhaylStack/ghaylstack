@@ -1,5 +1,7 @@
+#if !GHAYL_SEALED_FIXTURE
 using Amazon.S3;
 using Amazon.S3.Model;
+#endif
 using GhaylStack.Tests.Fresh;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
@@ -24,16 +26,23 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+#if !GHAYL_SEALED_FIXTURE
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Testcontainers.PostgreSql;
+#endif
 
 namespace Integration.Tests.Infrastructure;
 
 public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+#if GHAYL_SEALED_FIXTURE
+    internal static string S3AccessKey => SealedFixture.AccessKey;
+    internal static string S3SecretKey => SealedFixture.SecretKey;
+#else
     internal const string S3AccessKey = "rustfsadmin";
     internal const string S3SecretKey = "rustfsadmin";
+#endif
     internal const string S3Bucket = "ghayl-integration-test-uploads";
     internal ushort? ScannerPort { get; init; }
 
@@ -44,6 +53,9 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
     internal static AuditingConfigurator? PrimaryAuditingConfigurator { get; private set; }
 
     private static readonly SemaphoreSlim _migrationLock = new(1, 1);
+#if GHAYL_SEALED_FIXTURE
+    private readonly SealedFixture _postgres = new(S3Bucket);
+#else
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(
         Environment.GetEnvironmentVariable("GN_TEST_POSTGRES_IMAGE") ?? "postgres:18.7-alpine")
         .WithEnvironment("POSTGRES_INITDB_ARGS", "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted")
@@ -64,12 +76,21 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         .WithAutoRemove(true)
         .WithCleanUp(true)
         .Build();
+#endif
 
     public async ValueTask InitializeAsync()
     {
+#if GHAYL_SEALED_FIXTURE
+        if (ScannerPort.HasValue)
+        {
+            throw new InvalidOperationException("The sealed fixture does not admit a scanner.");
+        }
+        await _postgres.PrepareAsync();
+#else
         await Task.WhenAll(_postgres.StartAsync(), _s3.StartAsync());
         FreshStorage.RequireLoopback(S3ServiceUrl);
         await CreateS3BucketAsync();
+#endif
 
         // Force host creation via the Server property (no leaked HttpClient)
         _ = Server;
@@ -89,12 +110,14 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         }
     }
 
+#if !GHAYL_SEALED_FIXTURE
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
         await _postgres.DisposeAsync();
         await _s3.DisposeAsync();
     }
+#endif
 
     /// <summary>
     /// Removes tenants a test created from the shared tenant store. Use it for tenants that point at an
@@ -112,6 +135,9 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         }
     }
 
+#if GHAYL_SEALED_FIXTURE
+    public string S3ServiceUrl => _postgres.Endpoint.OriginalString;
+#else
     /// <summary>The S3 (RustFS) endpoint URL exposed to the host configuration; useful for tests that need to PUT bytes directly.</summary>
     public string S3ServiceUrl => $"http://{_s3.Hostname}:{_s3.GetMappedPublicPort(S3Port)}";
 
@@ -139,6 +165,7 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         }
     }
 
+#endif
     // Browsers always send an Origin header on the cross-origin auth POSTs (forgot-password, register,
     // self-register). Simulate that globally so front-end-origin resolution matches the allow-list above.
     protected override void ConfigureClient(HttpClient client)

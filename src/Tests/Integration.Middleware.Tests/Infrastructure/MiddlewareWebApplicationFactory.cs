@@ -1,5 +1,7 @@
+#if !GHAYL_SEALED_FIXTURE
 using Amazon.S3;
 using Amazon.S3.Model;
+#endif
 using GhaylStack.Tests.Fresh;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
@@ -21,9 +23,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+#if !GHAYL_SEALED_FIXTURE
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Testcontainers.PostgreSql;
+#endif
 
 namespace Integration.Middleware.Tests.Infrastructure;
 
@@ -42,11 +46,19 @@ namespace Integration.Middleware.Tests.Infrastructure;
 /// </summary>
 public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+#if GHAYL_SEALED_FIXTURE
+    private static string S3AccessKey => SealedFixture.AccessKey;
+    private static string S3SecretKey => SealedFixture.SecretKey;
+#else
     private const string S3AccessKey = "rustfsadmin";
     private const string S3SecretKey = "rustfsadmin";
+#endif
     private const string S3Bucket = "ghayl-middleware-test-uploads";
 
     private static readonly SemaphoreSlim _migrationLock = new(1, 1);
+#if GHAYL_SEALED_FIXTURE
+    private readonly SealedFixture _postgres = new(S3Bucket);
+#else
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(
         Environment.GetEnvironmentVariable("GN_TEST_POSTGRES_IMAGE") ?? "postgres:18.7-alpine")
         .WithEnvironment("POSTGRES_INITDB_ARGS", "--encoding=UTF8 --locale=C --locale-provider=icu --icu-locale=en-US-u-ka-shifted")
@@ -67,6 +79,7 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
         .WithAutoRemove(true)
         .WithCleanUp(true)
         .Build();
+#endif
 
     public MiddlewareWebApplicationFactory()
     {
@@ -83,9 +96,13 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
 
     public async ValueTask InitializeAsync()
     {
+#if GHAYL_SEALED_FIXTURE
+        await _postgres.PrepareAsync();
+#else
         await Task.WhenAll(_postgres.StartAsync(), _s3.StartAsync());
         FreshStorage.RequireLoopback(S3ServiceUrl);
         await CreateS3BucketAsync();
+#endif
 
         // Force host creation via the Server property (no leaked HttpClient)
         _ = Server;
@@ -103,6 +120,9 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
         }
     }
 
+#if GHAYL_SEALED_FIXTURE
+    public string S3ServiceUrl => _postgres.Endpoint.OriginalString;
+#else
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
@@ -137,6 +157,7 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
         }
     }
 
+#endif
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
