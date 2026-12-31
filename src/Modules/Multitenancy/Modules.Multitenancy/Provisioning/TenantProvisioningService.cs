@@ -321,41 +321,21 @@ public sealed partial class TenantProvisioningService(
             .Localized<MultitenancyResources>("Multitenancy.TenantNotProvisioned", tenantId, state);
     }
 
-    public async Task<bool> MarkRunningAsync(
+    public Task<bool> MarkRunningAsync(
         string tenantId,
         string correlationId,
         TenantProvisioningStepName step,
-        CancellationToken cancellationToken)
-    {
-        var attempt = await LoadAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        var checkpoint = SelectStep(attempt, step);
-        if (checkpoint.Status == TenantProvisioningStatus.Completed)
-        {
-            return false;
-        }
+        CancellationToken cancellationToken) =>
+        ApplyAsync(tenantId, correlationId, new Transition(TenantProvisioningStatus.Running, step), cancellationToken);
 
-        attempt.MarkRunning(step.ToString());
-        checkpoint.MarkRunning();
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
-    }
-
-    public async Task MarkStepCompletedAsync(
+    public Task MarkStepCompletedAsync(
         string tenantId,
         string correlationId,
         TenantProvisioningStepName step,
-        CancellationToken cancellationToken)
-    {
-        var attempt = await LoadAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        var checkpoint = SelectStep(attempt, step);
-        if (checkpoint.Status != TenantProvisioningStatus.Completed)
-        {
-            checkpoint.MarkCompleted();
-            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        ApplyAsync(tenantId, correlationId, new Transition(TenantProvisioningStatus.Completed, step), cancellationToken);
 
-    public async Task MarkFailedAsync(
+    public Task MarkFailedAsync(
         string tenantId,
         string correlationId,
         TenantProvisioningStepName step,
@@ -363,39 +343,85 @@ public sealed partial class TenantProvisioningService(
         CancellationToken cancellationToken)
     {
         var detail = Filter(error) ?? string.Empty;
-        var attempt = await LoadAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        var checkpoint = SelectStep(attempt, step);
-        checkpoint.MarkFailed(detail);
-        attempt.MarkFailed(step.ToString(), detail);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var failure = new Transition(TenantProvisioningStatus.Failed, step, detail);
+        return ApplyAsync(tenantId, correlationId, failure, cancellationToken);
     }
 
-    public async Task MarkCompletedAsync(string tenantId, string correlationId, CancellationToken cancellationToken)
-    {
-        var attempt = await LoadAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
-        if (attempt.Status != TenantProvisioningStatus.Completed)
-        {
-            attempt.MarkCompleted();
-            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
+    public Task MarkCompletedAsync(string tenantId, string correlationId, CancellationToken cancellationToken) =>
+        ApplyAsync(tenantId, correlationId, new Transition(TenantProvisioningStatus.Completed), cancellationToken);
 
-    private async Task<TenantProvisioning> LoadAsync(
+    private async Task<bool> ApplyAsync(
         string tenantId,
         string correlationId,
-        CancellationToken cancellationToken) =>
-        await dbContext.TenantProvisionings
+        Transition transition,
+        CancellationToken cancellationToken)
+    {
+        var attempt = await dbContext.TenantProvisionings
             .AsTracking()
             .Include(row => row.Steps)
             .SingleOrDefaultAsync(
                 row => row.TenantId == tenantId && row.CorrelationId == correlationId,
                 cancellationToken).ConfigureAwait(false)
-        ?? throw new NotFoundException().Localized<MultitenancyResources>(
-            "Multitenancy.ProvisioningCorrelationNotFound", correlationId, tenantId);
+            ?? throw new NotFoundException().Localized<MultitenancyResources>(
+                "Multitenancy.ProvisioningCorrelationNotFound", correlationId, tenantId);
 
-    private static TenantProvisioningStep SelectStep(TenantProvisioning attempt, TenantProvisioningStepName step) =>
-        attempt.Steps.SingleOrDefault(item => item.Step == step)
-        ?? throw new InvalidOperationException("The provisioning attempt does not contain the requested step.");
+        if (!transition.Apply(attempt))
+        {
+            return false;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private readonly record struct Transition(
+        TenantProvisioningStatus Target,
+        TenantProvisioningStepName? Step = null,
+        string Detail = "")
+    {
+        // A false result suppresses the save, even if the context tracks unrelated changes.
+        public bool Apply(TenantProvisioning attempt)
+        {
+            if (Step is not { } name)
+            {
+                if (attempt.Status == TenantProvisioningStatus.Completed)
+                {
+                    return false;
+                }
+
+                attempt.MarkCompleted();
+                return true;
+            }
+
+            var checkpoint = attempt.Steps.SingleOrDefault(item => item.Step == name)
+                ?? throw new InvalidOperationException("The provisioning attempt does not contain the requested step.");
+
+            // An explicit failure can supersede an already completed checkpoint.
+            if (Target == TenantProvisioningStatus.Failed)
+            {
+                checkpoint.MarkFailed(Detail);
+                attempt.MarkFailed(name.ToString(), Detail);
+                return true;
+            }
+
+            if (checkpoint.Status == TenantProvisioningStatus.Completed)
+            {
+                return false;
+            }
+
+            if (Target == TenantProvisioningStatus.Running)
+            {
+                attempt.MarkRunning(name.ToString());
+                checkpoint.MarkRunning();
+            }
+            else
+            {
+                checkpoint.MarkCompleted();
+            }
+
+            return true;
+        }
+    }
 
     private static readonly SearchValues<string> SensitiveTerms = SearchValues.Create(
     [
