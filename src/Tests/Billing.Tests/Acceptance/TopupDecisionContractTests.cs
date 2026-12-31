@@ -16,6 +16,7 @@ using GhaylStack.Modules.Billing.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -35,15 +36,24 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
     {
         await _connection.OpenAsync(Token);
         await using var db = Open();
-        // Only the unrelated plan's JSON default needs a different spelling in SQLite.
-        var ddl = db.Database.GenerateCreateScript();
-        const string cast = "'{}'::jsonb";
-        Assert.Contains(cast, ddl, StringComparison.Ordinal);
-        var parts = ddl.Split("::jsonb", StringSplitOptions.None);
-        Assert.Equal(2, parts.Length);
-        await using var schema = _connection.CreateCommand();
-        schema.CommandText = ddl.Replace(cast, "'{}'", StringComparison.Ordinal);
-        await schema.ExecuteNonQueryAsync(Token);
+        await db.Database.EnsureCreatedAsync(Token);
+    }
+
+    // Keep the deployed mapping intact. Only the unrelated plan's empty JSON
+    // default needs different SQL when EF creates this isolated SQLite database.
+    private sealed class SqliteDefaults(ModelCustomizerDependencies services) : RelationalModelCustomizer(services)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            var defaults = modelBuilder.Model.GetEntityTypes()
+                .SelectMany(type => type.GetDeclaredProperties())
+                .Where(property => property.GetDefaultValueSql()?.Contains("::jsonb", StringComparison.Ordinal) == true);
+            var rates = Assert.Single(defaults);
+            Assert.Equal("_overageRates", rates.Name);
+            Assert.Equal("'{}'::jsonb", rates.GetDefaultValueSql());
+            rates.SetDefaultValueSql("'{}'");
+        }
     }
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
@@ -61,8 +71,8 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
         var reject = new RejectTopupRequestCommandHandler(db, tenant);
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await stopped.CancelAsync();
-        await Assert.ThrowsAsync<ArgumentNullException>("command", () => approve.Handle(null!, stopped.Token).AsTask());
-        await Assert.ThrowsAsync<ArgumentNullException>("command", () => reject.Handle(null!, stopped.Token).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>("command", async () => { _ = await approve.Handle(null!, stopped.Token); });
+        await Assert.ThrowsAsync<ArgumentNullException>("command", async () => { _ = await reject.Handle(null!, stopped.Token); });
         var absent = Guid.NewGuid();
         foreach (var error in new[]
         {
@@ -406,6 +416,7 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
     private BillingDbContext Open(bool observe = true)
     {
         var options = new DbContextOptionsBuilder<BillingDbContext>().UseSqlite(_connection)
+            .ReplaceService<IModelCustomizer, SqliteDefaults>()
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (observe)
         {
