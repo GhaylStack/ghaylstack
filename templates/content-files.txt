@@ -3127,6 +3127,7 @@ src/Tests/Integration.Tests/Tests/Billing/WalletEndpointsTests.cs
 src/Tests/Integration.Tests/Tests/Billing/WalletTopupServiceTests.cs
 src/Tests/Integration.Tests/Tests/Caching/HybridCacheRedisTests.cs
 src/Tests/Integration.Tests/Tests/Caching/MembershipBackplaneTests.cs
+src/Tests/Integration.Tests/Tests/Caching/MembershipRecoveryTests.cs
 src/Tests/Integration.Tests/Tests/Caching/RealtimeBackplaneTests.cs
 src/Tests/Integration.Tests/Tests/Catalog/BrandsEndpointTests.cs
 src/Tests/Integration.Tests/Tests/Catalog/CatalogTenantIsolationTests.cs
