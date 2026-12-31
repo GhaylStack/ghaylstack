@@ -8,8 +8,6 @@ public sealed class EditMessageCommandValidator : AbstractValidator<EditMessageC
     public EditMessageCommandValidator()
     {
         RuleFor(command => command.MessageId).NotEmpty();
-        RuleFor(command => command.Body)
-            .NotEmpty()
-            .MaximumLength(32_768);
+        RuleFor(command => command.Body).NotEmpty().MaximumLength(32768);
     }
 }
