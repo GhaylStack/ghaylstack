@@ -1,35 +1,45 @@
+using System;
 using Asp.Versioning;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GhaylStack.Framework.Web.Versioning;
 
+/// <summary>Configures versioned routes and their API descriptions.</summary>
 public static class Extensions
 {
+    /// <summary>Installs the URL segment policy once in this service collection.</summary>
     public static IServiceCollection AddGhaylVersioning(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.Any(entry => entry.ServiceType == typeof(VersioningRegistration)))
+
+        foreach (var descriptor in services)
         {
-            return services;
+            if (descriptor.ServiceType == typeof(Registration))
+            {
+                return services;
+            }
         }
 
-        services.AddApiVersioning(options =>
-        {
-            options.ApiVersionReader = new UrlSegmentApiVersionReader();
-            options.AssumeDefaultVersionWhenUnspecified = true;
-            options.DefaultApiVersion = new ApiVersion(1, 0);
-            options.ReportApiVersions = true;
-        }).AddApiExplorer(options =>
-        {
-            options.GroupNameFormat = "'v'VVV";
-            options.SubstituteApiVersionInUrl = true;
-        });
-
-        return services.AddSingleton(VersioningRegistration.Instance);
+        return new Registration().Install(services);
     }
 
-    private sealed class VersioningRegistration
+    private sealed class Registration
     {
-        internal static VersioningRegistration Instance { get; } = new();
+        public IServiceCollection Install(IServiceCollection services)
+        {
+            services.AddApiVersioning(static policy =>
+            {
+                policy.ApiVersionReader = new UrlSegmentApiVersionReader();
+                policy.DefaultApiVersion = new ApiVersion(1, 0);
+                policy.AssumeDefaultVersionWhenUnspecified = true;
+                policy.ReportApiVersions = true;
+            }).AddApiExplorer(static explorer =>
+            {
+                explorer.GroupNameFormat = "'v'VVV";
+                explorer.SubstituteApiVersionInUrl = true;
+            });
+
+            return services.AddSingleton(this);
+        }
     }
 }
