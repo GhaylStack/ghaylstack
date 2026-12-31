@@ -79,6 +79,43 @@ public sealed class SessionAccessContractTests
                 "support", start, Instant.AddMinutes(1));
     }
 
+    [Theory]
+    [InlineData(null, null, "east-a,east-b,west-a")]
+    [InlineData("east", null, "east-a,east-b")]
+    [InlineData(null, "alpha", "east-a,west-a")]
+    [InlineData("east", "beta", "east-b")]
+    [InlineData("west", "beta", "")]
+    [InlineData("  ", "alpha", "east-a,west-a")]
+    [InlineData("east", "\t", "east-a,east-b")]
+    [InlineData("\t", " ", "east-a,east-b,west-a")]
+    [InlineData(" east", "alpha", "")]
+    [InlineData("east", "alpha ", "")]
+    public async Task GrantListIntersectsOnlyPresentCriteria(string? tenant, string? actor, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        await using var store = new IdentityAcceptanceStore();
+        await store.InitializeAsync();
+        await using var db = store.Open();
+        var time = Substitute.For<TimeProvider>();
+        time.GetUtcNow().Returns(new DateTimeOffset(Instant));
+        db.ImpersonationGrants.AddRange(
+            Active("east-a", "alpha", "east", 1),
+            Active("east-b", "beta", "east", 2),
+            Active("west-a", "alpha", "west", 3));
+        await db.SaveChangesAsync(Ct);
+        db.ChangeTracker.Clear();
+
+        var service = new ImpersonationGrantService(db, Substitute.For<HybridCache>(), time);
+        var rows = await service.ListAsync(null, tenant, actor, 10, Ct);
+
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), rows.Select(row => row.Jti));
+        Assert.Empty(db.ChangeTracker.Entries<ImpersonationGrant>());
+
+        static ImpersonationGrant Active(string jti, string source, string target, int age) =>
+            ImpersonationGrant.Create(Guid.NewGuid(), jti, source, null, "root", "member", null, target,
+                "service", Instant.AddMinutes(-age), Instant.AddMinutes(10));
+    }
+
     [Fact]
     public async Task HourlyCleanupRetriesDiscoveryAndStopsWithoutAnotherRun()
     {
