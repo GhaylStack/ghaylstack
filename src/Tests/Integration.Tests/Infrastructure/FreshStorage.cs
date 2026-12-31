@@ -314,6 +314,25 @@ internal sealed class SealedFixture(string bucket)
         Require(denial.StatusCode == HttpStatusCode.Forbidden);
     }
 
+    internal static HttpClient IsolatedUpload(Uri url)
+    {
+        Require(url.IsAbsoluteUri && url.GetLeftPart(UriPartial.Authority) == StorageOrigin &&
+            url.UserInfo.Length == 0 && url.Fragment.Length == 0 &&
+            url.AbsolutePath.StartsWith("/ghayl-integration-test-uploads/", StringComparison.Ordinal) &&
+            url.AbsolutePath.Contains("/staging/tenants/", StringComparison.Ordinal) && url.Query.Length > 1);
+        return new HttpClient(DirectTransport()) { Timeout = TimeSpan.FromSeconds(15) };
+    }
+
+    internal static async Task RequirePrivateObjectAsync(Uri url, CancellationToken token)
+    {
+        // The successful write immediately before this check establishes object existence.
+        // A new client has no signing state, cookies, proxy credentials or automatic redirects.
+        using var anonymous = IsolatedUpload(url);
+        var objectUri = new Uri(url.GetLeftPart(UriPartial.Path));
+        using var response = await anonymous.GetAsync(objectUri, HttpCompletionOption.ResponseHeadersRead, token);
+        Require(response.StatusCode == HttpStatusCode.Forbidden);
+    }
+
     private static SocketsHttpHandler DirectTransport() => new()
     {
         AllowAutoRedirect = false,

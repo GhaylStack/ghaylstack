@@ -230,7 +230,11 @@ public sealed class StorageFlowTests
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var presigned = await response.DeserializeAsync<PresignedUploadResponse>();
 
+#if GHAYL_SEALED_FIXTURE
+        using var raw = GhaylStack.Tests.Fresh.SealedFixture.IsolatedUpload(presigned.UploadUrl);
+#else
         using var raw = new HttpClient();
+#endif
         using var put = new HttpRequestMessage(HttpMethod.Put, presigned.UploadUrl)
         {
             Content = new ByteArrayContent(bytes)
@@ -241,6 +245,10 @@ public sealed class StorageFlowTests
         put.BindPendingUpload(presigned);
         using var putResp = await raw.SendAsync(put);
         putResp.EnsureSuccessStatusCode();
+#if GHAYL_SEALED_FIXTURE
+        await GhaylStack.Tests.Fresh.SealedFixture.RequirePrivateObjectAsync(
+            presigned.UploadUrl, TestContext.Current.CancellationToken);
+#endif
 
         using var finalize = await client.PostAsync($"{FilesBasePath}/{presigned.FileAssetId}/finalize", null);
         finalize.EnsureSuccessStatusCode();
