@@ -8,6 +8,7 @@ using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
+using GhaylStack.Modules.Identity.Features.v1;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -105,17 +106,19 @@ public sealed class SessionService : ISessionService
         string tenant, DateTime now, bool includeAccount, Guid? current = null)
     {
         var devices = Devices(tenant);
-        var rows = includeAccount
-            ? from device in devices
-              join user in Accounts(tenant) on device.UserId equals user.Id into owners
-              from owner in owners.DefaultIfEmpty()
-              select new
-              {
-                  Device = device,
-                  Name = owner == null ? null : owner.UserName,
-                  Email = owner == null ? null : owner.Email
-              }
-            : devices.Select(device => new { Device = device, Name = (string?)null, Email = (string?)null });
+        var rows = devices.Select(device => new { Device = device, Name = (string?)null, Email = (string?)null });
+        if (includeAccount)
+        {
+            rows = from device in devices
+                   join user in Accounts(tenant) on device.UserId equals user.Id into owners
+                   from owner in owners.DefaultIfEmpty()
+                   select new
+                   {
+                       Device = device,
+                       Name = owner == null ? null : owner.UserName,
+                       Email = owner == null ? null : owner.Email
+                   };
+        }
 
         return rows.Select(row => new UserSessionDto
         {
@@ -193,7 +196,7 @@ public sealed class SessionService : ISessionService
             return query.Where(s =>
                 (s.UserName != null && EF.Functions.ILike(s.UserName, pattern)) ||
                 (s.UserEmail != null && EF.Functions.ILike(s.UserEmail, pattern)) ||
-                EF.Functions.ILike(s.IpAddress, pattern));
+                (s.IpAddress != null && EF.Functions.ILike(s.IpAddress, pattern)));
         }
 
         var folded = pattern.ToLowerInvariant();
@@ -237,7 +240,7 @@ public sealed class SessionService : ISessionService
 
     private string PersonalOwner(string tenant, string requested, PersonalAction action)
     {
-        var owner = AuthenticatedAccount.RequireId(_caller).ToString("D");
+        var owner = AuthenticatedAccount.RequireId(_caller);
         if (_caller.GetTenant() != tenant)
         {
             throw SessionWriteScope.InvalidTenant();
@@ -260,7 +263,12 @@ public sealed class SessionService : ISessionService
             PersonalAction.RevokeOne => ("Identity.CannotRevokeOthersSession", "Cannot revoke session for another user"),
             _ => ("Identity.CannotRevokeOthersSessions", "Cannot revoke sessions for another user")
         };
-        throw new LocalizedUnauthorizedAccessException(fallback).Localized<IdentityResources>(key);
+        throw new LocalizedUnauthorizedAccessException(fallback)
+        {
+            MessageKey = key,
+            ResourceSource = typeof(IdentityResources),
+            MessageArgs = []
+        };
     }
 
     public Task<bool> RevokeSessionAsync(
@@ -287,7 +295,7 @@ public sealed class SessionService : ISessionService
         Guid sessionId, string owner, string actor, string tenant, string reason, CancellationToken ct)
     {
         var selected = RequireTenant(null, ct);
-        bool ActorMatches() => AuthenticatedAccount.RequireId(_caller).ToString("D") == actor &&
+        bool ActorMatches() => AuthenticatedAccount.RequireId(_caller) == actor &&
             _caller.GetTenant() == tenant && selected == tenant;
 
         if (!ActorMatches())
@@ -415,7 +423,7 @@ public sealed class SessionService : ISessionService
         MaintainAsync(oldRefreshTokenHash, row => row.UpdateRefreshToken(newRefreshTokenHash, newExpiresAt),
             cancellationToken);
 
-    private Task MaintainAsync(string fingerprint, Action<UserSession> apply, CancellationToken ct)
+    private Task<bool> MaintainAsync(string fingerprint, Action<UserSession> apply, CancellationToken ct)
     {
         var tenant = RequireTenant(null, ct);
         return WriteAsync(tenant, async (scope, token) =>
@@ -488,7 +496,7 @@ public sealed class SessionService : ISessionService
         var tenant = RequireTenant(null, ct);
         if (sessionId == Guid.Empty || string.IsNullOrWhiteSpace(oldToken) ||
             replacement is null || string.IsNullOrWhiteSpace(replacement.RefreshToken) ||
-            oldToken == replacement.RefreshToken || replacement.RefreshTokenExpiryTime <= Now ||
+            oldToken == replacement.RefreshToken || replacement.RefreshTokenExpiresAt <= Now ||
             (upgradeLegacy && oldToken.StartsWith(BoundSession.RefreshPrefix, StringComparison.Ordinal)))
         {
             throw SessionRevoked();
@@ -498,7 +506,7 @@ public sealed class SessionService : ISessionService
         var nextFingerprint = BoundSession.Fingerprint(replacement.RefreshToken);
         var previousHash = IdentityService.HashToken(oldToken);
         var nextHash = IdentityService.HashToken(replacement.RefreshToken);
-        var deadline = replacement.RefreshTokenExpiryTime;
+        var deadline = replacement.RefreshTokenExpiresAt;
         try
         {
             await WriteAsync(tenant, async (scope, token) =>
@@ -558,9 +566,9 @@ public sealed class SessionService : ISessionService
         UserSession? device, CancellationToken ct)
     {
         var account = await TrackAccountAsync(scope, subject, ct) ?? throw SessionRevoked();
-        DateTime? observed = account.RefreshTokenExpiryTime;
+        var observed = account.RefreshTokenExpiryTime;
         var now = Now;
-        if (account.RefreshToken != oldHash || observed is null || observed.Value <= now ||
+        if (account.RefreshToken != oldHash || observed <= now ||
             newDeadline <= now || (device is not null && device.ExpiresAt <= now))
         {
             throw SessionRevoked();
@@ -572,7 +580,7 @@ public sealed class SessionService : ISessionService
         {
             var changed = await scope.Accounts
                 .Where(u => u.Id == subject && u.RefreshToken == oldHash &&
-                    u.RefreshTokenExpiryTime == observed.Value && u.RefreshTokenExpiryTime > now)
+                    u.RefreshTokenExpiryTime == observed && u.RefreshTokenExpiryTime > now)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(u => u.RefreshToken, newHash)
                     .SetProperty(u => u.RefreshTokenExpiryTime, newDeadline)
@@ -590,7 +598,7 @@ public sealed class SessionService : ISessionService
 
         // Account contention can consume the remaining lifetime of either credential or the device.
         var acquired = Now;
-        if (observed.Value <= acquired || newDeadline <= acquired ||
+        if (observed <= acquired || newDeadline <= acquired ||
             (device is not null && device.ExpiresAt <= acquired))
         {
             throw SessionRevoked();
@@ -619,13 +627,13 @@ public sealed class SessionService : ISessionService
         string ipAddress, string userAgent, CancellationToken cancellationToken)
     {
         RequireTenant(tenant, cancellationToken);
-        if (issued is null || string.IsNullOrWhiteSpace(issued.RefreshToken) || issued.RefreshTokenExpiryTime <= Now)
+        if (issued is null || string.IsNullOrWhiteSpace(issued.RefreshToken) || issued.RefreshTokenExpiresAt <= Now)
         {
             throw SessionRevoked();
         }
 
         var refresh = issued.RefreshToken;
-        var deadline = issued.RefreshTokenExpiryTime;
+        var deadline = issued.RefreshTokenExpiresAt;
         var fingerprint = BoundSession.Fingerprint(refresh);
         var hash = IdentityService.HashToken(refresh);
         var recoverable = !_db.Database.IsRelational();
@@ -683,7 +691,7 @@ public sealed class SessionService : ISessionService
     private sealed class PreviousCredential(GhaylUser user)
     {
         private readonly string? _hash = user.RefreshToken;
-        private readonly DateTime? _expiry = user.RefreshTokenExpiryTime;
+        private readonly DateTime _expiry = user.RefreshTokenExpiryTime;
         private readonly string? _stamp = user.ConcurrencyStamp;
 
         internal void Restore(PropertyValues current)
@@ -694,7 +702,7 @@ public sealed class SessionService : ISessionService
         }
     }
 
-    private Task RecoverIssuanceAsync(
+    private Task<bool> RecoverIssuanceAsync(
         string tenant, Guid id, string owner, string fingerprint, string hash, DateTime deadline, PreviousCredential former) =>
         WriteAsync(tenant, async (scope, ct) =>
         {

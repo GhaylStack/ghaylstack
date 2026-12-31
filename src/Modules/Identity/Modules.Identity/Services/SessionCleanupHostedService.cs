@@ -98,7 +98,7 @@ public sealed class SessionCleanupHostedService : BackgroundService
         var previous = accessor.MultiTenantContext;
         try
         {
-            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo> { TenantInfo = tenant };
+            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
             ct.ThrowIfCancellationRequested();
             var db = services.GetRequiredService<IdentityDbContext>();
             var sessions = new SessionWriteScope(db, accessor);

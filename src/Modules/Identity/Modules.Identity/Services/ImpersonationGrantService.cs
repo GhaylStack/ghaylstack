@@ -15,7 +15,6 @@ using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,7 +101,7 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
             var previous = accessor.MultiTenantContext;
             try
             {
-                setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>();
+                setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(null);
                 await using var scope = services.CreateAsyncScope();
                 var shared = scope.ServiceProvider;
                 if (shared.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>()
@@ -217,7 +216,7 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
     {
         if (reason is { Length: > 500 })
         {
-            throw new CustomException("Reason cannot exceed 500 characters.", statusCode: HttpStatusCode.BadRequest)
+            throw new CustomException("Reason cannot exceed 500 characters.", null, HttpStatusCode.BadRequest)
                 .Localized<SharedResources>("Validation.ReasonMaxLength", 500);
         }
     }
@@ -263,19 +262,23 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
         }, ct);
 
     private static IQueryable<ImpersonationGrantDto> Display(IQueryable<ImpersonationGrant> rows, DateTime now) =>
-        rows.Select(g => new ImpersonationGrantDto(
+        from g in rows
+        let timeStatus = g.ExpiresAtUtc <= now ? ImpersonationGrantStatus.Expired : ImpersonationGrantStatus.Active
+        let endStatus = g.EndedAtUtc != null ? ImpersonationGrantStatus.Ended : timeStatus
+        select new ImpersonationGrantDto(
             g.Id, g.Jti, g.ActorUserId, g.ActorUserName, g.ActorTenantId,
             g.ImpersonatedUserId, g.ImpersonatedUserName, g.ImpersonatedTenantId, g.Reason,
             g.StartedAtUtc, g.ExpiresAtUtc, g.EndedAtUtc, g.RevokedAtUtc,
             g.RevokedByUserId, g.RevokedByUserName, g.RevokeReason,
-            g.RevokedAtUtc != null ? ImpersonationGrantStatus.Revoked :
-            g.EndedAtUtc != null ? ImpersonationGrantStatus.Ended :
-            g.ExpiresAtUtc <= now ? ImpersonationGrantStatus.Expired : ImpersonationGrantStatus.Active));
+            g.RevokedAtUtc != null ? ImpersonationGrantStatus.Revoked : endStatus);
 
-    private static ImpersonationGrantStatus Evaluate(ImpersonationGrant row, DateTime now) =>
-        row.RevokedAtUtc is not null ? ImpersonationGrantStatus.Revoked :
-        row.EndedAtUtc is not null ? ImpersonationGrantStatus.Ended :
-        row.ExpiresAtUtc <= now ? ImpersonationGrantStatus.Expired : ImpersonationGrantStatus.Active;
+    private static ImpersonationGrantStatus Evaluate(ImpersonationGrant row, DateTime now) => row switch
+    {
+        { RevokedAtUtc: not null } => ImpersonationGrantStatus.Revoked,
+        { EndedAtUtc: not null } => ImpersonationGrantStatus.Ended,
+        _ when row.ExpiresAtUtc <= now => ImpersonationGrantStatus.Expired,
+        _ => ImpersonationGrantStatus.Active
+    };
 
     private static ImpersonationGrantDto Describe(ImpersonationGrant row, DateTime now) =>
         new(row.Id, row.Jti, row.ActorUserId, row.ActorUserName, row.ActorTenantId,
@@ -464,17 +467,11 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
                 : grants.AsNoTracking().SingleOrDefaultAsync(g => g.Jti == request.Jti, ct);
         }
 
-        // Only delimited identifiers come from the mapped model. Both selectors are parameters.
-        var model = grants.EntityType;
-        var table = StoreObjectIdentifier.Table(model.GetTableName()!, model.GetSchema());
-        var member = request.Id.HasValue ? nameof(ImpersonationGrant.Id) : nameof(ImpersonationGrant.Jti);
-        var column = model.FindProperty(member)!.GetColumnName(table)!;
-        var dialect = db.GetService<ISqlGenerationHelper>();
-        var source = dialect.DelimitIdentifier(table.Name, table.Schema);
-        var selector = dialect.DelimitIdentifier(column);
-        var query = $"SELECT * FROM {source} WHERE {selector} = {{0}} FOR UPDATE";
-        object value = request.Id is Guid key ? key : request.Jti!;
-        return grants.FromSqlRaw(query, value).AsNoTracking().SingleOrDefaultAsync(ct);
+        // Both selectors lock the same mapped row. FromSql binds the value as a database parameter.
+        var locked = request.Id is Guid key
+            ? grants.FromSql($"""SELECT * FROM "identity"."ImpersonationGrants" WHERE "Id" = {key} FOR UPDATE""")
+            : grants.FromSql($"""SELECT * FROM "identity"."ImpersonationGrants" WHERE "Jti" = {request.Jti} FOR UPDATE""");
+        return locked.AsNoTracking().SingleOrDefaultAsync(ct);
     }
 
     private static ImpersonationGrant TrackSnapshot(IdentityDbContext db, ImpersonationGrant snapshot)
@@ -575,8 +572,15 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
         return row?.Jti == jti ? row : null;
     }
 
-    private byte Classify(ImpersonationGrant? row) =>
-        row is null ? Unknown : Evaluate(row, Now) == ImpersonationGrantStatus.Active ? Available : Terminal;
+    private byte Classify(ImpersonationGrant? row)
+    {
+        if (row is null)
+        {
+            return Unknown;
+        }
+
+        return Evaluate(row, Now) == ImpersonationGrantStatus.Active ? Available : Terminal;
+    }
 
     private async Task PublishAsync(string jti, ImpersonationGrant? row, CancellationToken ct)
     {
