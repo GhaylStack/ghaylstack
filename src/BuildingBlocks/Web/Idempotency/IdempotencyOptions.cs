@@ -1,3 +1,5 @@
+using System;
+
 namespace GhaylStack.Framework.Web.Idempotency;
 
 public sealed class IdempotencyOptions

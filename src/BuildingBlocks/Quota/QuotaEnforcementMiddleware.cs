@@ -1,6 +1,9 @@
+using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Auditing;
 using GhaylStack.Framework.Shared.Multitenancy;
@@ -8,23 +11,25 @@ using GhaylStack.Framework.Shared.Quota;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Microsoft.Net.Http.Headers;
 
 namespace GhaylStack.Framework.Quota;
 
 public sealed class QuotaEnforcementMiddleware : IMiddleware
 {
-    private static readonly PathString[] ExemptPaths = ["/health", "/healthz", "/ready", "/live", "/alive", "/metrics"];
-    private static readonly Action<ILogger, QuotaResource, long, long, Exception?> Rejected =
+    private static readonly PathString[] ExemptPaths =
+        ["/health", "/healthz", "/ready", "/live", "/alive", "/metrics"];
+
+    private static readonly Action<ILogger, QuotaResource, long, long, Exception?> LogRejection =
         LoggerMessage.Define<QuotaResource, long, long>(
-            LogLevel.Warning, new EventId(1502, nameof(Rejected)),
+            LogLevel.Warning,
+            new EventId(1502, "Rejected"),
             "Quota refused for {Resource} at usage {CurrentUsage} with limit {Limit}.");
 
     private readonly IQuotaService _quotaService;
     private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantAccessor;
     private readonly QuotaOptions _options;
     private readonly ILogger<QuotaEnforcementMiddleware> _logger;
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     public QuotaEnforcementMiddleware(
         IQuotaService quotaService,
@@ -33,11 +38,17 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ILogger<QuotaEnforcementMiddleware> logger,
         TimeProvider timeProvider)
     {
-        _quotaService = quotaService ?? throw new ArgumentNullException(nameof(quotaService));
-        _tenantAccessor = tenantAccessor ?? throw new ArgumentNullException(nameof(tenantAccessor));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _clock = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        ArgumentNullException.ThrowIfNull(quotaService);
+        ArgumentNullException.ThrowIfNull(tenantAccessor);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _quotaService = quotaService;
+        _tenantAccessor = tenantAccessor;
+        _options = options;
+        _logger = logger;
+        _timeProvider = timeProvider;
     }
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -45,76 +56,80 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
-        if (_options.Enabled && !IsExempt(context.Request.Path))
+        var tenantId = GetChargeableTenantId(context);
+        if (!string.IsNullOrWhiteSpace(tenantId))
         {
-            var tenantId = _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
-            if (!string.IsNullOrWhiteSpace(tenantId))
+            var decision = await _quotaService.CheckAndRecordAsync(
+                tenantId, QuotaResource.ApiCalls, 1L, context.RequestAborted).ConfigureAwait(false);
+            if (!decision.Allowed)
             {
-                var result = await _quotaService.CheckAndRecordAsync(
-                    tenantId, QuotaResource.ApiCalls, 1, context.RequestAborted).ConfigureAwait(false);
-                if (!result.Allowed)
-                {
-                    await RejectAsync(context, result).ConfigureAwait(false);
-                    return;
-                }
+                await RejectAsync(context, decision).ConfigureAwait(false);
+                return;
             }
         }
 
         await next(context).ConfigureAwait(false);
     }
 
-    private static bool IsExempt(PathString path)
+    private string? GetChargeableTenantId(HttpContext context)
     {
-        foreach (var prefix in ExemptPaths.AsSpan())
+        if (!_options.Enabled || IsExempt(context.Request.Path))
         {
-            if (path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
+            return null;
         }
 
-        return false;
+        return _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
     }
 
-    private Task RejectAsync(HttpContext context, QuotaCheckResult result)
+    private static bool IsExempt(PathString path) =>
+        ExemptPaths.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase));
+
+    private Task RejectAsync(HttpContext context, QuotaCheckResult decision)
     {
         context.Items[HttpContextItemKeys.QuotaRejected] = true;
-        Rejected(_logger, result.Resource, result.CurrentUsage, result.Limit, null);
+        LogRejection(_logger, decision.Resource, decision.CurrentUsage, decision.Limit, null);
 
-        const int status = StatusCodes.Status429TooManyRequests;
+        var response = context.Response;
+        response.StatusCode = StatusCodes.Status429TooManyRequests;
+        response.Headers.Remove("Retry-After");
+
+        var request = context.Request;
+        var correlationIds = request.Headers["X-Correlation-ID"];
+        var correlationId = correlationIds.Count > 0 ? correlationIds[0] : null;
         var problem = new ProblemDetails
         {
-            Status = status,
+            Status = StatusCodes.Status429TooManyRequests,
             Title = "Quota Exceeded",
             Type = "https://datatracker.ietf.org/doc/html/rfc6585#section-4",
-            Instance = context.Request.Path.Value,
+            Instance = request.Path.Value,
             Detail = string.Create(CultureInfo.InvariantCulture,
-                $"Monthly quota for {result.Resource} exceeded ({result.CurrentUsage}/{result.Limit})."),
+                $"Monthly quota for {decision.Resource} exceeded ({decision.CurrentUsage}/{decision.Limit})."),
             Extensions =
             {
                 ["traceId"] = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier,
-                ["correlationId"] = context.Request.Headers["X-Correlation-ID"].FirstOrDefault() ?? context.TraceIdentifier,
-                ["resource"] = result.Resource.ToString(),
-                ["currentUsage"] = result.CurrentUsage,
-                ["limit"] = result.Limit
+                ["correlationId"] = correlationId ?? context.TraceIdentifier,
+                ["resource"] = decision.Resource.ToString(),
+                ["currentUsage"] = decision.CurrentUsage,
+                ["limit"] = decision.Limit
             }
         };
 
-        var response = context.Response;
-        response.StatusCode = status;
-        response.Headers.Remove(HeaderNames.RetryAfter);
-        if (result.ResetAtUtc is { } reset)
+        if (decision.ResetAtUtc is { } reset)
         {
             problem.Extensions["resetAtUtc"] = reset.ToString("O", CultureInfo.InvariantCulture);
-            long ticks = (reset - _clock.GetUtcNow()).Ticks;
+            long ticks = (reset - _timeProvider.GetUtcNow()).Ticks;
             if (ticks > 0)
             {
-                long seconds = 1 + ((ticks - 1) / TimeSpan.TicksPerSecond);
+                // Round up without losing a partial second on long intervals.
+                long seconds = 1 + (ticks - 1) / TimeSpan.TicksPerSecond;
                 response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
             }
         }
 
         return response.WriteAsJsonAsync(
-            problem, JsonSerializerOptions.Web, "application/problem+json", context.RequestAborted);
+            problem,
+            options: JsonSerializerOptions.Web,
+            contentType: "application/problem+json",
+            cancellationToken: context.RequestAborted);
     }
 }
