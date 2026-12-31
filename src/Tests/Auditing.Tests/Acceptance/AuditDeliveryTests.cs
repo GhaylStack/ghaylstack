@@ -10,9 +10,9 @@ namespace GhaylStack.Modules.Auditing.Tests.Acceptance;
 
 // The runtime meter is shared by all workers in this process.
 [CollectionDefinition(DisableParallelization = true)]
-public sealed class AuditDeliveryCollection;
+public sealed class IsolatedAuditMeter;
 
-[Collection<AuditDeliveryCollection>]
+[Collection<IsolatedAuditMeter>]
 public sealed class AuditDeliveryTests
 {
     private const string FailureDetail = "synthetic-storage-detail";
