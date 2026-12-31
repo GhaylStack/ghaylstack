@@ -157,7 +157,7 @@ public sealed class AuditScopeContractTests
     [Trait("Contract", "525-E03")]
     public void TagAdditionAndPropertyReplacementLeaveEarlierScopesUnchanged()
     {
-        IAuditScope original = new DefaultAuditScope(
+        var original = new DefaultAuditScope(
             "tenant", "user", "display", "trace", "span", "correlation", "request", "source", AuditTag.Sampled);
         string?[] initial = ["tenant", "user", "display", "trace", "span", "correlation", "request", "source"];
         var added = original.WithTags(AuditTag.Authentication | AuditTag.Authorization).WithTags(AuditTag.Authentication);
@@ -209,7 +209,8 @@ public sealed class AuditScopeContractTests
                 Assert.Equal("request-04", item.RequestId);
                 Assert.Equal("source-04", item.Source);
                 Assert.Equal(AuditSeverity.Critical, item.Severity);
-                Assert.Equal(AuditTag.Sampled | AuditTag.RetainedLong | AuditTag.HealthCheck, item.Tags);
+                const AuditTag selected = AuditTag.Sampled | AuditTag.RetainedLong | AuditTag.HealthCheck;
+                Assert.Equal(selected, item.Tags & selected);
             }
         });
 

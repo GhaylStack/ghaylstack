@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GhaylStack.Modules.Auditing;
 using GhaylStack.Modules.Auditing.Contracts;
 
@@ -296,7 +297,8 @@ public sealed class AuditEventContractTests
             Assert.Equal(AuditSeverity.Trace, item.Severity);
             var frames = Frames(ExceptionPayload(item).StackTop);
             Assert.InRange(frames.Length, 1, 20);
-            var containsPath = frames.Any(frame => frame.Contains('/') || frame.Contains('\\'));
+            var containsPath = frames.Any(frame =>
+                frame.Contains('/', StringComparison.Ordinal) || frame.Contains('\\', StringComparison.Ordinal));
             Assert.False(containsPath, "Stack source directory");
         });
 
@@ -395,6 +397,9 @@ public sealed class AuditEventContractTests
 
         var json = Audit.Serializer.SerializePayload(item.Payload);
         Assert.False(ContainsMarker(json), "Protected JSON field");
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(JsonValueKind.Object, document.RootElement.ValueKind);
+        Assert.NotEmpty(document.RootElement.EnumerateObject());
 
         bool ContainsMarker(string value) => markers.Any(marker => value.Contains(marker, StringComparison.Ordinal));
     }

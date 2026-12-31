@@ -89,7 +89,7 @@ public sealed class AuditReaderCompatibilityTests
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         await cancellation.CancelAsync();
         using var source = new ProbeStream("[37]");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReadAsync(request, source, 16, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReadPreviewAsync(request, source, 16, cancellation.Token));
         Assert.Equal(0, source.BytesConsumed);
         Assert.True(source.CanRead);
     }
@@ -112,11 +112,11 @@ public sealed class AuditReaderCompatibilityTests
     {
         var token = TestContext.Current.CancellationToken;
         using var empty = Input(string.Empty);
-        VerifyEmpty(await ReadAsync(request, empty, 16, token));
-        VerifyEmpty(await ReadAsync(request, Stream.Null, 16, token));
+        VerifyEmpty(await ReadPreviewAsync(request, empty, 16, token));
+        VerifyEmpty(await ReadPreviewAsync(request, Stream.Null, 16, token));
         using var input = Input("[37]");
-        VerifyEmpty(await ReadAsync(request, input, 0, token));
-        VerifyEmpty(await ReadAsync(request, input, -1, token));
+        VerifyEmpty(await ReadPreviewAsync(request, input, 0, token));
+        VerifyEmpty(await ReadPreviewAsync(request, input, -1, token));
     }
 
     [Theory]
@@ -127,12 +127,12 @@ public sealed class AuditReaderCompatibilityTests
     {
         var token = TestContext.Current.CancellationToken;
         using var complete = Input("{}");
-        var exact = await ReadAsync(request, complete, 2, token);
+        var exact = await ReadPreviewAsync(request, complete, 2, token);
         Assert.Equal(2, exact.Size);
         Assert.Empty(ObjectPreview(exact));
 
         using var longer = Input("{} x");
-        var prefix = await ReadAsync(request, longer, 2, token);
+        var prefix = await ReadPreviewAsync(request, longer, 2, token);
         Assert.Equal(3, prefix.Size);
         var hasPrefix = TextPreview(prefix).Contains("{}", StringComparison.Ordinal);
         Assert.True(hasPrefix, "Bounded text preview");
@@ -145,7 +145,7 @@ public sealed class AuditReaderCompatibilityTests
     public async Task MaximumPositiveBudgetStillReadsASmallSource(bool request)
     {
         using var source = Input("[37]");
-        var result = await ReadAsync(request, source, int.MaxValue, TestContext.Current.CancellationToken);
+        var result = await ReadPreviewAsync(request, source, int.MaxValue, TestContext.Current.CancellationToken);
         VerifyArray(result);
     }
 
@@ -159,7 +159,7 @@ public sealed class AuditReaderCompatibilityTests
     {
         const string text = """{"MixedCase":[true,false,null,"غ🌾",-37,2.75]}""";
         using var source = new ProbeStream(text, maximumRead: maximumRead);
-        var result = await ReadAsync(request, source, 128, TestContext.Current.CancellationToken);
+        var result = await ReadPreviewAsync(request, source, 128, TestContext.Current.CancellationToken);
 
         Assert.Equal(Encoding.UTF8.GetByteCount(text), result.Size);
         var root = ObjectPreview(result);
@@ -186,7 +186,7 @@ public sealed class AuditReaderCompatibilityTests
     public async Task JsonNullRetainsTheObservedSize(bool request)
     {
         using var source = Input("null");
-        var result = await ReadAsync(request, source, 16, TestContext.Current.CancellationToken);
+        var result = await ReadPreviewAsync(request, source, 16, TestContext.Current.CancellationToken);
         Assert.Null(result.Value);
         Assert.Equal(4, result.Size);
     }
@@ -229,7 +229,7 @@ public sealed class AuditReaderCompatibilityTests
         return method.CreateDelegate<Func<T, int, CancellationToken, Task<Preview>>>();
     }
 
-    private static Task<Preview> ReadAsync(bool request, Stream source, int maxBytes, CancellationToken token) =>
+    private static Task<Preview> ReadPreviewAsync(bool request, Stream source, int maxBytes, CancellationToken token) =>
         request ? ReadRequest(Request(source), maxBytes, token) : ReadResponse(source, maxBytes, token);
 
     private static MemoryStream Input(string text) => new(Encoding.UTF8.GetBytes(text), writable: false);
@@ -268,7 +268,7 @@ public sealed class AuditReaderCompatibilityTests
     private static async Task VerifyTextAsync(bool request, string input, string expected, CancellationToken token)
     {
         using var source = Input(input);
-        var result = await ReadAsync(request, source, 4096, token);
+        var result = await ReadPreviewAsync(request, source, 4096, token);
         Assert.Equal(Encoding.UTF8.GetByteCount(input), result.Size);
         var intact = string.Equals(expected, TextPreview(result), StringComparison.Ordinal);
         Assert.True(intact, "Compatibility text");
