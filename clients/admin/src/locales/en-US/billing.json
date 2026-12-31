@@ -132,7 +132,7 @@
   "planForm.validation.nonNegative": "Must be a non-negative number.",
   "planForm.validation.required": "This field is required.",
   "plans.editAria": "Edit {{name}}",
-  "plans.empty": "No plans yet. Create a plan to start billing tenants.",
+  "plans.empty": "No plans yet. Create your first plan to start charging tenants.",
   "plans.loadError": "Couldn’t load the plans.",
   "plans.meta": "{{currency}} · Resources with overage rates ({{overage}})",
   "plans.newPlan": "New plan",
