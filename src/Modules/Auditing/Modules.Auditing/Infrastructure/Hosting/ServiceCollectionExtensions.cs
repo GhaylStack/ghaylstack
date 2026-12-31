@@ -31,32 +31,30 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddGhaylDbContext<AuditDbContext>();
 
-        RegisterRequestServices(services);
-        RegisterDelivery(services);
-        return services;
+        return services
+            .AddRequestAuditing()
+            .AddAuditWriters()
+            .AddHostedDelivery();
     }
 
     /// <summary>Adds the audit middleware at the current pipeline position.</summary>
     public static IApplicationBuilder UseAuditHttp(this IApplicationBuilder app) =>
         app.UseMiddleware<AuditHttpMiddleware>();
 
-    private static void RegisterRequestServices(IServiceCollection services)
-    {
-        services.AddScoped<IAuditScope, HttpAuditScope>();
-        services.AddScoped<IAuditClient, DefaultAuditClient>();
-        services.AddScoped<ISecurityAudit, SecurityAudit>();
-    }
+    private static IServiceCollection AddRequestAuditing(this IServiceCollection services) =>
+        services.AddScoped<IAuditScope, HttpAuditScope>()
+            .AddScoped<IAuditClient, DefaultAuditClient>()
+            .AddScoped<ISecurityAudit, SecurityAudit>();
 
-    private static void RegisterDelivery(IServiceCollection services)
-    {
-        services.AddSingleton<IAuditSerializer, SystemTextJsonAuditSerializer>();
-        services.AddSingleton<IAuditSink, SqlAuditSink>();
-        services.AddSingleton<IAuditDlqSink, FileAuditDlqSink>();
+    // Both writers use the same serializer. The SQL writer opens its own scopes.
+    private static IServiceCollection AddAuditWriters(this IServiceCollection services) =>
+        services.AddSingleton<IAuditSerializer, SystemTextJsonAuditSerializer>()
+            .AddSingleton<IAuditSink, SqlAuditSink>()
+            .AddSingleton<IAuditDlqSink, FileAuditDlqSink>();
 
-        // Producers and the hosted consumer must see the same pair of queues.
-        services.AddSingleton<ChannelAuditPublisher>();
-        services.AddSingleton<IAuditPublisher>(
-            static provider => provider.GetRequiredService<ChannelAuditPublisher>());
-        services.AddHostedService<AuditBackgroundWorker>();
-    }
+    // The worker depends on the concrete queue owner. Producers use its interface.
+    private static IServiceCollection AddHostedDelivery(this IServiceCollection services) =>
+        services.AddSingleton<ChannelAuditPublisher>()
+            .AddSingleton<IAuditPublisher>(static provider => provider.GetRequiredService<ChannelAuditPublisher>())
+            .AddHostedService<AuditBackgroundWorker>();
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Linq.Expressions;
 using Finbuckle.MultiTenant.Abstractions;
@@ -15,13 +16,20 @@ using Microsoft.Extensions.Options;
 namespace GhaylStack.Modules.Auditing.Persistence;
 
 /// <summary>Tenant-scoped storage for audit events.</summary>
-public sealed class AuditDbContext(
-    IMultiTenantContextAccessor<AppTenantInfo> multiTenantContextAccessor,
-    DbContextOptions<AuditDbContext> options,
-    IOptions<DatabaseOptions> settings,
-    IHostEnvironment environment)
-    : BaseDbContext(multiTenantContextAccessor, options, settings, environment)
+public sealed class AuditDbContext : BaseDbContext
 {
+    private static readonly StringTypeMapping SearchText = new("text", DbType.String);
+
+    /// <summary>Uses the tenant and database settings supplied by the host or migrator.</summary>
+    public AuditDbContext(
+        IMultiTenantContextAccessor<AppTenantInfo> multiTenantContextAccessor,
+        DbContextOptions<AuditDbContext> options,
+        IOptions<DatabaseOptions> settings,
+        IHostEnvironment environment)
+        : base(multiTenantContextAccessor, options, settings, environment)
+    {
+    }
+
     /// <summary>Audit events visible to the current tenant.</summary>
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
 
@@ -30,21 +38,29 @@ public sealed class AuditDbContext(
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
 
-        modelBuilder.HasPostgresExtension("pg_trgm");
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AuditDbContext).Assembly);
-        modelBuilder.Entity<AuditRecord>().IsMultiTenant();
-        MapPayloadSearch(modelBuilder);
+        ConfigurePostgresSearch(modelBuilder);
+        MapTenantRecords(modelBuilder);
 
         // Let the base context apply its filters to the configured entities.
         base.OnModelCreating(modelBuilder);
     }
 
-    private static void MapPayloadSearch(ModelBuilder modelBuilder)
+    private static void MapTenantRecords(ModelBuilder modelBuilder)
     {
-        // The operand and result share a CLR type, but ILIKE requires SQL text.
-        var text = new StringTypeMapping("text", DbType.String);
-        modelBuilder.HasDbFunction(() => AuditJsonbFunctions.AsText(string.Empty))
-            .HasTranslation(arguments =>
-                new SqlUnaryExpression(ExpressionType.Convert, arguments[0], typeof(string), text));
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AuditRecordConfiguration).Assembly);
+        modelBuilder.Entity<AuditRecord>().IsMultiTenant();
     }
+
+    private static void ConfigurePostgresSearch(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasPostgresExtension("pg_trgm");
+
+        // Bind the exact overload without evaluating the translation-only marker.
+        Func<string, string> marker = AuditJsonbFunctions.AsText;
+        modelBuilder.HasDbFunction(marker.Method).HasTranslation(CastPayloadToText);
+    }
+
+    // ILIKE requires a SQL cast even though both CLR values are strings.
+    private static SqlUnaryExpression CastPayloadToText(IReadOnlyList<SqlExpression> arguments) =>
+        new(ExpressionType.Convert, arguments[0], SearchText.ClrType, SearchText);
 }
