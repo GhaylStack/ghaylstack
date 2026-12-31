@@ -3053,6 +3053,7 @@ src/Tests/Identity.Tests/Services/PasswordExpiryServiceTests.cs
 src/Tests/Identity.Tests/Services/PasswordExpiryStatusTests.cs
 src/Tests/Identity.Tests/Services/ProfileImageStorageSafetyTests.cs
 src/Tests/Identity.Tests/Services/RequestContextServiceTests.cs
+src/Tests/Identity.Tests/Services/RoleMutationGuardTests.cs
 src/Tests/Identity.Tests/Services/RoleServiceIdentityResultTests.cs
 src/Tests/Identity.Tests/Services/SessionLifecycleTests.cs
 src/Tests/Identity.Tests/Services/StaleProfileLocalizationTests.cs
