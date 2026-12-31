@@ -8,6 +8,15 @@ public sealed class MessageReaction : BaseEntity<Guid>
     {
     }
 
+    private MessageReaction(Guid messageId, string userId, string emoji, DateTimeOffset created)
+    {
+        Id = Guid.CreateVersion7(created);
+        CreatedAtUtc = created.UtcDateTime;
+        MessageId = messageId;
+        UserId = userId;
+        Emoji = emoji;
+    }
+
     public Guid MessageId { get; private set; }
     public string UserId { get; private set; } = string.Empty;
     public string Emoji { get; private set; } = string.Empty;
@@ -17,14 +26,6 @@ public sealed class MessageReaction : BaseEntity<Guid>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(emoji);
-
-        return new MessageReaction
-        {
-            Id = Guid.CreateVersion7(),
-            MessageId = messageId,
-            UserId = userId,
-            Emoji = emoji,
-            CreatedAtUtc = DateTime.UtcNow
-        };
+        return new MessageReaction(messageId, userId, emoji, DateTimeOffset.UtcNow);
     }
 }
