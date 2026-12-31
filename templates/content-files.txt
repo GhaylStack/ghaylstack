@@ -3276,6 +3276,7 @@ src/Tests/Integration.Tests/Tests/Sessions/SessionCleanupTests.cs
 src/Tests/Integration.Tests/Tests/Sessions/SessionTenantIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketCommentsEndpointTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketCrudAndCloseTests.cs
+src/Tests/Integration.Tests/Tests/Tickets/TicketPersistenceContractTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketSearchAndLifecycleTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketSearchHttpTests.cs
 src/Tests/Integration.Tests/Tests/Tickets/TicketServiceLevelTests.cs
@@ -3342,6 +3343,7 @@ src/Tests/Organizations.Tests/OrganizationReadAuthorizationTests.cs
 src/Tests/Organizations.Tests/OrganizationValidationTests.cs
 src/Tests/Organizations.Tests/Organizations.Tests.csproj
 src/Tests/README.md
+src/Tests/Tickets.Tests/Acceptance/TicketInputContractTests.cs
 src/Tests/Tickets.Tests/Acceptance/TicketProjectionContractTests.cs
 src/Tests/Tickets.Tests/Acceptance/TicketSearchContractTests.cs
 src/Tests/Tickets.Tests/GlobalUsings.cs
