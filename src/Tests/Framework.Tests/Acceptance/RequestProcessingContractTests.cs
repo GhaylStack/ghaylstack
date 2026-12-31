@@ -30,9 +30,14 @@ public sealed class RequestProcessingContractTests
 
         var filter = new IdempotencyEndpointFilter();
         var invocation = EndpointFilterInvocationContext.Create(new DefaultHttpContext());
-        await Assert.ThrowsAsync<ArgumentNullException>("context", () =>
-            filter.InvokeAsync(null!, _ => ValueTask.FromResult<object?>(null)).AsTask());
-        await Assert.ThrowsAsync<ArgumentNullException>("next", () => filter.InvokeAsync(invocation, null!).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>("context", async () =>
+        {
+            await filter.InvokeAsync(null!, _ => ValueTask.FromResult<object?>(null));
+        });
+        await Assert.ThrowsAsync<ArgumentNullException>("next", async () =>
+        {
+            await filter.InvokeAsync(invocation, null!);
+        });
     }
 
     [Fact]
