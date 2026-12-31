@@ -25,7 +25,8 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
     private readonly GhaylRole _archivist = new("Archivist");
     private readonly ServiceProvider _provider;
     private readonly AsyncServiceScope _scope;
-    private readonly IdentityDbContext _db;
+    // The test scope owns and disposes the same context used by RoleService.
+    private IdentityDbContext Db => _scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
     private readonly RoleService _roles;
 
     public RoleMutationGuardTests()
@@ -40,7 +41,6 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
         services.AddIdentityCore<GhaylUser>().AddRoles<GhaylRole>().AddEntityFrameworkStores<IdentityDbContext>();
         _provider = services.BuildServiceProvider(validateScopes: true);
         _scope = _provider.CreateAsyncScope();
-        _db = _scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         _roles = _scope.ServiceProvider.GetRequiredService<RoleService>();
     }
 
@@ -49,9 +49,9 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
         await _store.InitializeAsync();
         var team = Group.Create("Review team");
         foreach (var id in new[] { "direct", "both", "inherited", "unrelated" })
-            _db.Users.Add(new GhaylUser { Id = id, UserName = id, IsActive = true });
+            Db.Users.Add(new GhaylUser { Id = id, UserName = id, IsActive = true });
 
-        _db.AddRange(_reviewer, _archivist, team,
+        Db.AddRange(_reviewer, _archivist, team,
             new IdentityUserRole<string> { RoleId = _reviewer.Id, UserId = "direct" },
             new IdentityUserRole<string> { RoleId = _reviewer.Id, UserId = "both" },
             new IdentityUserRole<string> { RoleId = _archivist.Id, UserId = "unrelated" },
@@ -59,7 +59,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
             GroupRole.Create(team.Id, _reviewer.Id), GroupRole.Create(team.Id, _archivist.Id),
             new GhaylRoleClaim { RoleId = _reviewer.Id, ClaimType = ClaimConstants.Permission, ClaimValue = "review.read" },
             new GhaylRoleClaim { RoleId = _archivist.Id, ClaimType = ClaimConstants.Permission, ClaimValue = "archive.read" });
-        await _db.SaveChangesAsync(_ct);
+        await Db.SaveChangesAsync(_ct);
     }
 
     public async ValueTask DisposeAsync()
@@ -76,7 +76,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
         _permissions.InvalidatePermissionCacheAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
         {
             Assert.False(call.Arg<CancellationToken>().CanBeCanceled);
-            Assert.Null(_db.Database.CurrentTransaction);
+            Assert.Null(Db.Database.CurrentTransaction);
             await using var reader = _store.Open();
             var saved = await reader.Roles.SingleAsync(role => role.Id == _reviewer.Id, _ct);
             Assert.Equal("Approver", saved.Name);
@@ -102,7 +102,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
         Assert.Equal("Identity.OperationFailed", error.MessageKey);
         Assert.Empty(_permissions.ReceivedCalls());
         _archivist.Description = "Independent change";
-        await _db.SaveChangesAsync(_ct);
+        await Db.SaveChangesAsync(_ct);
         await using var reader = _store.Open();
         var original = await reader.Roles.SingleAsync(role => role.Id == _reviewer.Id, _ct);
         Assert.Equal("Reviewer", original.Name);
@@ -114,19 +114,19 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
     public async Task FailedDeleteDiscardsOnlyItsOwnPendingCascade()
     {
         // Keep the other role itself. A database cascade would hide any lost independent deletions.
-        _db.UserRoles.Remove(await _db.UserRoles.SingleAsync(link => link.RoleId == _archivist.Id, _ct));
-        _db.GroupRoles.Remove(await _db.GroupRoles.SingleAsync(link => link.RoleId == _archivist.Id, _ct));
-        _db.RoleClaims.Remove(await _db.RoleClaims.SingleAsync(claim => claim.RoleId == _archivist.Id, _ct));
-        _db.UserGroups.Remove(await _db.UserGroups.SingleAsync(link => link.UserId == "both", _ct));
+        Db.UserRoles.Remove(await Db.UserRoles.SingleAsync(link => link.RoleId == _archivist.Id, _ct));
+        Db.GroupRoles.Remove(await Db.GroupRoles.SingleAsync(link => link.RoleId == _archivist.Id, _ct));
+        Db.RoleClaims.Remove(await Db.RoleClaims.SingleAsync(claim => claim.RoleId == _archivist.Id, _ct));
+        Db.UserGroups.Remove(await Db.UserGroups.SingleAsync(link => link.UserId == "both", _ct));
         var failure = new DbUpdateException("Synthetic failure before the delete reaches storage.");
         void RejectSave(object? sender, SavingChangesEventArgs args) => throw failure;
-        _db.SavingChanges += RejectSave;
+        Db.SavingChanges += RejectSave;
         var observed = await Assert.ThrowsAsync<DbUpdateException>(() => _roles.DeleteRoleAsync(_reviewer.Id, _ct));
-        _db.SavingChanges -= RejectSave;
+        Db.SavingChanges -= RejectSave;
 
         Assert.Same(failure, observed);
         Assert.Empty(_permissions.ReceivedCalls());
-        await _db.SaveChangesAsync(_ct);
+        await Db.SaveChangesAsync(_ct);
         await using var reader = _store.Open();
         Assert.True(await reader.Roles.AnyAsync(role => role.Id == _reviewer.Id, _ct));
         Assert.Equal("inherited", (await reader.UserGroups.SingleAsync(_ct)).UserId);
@@ -144,9 +144,9 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
     public async Task NormalizedSystemNameStillProtectsARoleWithAMissingDisplayName(string reserved, string? display)
     {
         var system = new GhaylRole(reserved) { Name = display };
-        _db.Roles.Add(system);
-        await _db.SaveChangesAsync(_ct);
-        _db.SavingChanges += (_, _) => throw new InvalidOperationException("Unexpected system role write.");
+        Db.Roles.Add(system);
+        await Db.SaveChangesAsync(_ct);
+        Db.SavingChanges += (_, _) => throw new InvalidOperationException("Unexpected system role write.");
 
         var rename = await Assert.ThrowsAsync<CustomException>(() =>
             _roles.CreateOrUpdateRoleAsync(system.Id, "Approver", "Rejected", _ct));
@@ -157,7 +157,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
         Assert.Equal("Identity.SystemRoleCannotBeModified", rename.MessageKey);
         Assert.Equal("Identity.SystemRolesCannotBeDeleted", delete.MessageKey);
         Assert.Equal("Identity.SystemRolePermissionsManaged", grants.MessageKey);
-        Assert.False(_db.ChangeTracker.HasChanges());
+        Assert.False(Db.ChangeTracker.HasChanges());
         Assert.Empty(_permissions.ReceivedCalls());
     }
 
@@ -165,7 +165,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
     public async Task MismatchedActorCannotWriteEvenWhenTheRoleIsAlreadyTracked()
     {
         _actor.GetTenant().Returns("globex");
-        _db.SavingChanges += (_, _) => throw new InvalidOperationException("Unexpected tenant write.");
+        Db.SavingChanges += (_, _) => throw new InvalidOperationException("Unexpected tenant write.");
 
         var rename = await Assert.ThrowsAsync<NotFoundException>(() =>
             _roles.CreateOrUpdateRoleAsync(_reviewer.Id, "Approver", "Rejected", _ct));
@@ -176,7 +176,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
         Assert.Equal("Identity.RoleNotFound", rename.MessageKey);
         Assert.Equal("Identity.RoleNotFound", delete.MessageKey);
         Assert.Equal("Identity.RoleNotFound", grants.MessageKey);
-        Assert.False(_db.ChangeTracker.HasChanges());
+        Assert.False(Db.ChangeTracker.HasChanges());
         Assert.Empty(_permissions.ReceivedCalls());
     }
 
@@ -199,7 +199,7 @@ public sealed class RoleMutationGuardTests : IAsyncLifetime
 
         Assert.Equal("Identity.RoleNotFound", delete.MessageKey);
         Assert.Equal("Identity.RoleNotFound", grants.MessageKey);
-        Assert.False(_db.ChangeTracker.HasChanges());
+        Assert.False(Db.ChangeTracker.HasChanges());
         Assert.Empty(_permissions.ReceivedCalls());
         await using var reader = _store.Open("globex");
         Assert.Equal(foreign.Id, (await reader.Roles.SingleAsync(_ct)).Id);
