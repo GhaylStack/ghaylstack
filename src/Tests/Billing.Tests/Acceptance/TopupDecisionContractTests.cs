@@ -41,6 +41,47 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
 
+    // Callers are allowed to acquire the operation before awaiting it.
+    // A synchronous throw here would bypass the caller's async error path.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Failure_timing_preserves_the_awaitable_boundary(bool approve)
+    {
+        var initial = await ChangesAsync();
+        await using var db = Open();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await stop.CancelAsync();
+
+        foreach (var reason in new[] { "missing-command", "missing-tenant", "cancelled" })
+        {
+            var tenant = Context(reason == "cancelled" ? Owner : null);
+            var id = Guid.NewGuid();
+            var approval = reason == "missing-command" ? null : new ApproveTopupRequestCommand(id, null);
+            var rejection = reason == "missing-command" ? null : new RejectTopupRequestCommand(id, null);
+            var task = approve
+                ? new ApproveTopupRequestCommandHandler(db, Billing(db, tenant), tenant).Handle(approval!, stop.Token).AsTask()
+                : new RejectTopupRequestCommandHandler(db, tenant).Handle(rejection!, stop.Token).AsTask();
+
+            switch (reason)
+            {
+                case "missing-command":
+                    await Assert.ThrowsAsync<ArgumentNullException>("command", () => task);
+                    break;
+                case "missing-tenant":
+                    await Assert.ThrowsAsync<UnauthorizedException>(() => task);
+                    break;
+                default:
+                    var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+                    Assert.Equal(stop.Token, cancellation.CancellationToken);
+                    Assert.True(task.IsCanceled);
+                    break;
+            }
+        }
+
+        await AssertNoWritesAsync(initial);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
