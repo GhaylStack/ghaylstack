@@ -3045,6 +3045,7 @@ src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PrincipalPolicyContractTests.cs
 src/Tests/Identity.Tests/Acceptance/PrincipalStateContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
+src/Tests/Identity.Tests/Acceptance/RequestMetadataContractTests.cs
 src/Tests/Identity.Tests/Acceptance/RoleSelectionContractTests.cs
 src/Tests/Identity.Tests/Acceptance/SessionAccessContractTests.cs
 src/Tests/Identity.Tests/Acceptance/UserCountQuotaGaugeProviderTests.cs
