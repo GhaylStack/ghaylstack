@@ -1,3 +1,4 @@
+using System;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -6,21 +7,24 @@ namespace GhaylStack.Modules.Webhooks.Services;
 public interface IWebhookSecretProtector
 {
     string? Protect(string? plaintext);
+
     string? Unprotect(string? ciphertext);
 }
 
 public sealed partial class WebhookSecretProtector : IWebhookSecretProtector
 {
+    private const string Purpose = "GhaylStack.Webhooks.SubscriptionSecret.v2";
     private readonly IDataProtector _protector;
 
     public WebhookSecretProtector(IDataProtectionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        var selected = provider.CreateProtector("GhaylStack.Webhooks.SubscriptionSecret.v2");
+        var standard = provider.CreateProtector(Purpose);
 #if GHAYL_WEBHOOK_TRANSITION
-        selected = SelectFormat(provider, selected);
+        _protector = SelectFormat(provider, standard);
+#else
+        _protector = standard;
 #endif
-        _protector = selected;
     }
 
     public string? Protect(string? plaintext) =>
@@ -39,10 +43,13 @@ internal static class PersistedWebhookSecrets
             return null;
         }
 
-        // A configured signing secret must never degrade to an unsigned delivery.
-        var secret = protector.Unprotect(stored);
-        return !string.IsNullOrEmpty(secret)
-            ? secret
-            : throw new CryptographicException("The saved webhook secret is invalid.");
+        // A configured subscription must never become unsigned because a read produced no secret.
+        var recovered = protector.Unprotect(stored);
+        if (string.IsNullOrEmpty(recovered))
+        {
+            throw new CryptographicException("The saved webhook secret is invalid.");
+        }
+
+        return recovered;
     }
 }

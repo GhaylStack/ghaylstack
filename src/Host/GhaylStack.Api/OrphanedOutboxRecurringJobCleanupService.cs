@@ -1,46 +1,100 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Hangfire;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Api;
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812",
-    Justification = "Registered by API startup with AddHostedService and created by the service provider.")]
-internal sealed class OrphanedOutboxRecurringJobCleanupService(
-    JobStorage storage,
-    IRecurringJobManager recurringJobs,
-    ILogger<OrphanedOutboxRecurringJobCleanupService> logger) : BackgroundService
+internal sealed class OrphanedOutboxRecurringJobCleanupService : BackgroundService
 {
+    private const string ObsoleteSuffix = "-outbox-dispatcher";
+
+    private static readonly Action<ILogger, Exception?> ReportRemoval =
+        LoggerMessage.Define(
+            LogLevel.Warning,
+            new EventId(0),
+            "Removed an obsolete recurring outbox dispatcher.");
+
+    private static readonly Action<ILogger, string, Exception?> ReportFailure =
+        LoggerMessage.Define<string>(
+            LogLevel.Debug,
+            new EventId(2104, nameof(ReportFailure)),
+            "Startup reconciliation of recurring outbox dispatchers failed with category {FailureCategory}.");
+
+    private readonly JobStorage _storage;
+    private readonly IRecurringJobManager _recurringJobs;
+    private readonly ILogger<OrphanedOutboxRecurringJobCleanupService> _logger;
+
+    public OrphanedOutboxRecurringJobCleanupService(
+        JobStorage storage,
+        IRecurringJobManager recurringJobs,
+        ILogger<OrphanedOutboxRecurringJobCleanupService> logger)
+    {
+        _storage = storage;
+        _recurringJobs = recurringJobs;
+        _logger = logger;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken).ConfigureAwait(false);
+        stoppingToken.ThrowIfCancellationRequested();
+
         try
         {
-            // Only read scheduler identifiers. The current outbox dispatcher runs as a hosted service.
-            using var connection = storage.GetConnection();
-            stoppingToken.ThrowIfCancellationRequested();
-            var ids = connection.GetAllItemsFromSet("recurring-jobs");
-            stoppingToken.ThrowIfCancellationRequested();
-            foreach (var id in ids)
-            {
-                stoppingToken.ThrowIfCancellationRequested();
-                if (id.EndsWith("-outbox-dispatcher", StringComparison.Ordinal))
-                {
-                    recurringJobs.RemoveIfExists(id);
-                    logger.LogWarning("Removed an obsolete recurring outbox dispatcher.");
-                    stoppingToken.ThrowIfCancellationRequested();
-                }
-            }
+            Reconcile(stoppingToken);
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (Exception failure) when (failure is not OperationCanceledException)
         {
+            // Check for shutdown after disposal and keep provider details out of diagnostics.
             stoppingToken.ThrowIfCancellationRequested();
-            // The stable event category is safe even when the provider embeds secrets in the exception.
-            ReportFailure(logger, error is TimeoutException ? "timeout" : "provider", null);
+            var category = failure is TimeoutException ? "timeout" : "provider";
+            ReportFailure(_logger, category, null);
         }
+
+        stoppingToken.ThrowIfCancellationRequested();
     }
 
-    private static readonly Action<ILogger, string, Exception?> ReportFailure = LoggerMessage.Define<string>(
-        LogLevel.Debug, new EventId(2104, nameof(ReportFailure)),
-        "Could not complete startup reconciliation of recurring outbox dispatchers. Failure category {FailureCategory}.");
+    private void Reconcile(CancellationToken stoppingToken)
+    {
+        var connection = _storage.GetConnection();
+        var cancelling = false;
+        try
+        {
+            stoppingToken.ThrowIfCancellationRequested();
+            var identifiers = connection.GetAllItemsFromSet("recurring-jobs");
+            stoppingToken.ThrowIfCancellationRequested();
+
+            foreach (var identifier in identifiers)
+            {
+                stoppingToken.ThrowIfCancellationRequested();
+                if (!identifier.EndsWith(ObsoleteSuffix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                _recurringJobs.RemoveIfExists(identifier);
+                ReportRemoval(_logger, null);
+                stoppingToken.ThrowIfCancellationRequested();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            cancelling = true;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                connection.Dispose();
+            }
+            catch (Exception) when (cancelling)
+            {
+                // Preserve the original cancellation even if the provider also fails on disposal.
+            }
+        }
+    }
 }
