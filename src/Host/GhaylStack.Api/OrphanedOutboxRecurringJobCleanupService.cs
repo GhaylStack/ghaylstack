@@ -1,46 +1,89 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Hangfire;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Api;
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812",
-    Justification = "Registered by API startup with AddHostedService and created by the service provider.")]
-internal sealed class OrphanedOutboxRecurringJobCleanupService(
-    JobStorage storage,
-    IRecurringJobManager recurringJobs,
-    ILogger<OrphanedOutboxRecurringJobCleanupService> logger) : BackgroundService
+[SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes",
+    Justification = "Microsoft dependency injection constructs this internal service from the host registration.")]
+internal sealed class OrphanedOutboxRecurringJobCleanupService : BackgroundService
 {
+    private const string ObsoleteSuffix = "-outbox-dispatcher";
+
+    private static readonly Action<ILogger, Exception?> ReportRemoval =
+        LoggerMessage.Define(
+            LogLevel.Warning,
+            new EventId(0),
+            "Removed an obsolete recurring outbox dispatcher.");
+
+    private static readonly Action<ILogger, string, Exception?> ReportFailure =
+        LoggerMessage.Define<string>(
+            LogLevel.Debug,
+            new EventId(2104, nameof(ReportFailure)),
+            "Startup reconciliation of recurring outbox dispatchers failed with category {FailureCategory}.");
+
+    private readonly JobStorage _storage;
+    private readonly IRecurringJobManager _recurringJobs;
+    private readonly ILogger<OrphanedOutboxRecurringJobCleanupService> _logger;
+
+    public OrphanedOutboxRecurringJobCleanupService(
+        JobStorage storage,
+        IRecurringJobManager recurringJobs,
+        ILogger<OrphanedOutboxRecurringJobCleanupService> logger)
+    {
+        _storage = storage;
+        _recurringJobs = recurringJobs;
+        _logger = logger;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken).ConfigureAwait(false);
+        stoppingToken.ThrowIfCancellationRequested();
+
+        ExceptionDispatchInfo? cancellation = null;
         try
         {
-            // Only read scheduler identifiers. The current outbox dispatcher runs as a hosted service.
-            using var connection = storage.GetConnection();
-            stoppingToken.ThrowIfCancellationRequested();
-            var ids = connection.GetAllItemsFromSet("recurring-jobs");
-            stoppingToken.ThrowIfCancellationRequested();
-            foreach (var id in ids)
+            using var connection = _storage.GetConnection();
+            try
             {
                 stoppingToken.ThrowIfCancellationRequested();
-                if (id.EndsWith("-outbox-dispatcher", StringComparison.Ordinal))
+                var identifiers = connection.GetAllItemsFromSet("recurring-jobs");
+                stoppingToken.ThrowIfCancellationRequested();
+
+                foreach (var identifier in identifiers)
                 {
-                    recurringJobs.RemoveIfExists(id);
-                    logger.LogWarning("Removed an obsolete recurring outbox dispatcher.");
+                    stoppingToken.ThrowIfCancellationRequested();
+                    if (!identifier.EndsWith(ObsoleteSuffix, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    _recurringJobs.RemoveIfExists(identifier);
+                    ReportRemoval(_logger, null);
                     stoppingToken.ThrowIfCancellationRequested();
                 }
             }
+            catch (OperationCanceledException stopped)
+            {
+                // Retain the original cancellation across a potentially failing Dispose call.
+                cancellation = ExceptionDispatchInfo.Capture(stopped);
+            }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (Exception failure) when (failure is not OperationCanceledException || cancellation is not null)
         {
+            cancellation?.Throw();
             stoppingToken.ThrowIfCancellationRequested();
-            // The stable event category is safe even when the provider embeds secrets in the exception.
-            ReportFailure(logger, error is TimeoutException ? "timeout" : "provider", null);
+            var category = failure is TimeoutException ? "timeout" : "provider";
+            ReportFailure(_logger, category, null);
         }
-    }
 
-    private static readonly Action<ILogger, string, Exception?> ReportFailure = LoggerMessage.Define<string>(
-        LogLevel.Debug, new EventId(2104, nameof(ReportFailure)),
-        "Could not complete startup reconciliation of recurring outbox dispatchers. Failure category {FailureCategory}.");
+        cancellation?.Throw();
+        stoppingToken.ThrowIfCancellationRequested();
+    }
 }
