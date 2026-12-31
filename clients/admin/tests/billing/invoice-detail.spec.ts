@@ -1,24 +1,30 @@
-import { expect, test, type Page } from '@playwright/test'
-import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { expect, type Page } from '@playwright/test'
+import type { InvoiceDto } from '../../src/api/billing'
+import { mockJsonResponse, mockProblemDetails, testWithListChecks as test } from '../helpers/api-mocks'
 import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
 import { installAdminShellMocks } from '../helpers/shell-mocks'
 
 const api = '**/api/v1/billing/invoices'
 const description = 'Monthly fee for Orbit Standard'
 
-function subscription(currency: string, amount: number) {
+function subscription(currency: string, amount: number): InvoiceDto {
   return {
     id: '2376371b-8f51-4569-848e-e03b75e6b4e8',
     invoiceNumber: 'INV-2026-0310',
     status: 'Draft',
     purpose: 'Subscription',
     tenantId: 'acme',
+    periodYear: 2026,
+    periodMonth: 6,
     periodStartUtc: '2026-06-01T00:00:00Z',
     periodEndUtc: '2026-07-01T00:00:00Z',
     createdAtUtc: '2026-07-01T08:00:00Z',
     currency,
     subtotalAmount: amount,
-    lineItems: [{ kind: 'BaseFee', description, quantity: 1, unitPrice: amount, amount }],
+    lineItems: [{
+      id: 'afd3bf6a-40e1-4406-828b-e421351aa12b',
+      kind: 'BaseFee', description, quantity: 1, unitPrice: amount, amount,
+    }],
   }
 }
 
@@ -27,6 +33,7 @@ const issued = {
   ...draft,
   id: 'ac6977ef-af0a-4790-b853-738befbc6f45',
   invoiceNumber: 'INV-2026-0311',
+  lineItems: [{ ...draft.lineItems[0], id: '1a8e7ad2-ca72-47a3-9806-2bc1ee8d64ec' }],
   status: 'Issued',
   issuedAtUtc: '2026-07-02T09:00:00Z',
   dueAtUtc: '2026-07-16T09:00:00Z',
@@ -100,6 +107,26 @@ test('a dollar draft shows its number, status, subtotal and monthly base fee', a
   const fee = main.getByRole('row').filter({ hasText: description })
   await expect(fee.getByRole('cell', { name: 'BaseFee', exact: true })).toBeVisible()
   await expect(fee.getByRole('cell', { name: description, exact: true })).toBeVisible()
+})
+
+test('issuing a draft keeps each same-description charge attached to its row on reorder', async ({ page }) => {
+  await grantBilling(page, 'manager')
+  const first = { ...draft.lineItems[0], unitPrice: 40, amount: 40 }
+  const second = { ...first, id: '34ba1792-2acd-41f5-80f7-bf126a26dc08', unitPrice: 89.5, amount: 89.5 }
+  await mockJsonResponse(page, `${api}/${draft.id}`, {
+    ...draft, lineItems: [first, second],
+  }, { method: 'GET' })
+  await page.goto(`/billing/invoices/${draft.id}`)
+  const rows = page.getByRole('row').filter({ hasText: description })
+  await expect(rows).toHaveCount(2)
+  const amounts = rows.locator('td:last-child')
+  await expect(amounts).toHaveText(['$40.00', '$89.50'])
+  const original = await rows.elementHandles()
+
+  await confirmAction(page, { ...draft, lineItems: [second, first] }, 'issue')
+  await expect(amounts).toHaveText(['$89.50', '$40.00'])
+  expect(await rows.evaluateAll((current, before) =>
+    current[0] === before[1] && current[1] === before[0], original)).toBe(true)
 })
 
 test('a viewer can read both invoice states without management controls', async ({ page }) => {

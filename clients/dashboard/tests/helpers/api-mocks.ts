@@ -1,4 +1,18 @@
-import type { Page } from '@playwright/test'
+import { expect, test as base, type Page } from '@playwright/test'
+
+export const testWithListChecks = base.extend({
+  page: async ({ page }, run) => {
+    let keyWarnings = 0
+    page.on('console', message => {
+      if (!['warning', 'error'].includes(message.type())) return
+      if (/each child in a list should have a unique .?key.? prop|encountered two children with the same key/i.test(message.text())) {
+        keyWarnings++
+      }
+    })
+    await run(page)
+    expect(keyWarnings, 'React reported missing or duplicate list keys').toBe(0)
+  },
+})
 
 type ResponseOptions = {
   method?: string

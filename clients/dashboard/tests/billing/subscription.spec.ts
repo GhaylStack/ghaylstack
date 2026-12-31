@@ -1,11 +1,14 @@
-import { expect, test, type Page } from '@playwright/test'
-import { mockJsonResponse, mockProblemDetails } from '../helpers/api-mocks'
+import { expect, type Page } from '@playwright/test'
+import type { InvoiceDto } from '../../src/api/billing'
+import { mockJsonResponse, mockProblemDetails, testWithListChecks as test } from '../helpers/api-mocks'
 import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
 import { installShellMocks, paged } from '../helpers/shell-mocks'
 
 const invoice = {
   id: '0d282128-d344-45d0-b18a-e708d643ec4a',
   invoiceNumber: 'INV-26-0187',
+  tenantId: TEST_USER.tenant,
+  createdAtUtc: '2026-04-01T00:00:00Z',
   periodYear: 2026,
   periodMonth: 3,
   dueAtUtc: '2026-04-10T12:00:00Z',
@@ -19,10 +22,16 @@ const invoiceDetail = {
   ...invoice,
   notes: 'Thank you for renewing the Scale plan.',
   lineItems: [
-    { description: 'Scale monthly base charge', quantity: 1, unitPrice: 400, amount: 400 },
-    { description: 'Storage overage', quantity: 15, unitPrice: 1, amount: 15 },
+    {
+      id: '4e8ced95-ce97-48e8-83fc-c2196ada52bc', kind: 'BaseFee',
+      description: 'Scale monthly base charge', quantity: 1, unitPrice: 400, amount: 400,
+    },
+    {
+      id: 'b8c8cebe-4244-4a94-bd9e-411f80a0821d', kind: 'Overage',
+      description: 'Storage overage', quantity: 15, unitPrice: 1, amount: 15,
+    },
   ],
-}
+} satisfies InvoiceDto
 
 test.use({ locale: 'en-US', timezoneId: 'Asia/Muscat' })
 test.beforeEach(async ({ page }) => {
@@ -164,6 +173,30 @@ test('the invoice lists both charges, total and billing note', async ({ page }) 
   await expect(items.getByText('Total', { exact: true })).toBeVisible()
   await expect(items.getByText('$415.00', { exact: true })).toBeVisible()
   await expect(items.getByText(invoiceDetail.notes, { exact: true })).toBeVisible()
+})
+
+test('reconnecting preserves the row for each reordered charge with a shared label', async ({ page }) => {
+  const now = Date.now()
+  await page.clock.setFixedTime(now)
+  const lines = invoiceDetail.lineItems.map(line => ({ ...line, description: 'Service charge' }))
+  await mockJsonResponse(page, invoiceApi, { ...invoiceDetail, lineItems: lines }, { method: 'GET' })
+  await page.goto(invoiceUrl)
+  const rows = page.getByRole('row').filter({ hasText: 'Service charge' })
+  await expect(rows).toHaveCount(2)
+  const amounts = rows.locator('td:last-child')
+  await expect(amounts).toHaveText(['$400.00', '$15.00'])
+  const original = await rows.elementHandles()
+
+  await mockJsonResponse(page, invoiceApi, { ...invoiceDetail, lineItems: [...lines].reverse() }, { method: 'GET' })
+  // A reconnect after the cache expires refreshes the mounted invoice in place.
+  await page.clock.setFixedTime(now + 60_000)
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(amounts).toHaveText(['$15.00', '$400.00'])
+  expect(await rows.evaluateAll((current, before) =>
+    current[0] === before[1] && current[1] === before[0], original)).toBe(true)
 })
 
 test('Download PDF retrieves the displayed invoice and completes the download', async ({ page }) => {
