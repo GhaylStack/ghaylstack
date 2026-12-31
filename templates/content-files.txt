@@ -725,6 +725,7 @@ clients/dashboard/tests/helpers/shell-mocks.ts
 clients/dashboard/tests/helpers/tenant-theme.ts
 clients/dashboard/tests/i18n/ar-completeness.spec.ts
 clients/dashboard/tests/i18n/ar-plurals.spec.ts
+clients/dashboard/tests/i18n/command-palette-lifecycle.spec.ts
 clients/dashboard/tests/i18n/command-palette.spec.ts
 clients/dashboard/tests/i18n/count-chip.spec.ts
 clients/dashboard/tests/i18n/fallback-chain.spec.ts
