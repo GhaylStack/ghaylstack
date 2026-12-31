@@ -1,0 +1,95 @@
+{
+  "directories": [
+    "src/BuildingBlocks/Caching",
+    "src/BuildingBlocks/Core",
+    "src/BuildingBlocks/Eventing",
+    "src/BuildingBlocks/Eventing.Abstractions",
+    "src/BuildingBlocks/Jobs",
+    "src/BuildingBlocks/Mailing",
+    "src/BuildingBlocks/Persistence",
+    "src/BuildingBlocks/Quota",
+    "src/BuildingBlocks/Shared",
+    "src/BuildingBlocks/Storage",
+    "src/BuildingBlocks/Web",
+    "src/Host/GhaylStack.Api",
+    "src/Host/GhaylStack.PostgresSchema",
+    "src/Modules/Auditing/Modules.Auditing",
+    "src/Modules/Auditing/Modules.Auditing.Contracts",
+    "src/Modules/Billing/Modules.Billing",
+    "src/Modules/Billing/Modules.Billing.Contracts",
+    "src/Modules/Catalog/Modules.Catalog",
+    "src/Modules/Catalog/Modules.Catalog.Contracts",
+    "src/Modules/Chat/Modules.Chat",
+    "src/Modules/Chat/Modules.Chat.Contracts",
+    "src/Modules/Files/Modules.Files",
+    "src/Modules/Files/Modules.Files.Contracts",
+    "src/Modules/Identity/Modules.Identity",
+    "src/Modules/Identity/Modules.Identity.Contracts",
+    "src/Modules/Multitenancy/Modules.Multitenancy",
+    "src/Modules/Multitenancy/Modules.Multitenancy.Contracts",
+    "src/Modules/Notifications/Modules.Notifications",
+    "src/Modules/Notifications/Modules.Notifications.Contracts",
+    "src/Modules/Organizations/Modules.Organizations",
+    "src/Modules/Organizations/Modules.Organizations.Contracts",
+    "src/Modules/Reporting/Modules.Reporting",
+    "src/Modules/Reporting/Modules.Reporting.Contracts",
+    "src/Modules/Tickets/Modules.Tickets",
+    "src/Modules/Tickets/Modules.Tickets.Contracts",
+    "src/Modules/Webhooks/Modules.Webhooks",
+    "src/Modules/Webhooks/Modules.Webhooks.Contracts",
+    "src/Modules/Workflows/Modules.Workflows",
+    "src/Modules/Workflows/Modules.Workflows.Contracts",
+    "src/Tests/Integration.Tests"
+  ],
+  "examples": {
+    "sessions": {
+      "Integration.Tests.Tests.Authentication.RefreshTokenRevocationTests.Bound_bearer_requires_valid_signature_one_binding_correct_owner_and_home_tenant": [
+        [
+          "2e6ec3613e4f5ea205f8d539a9de016ad4cce565e9c525746bcd6c7568eab09c"
+        ]
+      ],
+      "Integration.Tests.Tests.Authentication.RefreshTokenRevocationTests.Legacy_refresh_upgrades_once_and_a_missing_bound_row_fails_closed": [
+        [
+          "67d08dfa889bcad292d9ea2a7d7b9fc49d84f35f354ebc1c9e979aa7b159472e"
+        ]
+      ],
+      "Integration.Tests.Tests.Authentication.RefreshTokenRevocationTests.RevokeSession_Should_InvalidateRefreshToken_When_SessionIsRevoked": [
+        [
+          "44be52209c7144b1ea459d407cd3f7ba9628c7895574ba170f8a1cea85ee2991"
+        ]
+      ],
+      "Integration.Tests.Tests.Authentication.RefreshTokenRevocationTests.Rotation_preserves_binding_and_revoke_others_spares_only_the_caller": [
+        [
+          "91f39ef2f464d2ab24809097dcc946852dbd4a81d231fec88499c7dae34044da"
+        ]
+      ],
+      "Integration.Tests.Tests.Sessions.AdminSessionContentionTests.TwoWaitingAdminDeletesRevokeOnceAndReplayDoesNotWrite": [
+        [
+          "cb527c087f4711c9a629fd1964cb478b03f26ebcf181e36d454ec262900e11a8"
+        ]
+      ],
+      "Integration.Tests.Tests.Sessions.SessionCleanupTests.Cleanup_Should_DeleteSessionsPastRetention_InEveryTenant_And_KeepTheRest": [
+        [
+          "71f60ebdaa722c98bf4b2c06d0043fcff38f0a37fabb75385779b48f8368018e"
+        ]
+      ],
+      "Integration.Tests.Tests.Sessions.SessionTenantIsolationTests.GetTenantSessions_Should_NotExposeOtherTenantsSessions": [
+        [
+          "0d67580642b687428cd5297528bfca8be0d06b0773c356c20db134ff3ab02410"
+        ]
+      ],
+      "Integration.Tests.Tests.Sessions.SessionTenantIsolationTests.GetUserSessions_Should_ReturnEmpty_When_UserBelongsToAnotherTenant": [
+        [
+          "478a4fe4aea935c5bbd34e1bfd5a2b0cfa55586ae01b57a812f42262ea958692"
+        ]
+      ]
+    }
+  },
+  "factory_after": "ba454c2690a7461c2669ad316b3492c65e912084a7d860346ff021722cd99bad",
+  "factory_before": "e405e8b5f54d414be39728ef79f284dcaff4d550a85da4c2b154793bfeb27cc8",
+  "graph_sha": "b5110ecb8d64d7c98bed13d49825f1037df54f3e3cdc34d1147a3ccabcf3d099",
+  "selector": "de306820f2ffcda4fbe81d5591f968717cba08aa7dd35c42293be0b870c8dfbd",
+  "subject": "3da4ae21d9c31aa720bb69fbaf7ff298b5336b1b",
+  "tree": "80cc8e9237f32bc4fc81d0736328b01646e538bc",
+  "tree_sha": "16f7669c88bc667a51c903bff897eab9f8223fa7347e0b405a23f20669ef2992"
+}
