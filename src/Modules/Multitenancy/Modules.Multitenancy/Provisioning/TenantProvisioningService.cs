@@ -59,19 +59,11 @@ public sealed partial class TenantProvisioningService(
             throw new InvalidOperationException("Provisioning must start outside an existing catalog transaction.");
         }
 
-        var queued = HasJobStorage();
-        var attempt = await ReserveAsync(owner, queued, enrollment, cancellationToken).ConfigureAwait(false);
+        var dispatch = SelectDispatch();
+        var attempt = await ReserveAsync(owner, dispatch, enrollment, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (queued)
-            {
-                await EnqueueAsync(attempt, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await RunInlineAsync(owner, attempt.CorrelationId, cancellationToken).ConfigureAwait(false);
-            }
-
+            await dispatch.ExecuteAsync(attempt, cancellationToken).ConfigureAwait(false);
             return attempt;
         }
         finally
@@ -80,22 +72,25 @@ public sealed partial class TenantProvisioningService(
         }
     }
 
-    private static bool HasJobStorage()
+    private Dispatch SelectDispatch()
     {
+        // Only the storage lookup can select the inline path. The choice holds
+        // through reservation retries and any subsequent dispatch failure.
         try
         {
             _ = JobStorage.Current;
-            return true;
         }
         catch (InvalidOperationException)
         {
-            return false;
+            return new InlineDispatch(scopeFactory, logger);
         }
+
+        return new QueueDispatch(jobService, dbContext);
     }
 
     private async Task<TenantProvisioning> ReserveAsync(
         string tenantId,
-        bool queued,
+        Dispatch dispatch,
         TenantInitialPasswordBuffer.Enrollment? enrollment,
         CancellationToken cancellationToken)
     {
@@ -117,17 +112,7 @@ public sealed partial class TenantProvisioningService(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var attempt = new TenantProvisioning(tenantId, Guid.NewGuid().ToString("D"));
-            foreach (var step in Enum.GetValues<TenantProvisioningStepName>())
-            {
-                attempt.Steps.Add(new TenantProvisioningStep(attempt.Id, step));
-            }
-
-            if (!queued)
-            {
-                attempt.SetJobId("inline");
-            }
-
+            var attempt = dispatch.CreateAttempt(tenantId);
             try
             {
                 await PersistAsync(attempt, enrollment, cancellationToken).ConfigureAwait(false);
@@ -236,23 +221,52 @@ public sealed partial class TenantProvisioningService(
         dbContext.Entry(attempt).State = EntityState.Detached;
     }
 
-    private async Task EnqueueAsync(TenantProvisioning attempt, CancellationToken cancellationToken)
+    private abstract class Dispatch
     {
-        var tenantId = attempt.TenantId;
-        var correlationId = attempt.CorrelationId;
-        cancellationToken.ThrowIfCancellationRequested();
-        var jobId = jobService.Enqueue<TenantProvisioningJob>(
-            job => job.RunAsync(tenantId, correlationId, CancellationToken.None));
-        attempt.SetJobId(jobId);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        public virtual TenantProvisioning CreateAttempt(string tenantId)
+        {
+            var attempt = new TenantProvisioning(tenantId, Guid.NewGuid().ToString("D"));
+            foreach (var step in Enum.GetValues<TenantProvisioningStepName>())
+            {
+                attempt.Steps.Add(new TenantProvisioningStep(attempt.Id, step));
+            }
+
+            return attempt;
+        }
+
+        public abstract Task ExecuteAsync(TenantProvisioning attempt, CancellationToken cancellationToken);
     }
 
-    private async Task RunInlineAsync(string tenantId, string correlationId, CancellationToken cancellationToken)
+    private sealed class QueueDispatch(IJobService jobs, TenantDbContext catalog) : Dispatch
     {
-        InlineProvisioning(logger, tenantId, correlationId);
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var worker = scope.ServiceProvider.GetRequiredService<TenantProvisioningJob>();
-        await worker.RunAsync(tenantId, correlationId, cancellationToken).ConfigureAwait(false);
+        public override async Task ExecuteAsync(TenantProvisioning attempt, CancellationToken cancellationToken)
+        {
+            var tenantId = attempt.TenantId;
+            var correlationId = attempt.CorrelationId;
+            cancellationToken.ThrowIfCancellationRequested();
+            var jobId = jobs.Enqueue<TenantProvisioningJob>(
+                job => job.RunAsync(tenantId, correlationId, CancellationToken.None));
+            attempt.SetJobId(jobId);
+            await catalog.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class InlineDispatch(IServiceScopeFactory scopes, ILogger log) : Dispatch
+    {
+        public override TenantProvisioning CreateAttempt(string tenantId)
+        {
+            var attempt = base.CreateAttempt(tenantId);
+            attempt.SetJobId("inline");
+            return attempt;
+        }
+
+        public override async Task ExecuteAsync(TenantProvisioning attempt, CancellationToken cancellationToken)
+        {
+            InlineProvisioning(log, attempt.TenantId, attempt.CorrelationId);
+            await using var scope = scopes.CreateAsyncScope();
+            var worker = scope.ServiceProvider.GetRequiredService<TenantProvisioningJob>();
+            await worker.RunAsync(attempt.TenantId, attempt.CorrelationId, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     [LoggerMessage(
