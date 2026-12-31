@@ -154,7 +154,7 @@ internal sealed class SealedFixture(string bucket)
             Database = database,
             Username = DatabaseUser,
             Password = password,
-            RequireAuth = "scram-sha-256",
+            RequireAuth = "ScramSHA256", // Npgsql expects a provider mode name here.
             GssEncryptionMode = GssEncryptionMode.Disable,
             SslMode = SslMode.Disable,
             Timeout = 5,
