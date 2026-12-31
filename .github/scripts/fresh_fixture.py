@@ -24,8 +24,8 @@ import time
 from xml.etree import ElementTree
 
 # All inputs except the run-specific data are pinned in the reviewed driver.
-SUBJECT = "c30a34150b79cc7a2bf878bd472edf4519da7066"
-TREE = "cb86afcd526ae58880fa716ed203039491766051"
+SUBJECT = "831132ffdcc13f8d7942f5e5109fa3d1c27acf5e"
+TREE = "3af28135eafc69f958db0f3709fafb4c2d424de8"
 SOURCE = "https://github.com/GhaylStack/ghaylstack.git"
 REF = "refs/heads/codex/qa-private-fixture"
 IMAGES = {
@@ -138,7 +138,7 @@ PINNED = {
         "user": "",
     },
 }
-APPROVAL = "040360df825f7d31f2e4bbc426525bcf96e8c1dd0cd7ce8fc8d6a21d3cf59707"
+APPROVAL = "b4a593e71c360ddd032f3b2a23b763c0bfdc05ecc8637c38228250117b1a1f69"
 LEDGER = "06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb"
 LABEL = "org.ghaylstack.fixture"
 HEX = re.compile("[0-9a-f]{64}")
