@@ -137,10 +137,12 @@ public sealed class TicketInputContractTests
         var list = new ListTicketCommentsQueryHandler(dbContext: null!, sla: null!);
         var search = new SearchTicketsQueryHandler(dbContext: null!, sla: null!);
         var token = new CancellationToken(canceled: true);
-        var noCreate = create.Handle(command: null!, cancellationToken: token).AsTask();
-        var noDelete = delete.Handle(command: null!, cancellationToken: token).AsTask();
-        var noList = list.Handle(query: null!, cancellationToken: token).AsTask();
-        var noSearch = search.Handle(query: null!, cancellationToken: token).AsTask();
+        static async Task ConsumeAsync<T>(ValueTask<T> result) => await result;
+
+        var noCreate = ConsumeAsync(create.Handle(command: null!, cancellationToken: token));
+        var noDelete = ConsumeAsync(delete.Handle(command: null!, cancellationToken: token));
+        var noList = ConsumeAsync(list.Handle(query: null!, cancellationToken: token));
+        var noSearch = ConsumeAsync(search.Handle(query: null!, cancellationToken: token));
 
         await Assert.ThrowsAsync<ArgumentNullException>("command", () => noCreate);
         await Assert.ThrowsAsync<ArgumentNullException>("command", () => noDelete);
