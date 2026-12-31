@@ -1,8 +1,10 @@
+using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Data;
+using GhaylStack.Modules.Identity.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,18 +12,27 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Services;
 
-public sealed class SessionCleanupHostedService(
-    IServiceScopeFactory scopeFactory,
-    ILogger<SessionCleanupHostedService> logger,
-    TimeProvider timeProvider) : BackgroundService
+public sealed class SessionCleanupHostedService : BackgroundService
 {
-    private static readonly Action<ILogger, Exception?> DiscoveryFailed =
-        LoggerMessage.Define(LogLevel.Error, new EventId(1, nameof(DiscoveryFailed)),
-            "Session cleanup could not enumerate tenants.");
+    private static readonly Action<ILogger, Exception?> DiscoveryFailed = LoggerMessage.Define(
+        LogLevel.Error, new EventId(1, nameof(DiscoveryFailed)), "Session cleanup discovery failed.");
 
-    private static readonly Action<ILogger, Exception?> TenantFailed =
-        LoggerMessage.Define(LogLevel.Warning, new EventId(2, nameof(TenantFailed)),
-            "Session cleanup failed in a tenant scope.");
+    private static readonly Action<ILogger, Exception?> TenantFailed = LoggerMessage.Define(
+        LogLevel.Warning, new EventId(2, nameof(TenantFailed)), "Session cleanup failed for a tenant.");
+
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<SessionCleanupHostedService> _logger;
+    private readonly TimeProvider _clock;
+
+    public SessionCleanupHostedService(
+        IServiceScopeFactory scopeFactory,
+        ILogger<SessionCleanupHostedService> logger,
+        TimeProvider timeProvider)
+    {
+        _scopeFactory = scopeFactory;
+        _logger = logger;
+        _clock = timeProvider;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -29,8 +40,9 @@ public sealed class SessionCleanupHostedService(
         {
             try
             {
-                await Task.Delay(TimeSpan.FromHours(1), timeProvider, stoppingToken).ConfigureAwait(false);
-                await CleanupExpiredSessionsAsync(stoppingToken).ConfigureAwait(false);
+                // Measure the interval from completion, including slow or failed attempts.
+                await Task.Delay(TimeSpan.FromHours(1), _clock, stoppingToken);
+                await CleanupExpiredSessionsAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -38,8 +50,7 @@ public sealed class SessionCleanupHostedService(
             }
             catch (Exception)
             {
-                // Exception details from a tenant store may contain configuration or connection strings.
-                DiscoveryFailed(logger, null);
+                DiscoveryFailed(_logger, null);
             }
         }
     }
@@ -47,53 +58,67 @@ public sealed class SessionCleanupHostedService(
     internal async Task CleanupExpiredSessionsAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<AppTenantInfo> tenants;
-        await using (var catalog = scopeFactory.CreateAsyncScope())
+        IEnumerable<AppTenantInfo> tenants;
+        await using (var catalog = _scopeFactory.CreateAsyncScope())
         {
             var store = catalog.ServiceProvider.GetRequiredService<IMultiTenantStore<AppTenantInfo>>();
-            var records = await store.GetAllAsync().ConfigureAwait(false);
+            var records = await store.GetAllAsync();
             cancellationToken.ThrowIfCancellationRequested();
             tenants = TenantEnumeration.MaterializeTenants(records);
         }
 
-        var cutoff = timeProvider.GetUtcNow().UtcDateTime.AddDays(-30);
+        cancellationToken.ThrowIfCancellationRequested();
+        var cutoff = _clock.GetUtcNow().UtcDateTime.AddDays(-30);
         foreach (var tenant in tenants)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await DeleteExpiredAsync(tenant, cutoff, cancellationToken).ConfigureAwait(false);
+                await DeleteForTenantAsync(tenant, cutoff, cancellationToken);
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception)
             {
-                TenantFailed(logger, null);
+                cancellationToken.ThrowIfCancellationRequested();
+                TenantFailed(_logger, null);
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
-    private async Task DeleteExpiredAsync(AppTenantInfo tenant, DateTime cutoff, CancellationToken cancellationToken)
+    private async Task DeleteForTenantAsync(AppTenantInfo tenant, DateTime cutoff, CancellationToken ct)
     {
-        string tenantId = AccountScope.RequireTenant(tenant.Id);
-        await using var scope = scopeFactory.CreateAsyncScope();
+        var id = tenant.Id;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw InvalidTenant();
+        }
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var previous = services.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>().MultiTenantContext;
+        var accessor = services.GetRequiredService<IMultiTenantContextAccessor<AppTenantInfo>>();
         var setter = services.GetRequiredService<IMultiTenantContextSetter>();
+        var previous = accessor.MultiTenantContext;
         try
         {
-            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo>(tenant);
+            setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo> { TenantInfo = tenant };
+            ct.ThrowIfCancellationRequested();
             var db = services.GetRequiredService<IdentityDbContext>();
-            if (db.TenantInfo?.Id != tenantId)
+            if (db.TenantInfo?.Id != id || accessor.MultiTenantContext.TenantInfo?.Id != id)
             {
-                throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
+                throw InvalidTenant();
             }
 
-            await db.UserSessions
-                .Where(session => EF.Property<string>(session, "TenantId") == tenantId && session.ExpiresAt < cutoff)
-                .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            await db.Set<UserSession>()
+                .Where(row => EF.Property<string>(row, "TenantId") == id && row.ExpiresAt < cutoff)
+                .ExecuteDeleteAsync(ct);
         }
         finally
         {
             setter.MultiTenantContext = previous;
         }
     }
+
+    private static UnauthorizedException InvalidTenant() =>
+        new(typeof(SharedResources), "Error.InvalidTenant", "Invalid tenant.");
 }
