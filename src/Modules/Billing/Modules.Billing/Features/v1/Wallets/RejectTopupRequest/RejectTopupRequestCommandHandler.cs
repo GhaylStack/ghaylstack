@@ -1,10 +1,14 @@
+using System;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Billing.Contracts;
 using GhaylStack.Modules.Billing.Contracts.v1.Wallets;
 using GhaylStack.Modules.Billing.Data;
+using GhaylStack.Modules.Billing.Domain;
 using GhaylStack.Modules.Billing.Localization;
 using Mediator;
 
@@ -15,11 +19,15 @@ public sealed class RejectTopupRequestCommandHandler(
     IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
     : ICommandHandler<RejectTopupRequestCommand, Guid>
 {
-    public async ValueTask<Guid> Handle(RejectTopupRequestCommand command, CancellationToken cancellationToken)
+    public ValueTask<Guid> Handle(RejectTopupRequestCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         var scope = new BillingReadScope(tenantAccessor);
-        return await TopupDecision.ApplyAsync(db, command.Id, async (request, token) =>
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return new(TopupDecision.ApplyAsync(db, command.Id, RejectAsync, cancellationToken));
+
+        async Task<Guid> RejectAsync(TopupRequest request, CancellationToken token)
         {
             if (!scope.CanAccess(request.TenantId))
             {
@@ -27,17 +35,19 @@ public sealed class RejectTopupRequestCommandHandler(
                     .Localized<BillingResources>("Billing.CannotRejectTopupForOtherTenant");
             }
 
-            if (request.Status != TopupRequestStatus.Pending)
+            var status = request.Status;
+            if (status != TopupRequestStatus.Pending)
             {
                 throw new CustomException(
-                    $"Top-up request {command.Id} cannot be rejected because it is {request.Status} (only Pending requests can be rejected).",
-                    errors: null, statusCode: HttpStatusCode.Conflict)
-                    .Localized<BillingResources>("Billing.TopupRequestCannotBeRejected", command.Id, request.Status);
+                    $"Top-up request {request.Id} cannot be rejected because it is {status} (only Pending requests can be rejected).",
+                    [],
+                    HttpStatusCode.Conflict)
+                    .Localized<BillingResources>("Billing.TopupRequestCannotBeRejected", request.Id, status);
             }
 
             request.Reject(command.Reason);
-            await db.SaveChangesAsync(token);
+            await db.SaveChangesAsync(token).ConfigureAwait(false);
             return request.Id;
-        }, cancellationToken);
+        }
     }
 }
