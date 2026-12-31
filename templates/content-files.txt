@@ -2904,6 +2904,7 @@ src/Tests/Framework.Tests/Eventing/DeliveryIsolationTests.cs
 src/Tests/Framework.Tests/Eventing/DurableEventTests.cs
 src/Tests/Framework.Tests/Eventing/EfCoreInboxStoreTests.cs
 src/Tests/Framework.Tests/Eventing/EfCoreOutboxStoreTests.cs
+src/Tests/Framework.Tests/Eventing/EventCompositionContractTests.cs
 src/Tests/Framework.Tests/Eventing/EventingDbContextModelTests.cs
 src/Tests/Framework.Tests/Eventing/EventingTestContext.cs
 src/Tests/Framework.Tests/Eventing/InMemoryEventBusHandlerIsolationTests.cs
