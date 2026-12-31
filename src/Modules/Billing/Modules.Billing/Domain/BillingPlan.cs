@@ -15,6 +15,15 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
 
     private BillingPlan() { }
 
+    private BillingPlan(string canonicalKey, Terms terms)
+    {
+        Id = Guid.CreateVersion7();
+        Key = canonicalKey;
+        IsActive = true;
+        CreatedAtUtc = DateTime.UtcNow;
+        Adopt(terms);
+    }
+
     public string Key { get; private set; } = null!;
     public string Name { get; private set; } = null!;
     public Money MonthlyBasePrice { get; private set; } = null!;
@@ -30,9 +39,11 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
 
     public int TermMonths => Interval == PlanInterval.Yearly ? 12 : 1;
 
-    public Money TermPrice => Interval == PlanInterval.Yearly
-        ? AnnualPrice ?? MonthlyBasePrice * TermMonths
-        : MonthlyBasePrice;
+    public Money TermPrice => TermMonths switch
+    {
+        1 => MonthlyBasePrice,
+        var months => AnnualPrice ?? MonthlyBasePrice * months
+    };
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Globalization", "CA1308",
@@ -49,17 +60,9 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
         decimal? annualPrice = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentException.ThrowIfNullOrWhiteSpace(currency);
-        var terms = PrepareTerms(name, currency, monthlyBasePrice, overageRates, interval, annualPrice);
-        var plan = new BillingPlan
-        {
-            Id = Guid.CreateVersion7(),
-            Key = CanonicalKey(key),
-            IsActive = true,
-            CreatedAtUtc = DateTime.UtcNow
-        };
-        plan.Adopt(terms);
-        return plan;
+        var monthly = new Money(monthlyBasePrice, currency);
+        var terms = PrepareTerms(name, monthly, annualPrice, interval, overageRates);
+        return new BillingPlan(CanonicalKey(key), terms);
     }
 
     public void Update(
@@ -69,8 +72,8 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
         PlanInterval interval = PlanInterval.Monthly,
         decimal? annualPrice = null)
     {
-        var terms = PrepareTerms(name, Currency, monthlyBasePrice, overageRates, interval, annualPrice);
-        Adopt(terms);
+        var monthly = MonthlyBasePrice with { Amount = monthlyBasePrice };
+        Adopt(PrepareTerms(name, monthly, annualPrice, interval, overageRates));
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
@@ -83,7 +86,6 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
     public decimal GetOverageRate(QuotaResource resource) =>
         _overageRates.TryGetValue(resource, out var rate) ? rate : 0m;
 
-    // Only a complete, independently owned set of terms can replace the current one.
     private readonly record struct Terms(
         string Name,
         Money Monthly,
@@ -93,46 +95,42 @@ public sealed class BillingPlan : BaseEntity<Guid>, IGlobalEntity
 
     private static Terms PrepareTerms(
         string name,
-        string currency,
-        decimal monthlyBasePrice,
-        IReadOnlyDictionary<QuotaResource, decimal>? overageRates,
+        Money monthlyBasePrice,
+        decimal? annualPrice,
         PlanInterval interval,
-        decimal? annualPrice)
+        IReadOnlyDictionary<QuotaResource, decimal>? overageRates)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (monthlyBasePrice < 0m)
-        {
-            throw new ArgumentOutOfRangeException(nameof(monthlyBasePrice), "Price cannot be negative.");
-        }
+        CheckPrice(monthlyBasePrice.Amount, nameof(monthlyBasePrice), "Price cannot be negative.");
+        CheckPrice(annualPrice, nameof(annualPrice), "Annual price cannot be negative.");
 
-        if (annualPrice is < 0m)
-        {
-            throw new ArgumentOutOfRangeException(nameof(annualPrice), "Annual price cannot be negative.");
-        }
+        var annual = annualPrice is decimal amount ? monthlyBasePrice with { Amount = amount } : null;
+        return new Terms(name, monthlyBasePrice, annual, interval, OwnRates(overageRates));
+    }
 
+    private static void CheckPrice(decimal? price, string parameter, string message)
+    {
+        if (price is < 0m)
+        {
+            throw new ArgumentOutOfRangeException(parameter, message);
+        }
+    }
+
+    private static Dictionary<QuotaResource, decimal> OwnRates(
+        IReadOnlyDictionary<QuotaResource, decimal>? source)
+    {
         var rates = new Dictionary<QuotaResource, decimal>();
-        if (overageRates is not null)
+        if (source is not null)
         {
-            foreach (var (resource, rate) in overageRates)
+            foreach (var (resource, rate) in source)
             {
                 rates.Add(resource, rate);
             }
         }
 
-        return new Terms(
-            name,
-            new Money(monthlyBasePrice, currency),
-            annualPrice is decimal price ? new Money(price, currency) : null,
-            interval,
-            rates);
+        return rates;
     }
 
-    private void Adopt(Terms terms)
-    {
-        Name = terms.Name;
-        MonthlyBasePrice = terms.Monthly;
-        AnnualPrice = terms.Annual;
-        Interval = terms.Interval;
-        _overageRates = terms.Rates;
-    }
+    private void Adopt(Terms terms) =>
+        (Name, MonthlyBasePrice, AnnualPrice, Interval, _overageRates) = terms;
 }

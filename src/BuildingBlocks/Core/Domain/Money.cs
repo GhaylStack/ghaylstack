@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Runtime.CompilerServices;
 
 namespace GhaylStack.Framework.Core.Domain;
 
@@ -13,9 +14,8 @@ public sealed record Money
 
     public Money(decimal amount, string currency)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(currency);
         Amount = amount;
-        Currency = currency.ToUpperInvariant();
+        Currency = NormalizeCurrency(currency);
     }
 
     public static Money Zero(string currency = DefaultCurrency) => new(0m, currency);
@@ -23,51 +23,46 @@ public sealed record Money
     public static int FractionDigits(string currency) =>
         string.Equals(currency, DefaultCurrency, StringComparison.OrdinalIgnoreCase) ? 3 : 2;
 
-    public Money Add(Money other) => WithAmount(Amount + MatchingAmount(other));
+    public Money Add(Money other) => Combine(this, other, decimal.Add);
 
-    public Money Subtract(Money other) => WithAmount(Amount - MatchingAmount(other));
+    public Money Subtract(Money other) => Combine(this, other, decimal.Subtract);
 
-    public Money Multiply(decimal factor) => WithAmount(Amount * factor);
+    public Money Multiply(decimal factor) => this * factor;
 
     public Money Round(int decimals) =>
-        WithAmount(decimal.Round(Amount, decimals, MidpointRounding.AwayFromZero));
+        this with { Amount = decimal.Round(Amount, decimals, MidpointRounding.AwayFromZero) };
 
-    public static Money operator +(Money left, Money right)
-    {
-        RequireOperands(left, right);
-        return left.Add(right);
-    }
+    public static Money operator +(Money left, Money right) => Combine(left, right, decimal.Add);
 
-    public static Money operator -(Money left, Money right)
-    {
-        RequireOperands(left, right);
-        return left.Subtract(right);
-    }
+    public static Money operator -(Money left, Money right) => Combine(left, right, decimal.Subtract);
 
     public static Money operator *(Money left, decimal right)
     {
         ArgumentNullException.ThrowIfNull(left);
-        return left.Multiply(right);
+        return left with { Amount = left.Amount * right };
     }
 
-    private static void RequireOperands(Money left, Money right)
+    private static string NormalizeCurrency(string currency)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(currency);
+        return currency.ToUpperInvariant();
+    }
+
+    // Both entry points use this rule. Capture "other" or "right" at the call site.
+    private static Money Combine(
+        Money left,
+        Money right,
+        Func<decimal, decimal, decimal> operation,
+        [CallerArgumentExpression(nameof(right))] string? rightName = null)
     {
         ArgumentNullException.ThrowIfNull(left);
-        ArgumentNullException.ThrowIfNull(right);
-    }
-
-    private decimal MatchingAmount(Money other)
-    {
-        ArgumentNullException.ThrowIfNull(other);
-        if (!string.Equals(Currency, other.Currency, StringComparison.Ordinal))
+        ArgumentNullException.ThrowIfNull(right, rightName);
+        if (!string.Equals(left.Currency, right.Currency, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"Cannot combine amounts in {Currency} and {other.Currency}.");
+                $"Cannot combine amounts in {left.Currency} and {right.Currency}.");
         }
 
-        return other.Amount;
+        return left with { Amount = operation(left.Amount, right.Amount) };
     }
-
-    // A copy keeps even a label explicitly supplied by an init accessor.
-    private Money WithAmount(decimal amount) => this with { Amount = amount };
 }
