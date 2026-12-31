@@ -505,7 +505,7 @@ public sealed class IdentityCompositionContractTests
         ["JwtOptions:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
     };
 
-    private static IServiceCollection Compose(ConfigurationManager config, Action<IServiceCollection>? before = null)
+    private static ServiceCollection Compose(ConfigurationManager config, Action<IServiceCollection>? before = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(config);
