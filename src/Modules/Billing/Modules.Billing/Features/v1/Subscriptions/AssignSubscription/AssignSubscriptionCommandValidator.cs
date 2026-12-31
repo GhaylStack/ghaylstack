@@ -7,11 +7,12 @@ public sealed class AssignSubscriptionCommandValidator : AbstractValidator<Assig
 {
     public AssignSubscriptionCommandValidator()
     {
-        RuleFor(static command => command.TenantId)
-            .NotEmpty()
-            .MaximumLength(64);
-        RuleFor(static command => command.PlanKey)
-            .NotEmpty()
-            .MaximumLength(64);
+        RequireKey(RuleFor(command => command.TenantId));
+        RequireKey(RuleFor(command => command.PlanKey));
+    }
+
+    private static void RequireKey(IRuleBuilder<AssignSubscriptionCommand, string> rule)
+    {
+        rule.NotEmpty().MaximumLength(64);
     }
 }
