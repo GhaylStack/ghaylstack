@@ -7,32 +7,29 @@ namespace GhaylStack.Modules.Chat.Features.v1.Messages.SendMessage;
 
 public sealed class SendMessageCommandValidator : AbstractValidator<SendMessageCommand>
 {
-    private const int BodyLimit = 32_768;
-    private const int AttachmentLimit = 10;
-
     public SendMessageCommandValidator(IStringLocalizer<ChatResources> localizer)
     {
-        RuleFor(message => message.ChannelId).NotEmpty();
-        RuleFor(message => message.Body)
+        RuleFor(command => command.ChannelId).NotEmpty();
+
+        RuleFor(command => command.Body)
             .NotEmpty()
-            .WithMessage(_ => localizer["Validation.BodyOrAttachmentRequired"])
-            .When(message => message.Attachments is null or { Count: 0 });
-        RuleFor(message => message.Body).MaximumLength(BodyLimit);
+            .WithMessage(_ => localizer["Validation.BodyOrAttachmentRequired"].Value)
+            .When(command => command.Attachments is null or { Count: 0 });
+        RuleFor(command => command.Body).MaximumLength(32768);
 
-        RuleFor(message => message.Attachments).NotNull();
-        RuleFor(message => message.Attachments.Count)
-            .LessThanOrEqualTo(AttachmentLimit)
-            .When(message => message.Attachments is not null);
-        RuleForEach(message => message.Attachments)
+        RuleFor(command => command.Attachments).NotNull();
+        RuleFor(command => command.Attachments.Count)
+            .LessThanOrEqualTo(10)
+            .When(command => command.Attachments is not null);
+
+        RuleForEach(command => command.Attachments)
             .NotNull()
-            .ChildRules(CheckAttachment);
-    }
-
-    private static void CheckAttachment(InlineValidator<SendMessageAttachmentInput> attachment)
-    {
-        attachment.RuleFor(file => file.Url).NotEmpty().MaximumLength(2048);
-        attachment.RuleFor(file => file.ContentType).NotEmpty().MaximumLength(255);
-        attachment.RuleFor(file => file.FileName).NotEmpty().MaximumLength(512);
-        attachment.RuleFor(file => file.SizeBytes).GreaterThanOrEqualTo(0L);
+            .ChildRules(attachment =>
+            {
+                attachment.RuleFor(file => file.Url).NotEmpty().MaximumLength(2048);
+                attachment.RuleFor(file => file.ContentType).NotEmpty().MaximumLength(255);
+                attachment.RuleFor(file => file.FileName).NotEmpty().MaximumLength(512);
+                attachment.RuleFor(file => file.SizeBytes).GreaterThanOrEqualTo(0L);
+            });
     }
 }

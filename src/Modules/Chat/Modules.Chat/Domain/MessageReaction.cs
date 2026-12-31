@@ -22,9 +22,9 @@ public sealed class MessageReaction : BaseEntity<Guid>
         {
             Id = Guid.CreateVersion7(),
             MessageId = messageId,
-            CreatedAtUtc = DateTime.UtcNow,
             UserId = userId,
-            Emoji = emoji
+            Emoji = emoji,
+            CreatedAtUtc = DateTime.UtcNow
         };
     }
 }
