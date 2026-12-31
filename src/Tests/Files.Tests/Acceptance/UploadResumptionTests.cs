@@ -17,11 +17,12 @@ public sealed class UploadResumptionTests
     [InlineData(Boundary.Capacity)]
     [InlineData(Boundary.Signature)]
     [InlineData(Boundary.Save)]
-    public async Task ADelayedOperationDoesNotRequireTheCallingContextToResume(Boundary waitAt)
+    public async Task HandlerDoesNotAddContextPostsBeyondTheDelayedDependency(Boundary waitAt)
     {
         var preview = new DeferredPreview();
         using var scope = new UploadRequestScope(admission: waitAt == Boundary.Capacity ? preview : null);
         await scope.InitializeAsync();
+        var expectedPosts = waitAt == Boundary.Save ? await MeasureProviderPostsAsync() : 0;
         var caller = new CountingContext();
         var release = Defer(scope, waitAt, preview);
         var token = Stop;
@@ -43,7 +44,37 @@ public sealed class UploadResumptionTests
         var response = await pending.WaitAsync(TimeSpan.FromSeconds(10), token);
         Assert.True(suspended);
         await scope.ReadPendingAsync(response);
-        Assert.Equal(0, caller.Posts);
+        Assert.Equal(expectedPosts, caller.Posts);
+    }
+
+    // The provider can resume its own save on the calling context. Measure that separately
+    // with the same interceptor and async save API, without instantiating an upload request.
+    private static async Task<int> MeasureProviderPostsAsync()
+    {
+        using var control = new UploadRequestScope();
+        await control.InitializeAsync();
+        var delay = new TaskCompletionSource<InterceptionResult<int>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        control.DeferSave(delay.Task);
+        var caller = new CountingContext();
+        var previous = SynchronizationContext.Current;
+        var token = Stop;
+        Task<int> saving;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(caller);
+            saving = control.SaveControlAsync(token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        var suspended = !saving.IsCompleted;
+        delay.SetResult(default);
+        Assert.Equal(0, await saving.WaitAsync(TimeSpan.FromSeconds(10), token));
+        Assert.True(suspended);
+        return caller.Posts;
     }
 
     private static Action Defer(UploadRequestScope scope, Boundary waitAt, DeferredPreview preview)
