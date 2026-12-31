@@ -63,6 +63,7 @@ public sealed class MembershipRecoveryTests(GhaylWebApplicationFactory factory)
         using var write = Client(sender, token);
         await using var receiver = Host(subscriber, address);
         using var read = Client(receiver, token);
+        Assert.NotEqual(write.BaseAddress!.Port, read.BaseAddress!.Port);
         var hub = receiver.Services.GetRequiredService<IHubContext<AppHub>>();
         var worker = receiver.Services.GetRequiredService<Worker>();
         var url = new Uri(read.BaseAddress!, "/api/v1/realtime/hub");
@@ -151,7 +152,8 @@ public sealed class MembershipRecoveryTests(GhaylWebApplicationFactory factory)
             services.AddSingleton<IRealtimeMembershipRevoker>(provider => provider.GetRequiredService<Worker>().Revoker);
             services.AddSingleton<IHostedService>(provider => (IHostedService)provider.GetRequiredService<Worker>().Revoker);
         }));
-        host.UseKestrel(0);
+        // The derived factory delegates host creation. Bind each actual server independently.
+        host.UseKestrel(static options => options.Listen(IPAddress.Loopback, 0));
         return host;
     }
 
