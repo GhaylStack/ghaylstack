@@ -153,7 +153,7 @@ public sealed class RequestUploadUrlCommandHandler(
     }
 
     private static CustomException BadRequest(string message) =>
-        new(message, null, HttpStatusCode.BadRequest);
+        new(message, (IEnumerable<string>?)null, HttpStatusCode.BadRequest);
 
     private static CustomException UnknownCategory(string category) =>
         BadRequest($"Unknown category '{category}'.")
@@ -180,6 +180,8 @@ public sealed class RequestUploadUrlCommandHandler(
 
     private static CustomException StorageQuotaExceeded(long usage, long limit) =>
         new CustomException(
-            $"Storage quota exceeded ({usage}/{limit} bytes).", null, HttpStatusCode.InsufficientStorage)
+            $"Storage quota exceeded ({usage}/{limit} bytes).",
+            (IEnumerable<string>?)null,
+            HttpStatusCode.InsufficientStorage)
             .Localized<FilesResources>("Files.StorageQuotaExceeded", usage, limit);
 }
