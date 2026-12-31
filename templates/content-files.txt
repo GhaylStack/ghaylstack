@@ -2931,6 +2931,7 @@ src/Tests/Framework.Tests/Mailing/SendGridDeliveryContractTests.cs
 src/Tests/Framework.Tests/Mailing/SendGridMailServiceTests.cs
 src/Tests/Framework.Tests/Mailing/SmtpConnectionSecurityTests.cs
 src/Tests/Framework.Tests/Mailing/SmtpDeliveryDiagnosticContractTests.cs
+src/Tests/Framework.Tests/Mailing/SmtpEnvelopePrivacyTests.cs
 src/Tests/Framework.Tests/Mailing/SmtpMailContractTests.cs
 src/Tests/Framework.Tests/Mailing/SmtpMailServiceTests.cs
 src/Tests/Framework.Tests/Mediator/DispatchTelemetryPrivacyTests.cs
