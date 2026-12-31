@@ -257,30 +257,27 @@ public sealed class SessionService : ISessionService
             return;
         }
 
-        switch (action)
+        throw action switch
         {
-            case PersonalAction.View:
-                throw new LocalizedUnauthorizedAccessException("Cannot view sessions for another user")
-                {
-                    MessageKey = "Identity.CannotViewOthersSessions",
-                    ResourceSource = typeof(IdentityResources),
-                    MessageArgs = []
-                };
-            case PersonalAction.RevokeOne:
-                throw new LocalizedUnauthorizedAccessException("Cannot revoke session for another user")
-                {
-                    MessageKey = "Identity.CannotRevokeOthersSession",
-                    ResourceSource = typeof(IdentityResources),
-                    MessageArgs = []
-                };
-            default:
-                throw new LocalizedUnauthorizedAccessException("Cannot revoke sessions for another user")
-                {
-                    MessageKey = "Identity.CannotRevokeOthersSessions",
-                    ResourceSource = typeof(IdentityResources),
-                    MessageArgs = []
-                };
-        }
+            PersonalAction.View => new LocalizedUnauthorizedAccessException("Cannot view sessions for another user")
+            {
+                MessageKey = "Identity.CannotViewOthersSessions",
+                ResourceSource = typeof(IdentityResources),
+                MessageArgs = []
+            },
+            PersonalAction.RevokeOne => new LocalizedUnauthorizedAccessException("Cannot revoke session for another user")
+            {
+                MessageKey = "Identity.CannotRevokeOthersSession",
+                ResourceSource = typeof(IdentityResources),
+                MessageArgs = []
+            },
+            _ => new LocalizedUnauthorizedAccessException("Cannot revoke sessions for another user")
+            {
+                MessageKey = "Identity.CannotRevokeOthersSessions",
+                ResourceSource = typeof(IdentityResources),
+                MessageArgs = []
+            }
+        };
     }
 
     public Task<bool> RevokeSessionAsync(
