@@ -2879,6 +2879,7 @@ src/Tests/Framework.Tests/Core/MoneyTests.cs
 src/Tests/Framework.Tests/Core/PendingEventsContractTests.cs
 src/Tests/Framework.Tests/Core/PersistentIdentifierContractTests.cs
 src/Tests/Framework.Tests/Core/RedisKeyPrefixTests.cs
+src/Tests/Framework.Tests/Diagnostics/HttpHistogramHistoricalContractTests.cs
 src/Tests/Framework.Tests/Eventing/BrokerPublicationTests.cs
 src/Tests/Framework.Tests/Eventing/DeliveryIsolationTests.cs
 src/Tests/Framework.Tests/Eventing/DurableEventTests.cs
