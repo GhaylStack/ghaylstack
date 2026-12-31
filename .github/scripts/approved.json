@@ -1,0 +1,191 @@
+{
+  "directories": [
+    "src/BuildingBlocks/Caching",
+    "src/BuildingBlocks/Core",
+    "src/BuildingBlocks/Eventing",
+    "src/BuildingBlocks/Eventing.Abstractions",
+    "src/BuildingBlocks/Jobs",
+    "src/BuildingBlocks/Mailing",
+    "src/BuildingBlocks/Persistence",
+    "src/BuildingBlocks/Quota",
+    "src/BuildingBlocks/Shared",
+    "src/BuildingBlocks/Storage",
+    "src/BuildingBlocks/Web",
+    "src/Host/GhaylStack.Api",
+    "src/Host/GhaylStack.PostgresSchema",
+    "src/Modules/Auditing/Modules.Auditing",
+    "src/Modules/Auditing/Modules.Auditing.Contracts",
+    "src/Modules/Billing/Modules.Billing",
+    "src/Modules/Billing/Modules.Billing.Contracts",
+    "src/Modules/Catalog/Modules.Catalog",
+    "src/Modules/Catalog/Modules.Catalog.Contracts",
+    "src/Modules/Chat/Modules.Chat",
+    "src/Modules/Chat/Modules.Chat.Contracts",
+    "src/Modules/Files/Modules.Files",
+    "src/Modules/Files/Modules.Files.Contracts",
+    "src/Modules/Identity/Modules.Identity",
+    "src/Modules/Identity/Modules.Identity.Contracts",
+    "src/Modules/Multitenancy/Modules.Multitenancy",
+    "src/Modules/Multitenancy/Modules.Multitenancy.Contracts",
+    "src/Modules/Notifications/Modules.Notifications",
+    "src/Modules/Notifications/Modules.Notifications.Contracts",
+    "src/Modules/Organizations/Modules.Organizations",
+    "src/Modules/Organizations/Modules.Organizations.Contracts",
+    "src/Modules/Reporting/Modules.Reporting",
+    "src/Modules/Reporting/Modules.Reporting.Contracts",
+    "src/Modules/Tickets/Modules.Tickets",
+    "src/Modules/Tickets/Modules.Tickets.Contracts",
+    "src/Modules/Webhooks/Modules.Webhooks",
+    "src/Modules/Webhooks/Modules.Webhooks.Contracts",
+    "src/Modules/Workflows/Modules.Workflows",
+    "src/Modules/Workflows/Modules.Workflows.Contracts",
+    "src/Tests/Integration.Middleware.Tests",
+    "src/Tests/Integration.Tests"
+  ],
+  "examples": {
+    "main": {
+      "Integration.Tests.Tests.Authentication.TokenGenerationTests.Login_rejects_multiple_tenant_fields_before_issuing_credentials": [
+        [
+          "c83765087a9ac7e067b9605e870ef87710e8c1caa85c8e4e9f4221a311fd4a91"
+        ],
+        [
+          "03c433d5708c82c13aa59192efbfb3e85cce3859aa84073938810b191aa024a4"
+        ],
+        [
+          "b3e30054532b5c9e98f15557c2997749bbdd183a4376af8b1c7168ac888eeb2d"
+        ]
+      ],
+      "Integration.Tests.Tests.Authentication.TokenGenerationTests.RootLogin_RejectsAlternateApplicationHeaders": [
+        [
+          "976364bcab2730984e0f3b302ca009fb305ca6f6c1c621144f63384ac78f4f6c",
+          "dcb2e19a94b346808a62bbab5b7d43ec0ae7467fc4b545206395977059eec5c5"
+        ],
+        [
+          "4484dce82a4dfc3b6c184f95f2af759ee22ae342873eaea9a4a567c7ea34ecd9",
+          "5a0913fbf2d5ed480427204deb61e203f7d54b312aa0784eb4600b37061ce65a"
+        ],
+        [
+          "05c07bf202e0a8fd3c28ebe01ae8b8a127a17cf15a83be5486cac17ce426b42f",
+          "a7e6dc83afc560b48cb003d25c00c7e75389e236cb9eeafc412b0bf040e562e4"
+        ],
+        [
+          "3467a5d2eeab2296b5c5a9d30a5cdcde157cc5bbe2ecb240b407ab09058ff71d",
+          "df478271a74365ac1b24892eaef132ad4aca8662df42a6b163838afd7cbd06af"
+        ],
+        [
+          "75f9e13d75200e6765b74c67761f5c05d36fd4e7087150637b627a0270404837",
+          "c1467ba2da167b1746a485198bc441e90ab72cf55fb962b4ce3c3294f3da59b1"
+        ],
+        [
+          "4f8e2a0078a11ddfa2ca8bb891f7b51396208e167a1a125ec5c231b96133c0d3",
+          "ba23bf9dbfc1d23340f9586fbbad4428ae0627388c172027a3b78f738a50c48b"
+        ],
+        [
+          "b0f84d0d6c4d96ad003a42e1b2f3633f3bb18e2ef9cd3dae4e909aefb4bac82e",
+          "be99422a847b3390b4a2a6c54128449865df172be7f844257f9ac7f62b702467"
+        ],
+        [
+          "a990022fbd0333fded26f0c7fc53aabea9502033bdb8fa1d31a3acaf1f191ef0",
+          "e4360e709561bb79d03d5947d064b671ea60878d033cbf9c5bbe184e07a65f4c"
+        ]
+      ],
+      "Integration.Tests.Tests.Authentication.TwoFactorAuthTests.Login_RequiresCanonicalClientHintBeforeTwoFactorChallenge": [
+        [
+          "dfd846de3a56e96ce4fd15fafab59d3150238952fd1958d63d1b0ea056c5c255"
+        ],
+        [
+          "e3c01fa2af70b14cf865936f66babbdc335c29f7a4bc0cbb7837b5eb20680bb1"
+        ],
+        [
+          "a08459f95d18de46f249f16a60c9c9a21af3065e3db4921933bb9f54a2cf4ff3"
+        ]
+      ],
+      "Integration.Tests.Tests.Authorization.RequirePermissionAllOfTests.TwoPermissionEndpoint_Should_Return200_When_UserHoldsBothPermissions": [
+        [
+          "27e1173ef1d898acd4178dab28e9e89bc0afc19846789d8f6ff9989ec264be61"
+        ]
+      ],
+      "Integration.Tests.Tests.Authorization.RequirePermissionAllOfTests.TwoPermissionEndpoint_Should_Return403_When_UserHoldsOnlyTheFirstPermission": [
+        [
+          "b6b798a3c484aa5440119f62e4d2bf349408e14be8783cd90978672a6d480b1b"
+        ]
+      ],
+      "Integration.Tests.Tests.Files.FileTenantIsolationTests.GetMetadata_Should_Return_File_For_Owning_Tenant_While_Other_Tenant_Gets_404": [
+        [
+          "a46050146b2c53f5106b566ac533f4f9ae55a1d6dc785a687a61638b0191253f"
+        ]
+      ],
+      "Integration.Tests.Tests.Files.StorageFlowTests.StandaloneDownloadEnforcesRangeHeadPrivacyAndSingleGrantBinding": [
+        [
+          "0ebe7f0843dce17e17d8826d8bcad5c1f324eacf133b7861b90feacef5ba55b4"
+        ]
+      ],
+      "Integration.Tests.Tests.Isolation.FreshFixtureIsolationTests.Only_the_current_fixture_target_is_accepted": [
+        [
+          "064755ef069a0d253bbed7091c190ecdfd53ebd6c21d5f920f6a802260ec8f8f"
+        ]
+      ],
+      "Integration.Tests.Tests.Isolation.FreshFixtureIsolationTests.Storage_configuration_and_the_resolved_provider_use_the_fixture_endpoint": [
+        [
+          "bb4aaaa353796a984842fef472586b8a8a550a4139ae449f9b588a9db9f4835f"
+        ]
+      ],
+      "Integration.Tests.Tests.Isolation.FreshFixtureIsolationTests.Unowned_object_store_locations_are_refused_without_a_request": [
+        [
+          "1345fac34a2e4e1a91b4976467d46398879f39aa00fcb6fcc5c83158314ba980"
+        ],
+        [
+          "e6f37f432dbcdf9b528c1801036fd5d4fd7415c88a43bf85b1538eec10513686"
+        ],
+        [
+          "dd3668da841cd2dfb1c750d68a631948ca05f8313acada2e1a879f0f79e94b90"
+        ],
+        [
+          "8cfbc646e58673a9ae855ff9d0ca584b3ff343fa013cf975e4a861b772acb055"
+        ],
+        [
+          "5d244caa2464a21c60a476bb470f5d19b4c157260f3f34c1caad06ebc253396f"
+        ],
+        [
+          "ae06cf7871797d2c2f228b4c252505c9a7e0c14718e150386bbfa46a07b7373e"
+        ]
+      ]
+    },
+    "middleware": {
+      "Integration.Middleware.Tests.Tests.FixtureOwnershipTests.BothStorageClientsUseThePrivateMiddlewareFixture": [
+        [
+          "243172df9c7b20c4a6e34a3e7cefb62846d3bec2e08bb60da99065356c146b02"
+        ]
+      ],
+      "Integration.Middleware.Tests.Tests.FixtureOwnershipTests.DatabaseGuardRejectsMissingAndReconfiguredTargets": [
+        [
+          "cc5fc846f852398e92288307aae3b611bed9a4cada20913a99af388c54aed421"
+        ]
+      ],
+      "Integration.Middleware.Tests.Tests.RateLimitingTests.TokenIssue_Should_NotRateLimit_When_RequestsAreWithinTheAuthLimit": [
+        [
+          "efdc924fd8fc139040d93025837daf730df20289a6b00e8125bd5eb9f043279a"
+        ]
+      ],
+      "Integration.Middleware.Tests.Tests.RateLimitingTests.TokenIssue_Should_Return429WithRetryAfterAndProblemDetails_When_AuthLimitIsExceeded": [
+        [
+          "4f0096deaf6a862e9e6caa51438db156dd2db4009b2f1e11465525703bfaf5ef"
+        ]
+      ]
+    },
+    "tenant_extension": {
+      "Integration.Tests.Tests.Multitenancy.TenantHeaderOverrideTests.DashboardLogin_UsesCredentialsFromSelectedTenant": [
+        [
+          "96fe9e482db17c7844822fdcdf853a144bbc68d92e6e68dc571fd5a04877f6d9"
+        ],
+        [
+          "4afb47ebf0c913ce551b14093413bf7fd1bfae8201f1b9a551e33a4436eea72d"
+        ]
+      ]
+    }
+  },
+  "graph_sha": "cb0250d587991e48382d8c321bee7e69e33345dbb9778bf3c30816ed8c987e04",
+  "subject": "c30a34150b79cc7a2bf878bd472edf4519da7066",
+  "tree": "cb86afcd526ae58880fa716ed203039491766051",
+  "tree_sha": "246b041568caad514474911d9633f5da2557ff0ddf03c6178f1ac337c32cc1a1"
+}
