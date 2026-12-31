@@ -2952,6 +2952,7 @@ src/Tests/Framework.Tests/Storage/S3StorageAcceptanceTests.cs
 src/Tests/Framework.Tests/Storage/S3StorageKeyLayoutTests.cs
 src/Tests/Framework.Tests/Storage/StorageAcceptanceTests.cs
 src/Tests/Framework.Tests/Storage/StoragePathSafetyTests.cs
+src/Tests/Framework.Tests/Storage/UploadReferenceContractTests.cs
 src/Tests/Framework.Tests/TenantEnumerationTests.cs
 src/Tests/Framework.Tests/Web/CorsConfigurationTests.cs
 src/Tests/Framework.Tests/Web/CorsHeaderConfigurationTests.cs
