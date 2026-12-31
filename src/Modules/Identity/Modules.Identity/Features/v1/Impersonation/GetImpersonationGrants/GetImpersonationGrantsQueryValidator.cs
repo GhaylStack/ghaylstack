@@ -1,3 +1,4 @@
+using System;
 using FluentValidation;
 using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Modules.Identity.Contracts.v1.Impersonation.GetImpersonationGrants;
@@ -13,7 +14,7 @@ public sealed class GetImpersonationGrantsQueryValidator : AbstractValidator<Get
     {
         ArgumentNullException.ThrowIfNull(localizer);
 
-        RuleFor(static query => query.Take)
+        RuleFor(query => query.Take)
             .GreaterThan(0)
             .LessThanOrEqualTo(MaxTake)
             .WithMessage(_ => localizer["Validation.ImpersonationTakeRange", MaxTake]);
