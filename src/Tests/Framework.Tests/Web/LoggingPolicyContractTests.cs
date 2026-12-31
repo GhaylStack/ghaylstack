@@ -94,9 +94,12 @@ public sealed class LoggingPolicyContractTests
         {
             using var scope = LogContext.PushProperty("Batch", "dispatch");
             using var identity = LogContext.PushProperty("OperatorId", "synthetic");
-            factory.CreateLogger("Application.Worker")
-                .LogInformation("Processing {Operation} {UserAgent} {Email} {Detail}",
+            var logger = factory.CreateLogger("Application.Worker");
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Processing {Operation} {UserAgent} {Email} {Detail}",
                     "sync", "client", "synthetic", "/grant/example");
+            }
         }, services =>
         {
             services.AddSingleton(accessor);
