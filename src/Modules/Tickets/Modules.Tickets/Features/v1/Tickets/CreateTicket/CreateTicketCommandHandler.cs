@@ -1,4 +1,7 @@
+using System;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Persistence;
@@ -26,30 +29,35 @@ public sealed class CreateTicketCommandHandler(
         if (reporter == Guid.Empty)
         {
             const string key = "Tickets.ReporterRequired";
-            throw new UnauthorizedException(key).Localized<TicketsResources>("Tickets.ReporterRequired");
+            throw new UnauthorizedException(key).Localized<TicketsResources>(key);
         }
 
-        var transaction = await sla.LockAsync(cancellationToken).ConfigureAwait(false);
-        await using var lease = transaction.ConfigureAwait(false);
+        await using var transaction = await sla.LockAsync(cancellationToken);
 
-        // A deleted ticket still occupies its number in this tenant.
-        var count = await dbContext.Tickets
+        // A deleted ticket still consumes its number within the tenant.
+        var used = await dbContext.Tickets
             .IgnoreQueryFilters([QueryFilters.SoftDelete])
-            .LongCountAsync(cancellationToken).ConfigureAwait(false);
-        var number = "TK-" + checked(count + 1).ToString(CultureInfo.InvariantCulture);
-        var ticket = Ticket.Create(number, command.Title, command.Description,
-            command.Priority, reporter, command.AssignedToUserId, sla.Now);
+            .LongCountAsync(cancellationToken);
+        var number = "TK-" + checked(used + 1).ToString(CultureInfo.InvariantCulture);
+        var ticket = Ticket.Create(
+            number,
+            command.Title,
+            command.Description,
+            command.Priority,
+            reporter,
+            command.AssignedToUserId,
+            sla.Now);
 
-        await sla.PinAsync(ticket, command.Category, cancellationToken).ConfigureAwait(false);
-        if (ticket.SlaUnitId is Guid unit && ticket.AssignedToUserId is Guid assignee &&
-            !await sla.EligibleAsync(assignee, unit, cancellationToken).ConfigureAwait(false))
+        await sla.PinAsync(ticket, command.Category, cancellationToken);
+        if (ticket.SlaUnitId is Guid unit && ticket.AssignedToUserId is Guid owner &&
+            !await sla.EligibleAsync(owner, unit, cancellationToken))
         {
             throw new ForbiddenException();
         }
 
-        dbContext.Tickets.Add(ticket);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await dbContext.Tickets.AddAsync(ticket, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return ticket.Id;
     }
 }
