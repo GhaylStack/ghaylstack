@@ -2748,7 +2748,12 @@ src/Tests/Architecture.Tests/NamespaceConventionsTests.cs
 src/Tests/Architecture.Tests/PublicContractDefaultsTests.cs
 src/Tests/Architecture.Tests/TenantIsolationTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditEmissionContractTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditHttpExchange.cs
+src/Tests/Auditing.Tests/Acceptance/AuditHttpTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditProjectionContractTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditQueryTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditRetentionLog.cs
+src/Tests/Auditing.Tests/Acceptance/AuditRetentionTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditValueContractTests.cs
 src/Tests/Auditing.Tests/Auditing.Tests.csproj
 src/Tests/Auditing.Tests/Contracts/AuditEnvelopeTests.cs
