@@ -1,10 +1,16 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
 using GhaylStack.Modules.Auditing.Contracts;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Auditing;
 
+/// <summary>Collects audit events from both queues and delivers one batch at a time.</summary>
 public sealed partial class AuditBackgroundWorker(
     ChannelAuditPublisher publisher,
     IAuditSink sink,
@@ -13,129 +19,196 @@ public sealed partial class AuditBackgroundWorker(
     int batchSize = 200,
     int flushIntervalMs = 1000) : BackgroundService
 {
-    private const int Attempts = 3;
-    private readonly int _batchLimit = Math.Max(batchSize, 1);
-    private readonly TimeSpan _interval = TimeSpan.FromMilliseconds(Math.Max(flushIntervalMs, 50));
+    private const int AttemptLimit = 3;
+    private const int RetryStepMs = 150;
 
+    private static readonly Action<ILogger, int, int, Exception?> LogRetry =
+        LoggerMessage.Define<int, int>(LogLevel.Warning, new EventId(1),
+            "Audit write of {Count} events failed on attempt {Attempt}. Retrying.");
+
+    private static readonly Action<ILogger, int, int, Exception?> LogExhausted =
+        LoggerMessage.Define<int, int>(LogLevel.Error, new EventId(2),
+            "Sending {Count} audit events to dead-letter storage after {Attempt} failed attempts.");
+
+    private static readonly Action<ILogger, int, Exception?> LogDeadLetterFailure =
+        LoggerMessage.Define<int>(LogLevel.Error, new EventId(3),
+            "Dead-letter storage failed for {Count} audit events.");
+
+    private static readonly Action<ILogger, Exception?> LogWorkerFailure =
+        LoggerMessage.Define(LogLevel.Critical, new EventId(4),
+            "The audit delivery worker stopped unexpectedly.");
+
+    private readonly int _capacity = Math.Max(1, batchSize);
+    private readonly TimeSpan _window = TimeSpan.FromMilliseconds(Math.Max(50, flushIntervalMs));
+
+    /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var batch = await GatherAsync(stoppingToken).ConfigureAwait(false);
+                var batch = await CollectAsync(stoppingToken).ConfigureAwait(false);
+                if (batch is null)
+                {
+                    return;
+                }
+
                 stoppingToken.ThrowIfCancellationRequested();
-                await FlushAsync(batch, stoppingToken).ConfigureAwait(false);
+                await DispatchAsync(batch, stoppingToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Stop does not acknowledge queued or in-flight records.
+            // Shutdown can interrupt collection, a write or a retry delay.
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            WorkerFault(logger);
+            LogWorkerFailure(logger, null);
             throw;
         }
     }
 
-    private async Task<IReadOnlyList<AuditEnvelope>> GatherAsync(CancellationToken ct)
+    private async ValueTask<IReadOnlyList<AuditEnvelope>?> CollectAsync(CancellationToken stop)
     {
-        var rows = new List<AuditEnvelope>(Math.Min(_batchLimit, 1024));
-        long started = 0;
-        while (rows.Count < _batchLimit)
+        List<AuditEnvelope>? items = null;
+        long openedAt = 0;
+
+        while (true)
         {
-            ct.ThrowIfCancellationRequested();
-            var remaining = rows.Count == 0 ? Timeout.InfiniteTimeSpan : _interval - Stopwatch.GetElapsedTime(started);
-            if (rows.Count != 0 && remaining <= TimeSpan.Zero)
+            stop.ThrowIfCancellationRequested();
+            TimeSpan? remaining = null;
+            if (items is not null)
+            {
+                remaining = _window - Stopwatch.GetElapsedTime(openedAt);
+                if (remaining <= TimeSpan.Zero)
+                {
+                    break;
+                }
+            }
+
+            // A readiness notification never reserves an item. Check priority
+            // again here, even if the ordinary reader woke us first.
+            if (publisher.SecurityReader.TryRead(out var item) || publisher.Reader.TryRead(out item))
+            {
+                if (items is null)
+                {
+                    openedAt = Stopwatch.GetTimestamp();
+                    items = new List<AuditEnvelope>(Math.Min(_capacity, 256));
+                }
+
+                items.Add(item);
+                if (items.Count == _capacity)
+                {
+                    break;
+                }
+            }
+            else if (!await WaitForInputAsync(remaining, stop).ConfigureAwait(false))
             {
                 break;
             }
-
-            if (publisher.SecurityReader.TryRead(out var item) || publisher.Reader.TryRead(out item))
-            {
-                if (rows.Count == 0)
-                {
-                    started = Stopwatch.GetTimestamp();
-                }
-
-                rows.Add(item);
-                continue;
-            }
-
-            await WaitForInputAsync(remaining, ct).ConfigureAwait(false);
         }
 
-        // Pass one immutable view to the sink, all retries, and the dead-letter destination.
-        return rows.AsReadOnly();
+        // Retained references from a sink must remain stable across later batches.
+        return items?.AsReadOnly();
     }
 
-    private async Task WaitForInputAsync(TimeSpan remaining, CancellationToken ct)
+    private async ValueTask<bool> WaitForInputAsync(TimeSpan? remaining, CancellationToken stop)
     {
-        using var wake = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        wake.CancelAfter(remaining);
-        var priority = publisher.SecurityReader.WaitToReadAsync(wake.Token).AsTask();
-        var normal = publisher.Reader.WaitToReadAsync(wake.Token).AsTask();
-        await Task.WhenAny(priority, normal).ConfigureAwait(false);
-        // Retire the other waiter before either reader is observed again.
-        await wake.CancelAsync().ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        using var wake = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        if (remaining is { } budget)
+        {
+            wake.CancelAfter((int)Math.Ceiling(budget.TotalMilliseconds));
+        }
+
+        var security = WaitForReaderAsync(publisher.SecurityReader, wake.Token);
+        var ordinary = WaitForReaderAsync(publisher.Reader, wake.Token);
+        var first = await Task.WhenAny(security, ordinary).ConfigureAwait(false);
+
+        // A completed, empty channel yields false. In that case the other
+        // channel can still supply an item, so keep its wait alive.
+        if (!first.IsCompletedSuccessfully || await first.ConfigureAwait(false))
+        {
+            wake.Cancel();
+        }
+
+        var ready = await Task.WhenAll(security, ordinary).ConfigureAwait(false);
+        stop.ThrowIfCancellationRequested();
+        return ready[0] || ready[1];
     }
 
-    private async Task FlushAsync(IReadOnlyList<AuditEnvelope> batch, CancellationToken ct)
+    private static async Task<bool> WaitForReaderAsync(
+        ChannelReader<AuditEnvelope> reader,
+        CancellationToken wake)
     {
-        var started = Stopwatch.GetTimestamp();
         try
         {
-            for (int attempt = 1; attempt <= Attempts; attempt++)
+            return await reader.WaitToReadAsync(wake).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (wake.IsCancellationRequested)
+        {
+            // The owner distinguishes shutdown from a deadline or peer wakeup.
+            return false;
+        }
+    }
+
+    private async Task DispatchAsync(IReadOnlyList<AuditEnvelope> batch, CancellationToken stop)
+    {
+        long startedAt = Stopwatch.GetTimestamp();
+        try
+        {
+            for (int attempt = 1; attempt <= AttemptLimit; attempt++)
             {
-                ct.ThrowIfCancellationRequested();
+                stop.ThrowIfCancellationRequested();
                 try
                 {
-                    await sink.WriteAsync(batch, ct).ConfigureAwait(false);
-                    AuditMeasurements.Flushed.Add(batch.Count);
-                    return;
+                    await sink.WriteAsync(batch, stop).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+                catch (Exception error) when (IsWriteFailure(error, stop))
                 {
                     AuditMeasurements.FlushFailed.Add(1, new KeyValuePair<string, object?>("attempt", attempt));
-                    if (attempt == Attempts)
+                    stop.ThrowIfCancellationRequested();
+                    if (attempt == AttemptLimit)
                     {
                         break;
                     }
 
-                    Retrying(logger, batch.Count, attempt);
-                    await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt), ct).ConfigureAwait(false);
+                    LogRetry(logger, batch.Count, attempt, null);
+                    await Task.Delay(RetryStepMs * attempt, stop).ConfigureAwait(false);
+                    continue;
                 }
+
+                AuditMeasurements.Flushed.Add(batch.Count);
+                return;
             }
 
-            Failed(logger, batch.Count);
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                await dlq.WriteAsync(batch, ct).ConfigureAwait(false);
-                AuditMeasurements.DeadLettered.Add(batch.Count);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
-            {
-                DeadLetterFailed(logger, batch.Count);
-            }
+            LogExhausted(logger, batch.Count, AttemptLimit, null);
+            await DeadLetterAsync(batch, stop).ConfigureAwait(false);
         }
         finally
         {
-            AuditMeasurements.Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            AuditMeasurements.Duration.Record(Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Audit write of {Count} records failed on attempt {Attempt}. Retrying.")]
-    private static partial void Retrying(ILogger logger, int count, int attempt);
+    private async Task DeadLetterAsync(IReadOnlyList<AuditEnvelope> batch, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        try
+        {
+            await dlq.WriteAsync(batch, stop).ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsWriteFailure(error, stop))
+        {
+            stop.ThrowIfCancellationRequested();
+            LogDeadLetterFailure(logger, batch.Count, null);
+            return;
+        }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Audit write exhausted retries for {Count} records. Sending to the dead-letter sink.")]
-    private static partial void Failed(ILogger logger, int count);
+        AuditMeasurements.DeadLettered.Add(batch.Count);
+    }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The dead-letter sink failed for {Count} audit records.")]
-    private static partial void DeadLetterFailed(ILogger logger, int count);
-
-    [LoggerMessage(Level = LogLevel.Critical, Message = "The audit delivery worker exited unexpectedly.")]
-    private static partial void WorkerFault(ILogger logger);
+    private static bool IsWriteFailure(Exception error, CancellationToken stop) =>
+        error is not OutOfMemoryException &&
+        (error is not OperationCanceledException || !stop.IsCancellationRequested);
 }
