@@ -52,26 +52,34 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         DateTime? createdAtUtc = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        return new Ticket(
+            number, RequiredTitle(title), description?.Trim(), priority,
+            reporterUserId, assignedToUserId, createdAtUtc ?? DateTime.UtcNow);
+    }
 
-        var ticket = new Ticket
-        {
-            Id = Guid.CreateVersion7(),
-            Number = number,
-            Title = title.Trim(),
-            Description = description?.Trim(),
-            Priority = priority,
-            ReporterUserId = reporterUserId,
-            AssignedToUserId = assignedToUserId,
-            Status = ActiveStatus(assignedToUserId),
-            CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow
-        };
+    // Only opening a ticket records a creation event. EF uses the parameterless path.
+    private Ticket(
+        string number,
+        string title,
+        string? description,
+        TicketPriority priority,
+        Guid reporterUserId,
+        Guid? assignedToUserId,
+        DateTime openedAt) : this()
+    {
+        Id = Guid.CreateVersion7();
+        CreatedAtUtc = openedAt;
+        ReporterUserId = reporterUserId;
+        AssignedToUserId = assignedToUserId;
+        Status = ActiveStatus(assignedToUserId);
+        Number = number;
+        Title = title;
+        Description = description;
+        Priority = priority;
 
-        ticket.AddDomainEvent(new TicketCreatedDomainEvent(
-            ticket.Id, ticket.Number, ticket.Title, ticket.Priority,
-            ticket.ReporterUserId, ticket.AssignedToUserId,
-            Guid.CreateVersion7(), EventTime(ticket.CreatedAtUtc)));
-        return ticket;
+        AddDomainEvent(new TicketCreatedDomainEvent(
+            Id, Number, Title, Priority, ReporterUserId, AssignedToUserId,
+            Guid.CreateVersion7(), EventTime(openedAt)));
     }
 
     public void Assign(Guid? assigneeUserId)
@@ -149,8 +157,7 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
             throw Conflict("Tickets.ClosedCannotEdit");
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        Title = title.Trim();
+        Title = RequiredTitle(title);
         Description = OptionalText(description);
         Priority = priority;
         UpdatedAtUtc = DateTime.UtcNow;
@@ -238,6 +245,12 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 
     private static TicketStatus ActiveStatus(Guid? owner) =>
         owner.HasValue ? TicketStatus.InProgress : TicketStatus.Open;
+
+    private static string RequiredTitle(string title)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        return title.Trim();
+    }
 
     private static string? OptionalText(string? text) =>
         string.IsNullOrWhiteSpace(text) ? null : text.Trim();
