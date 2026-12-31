@@ -2892,6 +2892,7 @@ src/Tests/Framework.Tests/Acceptance/FeatureFilterContractTests.cs
 src/Tests/Framework.Tests/Acceptance/HttpHistogramHostTests.cs
 src/Tests/Framework.Tests/Acceptance/HttpHistogramMetricsTests.cs
 src/Tests/Framework.Tests/Acceptance/HttpHistogramOptionsTests.cs
+src/Tests/Framework.Tests/Acceptance/HttpResilienceContractTests.cs
 src/Tests/Framework.Tests/Acceptance/HttpTelemetryHarness.cs
 src/Tests/Framework.Tests/Acceptance/LocalizedErrorMetadataTests.cs
 src/Tests/Framework.Tests/Acceptance/MoneyValueContractTests.cs
@@ -2900,6 +2901,7 @@ src/Tests/Framework.Tests/Acceptance/OccurrenceMetadataContractTests.cs
 src/Tests/Framework.Tests/Acceptance/PlatformServicesContractTests.cs
 src/Tests/Framework.Tests/Acceptance/QuotaAccountingContractTests.cs
 src/Tests/Framework.Tests/Acceptance/QuotaConstructionContractTests.cs
+src/Tests/Framework.Tests/Acceptance/RedisHealthContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RedisKeyContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RequestProcessingContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RestrictedCorsContractTests.cs

@@ -1,31 +1,48 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace GhaylStack.Framework.Web.Health;
 
-public sealed class RedisHealthCheck(IDistributedCache cache) : IHealthCheck
+/// <summary>Checks whether the distributed cache can write and remove a short-lived entry.</summary>
+public sealed class RedisHealthCheck : IHealthCheck
 {
     private const string ProbeKey = "__health_check__";
+    private readonly IDistributedCache _cache;
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
-        Justification = "The health contract returns Unhealthy with the captured provider exception for any failed probe.")]
-    public async Task<HealthCheckResult> CheckHealthAsync(
-        HealthCheckContext context, CancellationToken cancellationToken = default)
+    /// <summary>Creates a health check for the supplied cache.</summary>
+    public RedisHealthCheck(IDistributedCache cache)
     {
-        var expiration = new DistributedCacheEntryOptions
+        _cache = cache;
+    }
+
+    /// <inheritdoc />
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The health contract reports every provider exception, including cancellation, as an unhealthy result.")]
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await ProbeAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            return HealthCheckResult.Unhealthy("Redis is not accessible.", exception);
+        }
+
+        return HealthCheckResult.Healthy("Redis is accessible.");
+    }
+
+    private async Task ProbeAsync(CancellationToken cancellationToken)
+    {
+        var lifetime = new DistributedCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(5)
         };
 
-        try
-        {
-            await cache.SetStringAsync(ProbeKey, "ok", expiration, cancellationToken).ConfigureAwait(false);
-            await cache.RemoveAsync(ProbeKey, cancellationToken).ConfigureAwait(false);
-            return HealthCheckResult.Healthy("Redis is accessible.");
-        }
-        catch (Exception failure)
-        {
-            return HealthCheckResult.Unhealthy("Redis is not accessible.", failure);
-        }
+        await _cache.SetAsync(ProbeKey, "ok"u8.ToArray(), lifetime, cancellationToken).ConfigureAwait(false);
+        await _cache.RemoveAsync(ProbeKey, cancellationToken).ConfigureAwait(false);
     }
 }
