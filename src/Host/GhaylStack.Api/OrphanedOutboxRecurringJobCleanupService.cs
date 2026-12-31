@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Hangfire;
@@ -7,6 +9,8 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Api;
 
+[SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes",
+    Justification = "Microsoft dependency injection constructs this internal service from the host registration.")]
 internal sealed class OrphanedOutboxRecurringJobCleanupService : BackgroundService
 {
     private const string ObsoleteSuffix = "-outbox-dispatcher";
@@ -42,59 +46,44 @@ internal sealed class OrphanedOutboxRecurringJobCleanupService : BackgroundServi
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken).ConfigureAwait(false);
         stoppingToken.ThrowIfCancellationRequested();
 
+        ExceptionDispatchInfo? cancellation = null;
         try
         {
-            Reconcile(stoppingToken);
+            using var connection = _storage.GetConnection();
+            try
+            {
+                stoppingToken.ThrowIfCancellationRequested();
+                var identifiers = connection.GetAllItemsFromSet("recurring-jobs");
+                stoppingToken.ThrowIfCancellationRequested();
+
+                foreach (var identifier in identifiers)
+                {
+                    stoppingToken.ThrowIfCancellationRequested();
+                    if (!identifier.EndsWith(ObsoleteSuffix, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    _recurringJobs.RemoveIfExists(identifier);
+                    ReportRemoval(_logger, null);
+                    stoppingToken.ThrowIfCancellationRequested();
+                }
+            }
+            catch (OperationCanceledException stopped)
+            {
+                // Retain the original cancellation across a potentially failing Dispose call.
+                cancellation = ExceptionDispatchInfo.Capture(stopped);
+            }
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not OperationCanceledException || cancellation is not null)
         {
-            // Check for shutdown after disposal and keep provider details out of diagnostics.
+            cancellation?.Throw();
             stoppingToken.ThrowIfCancellationRequested();
             var category = failure is TimeoutException ? "timeout" : "provider";
             ReportFailure(_logger, category, null);
         }
 
+        cancellation?.Throw();
         stoppingToken.ThrowIfCancellationRequested();
-    }
-
-    private void Reconcile(CancellationToken stoppingToken)
-    {
-        var connection = _storage.GetConnection();
-        var cancelling = false;
-        try
-        {
-            stoppingToken.ThrowIfCancellationRequested();
-            var identifiers = connection.GetAllItemsFromSet("recurring-jobs");
-            stoppingToken.ThrowIfCancellationRequested();
-
-            foreach (var identifier in identifiers)
-            {
-                stoppingToken.ThrowIfCancellationRequested();
-                if (!identifier.EndsWith(ObsoleteSuffix, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                _recurringJobs.RemoveIfExists(identifier);
-                ReportRemoval(_logger, null);
-                stoppingToken.ThrowIfCancellationRequested();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            cancelling = true;
-            throw;
-        }
-        finally
-        {
-            try
-            {
-                connection.Dispose();
-            }
-            catch (Exception) when (cancelling)
-            {
-                // Preserve the original cancellation even if the provider also fails on disposal.
-            }
-        }
     }
 }
