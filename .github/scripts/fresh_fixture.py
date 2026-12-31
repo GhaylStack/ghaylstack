@@ -167,20 +167,37 @@ def sha(data):
 
 def command(argv, *, extra=None, timeout=45, stdin=None, stdout=None, step="engine", strict=True, limit=8 << 20):
     # Hard limits apply when the process writes its first byte. Captures are anonymous and never uploaded.
+    import selectors
     import resource
 
     def cap():
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     require(threading.active_count() == 1, "parallel-child")
-    with tempfile.TemporaryFile() as private, tempfile.TemporaryFile() as errors:
+    with tempfile.TemporaryFile() as private, selectors.DefaultSelector() as events:
         target = stdout if stdout is not None else private
-        proc = subprocess.run(argv, env={**SAFE_ENV, **(extra or {})}, preexec_fn=cap,
+        deadline = time.monotonic() + timeout
+        with subprocess.Popen(argv, env={**SAFE_ENV, **(extra or {})}, preexec_fn=cap,
                               stdin=stdin if stdin is not None else subprocess.DEVNULL,
-                              stdout=target, stderr=errors, timeout=timeout)
-        require(0 <= target.tell() < limit and errors.tell() < min(limit, 16 << 20), "process-capture-limit")
-        errors.seek(0)
-        proc.stderr = errors.read()
+                              stdout=target, stderr=subprocess.PIPE) as child:
+            try:
+                events.register(child.stderr, selectors.EVENT_READ)
+                errors = bytearray()
+                while True:
+                    remaining = deadline - time.monotonic()
+                    require(remaining > 0 and events.select(remaining), "command-deadline")
+                    data = os.read(child.stderr.fileno(), min(65536, (16 << 20) - len(errors)))
+                    if not data:
+                        break
+                    errors.extend(data)
+                    require(len(errors) < 16 << 20, "diagnostic-size")
+                rc = child.wait(timeout=max(0, deadline - time.monotonic()))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+        require(0 <= target.tell() < limit, "process-capture-limit")
+        proc = subprocess.CompletedProcess(argv, rc, stderr=bytes(errors))
         if stdout is None:
             private.seek(0)
             proc.stdout = private.read()
@@ -534,6 +551,29 @@ def library_for(project):
     return (file.parent / "bin/Release/net11.0" / (file.stem + ".dll")).as_posix()
 
 
+# The exact unmodified linux-x64 executable in the verified Microsoft.Playwright 1.65.2 nupkg.
+NODE_SHA256 = "60d8c15fd5297c82b93afb606a1031a05abff9d2b7d00dc7db1a280198a774bb"
+NODE_BYTES = 152_852_192
+NODE_PATHS = frozenset(
+    "source/src/" + project + "/bin/Release/net11.0/.playwright/node/linux-x64/node"
+    for project in ("Host/GhaylStack.Api", "Modules/Reporting/Modules.Reporting",
+                    "Tests/Integration.Tests", "Tests/Integration.Middleware.Tests")
+)
+
+
+def check_member(member, name):
+    require(member.isreg() and member.linkname == "" and not member.sparse, "file-type")
+    if name in NODE_PATHS:
+        require(member.size == NODE_BYTES, "browser-size")
+    else:
+        require(0 <= member.size < 128 << 20, "file-size")
+
+
+def check_payload(name, digest):
+    if name in NODE_PATHS:
+        require(digest == NODE_SHA256, "browser-identity")
+
+
 def inspect_build(stream, original, manifest_sha):
     # Nothing supplied by the guest is extracted into a host path.
     roots = tuple("source/" + d + "/" + folder + "/" for d in CONTRACT["directories"] for folder in ("bin", "obj"))
@@ -560,13 +600,14 @@ def inspect_build(stream, original, manifest_sha):
             if m.isdir():
                 require(name == "source" or name.startswith("source/"), "directory")
                 continue
-            require(m.isreg() and 0 <= m.size < 128 << 20 and m.linkname == "", "file-record")
+            check_member(m, name)
             require(name == "original" or name == "assemblies" or name in original or name.startswith(roots),
                     "unexpected-build-product")
             with archive.extractfile(m) as item:
                 data = item.read()
             require(len(data) == m.size, "build-file-length")
             digest = sha(data)
+            check_payload(name, digest)
             if name in original:
                 require(digest == original[name], "source-modified")
             if name in assets:
@@ -582,6 +623,8 @@ def inspect_build(stream, original, manifest_sha):
         stream.seek(archive.offset)
         require(not any(stream.read(32768)) and stream.tell() == stream.seek(0, 2), "archive-tail")
     require(original.keys() <= members.keys() and members.get("original") == manifest_sha, "source-missing")
+    require(NODE_PATHS <= members.keys(), "browser-layout")
+    emit("runtime-asset", count=len(NODE_PATHS), bytes=NODE_BYTES, sha256=NODE_SHA256)
     require(essential <= members.keys() and "assemblies" in members, "missing-runtime-files")
     expected = sorted(f"{members[path]}  {path[7:]}" for path in assembly_paths)
     require(sorted(checksums.decode().splitlines()) == expected, "binary-receipt")

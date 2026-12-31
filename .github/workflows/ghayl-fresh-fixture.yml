@@ -39,7 +39,7 @@ jobs:
           revision = os.environ['GITHUB_SHA']
           public = 'https://github.com/GhaylStack/ghaylstack.git'
           approved = {
-              'fresh_fixture.py': '55c912d9ce2d01cdffa3211348d3aa8b0603cfc06e7cc21bc2aab7e8b716a509',
+              'fresh_fixture.py': 'ac746afe9eee6b68aca8c3342476ad2e770a465ce34a00286fc9f999c466b434',
               'fixture_packages.json': '06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb',
               'approved.json': '040360df825f7d31f2e4bbc426525bcf96e8c1dd0cd7ce8fc8d6a21d3cf59707'
           }
