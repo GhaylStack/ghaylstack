@@ -59,7 +59,7 @@ public sealed class HttpResilienceContractTests
         };
         using var receiver = new Receiver();
 
-        var policy = await SendAsync(configuration, receiver, TimeSpan.FromMilliseconds(initialMilliseconds),
+        var policy = await ExercisePolicyAsync(configuration, receiver, TimeSpan.FromMilliseconds(initialMilliseconds),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(1, receiver.Attempts);
@@ -81,7 +81,7 @@ public sealed class HttpResilienceContractTests
         using var configuration = new ConfigurationManager();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            SendAsync(configuration, receiver, TimeSpan.FromSeconds(30), caller.Token));
+            ExercisePolicyAsync(configuration, receiver, TimeSpan.FromSeconds(30), caller.Token));
 
         Assert.True(receiver.ObservedCancellation);
         Assert.Equal(1, receiver.Attempts);
@@ -98,7 +98,7 @@ public sealed class HttpResilienceContractTests
         using var receiver = new Receiver();
 
         await Assert.ThrowsAsync<OptionsValidationException>(() =>
-            SendAsync(configuration, receiver, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            ExercisePolicyAsync(configuration, receiver, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         Assert.Equal(0, receiver.Attempts);
     }
@@ -113,12 +113,12 @@ public sealed class HttpResilienceContractTests
         using var receiver = new Receiver();
 
         await Assert.ThrowsAsync<OverflowException>(() =>
-            SendAsync(configuration, receiver, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            ExercisePolicyAsync(configuration, receiver, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         Assert.Equal(0, receiver.Attempts);
     }
 
-    private static async Task<HttpStandardResilienceOptions> SendAsync(
+    private static async Task<HttpStandardResilienceOptions> ExercisePolicyAsync(
         IConfiguration configuration, Receiver receiver, TimeSpan samplingDuration, CancellationToken token)
     {
         var services = new ServiceCollection();
@@ -142,14 +142,14 @@ public sealed class HttpResilienceContractTests
         public int Attempts { get; private set; }
         public bool ObservedCancellation { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Attempts++;
             cancel?.Invoke();
             ObservedCancellation = cancellationToken.IsCancellationRequested;
-            return ObservedCancellation
-                ? Task.FromCanceled<HttpResponseMessage>(cancellationToken)
-                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }
 }

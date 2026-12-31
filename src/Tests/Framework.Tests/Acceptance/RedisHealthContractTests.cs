@@ -17,7 +17,7 @@ public sealed class RedisHealthContractTests
         using var cache = new RecordingCache();
         using var caller = new CancellationTokenSource();
         await cache.Store.SetStringAsync("unrelated", "keep", caller.Token);
-        IHealthCheck check = new RedisHealthCheck(cache: cache);
+        var check = new RedisHealthCheck(cache: cache);
 
         var result = await check.CheckHealthAsync(context: new HealthCheckContext(), cancellationToken: caller.Token);
 
@@ -89,7 +89,7 @@ public sealed class RedisHealthContractTests
     public async Task A_pre_canceled_caller_reaches_the_provider_and_returns_an_unhealthy_result()
     {
         using var caller = new CancellationTokenSource();
-        caller.Cancel();
+        await caller.CancelAsync();
         using var cache = new RecordingCache { OnWrite = static token => Task.FromCanceled(token) };
 
         var result = await new RedisHealthCheck(cache).CheckHealthAsync(new HealthCheckContext(), caller.Token);
@@ -106,7 +106,7 @@ public sealed class RedisHealthContractTests
     {
         using var caller = new CancellationTokenSource();
         using var provider = new CancellationTokenSource();
-        provider.Cancel();
+        await provider.CancelAsync();
         var failure = new OperationCanceledException(provider.Token);
         using var cache = new RecordingCache { OnRemove = _ => Task.FromException(failure) };
 
