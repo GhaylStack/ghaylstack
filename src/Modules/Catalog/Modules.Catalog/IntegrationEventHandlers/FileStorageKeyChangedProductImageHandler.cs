@@ -1,3 +1,7 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Persistence;
 using GhaylStack.Modules.Catalog.Data;
@@ -13,66 +17,69 @@ public sealed class FileStorageKeyChangedProductImageHandler(CatalogDbContext db
 {
     public async Task HandleAsync(FileStorageKeyChangedIntegrationEvent @event, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(@event);
-        if (!IsApplicable(@event))
+        var message = @event ?? throw new ArgumentNullException(nameof(@event));
+        if (!string.Equals(message.OwnerType, "Product", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(message.Source, "Files", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(message.TenantId)
+            || message.FileAssetId == Guid.Empty
+            || string.IsNullOrWhiteSpace(message.OldStorageKey)
+            || string.IsNullOrWhiteSpace(message.NewStorageKey)
+            || (message.NewPublicUrl is not null && message.Visibility != Visibility.Public)
+            || !string.Equals(message.TenantId, db.TenantInfo?.Id, StringComparison.Ordinal))
         {
             return;
         }
 
-        // Retain the tenant filters on both sides. Restorable products also
-        // need to follow file moves while they are in the trash.
-        var owners = db.Products.IgnoreQueryFilters([QueryFilters.SoftDelete]);
-        if (@event.OwnerId is Guid ownerId)
+        // ProductId is the entire foreign key. Require a tenant-filtered match on both sides.
+        var products = db.Products.IgnoreQueryFilters([QueryFilters.SoftDelete]);
+        if (message.OwnerId is Guid ownerId)
         {
-            owners = owners.Where(product => product.Id == ownerId);
+            products = products.Where(product => product.Id == ownerId);
         }
 
         var images = await db.Set<ProductImage>()
-            .Where(image => image.FileAssetId == @event.FileAssetId
-                && owners.Any(product => product.Id == image.ProductId))
-            .ToListAsync(ct).ConfigureAwait(false);
+            .AsTracking()
+            .Where(image => image.FileAssetId == message.FileAssetId
+                && products.Any(product => product.Id == image.ProductId))
+            .ToListAsync(ct);
 
-        var changed = false;
+        bool changed = false;
         foreach (var image in images)
         {
-            var url = @event.ResolveUrl(image.Url);
-            if (IsUsableUrl(url) && !string.Equals(url, image.Url, StringComparison.Ordinal))
+            if (image.Url.Contains('?', StringComparison.Ordinal) || image.Url.Contains('#', StringComparison.Ordinal))
             {
-                image.ReplaceUrl(url!);
-                changed = true;
+                continue;
             }
+
+            var candidate = message.ResolveUrl(image.Url);
+            if (candidate is null || string.Equals(candidate, image.Url, StringComparison.Ordinal)
+                || !IsAllowedUrl(candidate))
+            {
+                continue;
+            }
+
+            image.ReplaceUrl(candidate);
+            changed = true;
         }
 
         if (changed)
         {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct);
         }
     }
 
-    private bool IsApplicable(FileStorageKeyChangedIntegrationEvent message) =>
-        string.Equals(message.OwnerType, "Product", StringComparison.OrdinalIgnoreCase)
-        && string.Equals(message.Source, "Files", StringComparison.Ordinal)
-        && !string.IsNullOrWhiteSpace(message.TenantId)
-        && string.Equals(message.TenantId, db.TenantInfo?.Id, StringComparison.Ordinal)
-        && message.FileAssetId != Guid.Empty
-        && !string.IsNullOrWhiteSpace(message.OldStorageKey)
-        && !string.IsNullOrWhiteSpace(message.NewStorageKey)
-        && (message.NewPublicUrl == null || message.Visibility == Visibility.Public);
-
-    private static bool IsUsableUrl(string? url)
+    private static bool IsAllowedUrl(string candidate)
     {
-        if (string.IsNullOrWhiteSpace(url) || url.Any(char.IsControl)
-            || url.Contains('\\', StringComparison.Ordinal) || url.StartsWith("//", StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(candidate)
+            || candidate.Any(char.IsControl)
+            || candidate.Contains('\\', StringComparison.Ordinal)
+            || candidate.TrimStart().StartsWith("//", StringComparison.Ordinal)
+            || !Uri.TryCreate(candidate, UriKind.RelativeOrAbsolute, out var uri))
         {
             return false;
         }
 
-        if (!Uri.TryCreate(url, UriKind.RelativeOrAbsolute, out var location))
-        {
-            return false;
-        }
-
-        return !location.IsAbsoluteUri || (location.UserInfo.Length == 0
-            && (location.Scheme == Uri.UriSchemeHttps || location.Scheme == Uri.UriSchemeHttp));
+        return !uri.IsAbsoluteUri
+            || (uri.UserInfo.Length == 0 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
     }
 }
