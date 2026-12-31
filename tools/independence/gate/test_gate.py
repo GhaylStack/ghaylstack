@@ -97,6 +97,31 @@ class IdentityTests(unittest.TestCase):
                 self.assertGreater(line,0)
                 self.assertRegex(digest,r"^[0-9a-f]{64}$")
 
+    def test_registered_detectors_match_git_and_only_at_the_reviewed_locations(self):
+        root = Path(scan.__file__).resolve().parents[3]
+        for path, (digest, markers) in scan.COMPLIANCE_CHECKS.items():
+            with self.subTest(path=path):
+                original = subprocess.check_output([
+                    "git", "--no-replace-objects", "--no-lazy-fetch", "-C", str(root),
+                    "cat-file", "blob", "HEAD:" + path,
+                ])
+                self.assertEqual(hashlib.sha256(original).hexdigest(), digest)
+                self.assertEqual(tuple(scan.matches(path, original)), markers)
+                result = self.snapshots({}, {path: original})
+                self.assertEqual(result["violations"], [])
+                self.assertEqual(result["exempt"]["compliance detector"], len(markers))
+                duplicate = original.splitlines()[markers[0][0] - 1]
+                for target, changed, count in (
+                    ("src/detector.py", original, len(markers)),
+                    (path, b"\n" + original, len(markers)),
+                    (path, original + b"\n", len(markers)),
+                    (path, original + b"\n" + duplicate + b"\n", len(markers) + 1),
+                ):
+                    self.assertEqual(len(self.snapshots({}, {target: changed})["violations"]), count)
+                executable = {path: ("100755", "blob", digest)}
+                rejected = scan.compare({}, executable, [], [(path, original)])
+                self.assertEqual(len(rejected["violations"]), len(markers))
+
     def test_control_register_rejects_tampering_and_foreign_baselines(self):
         data = Path(scan.__file__).with_name("runtime-comparisons.tsv").read_bytes()
         rows = [line.split("\t") for line in data.decode().splitlines()]
