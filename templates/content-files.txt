@@ -2774,6 +2774,7 @@ src/Tests/Billing.Tests/Acceptance/BillingValidationContractTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingViewContractTests.cs
 src/Tests/Billing.Tests/Acceptance/MeteringRecordContractTests.cs
 src/Tests/Billing.Tests/Acceptance/PlanUpdateContractTests.cs
+src/Tests/Billing.Tests/Acceptance/TopupDecisionContractTests.cs
 src/Tests/Billing.Tests/Billing.Tests.csproj
 src/Tests/Billing.Tests/Domain/BillingPlanTests.cs
 src/Tests/Billing.Tests/Domain/EnumOrderingTests.cs
