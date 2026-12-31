@@ -63,8 +63,8 @@ public sealed class RequestUploadUrlCommandHandler(
         {
             throw new CustomException(
                 $"Storage quota exceeded ({preview.CurrentUsage}/{preview.Limit} bytes).",
-                null,
-                HttpStatusCode.InsufficientStorage)
+                errors: null,
+                statusCode: HttpStatusCode.InsufficientStorage)
                 .Localized<FilesResources>("Files.StorageQuotaExceeded", preview.CurrentUsage, preview.Limit);
         }
 
@@ -109,7 +109,7 @@ public sealed class RequestUploadUrlCommandHandler(
             category is null)
         {
             throw BadRequest($"Unknown category '{submitted}'.")
-                .Localized<FilesResources>("Files.UnknownCategory", submitted!);
+                .Localized<FilesResources>("Files.UnknownCategory", submitted);
         }
 
         var extension = Path.GetExtension(cmd.FileName) ?? string.Empty;
@@ -139,7 +139,7 @@ public sealed class RequestUploadUrlCommandHandler(
     }
 
     private static CustomException BadRequest(string message) =>
-        new(message, null, HttpStatusCode.BadRequest);
+        new(message, errors: null, statusCode: HttpStatusCode.BadRequest);
 
     private void RecheckForSigning(TimeSpan lifetime, string tenant, string actor)
     {
