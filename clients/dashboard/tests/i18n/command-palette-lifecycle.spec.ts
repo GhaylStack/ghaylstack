@@ -145,7 +145,8 @@ for (const locale of ['en-US', 'ar-OM'] as const) {
     const results = p.dialog.getByRole('listbox')
     await expect(p.options).toHaveCount(0)
     await expect(results.getByText(palette['ui.emptyTitle'], { exact: true })).toBeVisible()
-    await expect(results).toHaveText(palette['ui.emptyTitle'])
+    // Filtered group headings stay in the DOM but are hidden from the user.
+    await expect(results).toHaveText(palette['ui.emptyTitle'], { useInnerText: true })
     await p.input.clear()
     await expect(p.option(palette['session.logout.label'])).toBeVisible()
     await expect(results.getByText(palette['ui.emptyTitle'], { exact: true })).toHaveCount(0)
