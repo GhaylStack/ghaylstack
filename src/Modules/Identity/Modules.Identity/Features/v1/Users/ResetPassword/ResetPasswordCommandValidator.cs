@@ -5,12 +5,10 @@ namespace GhaylStack.Modules.Identity.Features.v1.Users.ResetPassword;
 
 public sealed class ResetPasswordCommandValidator : AbstractValidator<ResetPasswordCommand>
 {
-    private const int MinimumPasswordLength = 6;
-
     public ResetPasswordCommandValidator()
     {
-        RuleFor(reset => reset.Email).NotEmpty().EmailAddress();
-        RuleFor(reset => reset.Password).NotEmpty().MinimumLength(MinimumPasswordLength);
-        RuleFor(reset => reset.Token).NotEmpty();
+        RequiredEmailPolicy.Apply(RuleFor(command => command.Email));
+        RuleFor(command => command.Password).NotEmpty().MinimumLength(6);
+        RuleFor(command => command.Token).NotEmpty();
     }
 }
