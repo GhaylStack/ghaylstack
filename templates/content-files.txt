@@ -2820,8 +2820,10 @@ src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
 src/Tests/Files.Tests/Acceptance/FilesValidationContractTests.cs
 src/Tests/Files.Tests/Acceptance/PublicFolderBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlAccessTests.cs
+src/Tests/Files.Tests/Acceptance/RequestUploadUrlFailureTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlFilenameLimitDiagnostics.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlGrantTests.cs
+src/Tests/Files.Tests/Acceptance/RequestUploadUrlPersistenceTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlValidationTests.cs
 src/Tests/Files.Tests/Acceptance/RestoreFileContractTests.cs
 src/Tests/Files.Tests/Acceptance/UploadFilenameBoundaryTests.cs
