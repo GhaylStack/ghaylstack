@@ -5,10 +5,12 @@ namespace GhaylStack.Modules.Tickets.Features.v1.Tickets.AddTicketComment;
 
 public sealed class AddTicketCommentCommandValidator : AbstractValidator<AddTicketCommentCommand>
 {
+    private const int MaxBodyCodeUnits = 8_192;
+
     public AddTicketCommentCommandValidator()
     {
-        RuleFor(command => command.Body)
-            .NotEmpty()
-            .MaximumLength(8192);
+        // An all-whitespace body can independently exceed the storage limit.
+        RuleFor(comment => comment.Body).NotEmpty();
+        RuleFor(comment => comment.Body).MaximumLength(MaxBodyCodeUnits);
     }
 }
