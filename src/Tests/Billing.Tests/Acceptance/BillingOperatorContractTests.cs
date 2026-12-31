@@ -66,15 +66,17 @@ public sealed class BillingOperatorContractTests
         var outstanding = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         _service.GenerateInvoicesForAllTenantsAsync(year, month, token).Returns(outstanding.Task);
 
+        async Task<int> Invoke() => await handler.Handle(command, token).ConfigureAwait(true);
+
         SelectTenant(MultitenancyConstants.Root.Id);
-        var result = handler.Handle(command, token).AsTask();
+        var result = Invoke();
         result.IsCompleted.ShouldBeFalse();
         outstanding.SetResult(7);
         (await result.WaitAsync(token)).ShouldBe(7);
         await _service.Received(1).GenerateInvoicesForAllTenantsAsync(year, month, token);
 
         SelectTenant("department");
-        await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(command, token).AsTask());
+        await Assert.ThrowsAsync<ForbiddenException>(Invoke);
         _service.ReceivedCalls().Count().ShouldBe(1);
     }
 
