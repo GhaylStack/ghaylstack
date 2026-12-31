@@ -2943,6 +2943,7 @@ src/Tests/Framework.Tests/Mediator/PagedQueryRequestCultureTests.cs
 src/Tests/Framework.Tests/Modules/HostModuleLifecycleTests.cs
 src/Tests/Framework.Tests/PermissionConstantsTests.cs
 src/Tests/Framework.Tests/Persistence/AmbientDbTransactionRegistryTests.cs
+src/Tests/Framework.Tests/Persistence/AuditOwnershipContractTests.cs
 src/Tests/Framework.Tests/Persistence/ConnectionStringValidatorTests.cs
 src/Tests/Framework.Tests/Persistence/PaginationExtensionsTests.cs
 src/Tests/Framework.Tests/Persistence/PersistenceConnectionScopeTests.cs
