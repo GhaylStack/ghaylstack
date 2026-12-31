@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Mailing;
 using GhaylStack.Framework.Mailing.Services;
@@ -7,11 +11,21 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-public sealed class UserRegisteredEmailHandler(IMailService mailService, ILogger<UserRegisteredEmailHandler> logger)
-    : IIntegrationEventHandler<UserRegisteredIntegrationEvent>
+public sealed class UserRegisteredEmailHandler : IIntegrationEventHandler<UserRegisteredIntegrationEvent>
 {
     private static readonly Action<ILogger, Exception?> ReportFailure = LoggerMessage.Define(
-        LogLevel.Warning, new EventId(6109, "WelcomeEmailFailed"), "Welcome email delivery failed.");
+        LogLevel.Warning,
+        new EventId(6109, "WelcomeEmailFailed"),
+        "Welcome email delivery failed.");
+
+    private readonly IMailService _mailService;
+    private readonly ILogger<UserRegisteredEmailHandler> _logger;
+
+    public UserRegisteredEmailHandler(IMailService mailService, ILogger<UserRegisteredEmailHandler> logger)
+    {
+        _mailService = mailService;
+        _logger = logger;
+    }
 
     public async Task HandleAsync(UserRegisteredIntegrationEvent @event, CancellationToken ct = default)
     {
@@ -24,14 +38,22 @@ public sealed class UserRegisteredEmailHandler(IMailService mailService, ILogger
         try
         {
             var greeting = $"Hi {@event.FirstName}, thanks for registering.";
-            var mail = new MailRequest(
-                [@event.Email], "Welcome!", body: $"<p>{WebUtility.HtmlEncode(greeting)}</p>", textBody: greeting);
-            await mailService.SendAsync(mail, ct).ConfigureAwait(false);
+            var request = new MailRequest(
+                to: [@event.Email],
+                subject: "Welcome!",
+                body: $"<p>{WebUtility.HtmlEncode(greeting)}</p>",
+                bcc: [],
+                cc: [],
+                attachmentData: new Dictionary<string, byte[]>(),
+                headers: new Dictionary<string, string>(),
+                textBody: greeting);
+
+            await _mailService.SendAsync(request, ct).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            // Welcome delivery is best-effort, including cancellation. Transport errors may contain addresses.
-            ReportFailure(logger, null);
+            // Delivery is best effort even on cancellation. Transport errors can expose recipient data.
+            ReportFailure(_logger, null);
         }
     }
 }
