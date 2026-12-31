@@ -1,9 +1,11 @@
-using System.IdentityModel.Tokens.Jwt;
+using System;
+using System.Collections.Generic;
 using System.Security.Claims;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Framework.Core.Localization;
-using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -22,13 +24,10 @@ namespace GhaylStack.Modules.Identity.Authorization.Jwt;
 
 public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions>
 {
-    private const string FailureItem = "JwtAuthFailure";
+    private const string FailureKey = "JwtAuthFailure";
     private const string Rejected = "Rejected bearer token";
     private const string Inactive = "Inactive session or impersonation grant";
-    private const string Missing = "Missing Authorization header";
-    private const string SchemeMismatch = "Authorization scheme mismatch";
-
-    private readonly JwtOptions _jwt;
+    private readonly JwtOptions _policy;
     private readonly IHostEnvironment _environment;
 
     public ConfigureJwtBearerOptions(
@@ -39,7 +38,7 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
-        _jwt = options.Value;
+        _policy = options.Value;
         _environment = environment;
     }
 
@@ -56,42 +55,44 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
         options.RequireHttpsMetadata = true;
         options.SaveToken = false;
         options.IncludeErrorDetails = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuerSigningKey = true,
-            RequireSignedTokens = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.SigningKey)),
-            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
-            ValidateIssuer = true,
-            ValidIssuer = _jwt.Issuer,
-            ValidateAudience = true,
-            RequireAudience = true,
-            ValidAudience = _jwt.Audience,
-            ValidateLifetime = true,
-            RequireExpirationTime = true,
-            ClockSkew = TimeSpan.FromMinutes(2),
-            RoleClaimType = ClaimTypes.Role
-        };
+        options.TokenValidationParameters = ValidationPolicy(_policy);
         options.Events = new JwtBearerEvents
         {
-            OnMessageReceived = ReadHubTokenAsync,
-            OnTokenValidated = AuthorizeSessionAsync,
-            OnAuthenticationFailed = RejectAsync,
-            OnChallenge = ChallengeAsync,
-            OnForbidden = static _ => throw new ForbiddenException()
+            OnMessageReceived = ReadHubToken,
+            OnTokenValidated = VerifySessionAsync,
+            OnAuthenticationFailed = AuthenticationFailed,
+            OnForbidden = static _ => throw new ForbiddenException(),
+            OnChallenge = ChallengeAsync
         };
     }
 
-    private static Task ReadHubTokenAsync(MessageReceivedContext context)
+    private static TokenValidationParameters ValidationPolicy(JwtOptions policy) => new()
     {
-        var request = context.Request;
-        if ((request.Path.StartsWithSegments("/notifications", StringComparison.OrdinalIgnoreCase) ||
-             request.Path.StartsWithSegments("/api/v1/realtime/hub", StringComparison.OrdinalIgnoreCase))
-            && request.Query.TryGetValue("access_token", out var values))
+        RequireSignedTokens = true,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(policy.SigningKey)),
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+        ValidateIssuer = true,
+        ValidIssuer = policy.Issuer,
+        RequireAudience = true,
+        ValidateAudience = true,
+        ValidAudience = policy.Audience,
+        RequireExpirationTime = true,
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromMinutes(2),
+        RoleClaimType = ClaimTypes.Role
+    };
+
+    private static Task ReadHubToken(MessageReceivedContext context)
+    {
+        var path = context.Request.Path;
+        if (path.StartsWithSegments("/notifications", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWithSegments("/api/v1/realtime/hub", StringComparison.OrdinalIgnoreCase))
         {
+            var values = context.Request.Query["access_token"];
             if (values.Count > 1)
             {
-                RecordFailure(context.HttpContext, Rejected);
+                Record(context.HttpContext, Rejected);
                 context.Fail(Rejected);
             }
             else if (values.Count == 1 && !string.IsNullOrEmpty(values[0]))
@@ -103,43 +104,44 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
         return Task.CompletedTask;
     }
 
-    private static async Task AuthorizeSessionAsync(TokenValidatedContext context)
+    private static async Task VerifySessionAsync(TokenValidatedContext context)
     {
         var http = context.HttpContext;
-        if (!await SessionAccess.IsAllowedAsync(context.Principal, http.RequestServices, http.RequestAborted)
-            .ConfigureAwait(false))
+        if (!await SessionAccess.IsAllowedAsync(context.Principal, http.RequestServices, http.RequestAborted))
         {
-            RecordFailure(http, Inactive);
+            Record(http, Inactive);
             context.Fail(Inactive);
         }
     }
 
-    private static Task RejectAsync(AuthenticationFailedContext context)
+    private static Task AuthenticationFailed(AuthenticationFailedContext context)
     {
         context.HttpContext.RequestAborted.ThrowIfCancellationRequested();
-        RecordFailure(context.HttpContext, Rejected);
+        Record(context.HttpContext, Rejected);
         context.Fail(Rejected);
         return Task.CompletedTask;
     }
 
-    private async Task ChallengeAsync(JwtBearerChallengeContext context)
+    private Task ChallengeAsync(JwtBearerChallengeContext context)
     {
         context.HandleResponse();
         if (context.Response.HasStarted)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         var http = context.HttpContext;
-        var localizer = http.RequestServices.GetRequiredService<IStringLocalizer<SharedResources>>();
+        var reason = Classify(http);
+        var messages = http.RequestServices.GetRequiredService<IStringLocalizer<SharedResources>>();
         var problem = new ProblemDetails
         {
             Type = "https://datatracker.ietf.org/doc/html/rfc7235#section-3.1",
-            Title = localizer["Error.Unauthorized"],
-            Detail = localizer["Error.AuthenticationRequired"],
             Status = StatusCodes.Status401Unauthorized,
+            Title = messages["Error.Unauthorized"].Value,
+            Detail = messages["Error.AuthenticationRequired"].Value,
             Instance = JwtDiagnostics.Sanitize(http.Request.Path.Value)
         };
+
         if (!string.IsNullOrEmpty(http.TraceIdentifier))
         {
             problem.Extensions["traceId"] = http.TraceIdentifier;
@@ -147,53 +149,68 @@ public class ConfigureJwtBearerOptions : IConfigureNamedOptions<JwtBearerOptions
 
         if (_environment.IsDevelopment())
         {
-            var category = http.Items[FailureItem] switch
-            {
-                Inactive => Inactive,
-                Rejected => Rejected,
-                _ => HeaderCategory(http.Request)
-            };
-            problem.Extensions["reason"] = category;
-            if (http.Items[FailureItem] is not (Inactive or Rejected))
-            {
-                RecordFailure(http, category);
-            }
+            problem.Extensions["reason"] = reason;
         }
 
         http.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        await http.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json",
-            cancellationToken: http.RequestAborted).ConfigureAwait(false);
+        return http.Response.WriteAsJsonAsync(
+            problem,
+            options: null,
+            contentType: "application/problem+json",
+            cancellationToken: http.RequestAborted);
     }
 
-    private static string HeaderCategory(HttpRequest request)
+    private static string Classify(HttpContext http)
     {
-        var header = request.Headers.Authorization.ToString();
-        if (string.IsNullOrWhiteSpace(header))
+        http.Items.TryGetValue(FailureKey, out var previous);
+        if (previous is string known && known is Inactive or Rejected)
         {
-            return Missing;
+            return known;
         }
 
-        return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? Rejected : SchemeMismatch;
+        var authorization = http.Request.Headers.Authorization.ToString();
+        string reason;
+        if (string.IsNullOrWhiteSpace(authorization))
+        {
+            reason = "Missing Authorization header";
+        }
+        else if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = Rejected;
+        }
+        else
+        {
+            reason = "Authorization scheme mismatch";
+        }
+
+        if (!string.Equals(previous as string, reason, StringComparison.Ordinal))
+        {
+            Record(http, reason);
+        }
+
+        return reason;
     }
 
-    private static void RecordFailure(HttpContext http, string category)
+    private static void Record(HttpContext http, string reason)
     {
-        http.Items[FailureItem] = category;
-        JwtDiagnostics.Warn(http.RequestServices, category, http.Request.Method, http.Request.Path.Value);
+        http.Items[FailureKey] = reason;
+        JwtDiagnostics.Warn(http.RequestServices, reason, http.Request.Method, http.Request.Path.Value);
     }
 }
 
 internal static class JwtDiagnostics
 {
     private static readonly Action<ILogger, string, string, string, Exception?> LogFailure =
-        LoggerMessage.Define<string, string, string>(LogLevel.Warning, new EventId(1, "JwtFailure"),
-            "Authentication rejected. {Reason} {Method} {Path}");
+        LoggerMessage.Define<string, string, string>(
+            LogLevel.Warning,
+            new EventId(1, "JwtFailure"),
+            "JWT authentication failed: {Reason} for {Method} {Path}");
 
     internal static void Warn(IServiceProvider services, string category, string? method = null, string? path = null)
     {
-        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Ghayl.Identity.JwtAuth");
-        if (logger is not null)
+        if (services?.GetService<ILoggerFactory>() is { } factory)
         {
+            var logger = factory.CreateLogger("Ghayl.Identity.JwtAuth");
             LogFailure(logger, category, Sanitize(method), Sanitize(path), null);
         }
     }
@@ -206,105 +223,150 @@ internal static class JwtDiagnostics
         }
 
         int query = value.IndexOf('?', StringComparison.Ordinal);
-        string text = query < 0 ? value : value[..query];
-        return string.Concat(text.Select(ch => char.IsControl(ch) || ch is '\u2028' or '\u2029' ? ' ' : ch));
+        int length = query < 0 ? value.Length : query;
+        for (int i = 0; i < length; i++)
+        {
+            if (UnsafeCharacter(value[i]))
+            {
+                return string.Create(length, value, static (text, source) =>
+                {
+                    for (int index = 0; index < text.Length; index++)
+                    {
+                        text[index] = UnsafeCharacter(source[index]) ? ' ' : source[index];
+                    }
+                });
+            }
+        }
+
+        return value[..length];
     }
+
+    private static bool UnsafeCharacter(char c) => char.IsControl(c) || c is '\u2028' or '\u2029';
 }
 
-// Match reserved types case-insensitively for detection, then require the
-// canonical spelling. Other identity readers may otherwise see different data.
 internal sealed class TokenBindings
 {
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
-        ClaimConstants.ActorSubject, ClaimConstants.ActorTenant, ClaimConstants.SessionId,
-        ClaimConstants.Tenant, JwtRegisteredClaimNames.Jti, JwtRegisteredClaimNames.Sub,
-        ClaimTypes.NameIdentifier
+        "act_sub", "act_tenant", "tenant", "ghayl_session_id", "jti", "sub", ClaimTypes.NameIdentifier
     };
 
-    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private TokenBindings(string? actor, string? home, string? tenant, string? session, string? jti, string? subject)
+    {
+        Actor = actor;
+        Home = home;
+        Tenant = tenant;
+        Session = session;
+        Jti = jti;
+        Subject = subject;
+    }
 
-    private TokenBindings() { }
-
-    internal string? Actor => _values.GetValueOrDefault(ClaimConstants.ActorSubject);
-    internal string? Home => _values.GetValueOrDefault(ClaimConstants.ActorTenant);
-    internal string? Tenant => _values.GetValueOrDefault(ClaimConstants.Tenant);
-    internal string? Session => _values.GetValueOrDefault(ClaimConstants.SessionId);
-    internal string? Jti => _values.GetValueOrDefault(JwtRegisteredClaimNames.Jti);
-    internal string? Subject => _values.GetValueOrDefault(ClaimTypes.NameIdentifier);
+    public string? Actor { get; }
+    public string? Home { get; }
+    public string? Tenant { get; }
+    public string? Session { get; }
+    public string? Jti { get; }
+    public string? Subject { get; }
 
     internal static TokenBindings? Read(IEnumerable<Claim> claims)
     {
-        var result = new TokenBindings();
-        int subjects = 0;
-        bool hasSub = false;
+        string? actor = null, home = null, tenant = null, session = null, jti = null, subject = null;
+        bool rawSubject = false;
+        int subjectCount = 0;
+
         foreach (var claim in claims)
         {
-            if (!Reserved.TryGetValue(claim.Type, out string? canonical))
+            if (!Reserved.TryGetValue(claim.Type, out var name))
             {
                 continue;
             }
 
-            if (claim.Type != canonical || string.IsNullOrWhiteSpace(claim.Value))
+            string value = claim.Value;
+            if (!string.Equals(name, claim.Type, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(value))
             {
                 return null;
             }
 
-            // One raw subject plus its .NET alias can appear as two identical
-            // NameIdentifier claims after the bearer provider's inbound map.
-            if (canonical is JwtRegisteredClaimNames.Sub or ClaimTypes.NameIdentifier)
+            switch (name)
             {
-                if (++subjects > 2 || (canonical == JwtRegisteredClaimNames.Sub && hasSub)
-                    || (result.Subject is not null && result.Subject != claim.Value))
-                {
+                case "act_sub" when actor is null:
+                    actor = value;
+                    break;
+                case "act_tenant" when home is null:
+                    home = value;
+                    break;
+                case "tenant" when tenant is null:
+                    tenant = value;
+                    break;
+                case "ghayl_session_id" when session is null:
+                    session = value;
+                    break;
+                case "jti" when jti is null:
+                    jti = value;
+                    break;
+                case "sub":
+                case ClaimTypes.NameIdentifier:
+                    // Mapping can turn a raw sub into a second NameIdentifier.
+                    if (subjectCount == 2 || (name == "sub" && rawSubject) ||
+                        (subject is not null && subject != value))
+                    {
+                        return null;
+                    }
+
+                    rawSubject |= name == "sub";
+                    subject = value;
+                    subjectCount++;
+                    break;
+                default:
                     return null;
-                }
-
-                hasSub |= canonical == JwtRegisteredClaimNames.Sub;
-                result._values[ClaimTypes.NameIdentifier] = claim.Value;
-            }
-            else if (!result._values.TryAdd(canonical, claim.Value))
-            {
-                return null;
             }
         }
 
-        return result;
+        return new TokenBindings(actor, home, tenant, session, jti, subject);
     }
 }
 
 internal static class SessionAccess
 {
-    internal static async Task<bool> IsAllowedAsync(ClaimsPrincipal? principal, IServiceProvider services, CancellationToken ct)
+    internal static async Task<bool> IsAllowedAsync(
+        ClaimsPrincipal? principal,
+        IServiceProvider services,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (principal?.Identities.Take(2).ToArray() is not [{ IsAuthenticated: true } identity])
-        {
-            return false;
-        }
-
-        var token = TokenBindings.Read(identity.Claims);
-        if (token is null)
+        if (principal is null)
         {
             return false;
         }
 
         try
         {
-            if (token.Actor is not null || token.Home is not null)
+            var binding = ReadIdentity(principal);
+            if (binding is null)
             {
-                return await CheckGrantAsync(token, services, ct).ConfigureAwait(false);
+                return false;
             }
 
-            if (token.Session is null)
+            if (binding.Actor is not null || binding.Home is not null)
             {
-                // Previously issued ordinary tokens may have only a JWT ID.
+                return await VerifyGrantAsync(binding, services, ct);
+            }
+
+            if (binding.Session is null)
+            {
                 return true;
             }
 
-            return token is { Tenant: not null, Subject: not null, Session.Length: 36 }
-                && Guid.TryParseExact(token.Session, "D", out Guid id) && id != Guid.Empty
-                && await BoundSession.IsActiveAsync(services, token.Tenant, token.Subject, id, ct).ConfigureAwait(false);
+            return binding.Subject is not null &&
+                binding.Tenant is not null &&
+                binding.Session.Length == 36 &&
+                Guid.TryParseExact(binding.Session, "D", out var sessionId) &&
+                sessionId != Guid.Empty &&
+                await BoundSession.IsActiveAsync(services, binding.Tenant, binding.Subject, sessionId, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception)
         {
@@ -314,19 +376,37 @@ internal static class SessionAccess
         }
     }
 
-    private static async Task<bool> CheckGrantAsync(TokenBindings token, IServiceProvider services, CancellationToken ct)
+    private static TokenBindings? ReadIdentity(ClaimsPrincipal principal)
     {
-        if (token is not { Actor: not null, Home: not null, Subject: not null, Tenant: not null, Jti: not null, Session: null })
+        using var identities = principal.Identities.GetEnumerator();
+        if (!identities.MoveNext() ||
+            identities.Current is not { IsAuthenticated: true } identity ||
+            identities.MoveNext())
+        {
+            return null;
+        }
+
+        return TokenBindings.Read(identity.Claims);
+    }
+
+    private static async Task<bool> VerifyGrantAsync(TokenBindings binding, IServiceProvider services, CancellationToken ct)
+    {
+        if (binding.Actor is null || binding.Home is null || binding.Subject is null ||
+            binding.Tenant is null || binding.Jti is null || binding.Session is not null)
         {
             return false;
         }
 
-        var scope = services.CreateAsyncScope();
-        await using var lifetime = scope.ConfigureAwait(false);
+        await using var scope = services.CreateAsyncScope();
         var grants = scope.ServiceProvider.GetRequiredService<IImpersonationGrantService>();
-        var expected = new ImpersonationBinding(token.Actor, token.Home, token.Subject, token.Tenant);
-        return grants is IImpersonationGrantAuthority authority
-            && !await authority.IsUnavailableAsync(token.Jti, expected, ct).ConfigureAwait(false);
+        if (grants is not IImpersonationGrantAuthority authority)
+        {
+            JwtDiagnostics.Warn(services, "Session verification unavailable");
+            return false;
+        }
+
+        var expected = new ImpersonationBinding(binding.Actor, binding.Home, binding.Subject, binding.Tenant);
+        return !await authority.IsUnavailableAsync(binding.Jti, expected, ct);
     }
 }
 
@@ -338,14 +418,14 @@ internal sealed class SessionHubFilter : IHubFilter
     {
         ArgumentNullException.ThrowIfNull(invocationContext);
         ArgumentNullException.ThrowIfNull(next);
+
         var caller = invocationContext.Context;
-        if (!await SessionAccess.IsAllowedAsync(
-            caller.User, invocationContext.ServiceProvider, caller.ConnectionAborted).ConfigureAwait(false))
+        if (!await SessionAccess.IsAllowedAsync(caller.User, invocationContext.ServiceProvider, caller.ConnectionAborted))
         {
             caller.Abort();
             throw new HubException("Session is no longer active.");
         }
 
-        return await next(invocationContext).ConfigureAwait(false);
+        return await next(invocationContext);
     }
 }

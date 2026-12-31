@@ -1,6 +1,10 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
-using ActivityKind = GhaylStack.Modules.Auditing.Contracts.ActivityKind;
+using System.Threading;
+using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Framework.Core.Exceptions;
@@ -11,8 +15,10 @@ using GhaylStack.Modules.Auditing.Contracts;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using ActivityKind = GhaylStack.Modules.Auditing.Contracts.ActivityKind;
 
 namespace GhaylStack.Modules.Identity.Services;
 
@@ -22,193 +28,263 @@ internal sealed class UserStatusService(
     ICurrentUser currentUser,
     IAuditClient auditClient) : IUserStatusService
 {
+    private const string Admin = "Admin";
+
     public Task DeleteAsync(string userId, CancellationToken cancellationToken = default) =>
         ToggleStatusAsync(false, userId, cancellationToken);
 
     public async Task ToggleStatusAsync(bool activateUser, string userId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var tenant = AccountScope.RequireTenant(multiTenantContextAccessor.MultiTenantContext.TenantInfo?.Id);
-        var caller = currentUser.GetUserId();
-        if (caller == Guid.Empty || !currentUser.IsAuthenticated())
+        var request = IdentifyCaller(userId, activateUser);
+        var accounts = AccountScope.Users(userManager, request.Tenant);
+        var actor = await accounts.SingleOrDefaultAsync(user => user.Id == request.ActorId, cancellationToken)
+            ?? throw NoCurrentUser();
+
+        if (!actor.IsActive || !await userManager.IsInRoleAsync(actor, Admin))
         {
-            throw MissingActor();
+            throw await DenialAsync(request, Denial.ActorNotAdmin, cancellationToken);
         }
 
-        if (currentUser.GetTenant() is { } claim && !string.Equals(claim, tenant, StringComparison.Ordinal))
-        {
-            throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
-        }
-
-        string actorId = caller.ToString("D");
-        var users = AccountScope.Users(userManager, tenant);
-        var actor = await users.SingleOrDefaultAsync(user => user.Id == actorId, cancellationToken)
-            .ConfigureAwait(false) ?? throw MissingActor();
-        var audit = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["actorId"] = actorId,
-            ["targetUserId"] = userId,
-            ["tenant"] = tenant,
-            ["action"] = activateUser ? "activate" : "deactivate",
-        };
-
-        if (!actor.IsActive || !await userManager.IsInRoleAsync(actor, RoleConstants.Admin).ConfigureAwait(false))
-        {
-            await DenyAsync("ActorNotAdmin",
-                new ForbiddenException().Localized<IdentityResources>("Identity.OnlyAdminsCanChangeStatus"))
-                .ConfigureAwait(false);
-        }
-
-        var target = await users.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
-            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
+        var target = await accounts.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
+            ?? throw AccountScope.UserNotFound();
         if (!activateUser)
         {
-            if (target.Id == actor.Id)
-            {
-                await DenyAsync("SelfDeactivationBlocked", AccountScope.CannotDeactivateSelf())
-                    .ConfigureAwait(false);
-            }
-
-            if (await userManager.IsInRoleAsync(target, RoleConstants.Admin).ConfigureAwait(false))
-            {
-                await DenyAsync("AdminDeactivationBlocked", AccountScope.AdminsCannotBeDeactivated())
-                    .ConfigureAwait(false);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            var administrators = await userManager.GetUsersInRoleAsync(RoleConstants.Admin).ConfigureAwait(false);
-            if (!administrators.Any(admin => admin.Id == actorId && admin.IsActive))
-            {
-                await DenyAsync("NoActiveAdmins", AccountScope.TenantMustHaveActiveAdmin())
-                    .ConfigureAwait(false);
-            }
+            await CheckDeactivationAsync(request, target, cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var previous = (target.IsActive, target.SecurityStamp, target.RefreshToken, target.RefreshTokenExpiryTime);
-        bool hadPendingEvents = target.DomainEvents.Count != 0;
-        if (activateUser)
+        await PersistAsync(request, target);
+        await ReportSuccessAsync(request, cancellationToken);
+    }
+
+    private StatusRequest IdentifyCaller(string targetId, bool activate)
+    {
+        string tenant = AccountScope.RequireTenant(multiTenantContextAccessor.MultiTenantContext?.TenantInfo?.Id);
+        if (!currentUser.IsAuthenticated())
         {
-            target.Activate(actorId, tenant);
+            throw NoCurrentUser();
         }
-        else
+
+        Guid actor = currentUser.GetUserId();
+        if (actor == Guid.Empty)
         {
-            target.Deactivate(deactivatedBy: actorId, tenantId: tenant);
+            throw NoCurrentUser();
+        }
+
+        if (currentUser.GetTenant() is { } claim && !string.Equals(tenant, claim, StringComparison.Ordinal))
+        {
+            throw AccountScope.InvalidTenant();
+        }
+
+        return new StatusRequest(actor.ToString("D"), targetId, tenant, activate);
+    }
+
+    private static CustomException NoCurrentUser() =>
+        new UnauthorizedException("Authentication failed.").Localized<SharedResources>("Error.NoCurrentUser");
+
+    private async Task CheckDeactivationAsync(StatusRequest request, GhaylUser target, CancellationToken ct)
+    {
+        if (string.Equals(request.ActorId, target.Id, StringComparison.Ordinal))
+        {
+            throw await DenialAsync(request, Denial.SelfDeactivationBlocked, ct);
+        }
+
+        if (await userManager.IsInRoleAsync(target, Admin))
+        {
+            throw await DenialAsync(request, Denial.AdminDeactivationBlocked, ct);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var roster = await userManager.GetUsersInRoleAsync(Admin);
+        if (!roster.Any(member => member.IsActive && member.Id == request.ActorId))
+        {
+            throw await DenialAsync(request, Denial.NoActiveAdmins, ct);
+        }
+    }
+
+    private async Task PersistAsync(StatusRequest request, GhaylUser target)
+    {
+        bool active = target.IsActive;
+        string? stamp = target.SecurityStamp;
+        var token = target.RefreshToken;
+        var expires = target.RefreshTokenExpiryTime;
+        bool hadEvents = target.DomainEvents.Count != 0;
+
+        if (request.Activate != active)
+        {
+            if (request.Activate)
+            {
+                target.Activate(request.ActorId, request.Tenant);
+            }
+            else
+            {
+                target.Deactivate(request.ActorId, tenantId: request.Tenant);
+            }
+        }
+
+        if (!request.Activate)
+        {
             target.RefreshToken = null;
             target.RefreshTokenExpiryTime = DateTime.UnixEpoch;
         }
 
-        // The stamp update persists the status and token invalidation in the same Identity write.
-        var result = !activateUser && userManager.SupportsUserSecurityStamp
-            ? await userManager.UpdateSecurityStampAsync(target).ConfigureAwait(false)
-            : await userManager.UpdateAsync(target).ConfigureAwait(false);
-        if (!result.Succeeded)
+        var result = !request.Activate && userManager.SupportsUserSecurityStamp
+            ? await userManager.UpdateSecurityStampAsync(target)
+            : await userManager.UpdateAsync(target);
+        if (result.Succeeded)
         {
-            (target.IsActive, target.SecurityStamp, target.RefreshToken, target.RefreshTokenExpiryTime) = previous;
-            if (!hadPendingEvents)
-            {
-                target.ClearDomainEvents();
-            }
-
-            throw AccountScope.ToggleStatusFailed();
+            return;
         }
 
+        target.IsActive = active;
+        target.SecurityStamp = stamp;
+        target.RefreshToken = token;
+        target.RefreshTokenExpiryTime = expires;
+        if (!hadEvents)
+        {
+            target.ClearDomainEvents();
+        }
+
+        throw AccountScope.ToggleStatusFailed();
+    }
+
+    private enum Denial
+    {
+        ActorNotAdmin,
+        SelfDeactivationBlocked,
+        AdminDeactivationBlocked,
+        NoActiveAdmins
+    }
+
+    private readonly record struct StatusRequest(string ActorId, string TargetId, string Tenant, bool Activate)
+    {
+        internal Dictionary<string, object?> Metadata() => new(4, StringComparer.Ordinal)
+        {
+            ["actorId"] = ActorId,
+            ["targetUserId"] = TargetId,
+            ["tenant"] = Tenant,
+            ["action"] = Activate ? "activate" : "deactivate"
+        };
+    }
+
+    private async Task<Exception> DenialAsync(StatusRequest request, Denial reason, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         try
         {
-            await auditClient.WriteActivityAsync(ActivityKind.Command, "ToggleUserStatus", 204, 0,
-                captured: BodyCapture.None, requestPreview: audit, responsePreview: new { outcome = "success" },
-                severity: AuditSeverity.Information, source: "Identity", ct: cancellationToken).ConfigureAwait(false);
+            await auditClient.WriteSecurityAsync(
+                action: SecurityAction.PolicyFailed,
+                subjectId: request.ActorId,
+                reasonCode: reason.ToString(),
+                claims: request.Metadata(),
+                severity: AuditSeverity.Warning,
+                source: "Identity",
+                ct: ct);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Activity.Current?.AddEvent(new ActivityEvent("Identity.DenialAuditFailed"));
+        }
+
+        ct.ThrowIfCancellationRequested();
+        return reason switch
+        {
+            Denial.ActorNotAdmin => new ForbiddenException("Unauthorized access.")
+                .Localized<IdentityResources>("Identity.OnlyAdminsCanChangeStatus"),
+            Denial.SelfDeactivationBlocked => AccountScope.CannotDeactivateSelf(),
+            Denial.AdminDeactivationBlocked => AccountScope.AdminsCannotBeDeactivated(),
+            Denial.NoActiveAdmins => AccountScope.TenantMustHaveActiveAdmin(),
+            _ => throw new ArgumentOutOfRangeException(nameof(reason))
+        };
+    }
+
+    private async Task ReportSuccessAsync(StatusRequest request, CancellationToken ct)
+    {
+        try
+        {
+            await auditClient.WriteActivityAsync(
+                kind: ActivityKind.Command,
+                name: "ToggleUserStatus",
+                statusCode: StatusCodes.Status204NoContent,
+                durationMs: 0,
+                captured: BodyCapture.None,
+                requestSize: 0,
+                responseSize: 0,
+                requestPreview: request.Metadata(),
+                responsePreview: new Dictionary<string, object?> { ["outcome"] = "success" },
+                severity: AuditSeverity.Information,
+                source: "Identity",
+                ct: ct);
         }
         catch (Exception)
         {
-            // Persistence succeeded. Do not invite the client to repeat a committed command.
+            // Persistence succeeded. A delivery failure must not invite a second write.
             Activity.Current?.AddEvent(new ActivityEvent("Identity.StatusAuditFailed"));
         }
-
-        async Task DenyAsync(string reason, CustomException denial)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                await auditClient.WriteSecurityAsync(SecurityAction.PolicyFailed, subjectId: actorId,
-                    reasonCode: reason, claims: audit, severity: AuditSeverity.Warning, source: "Identity",
-                    ct: cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                Activity.Current?.AddEvent(new ActivityEvent("Identity.DenialAuditFailed"));
-            }
-
-            throw denial;
-        }
     }
-
-    private static CustomException MissingActor() =>
-        new UnauthorizedException().Localized<SharedResources>("Error.NoCurrentUser");
 }
 
 internal static class AccountScope
 {
     internal static string RequireTenant(string? tenantId) =>
-        string.IsNullOrWhiteSpace(tenantId) ? throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant") : tenantId;
+        string.IsNullOrWhiteSpace(tenantId) ? throw InvalidTenant() : tenantId;
 
-    internal static IQueryable<GhaylUser> Users(UserManager<GhaylUser> manager, string tenantId) =>
-        manager.Users.Where(user => EF.Property<string>(user, "TenantId") == tenantId);
+    internal static IQueryable<GhaylUser> Users(UserManager<GhaylUser> manager, string tenantId)
+    {
+        string tenant = RequireTenant(tenantId);
+        return manager.Users.Where(user => EF.Property<string>(user, "TenantId") == tenant);
+    }
 
-    private static CustomException Rejected(string key) =>
-        new(key, errors: null, HttpStatusCode.BadRequest);
+    internal static CustomException InvalidTenant() =>
+        new UnauthorizedException("Authentication failed.").Localized<SharedResources>("Error.InvalidTenant");
 
-    internal static CustomException AdminsCannotBeDeactivated() =>
-        Rejected("Identity.AdminsCannotBeDeactivated").Localized<IdentityResources>("Identity.AdminsCannotBeDeactivated");
+    internal static CustomException UserNotFound() =>
+        new NotFoundException("Resource not found.").Localized<IdentityResources>("Identity.UserNotFound");
 
-    internal static CustomException CannotDeactivateSelf() =>
-        Rejected("Identity.CannotDeactivateSelf").Localized<IdentityResources>("Identity.CannotDeactivateSelf");
+    internal static CustomException AdminsCannotBeDeactivated() => BadRequest(nameof(AdminsCannotBeDeactivated));
+
+    internal static CustomException CannotDeactivateSelf() => BadRequest(nameof(CannotDeactivateSelf));
+
+    internal static CustomException TenantMustHaveActiveAdmin() => BadRequest(nameof(TenantMustHaveActiveAdmin));
+
+    internal static CustomException ToggleStatusFailed() => BadRequest(nameof(ToggleStatusFailed));
+
+    internal static CustomException PasswordsDoNotMatch() => BadRequest(nameof(PasswordsDoNotMatch));
+
+    internal static CustomException ErrorResettingPassword() => BadRequest(nameof(ErrorResettingPassword));
+
+    internal static CustomException FailedToChangePassword() => BadRequest(nameof(FailedToChangePassword));
+
+    internal static CustomException EmailClaimRequired() => BadRequest(nameof(EmailClaimRequired));
+
+    internal static CustomException EmailConfirmationError() => BadRequest(nameof(EmailConfirmationError));
+
+    internal static CustomException FailedToCreateUserFromPrincipal() => BadRequest(nameof(FailedToCreateUserFromPrincipal));
+
+    internal static CustomException PhoneConfirmationError() => BadRequest(nameof(PhoneConfirmationError));
+
+    internal static CustomException ProfileImageUrlNotAllowed() => BadRequest(nameof(ProfileImageUrlNotAllowed));
+
+    internal static CustomException UnableToRegisterUser() => BadRequest(nameof(UnableToRegisterUser));
+
+    internal static CustomException UpdateProfileFailed() => BadRequest(nameof(UpdateProfileFailed));
+
+    internal static CustomException UpdateProfileImageFailed() => BadRequest(nameof(UpdateProfileImageFailed));
 
     internal static CustomException EmailAlreadyConfirmed(string address) =>
-        Rejected("Identity.EmailAlreadyConfirmed").Localized<IdentityResources>("Identity.EmailAlreadyConfirmed", address);
-
-    internal static CustomException EmailClaimRequired() =>
-        Rejected("Identity.EmailClaimRequired").Localized<IdentityResources>("Identity.EmailClaimRequired");
-
-    internal static CustomException EmailConfirmationError() =>
-        Rejected("Identity.EmailConfirmationError").Localized<IdentityResources>("Identity.EmailConfirmationError");
+        BadRequest(nameof(EmailAlreadyConfirmed), address);
 
     internal static CustomException EmailConfirmationFailedWithErrors(string address, string details) =>
-        Rejected("Identity.EmailConfirmationFailedWithErrors").Localized<IdentityResources>("Identity.EmailConfirmationFailedWithErrors", address, details);
-
-    internal static CustomException ErrorResettingPassword() =>
-        Rejected("Identity.ErrorResettingPassword").Localized<IdentityResources>("Identity.ErrorResettingPassword");
-
-    internal static CustomException FailedToChangePassword() =>
-        Rejected("Identity.FailedToChangePassword").Localized<IdentityResources>("Identity.FailedToChangePassword");
-
-    internal static CustomException FailedToCreateUserFromPrincipal() =>
-        Rejected("Identity.FailedToCreateUserFromPrincipal").Localized<IdentityResources>("Identity.FailedToCreateUserFromPrincipal");
-
-    internal static CustomException PasswordsDoNotMatch() =>
-        Rejected("Identity.PasswordsDoNotMatch").Localized<IdentityResources>("Identity.PasswordsDoNotMatch");
-
-    internal static CustomException PhoneConfirmationError() =>
-        Rejected("Identity.PhoneConfirmationError").Localized<IdentityResources>("Identity.PhoneConfirmationError");
+        BadRequest(nameof(EmailConfirmationFailedWithErrors), address, details);
 
     internal static CustomException PhoneConfirmationFailedFor(string phone) =>
-        Rejected("Identity.PhoneConfirmationFailedFor").Localized<IdentityResources>("Identity.PhoneConfirmationFailedFor", phone);
+        BadRequest(nameof(PhoneConfirmationFailedFor), phone);
 
-    internal static CustomException ProfileImageUrlNotAllowed() =>
-        Rejected("Identity.ProfileImageUrlNotAllowed").Localized<IdentityResources>("Identity.ProfileImageUrlNotAllowed");
-
-    internal static CustomException TenantMustHaveActiveAdmin() =>
-        Rejected("Identity.TenantMustHaveActiveAdmin").Localized<IdentityResources>("Identity.TenantMustHaveActiveAdmin");
-
-    internal static CustomException ToggleStatusFailed() =>
-        Rejected("Identity.ToggleStatusFailed").Localized<IdentityResources>("Identity.ToggleStatusFailed");
-
-    internal static CustomException UnableToRegisterUser() =>
-        Rejected("Identity.UnableToRegisterUser").Localized<IdentityResources>("Identity.UnableToRegisterUser");
-
-    internal static CustomException UpdateProfileFailed() =>
-        Rejected("Identity.UpdateProfileFailed").Localized<IdentityResources>("Identity.UpdateProfileFailed");
-
-    internal static CustomException UpdateProfileImageFailed() =>
-        Rejected("Identity.UpdateProfileImageFailed").Localized<IdentityResources>("Identity.UpdateProfileImageFailed");
+    private static CustomException BadRequest(string key, params object[] arguments)
+    {
+        string message = $"Identity.{key}";
+        return new CustomException(message, [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>(message, arguments);
+    }
 }
