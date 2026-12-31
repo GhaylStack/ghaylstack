@@ -86,7 +86,8 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status is TicketStatus.Resolved or TicketStatus.Closed)
         {
-            throw Conflict("Tickets.CannotAssignInStatus", Status);
+            throw new CustomException("Tickets.CannotAssignInStatus", Array.Empty<string>(), HttpStatusCode.Conflict)
+                .Localized<TicketsResources>("Tickets.CannotAssignInStatus", Status);
         }
 
         var previous = AssignedToUserId;
@@ -106,7 +107,8 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotResolve");
+            throw new CustomException("Tickets.ClosedCannotResolve", Array.Empty<string>(), HttpStatusCode.Conflict)
+                .Localized<TicketsResources>("Tickets.ClosedCannotResolve");
         }
 
         if (Status == TicketStatus.Resolved)
@@ -129,7 +131,8 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 
         if (Status != TicketStatus.Resolved)
         {
-            throw Conflict("Tickets.OnlyResolvedCanClose", Status);
+            throw new CustomException("Tickets.OnlyResolvedCanClose", Array.Empty<string>(), HttpStatusCode.Conflict)
+                .Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
         }
 
         var at = DateTime.UtcNow;
@@ -154,7 +157,8 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotEdit");
+            throw new CustomException("Tickets.ClosedCannotEdit", Array.Empty<string>(), HttpStatusCode.Conflict)
+                .Localized<TicketsResources>("Tickets.ClosedCannotEdit");
         }
 
         Title = RequiredTitle(title);
@@ -170,7 +174,8 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotComment");
+            throw new CustomException("Tickets.ClosedCannotComment", Array.Empty<string>(), HttpStatusCode.Conflict)
+                .Localized<TicketsResources>("Tickets.ClosedCannotComment");
         }
 
         var comment = TicketComment.Create(Id, authorUserId, body, atUtc);
@@ -256,8 +261,4 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private static DateTimeOffset EventTime(DateTime at) => new(at.Ticks, TimeSpan.Zero);
-
-    private static CustomException Conflict(string key, params object[] arguments) =>
-        new CustomException(key, Array.Empty<string>(), HttpStatusCode.Conflict)
-            .Localized<TicketsResources>(key, arguments);
 }
