@@ -57,18 +57,33 @@ const contracts = [
 ]
 
 for (const { name, file, catalog, lookup } of contracts) {
-  test(`every ${name} member has a label in both copies of ${catalog}`, () => {
+  const checkLabels = (locales: readonly string[]) => {
     const keys = enumMembers(file, name).map(member => {
       const key = lookup(member)
       if (!key) throw new Error(`Missing translation mapping for ${name}.${member}`)
       return key
     })
-    for (const locale of ['en-US', 'pt-BR']) {
+    for (const locale of locales) {
       const path = new URL(`../../src/locales/${locale}/${catalog}.json`, import.meta.url)
       const labels: Record<string, unknown> = JSON.parse(readFileSync(path, 'utf8'))
       for (const key of keys) {
-        expect.soft(labels[key], `${locale}/${catalog} — ${key}`).toEqual(expect.any(String))
+        const label = labels[key]
+        const context = `${locale}/${catalog} — ${key}`
+        expect.soft(label, context).toEqual(expect.any(String))
+        if (locale === 'ar-OM' && typeof label === 'string') {
+          // Require an Arabic letter, since digits and diacritics alone are not labels.
+          expect.soft(label, context).toMatch(/(?=\p{Script=Arabic})\p{Letter}/u)
+          expect.soft(label, context).not.toMatch(/\p{Script=Latin}/u)
+        }
       }
     }
+  }
+
+  test(`every ${name} member has a label in both copies of ${catalog}`, () => {
+    checkLabels(['en-US', 'pt-BR'])
+  })
+
+  test(`ar-OM/${catalog} has a label for every ${name} member`, () => {
+    checkLabels(['ar-OM'])
   })
 }
