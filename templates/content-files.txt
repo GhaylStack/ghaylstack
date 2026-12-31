@@ -2882,6 +2882,7 @@ src/Tests/Framework.Tests/Acceptance/PlatformServicesContractTests.cs
 src/Tests/Framework.Tests/Acceptance/QuotaConstructionContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RedisKeyContractTests.cs
 src/Tests/Framework.Tests/Acceptance/RestrictedCorsContractTests.cs
+src/Tests/Framework.Tests/Acceptance/ScopedPersistenceContractTests.cs
 src/Tests/Framework.Tests/Acceptance/SecurityRegistrationTests.cs
 src/Tests/Framework.Tests/Acceptance/TenantFeatureDecisionTests.cs
 src/Tests/Framework.Tests/Acceptance/TenantFeatureRegistrationTests.cs
