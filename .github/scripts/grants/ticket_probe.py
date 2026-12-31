@@ -24,8 +24,8 @@ import time
 from xml.etree import ElementTree
 
 # All inputs except the run-specific data are pinned in the reviewed driver.
-SUBJECT = "3da4ae21d9c31aa720bb69fbaf7ff298b5336b1b"
-TREE = "80cc8e9237f32bc4fc81d0736328b01646e538bc"
+SUBJECT = "18a61ae545ab0118e7bcbbb3b9317eb81002d241"
+TREE = "2e3336d865b05fcfe4b13878c88b7f34a19f882c"
 SOURCE = "https://github.com/GhaylStack/ghaylstack.git"
 REF = "refs/heads/codex/qa-grant-contract"
 IMAGES = {
@@ -114,7 +114,7 @@ PINNED = {
         "user": "",
     },
 }
-APPROVAL = "322a5473b4666ec1997fd6f04789dd11d70cd917ae1c3bd6978aa02b9d161fd6"
+APPROVAL = "f4b69e62369fbc8317b19e7cd3756df7e25897feb8a09d166e43cb1f5e882368"
 LEDGER = "06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb"
 LABEL = "org.ghaylstack.ticket-sdk"
 HEX = re.compile("[0-9a-f]{64}")

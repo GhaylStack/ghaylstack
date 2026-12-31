@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   exercise:
-    name: PostgreSQL / grants / 3da4ae21d9c3
+    name: PostgreSQL / grants / 18a61ae545ab
     if: >-
       github.repository == 'GhaylStack/ghaylstack' &&
       github.event_name == 'push' &&
@@ -39,9 +39,9 @@ jobs:
           revision = os.environ['GITHUB_SHA']
           public = 'https://github.com/GhaylStack/ghaylstack.git'
           approved = {
-              'ticket_probe.py': '8b2e507e74d9ac6877725e23cb1b57d9804fa20c46cd9a3cad374b804dcf960a',
+              'ticket_probe.py': '4b3f0bfc0bd68d4a88eb1f0f7fe09cd32d642a3389460831238ac0b890a881ad',
               'fixture_packages.json': '06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb',
-              'approved.json': '322a5473b4666ec1997fd6f04789dd11d70cd917ae1c3bd6978aa02b9d161fd6'
+              'approved.json': 'f4b69e62369fbc8317b19e7cd3756df7e25897feb8a09d166e43cb1f5e882368'
           }
           env = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0', 'HOME': '/nonexistent',
                  'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
