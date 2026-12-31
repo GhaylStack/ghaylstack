@@ -1,96 +1,116 @@
+using System;
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GhaylStack.Modules.Auditing.Contracts;
 
 namespace GhaylStack.Modules.Auditing;
 
+/// <summary>Conceals sensitive fields in a serialized copy of an audit payload.</summary>
 public sealed class JsonMaskingService : IAuditMaskingService
 {
+    /// <inheritdoc />
     public MaskingResult ApplyMasking(object payload)
     {
         try
         {
-            var copy = JsonSerializer.SerializeToNode(payload);
-            var replaced = AuditPayloadMask.Mask(copy, entityChange: false);
-            return replaced == 0 ? new(payload, 0) : new(copy!, replaced);
+            var tree = JsonSerializer.SerializeToNode(payload);
+            if (tree is not null)
+            {
+                var count = AuditPayloadMask.Mask(tree, entityChange: false);
+                if (count > 0)
+                {
+                    return new MaskingResult(tree, count);
+                }
+            }
         }
         catch (JsonException)
         {
-            // The public result preserves the original. Sinks must inspect the serialized form independently.
-            return new(payload, 0);
+            // The public contract preserves the input on JSON conversion failure.
         }
+
+        return new MaskingResult(payload, 0);
     }
 }
 
 internal static class AuditPayloadMask
 {
-    private static readonly string[] Keywords =
-    [
-        "password", "secret", "token", "otp", "pin", "accessToken", "refreshToken",
-        "apiKey", "clientSecret", "authCode", "authorization", "bearer", "connectionString"
-    ];
+    private static readonly SearchValues<string> Fragments = SearchValues.Create(
+        ["apiKey", "authCode", "authorization", "bearer", "connectionString",
+         "otp", "password", "pin", "secret", "token"],
+        StringComparison.OrdinalIgnoreCase);
 
     internal static string Serialize(IAuditSerializer serializer, AuditEnvelope envelope)
     {
-        // Use the configured serializer exactly once. Only its parsed, validated output may be stored.
-        var text = serializer.SerializePayload(envelope.Payload);
-        var document = JsonNode.Parse(text);
-        return Mask(document, envelope.EventType == AuditEventType.EntityChange) == 0
-            ? text
-            : document!.ToJsonString();
+        var original = serializer.SerializePayload(envelope.Payload);
+        var tree = JsonNode.Parse(original);
+        if (tree is null || Mask(tree, envelope.EventType == AuditEventType.EntityChange) == 0)
+        {
+            return original;
+        }
+
+        return tree.ToJsonString();
     }
 
     internal static int Mask(JsonNode? value, bool entityChange)
     {
         var count = 0;
-        if (value is JsonArray items)
+        switch (value)
         {
-            foreach (var child in items)
-            {
-                count += Mask(child, entityChange);
-            }
-        }
-        else if (value is JsonObject fields)
-        {
-            var sensitiveChange = entityChange && DescribesSensitiveChange(fields);
-            for (var index = 0; index < fields.Count; index++)
-            {
-                var (name, child) = fields.GetAt(index);
-                if (IsSensitive(name) || (sensitiveChange && IsChangeValue(name)))
+            case JsonArray items:
+                foreach (var item in items)
                 {
-                    fields[name] = "****";
-                    count++;
+                    count += Mask(item, entityChange);
                 }
-                else
+
+                break;
+
+            case JsonObject fields:
+                // Read metadata first, even when the value members precede it.
+                var hideValues = entityChange && IndicatesSensitiveChange(fields);
+                for (var index = 0; index < fields.Count; index++)
                 {
-                    count += Mask(child, entityChange);
+                    var (name, child) = fields.GetAt(index);
+                    if (IsSensitiveName(name) || (hideValues && IsChangeValue(name)))
+                    {
+                        fields.SetAt(index, "****");
+                        count++;
+                    }
+                    else
+                    {
+                        count += Mask(child, entityChange);
+                    }
                 }
-            }
+
+                break;
         }
 
         return count;
     }
 
-    private static bool IsSensitive(string name) =>
-        Keywords.Any(keyword => name.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+    private static bool IsSensitiveName(string name) => name.AsSpan().ContainsAny(Fragments);
 
     private static bool IsChangeValue(string name) =>
-        name.Equals(nameof(PropertyChange.OldValue), StringComparison.OrdinalIgnoreCase)
-        || name.Equals(nameof(PropertyChange.NewValue), StringComparison.OrdinalIgnoreCase);
+        name.Equals("OldValue", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("NewValue", StringComparison.OrdinalIgnoreCase);
 
-    private static bool DescribesSensitiveChange(JsonObject fields)
+    private static bool IndicatesSensitiveChange(JsonObject fields)
     {
-        foreach (var (name, value) in fields)
+        foreach (var (key, node) in fields)
         {
-            if (name.Equals(nameof(PropertyChange.IsSensitive), StringComparison.OrdinalIgnoreCase)
-                && value?.GetValueKind() == JsonValueKind.True)
+            if (node is not JsonValue scalar)
+            {
+                continue;
+            }
+
+            if (key.Equals("IsSensitive", StringComparison.OrdinalIgnoreCase) &&
+                scalar.TryGetValue<bool>(out var flag) && flag)
             {
                 return true;
             }
 
-            if (name.Equals(nameof(PropertyChange.Name), StringComparison.OrdinalIgnoreCase)
-                && value is JsonValue scalar && scalar.TryGetValue<string>(out var property)
-                && IsSensitive(property))
+            if (key.Equals("Name", StringComparison.OrdinalIgnoreCase) &&
+                scalar.TryGetValue<string>(out var name) && name is not null && IsSensitiveName(name))
             {
                 return true;
             }

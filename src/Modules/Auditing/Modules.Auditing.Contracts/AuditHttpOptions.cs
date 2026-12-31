@@ -1,27 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+
 namespace GhaylStack.Modules.Auditing.Contracts;
 
-/// <summary>
-/// Limits for the HTTP capture layer. Endpoint exclusions and sensitive-content
-/// policy still apply to every request and response in an allowed format.
-/// </summary>
+/// <summary>HTTP audit settings for a single configuration binding.</summary>
 public sealed class AuditHttpOptions
 {
-    public bool CaptureBodies { get; set; } = true;
-
-    public int MaxRequestBytes { get; set; } = 8 * 1024;
-
-    public int MaxResponseBytes { get; set; } = 16 * 1024;
-
-    public HashSet<string> AllowedContentTypes { get; } = new(StringComparer.OrdinalIgnoreCase)
+    private static class Defaults
     {
-        "application/json",
-        "application/problem+json"
-    };
+        internal const int RequestBytes = 8_192;
+        internal const int ResponseBytes = 16_384;
 
-    public HashSet<string> ExcludePathStartsWith { get; } = new(StringComparer.OrdinalIgnoreCase)
+        internal static readonly ImmutableArray<string> MediaTypes =
+        [
+            "application/json",
+            "application/problem+json"
+        ];
+
+        internal static readonly ImmutableArray<string> ExcludedPrefixes =
+        [
+            "/_framework",
+            "/health",
+            "/metrics",
+            "/openapi",
+            "/scalar",
+            "/swagger"
+        ];
+    }
+
+    /// <summary>Starts with body previews enabled and independent, editable filters.</summary>
+    public AuditHttpOptions()
     {
-        "/health", "/metrics", "/_framework", "/swagger", "/scalar", "/openapi"
-    };
+        CaptureBodies = true;
+        MaxRequestBytes = Defaults.RequestBytes;
+        MaxResponseBytes = Defaults.ResponseBytes;
+        AllowedContentTypes = CreateFilter(Defaults.MediaTypes);
+        ExcludePathStartsWith = CreateFilter(Defaults.ExcludedPrefixes);
+        MinExceptionSeverity = AuditSeverity.Error;
+    }
 
-    public AuditSeverity MinExceptionSeverity { get; set; } = AuditSeverity.Error;
+    /// <summary>Media types eligible for body capture.</summary>
+    public HashSet<string> AllowedContentTypes { get; }
+
+    /// <summary>Path prefixes excluded from HTTP auditing.</summary>
+    public HashSet<string> ExcludePathStartsWith { get; }
+
+    /// <summary>Controls whether eligible bodies are captured.</summary>
+    public bool CaptureBodies { get; set; }
+
+    /// <summary>Byte limit for a request preview.</summary>
+    public int MaxRequestBytes { get; set; }
+
+    /// <summary>Byte limit for a response preview.</summary>
+    public int MaxResponseBytes { get; set; }
+
+    /// <summary>Lowest severity at which an exception is published.</summary>
+    public AuditSeverity MinExceptionSeverity { get; set; }
+
+    private static HashSet<string> CreateFilter(ImmutableArray<string> entries)
+    {
+        var filter = new HashSet<string>(entries.Length, StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            filter.Add(entry);
+        }
+
+        return filter;
+    }
 }
