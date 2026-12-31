@@ -166,15 +166,20 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     }
 
     public Guid AddComment(Guid authorUserId, string body) =>
-        AddComment(authorUserId, body, DateTime.UtcNow);
+        RecordComment(authorUserId, body, null);
 
-    internal Guid AddComment(Guid authorUserId, string body, DateTime atUtc)
+    internal Guid AddComment(Guid authorUserId, string body, DateTime atUtc) =>
+        RecordComment(authorUserId, body, atUtc);
+
+    private Guid RecordComment(Guid authorUserId, string body, DateTime? suppliedTime)
     {
-        if (Status == TicketStatus.Closed)
+        var atUtc = Status switch
         {
-            throw new CustomException("Tickets.ClosedCannotComment", Array.Empty<string>(), HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.ClosedCannotComment");
-        }
+            TicketStatus.Closed => throw new CustomException(
+                "Tickets.ClosedCannotComment", Array.Empty<string>(), HttpStatusCode.Conflict)
+                .Localized<TicketsResources>("Tickets.ClosedCannotComment"),
+            _ => suppliedTime ?? DateTime.UtcNow
+        };
 
         var comment = TicketComment.Create(Id, authorUserId, body, atUtc);
         _comments.Add(comment);
