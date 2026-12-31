@@ -307,7 +307,8 @@ public sealed class ProductFileContractTests
         Assert.Equal("event", missing.ParamName?.TrimStart('@'));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => handler.HandleAsync(message, cancelled));
         var list = new ListTrashedProductsQueryHandler(db);
-        await Assert.ThrowsAsync<ArgumentNullException>("query", () => list.Handle(null!, cancelled).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>("query",
+            async () => await list.Handle(null!, cancelled).ConfigureAwait(true));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => list.Handle(new(), cancelled).AsTask());
         Assert.Empty(db.ChangeTracker.Entries());
     }
@@ -355,7 +356,7 @@ public sealed class ProductFileContractTests
 
     // SQLite cannot order DateTimeOffset directly. Only the fixture's UTC deletion dates
     // use a sortable integer mapping. The tenant filters and production query run unchanged.
-    private sealed class UtcDates(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)
+    public sealed class UtcDates(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)
     {
         public override void Customize(ModelBuilder modelBuilder, DbContext context)
         {

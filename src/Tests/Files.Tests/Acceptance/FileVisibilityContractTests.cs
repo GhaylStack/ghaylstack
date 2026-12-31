@@ -31,7 +31,8 @@ public sealed class FileVisibilityContractTests
         var cancelled = new CancellationToken(true);
         var invalid = new ChangeFileVisibilityCommand(store.Id, (Visibility)71);
 
-        await Assert.ThrowsAsync<ArgumentNullException>("cmd", () => handler.Handle(null!, cancelled).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>("cmd",
+            async () => await handler.Handle(null!, cancelled).ConfigureAwait(true));
         var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             handler.Handle(invalid, cancelled).AsTask());
         Assert.Equal(cancelled, cancellation.CancellationToken);
