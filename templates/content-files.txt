@@ -3006,6 +3006,7 @@ src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
 src/Tests/Identity.Tests/Acceptance/ClientHintBoundaryTests.cs
 src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
+src/Tests/Identity.Tests/Acceptance/IdentityEmailBehaviorTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityMetadataContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityPolicyContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityValidationContractTests.cs
