@@ -2760,6 +2760,7 @@ src/Tests/Auditing.Tests/Acceptance/AuditCompositionTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditDeliveryTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditEmissionContractTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditEventContractTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditFieldDecisionTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditHttpExchange.cs
 src/Tests/Auditing.Tests/Acceptance/AuditHttpTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditProjectionContractTests.cs
