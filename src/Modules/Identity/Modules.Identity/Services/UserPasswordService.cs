@@ -43,10 +43,11 @@ internal sealed class UserPasswordService(
 
         string recipient = user.Email;
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
+        var queryEncoder = UrlEncoder.Default;
         string url = frontend.GetLeftPart(UriPartial.Authority) + "/reset-password" +
-            "?token=" + Uri.EscapeDataString(AccountLinks.Encode(token)) +
-            "&email=" + Uri.EscapeDataString(recipient) +
-            "&tenant=" + Uri.EscapeDataString(tenant);
+            "?token=" + queryEncoder.Encode(AccountLinks.Encode(token)) +
+            "&email=" + queryEncoder.Encode(recipient) +
+            "&tenant=" + queryEncoder.Encode(tenant);
         var message = AccountLinks.Message(recipient, "Reset Password", url);
         cancellationToken.ThrowIfCancellationRequested();
         jobService.Enqueue(() => mailService.SendAsync(message, CancellationToken.None));
