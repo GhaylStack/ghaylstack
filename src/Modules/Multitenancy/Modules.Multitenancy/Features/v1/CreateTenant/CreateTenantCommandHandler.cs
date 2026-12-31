@@ -1,3 +1,6 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Billing.Contracts.v1.Plans;
@@ -18,8 +21,7 @@ public sealed class CreateTenantCommandHandler(
     IMediator mediator,
     IOutboxWriter outbox,
     IOptions<TenantBillingOptions> billingOptions,
-    TimeProvider timeProvider)
-    : ICommandHandler<CreateTenantCommand, CreateTenantCommandResponse>
+    TimeProvider timeProvider) : ICommandHandler<CreateTenantCommand, CreateTenantCommandResponse>
 {
     public async ValueTask<CreateTenantCommandResponse> Handle(
         CreateTenantCommand command,
@@ -28,10 +30,8 @@ public sealed class CreateTenantCommandHandler(
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var requestedKey = string.IsNullOrWhiteSpace(command.PlanKey)
-            ? billingOptions.Value.DefaultPlanKey
-            : command.PlanKey;
-        var term = await mediator.Send(new GetPlanTermQuery(requestedKey), cancellationToken).ConfigureAwait(false);
+        var key = string.IsNullOrWhiteSpace(command.PlanKey) ? billingOptions.Value.DefaultPlanKey : command.PlanKey;
+        var term = await mediator.Send(new GetPlanTermQuery(key), cancellationToken).ConfigureAwait(false);
         if (term is null || term.PlanId == Guid.Empty || term.TermMonths <= 0 || string.IsNullOrWhiteSpace(term.Key))
         {
             throw new InvalidOperationException("Multitenancy.InvalidBillingTerm");
@@ -41,53 +41,52 @@ public sealed class CreateTenantCommandHandler(
         var start = timeProvider.GetUtcNow().UtcDateTime;
         var end = start.AddMonths(term.TermMonths);
         var owner = await tenantService.CreateAsync(
-            command.Id, command.Name, command.ConnectionString, command.AdminEmail,
-            command.Issuer, term.Key, end, cancellationToken).ConfigureAwait(false);
+            command.Id,
+            command.Name,
+            command.ConnectionString,
+            command.AdminEmail,
+            command.Issuer,
+            term.Key,
+            end,
+            cancellationToken).ConfigureAwait(false);
 
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         cancellationToken.ThrowIfCancellationRequested();
-        var run = await StartAsync(owner, command.AdminPassword, cancellationToken).ConfigureAwait(false);
-        if (!string.Equals(owner, run.TenantId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(run.CorrelationId))
+        var run = await StartProvisioningAsync(owner, command.AdminPassword, cancellationToken).ConfigureAwait(false);
+        if (run is null || !string.Equals(owner, run.TenantId, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(run.CorrelationId))
         {
             throw new InvalidOperationException("Multitenancy.InvalidProvisioningRun");
         }
 
         var subscription = new TenantSubscribedIntegrationEvent(
-            Id: Guid.NewGuid(),
-            OccurredOnUtc: start,
-            TenantId: owner,
-            CorrelationId: run.CorrelationId,
-            Source: "Multitenancy",
-            PlanId: term.PlanId,
-            PlanKey: term.Key,
-            PeriodStartUtc: start,
-            PeriodEndUtc: end);
+            Guid.NewGuid(),
+            start,
+            owner,
+            run.CorrelationId,
+            "Multitenancy",
+            term.PlanId,
+            term.Key,
+            start,
+            end);
         await outbox.AddAsync(subscription, cancellationToken).ConfigureAwait(false);
-
         return new CreateTenantCommandResponse(owner, run.CorrelationId, run.Status.ToString());
     }
 
-    private Task<Provisioning.TenantProvisioning> StartAsync(string owner, string password, CancellationToken ct)
+    private async Task<global::GhaylStack.Modules.Multitenancy.Provisioning.TenantProvisioning> StartProvisioningAsync(
+        string owner,
+        string password,
+        CancellationToken cancellationToken)
     {
-        if (passwordBuffer is TenantInitialPasswordBuffer buffer && provisioningService is TenantProvisioningService service)
+        if (passwordBuffer is TenantInitialPasswordBuffer buffer
+            && provisioningService is TenantProvisioningService service)
         {
-            var enrollment = buffer.Prepare(owner, password);
-            return StartWithEnrollmentAsync(service, owner, enrollment, ct);
+            using var enrollment = buffer.Prepare(owner, password);
+            return await service.StartCoreAsync(owner, enrollment, cancellationToken).ConfigureAwait(false);
         }
 
-        // Legacy adapters have no reservation boundary or generation handle.
-        // An exception alone does not prove that a worker was never accepted.
+        // A worker can already own the handoff by the time an adapter reports failure.
         passwordBuffer.Store(owner, password);
-        return provisioningService.StartAsync(owner, ct);
-    }
-
-    private static async Task<Provisioning.TenantProvisioning> StartWithEnrollmentAsync(
-        TenantProvisioningService service, string owner, TenantInitialPasswordBuffer.Enrollment enrollment,
-        CancellationToken ct)
-    {
-        using (enrollment)
-        {
-            return await service.StartCoreAsync(owner, enrollment, ct).ConfigureAwait(false);
-        }
+        return await provisioningService.StartAsync(owner, cancellationToken).ConfigureAwait(false);
     }
 }
