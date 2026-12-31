@@ -1149,6 +1149,7 @@ src/BuildingBlocks/Storage/Services/IUploadRetirementStore.cs
 src/BuildingBlocks/Storage/Services/IUploadSnapshotStore.cs
 src/BuildingBlocks/Storage/Storage.csproj
 src/BuildingBlocks/Storage/StorageUploadKeys.cs
+src/BuildingBlocks/Storage/UploadKeyIssuance.cs
 src/BuildingBlocks/Web/Auth/CurrentUserMiddleware.cs
 src/BuildingBlocks/Web/Cors/CorsOptions.cs
 src/BuildingBlocks/Web/Cors/Extensions.cs

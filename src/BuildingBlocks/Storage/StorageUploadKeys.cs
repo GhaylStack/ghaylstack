@@ -9,7 +9,7 @@ public static class StorageVisibilityRoot
     public const string Private = "private/";
 }
 
-public static class StorageUploadKeys
+public static partial class StorageUploadKeys
 {
     public const string UploadBasePath = "uploads";
 
@@ -30,21 +30,6 @@ public static class StorageUploadKeys
         });
     }
 
-    public static string SanitizeFileName(string fileName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        return string.Create(fileName.Length, fileName, static (buffer, name) =>
-        {
-            for (var i = 0; i < name.Length; i++)
-            {
-                buffer[i] = IsNameCharacter(name[i]) ? name[i] : '_';
-            }
-        });
-    }
-
-    public static string NewKey<T>(string fileName) where T : class =>
-        $"{UploadBasePath}/{FolderFor<T>()}/{Guid.NewGuid():N}_{SanitizeFileName(fileName)}";
-
     /// <summary>Recognizes an issued name. Callers still have to establish ownership.</summary>
     public static bool IsUploadOf<T>(string? storedValue) where T : class
     {
@@ -57,9 +42,6 @@ public static class StorageUploadKeys
         return parts.Length >= 3 && parts[^3] == UploadBasePath &&
             parts[^2] == FolderFor<T>() && IsIssuedName(parts[^1]);
     }
-
-    private static bool IsNameCharacter(char value) =>
-        char.IsAsciiLetterOrDigit(value) || value is '.' or '-' or '_';
 
     private static bool IsIssuedName(string name) =>
         name.Length > 33 && name[32] == '_' &&
