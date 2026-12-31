@@ -66,7 +66,7 @@ public sealed class RequestUploadUrlCommandHandler(
             !categories.TryGetValue(cmd.Category, out var category) || category is null)
         {
             throw BadRequest($"Unknown category '{cmd.Category}'.")
-                .Localized<FilesResources>("Files.UnknownCategory", cmd.Category!);
+                .Localized<FilesResources>("Files.UnknownCategory", cmd.Category);
         }
 
         var extension = System.IO.Path.GetExtension(cmd.FileName) ?? string.Empty;
