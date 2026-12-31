@@ -15,6 +15,36 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         _membershipView = _members.AsReadOnly();
     }
 
+    private ChatChannel(
+        ChannelType kind,
+        string creator,
+        IEnumerable<string> participants,
+        bool isPrivate,
+        string? directKey = null,
+        (string Name, string? Description, string Slug)? details = null) : this()
+    {
+        var created = DateTimeOffset.UtcNow;
+        Id = Guid.CreateVersion7(created);
+        CreatedAtUtc = created.UtcDateTime;
+        CreatedByUserId = creator;
+        Type = kind;
+        IsPrivate = isPrivate;
+        DirectKey = directKey;
+        if (details is { } text)
+        {
+            (Name, Description, Slug) = text;
+        }
+
+        foreach (var participant in participants)
+        {
+            var isAdmin = kind != ChannelType.DirectMessage && StringComparer.Ordinal.Equals(participant, creator);
+            var role = isAdmin ? ChannelMemberRole.Admin : ChannelMemberRole.Member;
+            _members.Add(ChannelMember.Create(Id, participant, role));
+        }
+
+        AddDomainEvent(new ChannelCreatedDomainEvent(Id, kind, Name, creator, Guid.CreateVersion7(created), created));
+    }
+
     public ChannelType Type { get; private set; }
     public string? Name { get; private set; }
     public string? Slug { get; private set; }
@@ -33,10 +63,9 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
     public static ChatChannel CreateChannel(string name, string? description, bool isPrivate, string creatorUserId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(creatorUserId);
-        var channel = Start(ChannelType.Channel, isPrivate, creatorUserId);
-        channel.AssignDetails(name, description);
-        channel.AppendMember(creatorUserId, ChannelMemberRole.Admin);
-        return channel.CompleteCreation();
+        return new ChatChannel(
+            ChannelType.Channel, creatorUserId, [creatorUserId], isPrivate,
+            details: NormalizeDetails(name, description));
     }
 
     public static ChatChannel CreateDirect(string userAId, string userBId)
@@ -44,17 +73,14 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         ArgumentException.ThrowIfNullOrWhiteSpace(userAId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userBId);
 
-        var order = string.CompareOrdinal(userAId, userBId);
-        if (order == 0)
+        var key = string.CompareOrdinal(userAId, userBId) switch
         {
-            throw new ArgumentException("A direct conversation requires two different users.", nameof(userBId));
-        }
+            < 0 => string.Concat(userAId, ":", userBId),
+            > 0 => string.Concat(userBId, ":", userAId),
+            _ => throw new ArgumentException("A direct conversation requires two different users.", nameof(userBId))
+        };
 
-        var channel = Start(ChannelType.DirectMessage, true, userAId);
-        channel.DirectKey = order < 0 ? $"{userAId}:{userBId}" : $"{userBId}:{userAId}";
-        channel.AppendMember(userAId, ChannelMemberRole.Member);
-        channel.AppendMember(userBId, ChannelMemberRole.Member);
-        return channel.CompleteCreation();
+        return new ChatChannel(ChannelType.DirectMessage, userAId, [userAId, userBId], isPrivate: true, directKey: key);
     }
 
     public static ChatChannel CreateGroupDm(IReadOnlyList<string> userIds, string creatorUserId)
@@ -66,27 +92,26 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
             throw new ArgumentException("A group conversation requires at least three entries.", nameof(userIds));
         }
 
-        var channel = Start(ChannelType.GroupMessage, true, creatorUserId);
+        return new ChatChannel(ChannelType.GroupMessage, creatorUserId, GroupParticipants(userIds), isPrivate: true);
+    }
+
+    private static IEnumerable<string> GroupParticipants(IReadOnlyList<string> userIds)
+    {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var userId in userIds)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(userId);
             if (seen.Add(userId))
             {
-                var role = string.Equals(userId, creatorUserId, StringComparison.Ordinal)
-                    ? ChannelMemberRole.Admin
-                    : ChannelMemberRole.Member;
-                channel.AppendMember(userId, role);
+                yield return userId;
             }
         }
-
-        return channel.CompleteCreation();
     }
 
     public void Rename(string name, string? description)
     {
         RequireNamedChannel();
-        AssignDetails(name, description);
+        (Name, Description, Slug) = NormalizeDetails(name, description);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
@@ -97,86 +122,6 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public ChannelMember AddMember(string userId, string addedByUserId, ChannelMemberRole role = ChannelMemberRole.Member)
-    {
-        RequireMutableMembership(userId);
-        if (IndexOfMember(userId) >= 0)
-        {
-            throw new InvalidOperationException("The user already belongs to this channel.");
-        }
-
-        var member = AppendMember(userId, role);
-        var addedAt = DateTimeOffset.UtcNow;
-        UpdatedAtUtc = addedAt.UtcDateTime;
-        AddDomainEvent(new ChannelMemberAddedDomainEvent(Id, userId, addedByUserId, Guid.CreateVersion7(), addedAt));
-        return member;
-    }
-
-    public void RemoveMember(string userId, string removedByUserId)
-    {
-        RequireMutableMembership(userId);
-        _members.RemoveAt(RequireMemberIndex(userId));
-        var removedAt = DateTimeOffset.UtcNow;
-        UpdatedAtUtc = removedAt.UtcDateTime;
-        AddDomainEvent(new ChannelMemberRemovedDomainEvent(Id, userId, removedByUserId, Guid.CreateVersion7(), removedAt));
-    }
-
-    public void MarkRead(string userId, Guid messageId)
-    {
-        _members[RequireMemberIndex(userId)].MarkRead(messageId);
-    }
-
-    public void TouchLastMessage(DateTime utcNow)
-    {
-        LastMessageAtUtc = utcNow;
-        UpdatedAtUtc = utcNow;
-    }
-
-    public void Archive(string deletedByUserId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(deletedByUserId);
-        if (IsDeleted)
-        {
-            return;
-        }
-
-        var archivedAt = DateTimeOffset.UtcNow;
-        IsDeleted = true;
-        DeletedBy = deletedByUserId;
-        DeletedOnUtc = archivedAt;
-        UpdatedAtUtc = archivedAt.UtcDateTime;
-    }
-
-    public void Restore()
-    {
-        if (!IsDeleted)
-        {
-            return;
-        }
-
-        IsDeleted = false;
-        DeletedBy = null;
-        DeletedOnUtc = null;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    private static ChatChannel Start(ChannelType type, bool isPrivate, string creatorUserId) =>
-        new()
-        {
-            Id = Guid.CreateVersion7(),
-            Type = type,
-            IsPrivate = isPrivate,
-            CreatedByUserId = creatorUserId,
-            CreatedAtUtc = DateTime.UtcNow
-        };
-
-    private ChatChannel CompleteCreation()
-    {
-        AddDomainEvent(new ChannelCreatedDomainEvent(
-            Id, Type, Name, CreatedByUserId, Guid.CreateVersion7(), new DateTimeOffset(CreatedAtUtc)));
-        return this;
-    }
-
     private void RequireNamedChannel()
     {
         if (Type != ChannelType.Channel)
@@ -185,21 +130,14 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         }
     }
 
-    private void AssignDetails(string name, string? description)
+    private static (string Name, string? Description, string Slug) NormalizeDetails(string name, string? description)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var trimmedName = name.Trim();
-        Slug = BuildSlug(trimmedName);
-        Name = trimmedName;
-        Description = description?.Trim();
-    }
-
-    private static string BuildSlug(string name)
-    {
-        var slug = new StringBuilder(name.Length);
+        var title = name.Trim();
+        var slug = new StringBuilder(title.Length);
         Span<char> buffer = stackalloc char[2];
         var separatorPending = false;
-        foreach (var scalar in name.EnumerateRunes())
+        foreach (var scalar in title.EnumerateRunes())
         {
             if (!Rune.IsLetterOrDigit(scalar))
             {
@@ -217,7 +155,33 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
             slug.Append(buffer[..length]);
         }
 
-        return slug.ToString();
+        return (title, description?.Trim(), slug.ToString());
+    }
+
+    public ChannelMember AddMember(string userId, string addedByUserId, ChannelMemberRole role = ChannelMemberRole.Member)
+    {
+        RequireMutableMembership(userId);
+        if (IndexOfMember(userId) >= 0)
+        {
+            throw new InvalidOperationException("The user already belongs to this channel.");
+        }
+
+        var member = ChannelMember.Create(Id, userId, role);
+        _members.Add(member);
+        RecordMembershipChange(userId, addedByUserId, added: true);
+        return member;
+    }
+
+    public void RemoveMember(string userId, string removedByUserId)
+    {
+        RequireMutableMembership(userId);
+        _members.RemoveAt(RequireMemberIndex(userId));
+        RecordMembershipChange(userId, removedByUserId, added: false);
+    }
+
+    public void MarkRead(string userId, Guid messageId)
+    {
+        _members[RequireMemberIndex(userId)].MarkRead(messageId);
     }
 
     private void RequireMutableMembership(string userId)
@@ -229,8 +193,18 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         }
     }
 
-    private int IndexOfMember(string userId) =>
-        _members.FindIndex(member => string.Equals(member.UserId, userId, StringComparison.Ordinal));
+    private int IndexOfMember(string userId)
+    {
+        for (var index = 0; index < _members.Count; index++)
+        {
+            if (StringComparer.Ordinal.Equals(_members[index].UserId, userId))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
 
     private int RequireMemberIndex(string userId)
     {
@@ -238,10 +212,43 @@ public sealed class ChatChannel : AggregateRoot<Guid>, ISoftDeletable
         return index >= 0 ? index : throw new InvalidOperationException("The user does not belong to this channel.");
     }
 
-    private ChannelMember AppendMember(string userId, ChannelMemberRole role)
+    private void RecordMembershipChange(string userId, string actor, bool added)
     {
-        var member = ChannelMember.Create(Id, userId, role);
-        _members.Add(member);
-        return member;
+        var occurred = DateTimeOffset.UtcNow;
+        var eventId = Guid.CreateVersion7(occurred);
+        IDomainEvent change = added
+            ? new ChannelMemberAddedDomainEvent(Id, userId, actor, eventId, occurred)
+            : new ChannelMemberRemovedDomainEvent(Id, userId, actor, eventId, occurred);
+        UpdatedAtUtc = occurred.UtcDateTime;
+        AddDomainEvent(change);
+    }
+
+    public void TouchLastMessage(DateTime utcNow)
+    {
+        LastMessageAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+    }
+
+    public void Archive(string deletedByUserId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deletedByUserId);
+        SetArchiveState(deletedByUserId);
+    }
+
+    public void Restore() => SetArchiveState(null);
+
+    private void SetArchiveState(string? deletedBy)
+    {
+        var archived = deletedBy is not null;
+        if (archived == IsDeleted)
+        {
+            return;
+        }
+
+        var changed = DateTimeOffset.UtcNow;
+        IsDeleted = archived;
+        DeletedBy = deletedBy;
+        DeletedOnUtc = archived ? changed : null;
+        UpdatedAtUtc = changed.UtcDateTime;
     }
 }

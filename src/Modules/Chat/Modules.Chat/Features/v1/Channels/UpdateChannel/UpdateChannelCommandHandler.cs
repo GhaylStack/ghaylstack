@@ -1,6 +1,7 @@
 using GhaylStack.Framework.Core.Context;
 using GhaylStack.Modules.Chat.Contracts.v1.Commands;
 using GhaylStack.Modules.Chat.Data;
+using GhaylStack.Modules.Chat.Domain;
 using GhaylStack.Modules.Chat.Features.v1.Internal;
 using Mediator;
 
@@ -13,13 +14,22 @@ public sealed class UpdateChannelCommandHandler(ChatDbContext db, ICurrentUser c
     {
         ArgumentNullException.ThrowIfNull(cmd);
 
-        var caller = ChannelAuthorization.CallerId(currentUser);
-        var channel = await ChannelAuthorization.LoadForAdminAsync(db, cmd.ChannelId, caller, cancellationToken)
-            .ConfigureAwait(false);
-
-        channel.Rename(cmd.Name, cmd.Description);
-        channel.SetPrivate(cmd.IsPrivate);
+        var channel = await LoadForUpdateAsync(cmd.ChannelId, cancellationToken).ConfigureAwait(false);
+        ApplyChanges(channel, cmd);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return Unit.Value;
+    }
+
+    private Task<ChatChannel> LoadForUpdateAsync(Guid channelId, CancellationToken cancellationToken)
+    {
+        var caller = ChannelAuthorization.CallerId(currentUser);
+        return ChannelAuthorization.LoadForAdminAsync(db, channelId, caller, cancellationToken);
+    }
+
+    private static void ApplyChanges(ChatChannel channel, UpdateChannelCommand cmd)
+    {
+        // A rejected name must leave the tracked privacy setting intact.
+        channel.Rename(cmd.Name, cmd.Description);
+        channel.SetPrivate(cmd.IsPrivate);
     }
 }
