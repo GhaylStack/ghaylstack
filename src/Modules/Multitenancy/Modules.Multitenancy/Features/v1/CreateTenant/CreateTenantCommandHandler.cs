@@ -73,7 +73,7 @@ public sealed class CreateTenantCommandHandler(
         return new CreateTenantCommandResponse(owner, run.CorrelationId, run.Status.ToString());
     }
 
-    private async Task<TenantProvisioning> StartProvisioningAsync(
+    private async Task<global::GhaylStack.Modules.Multitenancy.Provisioning.TenantProvisioning> StartProvisioningAsync(
         string owner,
         string password,
         CancellationToken cancellationToken)
