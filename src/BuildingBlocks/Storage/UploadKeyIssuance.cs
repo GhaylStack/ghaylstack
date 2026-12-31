@@ -1,11 +1,26 @@
 #nullable enable
 
 using System;
+using System.Buffers;
 
 namespace GhaylStack.Framework.Storage;
 
 public static partial class StorageUploadKeys
 {
+    // Each row maps sixteen consecutive ASCII code units to their output.
+    private const string IssuanceAsciiMap =
+        "________________" + // 00-0F
+        "________________" + // 10-1F
+        "_____________-._" + // 20-2F
+        "0123456789______" + // 30-3F
+        "_ABCDEFGHIJKLMNO" + // 40-4F
+        "PQRSTUVWXYZ_____" + // 50-5F
+        "_abcdefghijklmno" + // 60-6F
+        "pqrstuvwxyz_____";  // 70-7F
+
+    // The distinct output characters are exactly the characters allowed unchanged.
+    private static readonly SearchValues<char> IssuanceAllowedCharacters = SearchValues.Create(IssuanceAsciiMap);
+
     public static string NewKey<T>(string fileName) where T : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -32,7 +47,8 @@ public static partial class StorageUploadKeys
 
             offset += identifierLength;
             destination[offset++] = '_';
-            WriteIssuanceFileName(destination[offset..], state.FileName);
+            int firstReplacement = FindIssuanceReplacement(state.FileName);
+            WriteIssuanceFileName(destination[offset..], state.FileName, firstReplacement);
         });
     }
 
@@ -40,35 +56,37 @@ public static partial class StorageUploadKeys
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
 
-        int prefixLength = 0;
-        while (prefixLength < fileName.Length && IsAllowedIssuanceCharacter(fileName[prefixLength]))
-        {
-            prefixLength++;
-        }
-
-        if (prefixLength == fileName.Length)
+        int firstReplacement = FindIssuanceReplacement(fileName);
+        if (firstReplacement < 0)
         {
             return fileName;
         }
 
-        return string.Create(fileName.Length, (Name: fileName, Prefix: prefixLength), static (destination, state) =>
-        {
-            state.Name.AsSpan(0, state.Prefix).CopyTo(destination);
-            destination[state.Prefix] = '_';
-            int suffix = state.Prefix + 1;
-            WriteIssuanceFileName(destination[suffix..], state.Name.AsSpan(suffix));
-        });
+        return string.Create(fileName.Length, (Name: fileName, First: firstReplacement),
+            static (destination, state) => WriteIssuanceFileName(destination, state.Name, state.First));
     }
 
-    private static void WriteIssuanceFileName(Span<char> destination, ReadOnlySpan<char> fileName)
+    private static int FindIssuanceReplacement(string fileName) =>
+        fileName.AsSpan().IndexOfAnyExcept(IssuanceAllowedCharacters);
+
+    private static void WriteIssuanceFileName(Span<char> destination, ReadOnlySpan<char> fileName, int firstReplacement)
     {
-        for (int index = 0; index < fileName.Length; index++)
+        if (firstReplacement < 0)
         {
-            char value = fileName[index];
-            destination[index] = IsAllowedIssuanceCharacter(value) ? value : '_';
+            fileName.CopyTo(destination);
+            return;
+        }
+
+        fileName[..firstReplacement].CopyTo(destination);
+        destination[firstReplacement] = '_';
+        int start = firstReplacement + 1;
+        ReadOnlySpan<char> suffix = fileName[start..];
+        Span<char> output = destination.Slice(start, suffix.Length);
+        for (int index = 0; index < suffix.Length; index++)
+        {
+            // Clamp non-ASCII units to the DEL entry, which also maps to '_'.
+            int slot = Math.Min((int)suffix[index], IssuanceAsciiMap.Length - 1);
+            output[index] = IssuanceAsciiMap[slot];
         }
     }
-
-    private static bool IsAllowedIssuanceCharacter(char value) =>
-        char.IsAsciiLetterOrDigit(value) || value is '.' or '_' or '-';
 }
