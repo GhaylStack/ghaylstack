@@ -707,6 +707,7 @@ clients/dashboard/tests/activity/activity.spec.ts
 clients/dashboard/tests/auth/auth-typography.spec.ts
 clients/dashboard/tests/auth/confirm-email.spec.ts
 clients/dashboard/tests/auth/forgot-password.spec.ts
+clients/dashboard/tests/auth/inactivity-sign-out.spec.ts
 clients/dashboard/tests/auth/inactivity.spec.ts
 clients/dashboard/tests/auth/jwt-utf8.spec.ts
 clients/dashboard/tests/auth/login.spec.ts
@@ -714,11 +715,13 @@ clients/dashboard/tests/auth/peer-cache.spec.ts
 clients/dashboard/tests/auth/reset-password.spec.ts
 clients/dashboard/tests/auth/session-restore.spec.ts
 clients/dashboard/tests/auth/two-factor-login.spec.ts
+clients/dashboard/tests/billing/arabic-resources.spec.ts
 clients/dashboard/tests/billing/subscription.spec.ts
 clients/dashboard/tests/billing/wallet.spec.ts
 clients/dashboard/tests/catalog/catalog.spec.ts
 clients/dashboard/tests/chat/chat.spec.ts
 clients/dashboard/tests/files/files.spec.ts
+clients/dashboard/tests/files/upload-protocol.spec.ts
 clients/dashboard/tests/helpers/api-mocks.ts
 clients/dashboard/tests/helpers/auth-seed.ts
 clients/dashboard/tests/helpers/shell-mocks.ts
@@ -760,6 +763,7 @@ clients/dashboard/tests/settings/profile.spec.ts
 clients/dashboard/tests/settings/security.spec.ts
 clients/dashboard/tests/settings/session-confirmation.spec.ts
 clients/dashboard/tests/settings/tenant-branding-runtime.spec.ts
+clients/dashboard/tests/system/audit-filters.spec.ts
 clients/dashboard/tests/system/audits.spec.ts
 clients/dashboard/tests/system/health.spec.ts
 clients/dashboard/tests/system/sessions.spec.ts
