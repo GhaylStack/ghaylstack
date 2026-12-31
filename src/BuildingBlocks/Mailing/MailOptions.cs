@@ -13,11 +13,17 @@ public sealed class MailOptions
 
 public sealed class SmtpOptions
 {
+    public SmtpOptions()
+    {
+        // A configured port alone must never relax transport security.
+        Security = SecureSocketOptions.StartTls;
+    }
+
     public string? Host { get; set; }
     public string? UserName { get; set; }
     public string? Password { get; set; }
     public int Port { get; set; }
-    public SecureSocketOptions Security { get; set; } = SecureSocketOptions.StartTls;
+    public SecureSocketOptions Security { get; set; }
 }
 
 public sealed class SendGridOptions

@@ -2,9 +2,20 @@ namespace GhaylStack.Framework.Web.Security;
 
 public sealed class SecurityHeadersOptions
 {
-    public bool Enabled { get; set; } = true;
-    public string[] ExcludedPaths { get; set; } = ["/scalar", "/openapi"];
-    public bool AllowInlineStyles { get; set; } = true;
-    public string[] ScriptSources { get; set; } = [];
-    public string[] StyleSources { get; set; } = [];
+    public SecurityHeadersOptions()
+    {
+        Enabled = true;
+        // Indexed configuration entries append to these two documentation routes.
+        ExcludedPaths = ["/scalar", "/openapi"];
+
+        AllowInlineStyles = true;
+        ScriptSources = [];
+        StyleSources = [];
+    }
+
+    public bool Enabled { get; set; }
+    public string[] ExcludedPaths { get; set; }
+    public bool AllowInlineStyles { get; set; }
+    public string[] ScriptSources { get; set; }
+    public string[] StyleSources { get; set; }
 }
