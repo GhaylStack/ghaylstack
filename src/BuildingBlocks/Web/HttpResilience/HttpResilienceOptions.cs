@@ -1,3 +1,5 @@
+using System;
+
 namespace GhaylStack.Framework.Web.HttpResilience;
 
 public sealed class HttpResilienceOptions
