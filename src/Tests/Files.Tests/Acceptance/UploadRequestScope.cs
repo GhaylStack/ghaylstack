@@ -45,6 +45,8 @@ internal sealed class UploadRequestScope : IDisposable
     internal IQuotaService Quota { get; } = Substitute.For<IQuotaService>();
     internal IStorageService Storage { get; } = Substitute.For<IStorageService>();
     internal RequestUploadUrlCommandHandler Handler { get; }
+    internal void DeferSave(Task<InterceptionResult<int>> barrier) => _saves.Barrier = barrier;
+    internal Task<int> SaveControlAsync(CancellationToken token) => _db.SaveChangesAsync(token);
     internal PresignedUploadUrl Grant { get; } = new(
         new Uri("https://upload.invalid/temporary"),
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -54,7 +56,7 @@ internal sealed class UploadRequestScope : IDisposable
         },
         new DateTimeOffset(2099, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
-    internal UploadRequestScope(string selectedTenant = Tenant)
+    internal UploadRequestScope(string selectedTenant = Tenant, IQuotaService? admission = null)
     {
         _db = _store.Open(selectedTenant, _saves);
         Caller.GetTenant().Returns(selectedTenant);
@@ -77,7 +79,7 @@ internal sealed class UploadRequestScope : IDisposable
             }
         };
         var policies = new FileAccessPolicyRegistry([new PrivateOwner(Ticket), new DefaultUploaderOnlyPolicy("MyFiles")]);
-        Handler = new(_db, Storage, policies, Quota, Caller, Options.Create(options));
+        Handler = new(_db, Storage, policies, admission ?? Quota, Caller, Options.Create(options));
         Caller.ClearReceivedCalls();
         Ticket.ClearReceivedCalls();
         Quota.ClearReceivedCalls();
@@ -167,6 +169,7 @@ internal sealed class UploadRequestScope : IDisposable
 
     private sealed class SaveProbe : SaveChangesInterceptor
     {
+        internal Task<InterceptionResult<int>>? Barrier { get; set; }
         internal List<CancellationToken> Tokens { get; } = [];
 
         public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -176,7 +179,7 @@ internal sealed class UploadRequestScope : IDisposable
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             Tokens.Add(cancellationToken);
-            return ValueTask.FromResult(result);
+            return Barrier is null ? ValueTask.FromResult(result) : new ValueTask<InterceptionResult<int>>(Barrier);
         }
     }
 }
