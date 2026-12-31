@@ -1,0 +1,80 @@
+{
+  "directories": [
+    "src/BuildingBlocks/Caching",
+    "src/BuildingBlocks/Core",
+    "src/BuildingBlocks/Eventing",
+    "src/BuildingBlocks/Eventing.Abstractions",
+    "src/BuildingBlocks/Jobs",
+    "src/BuildingBlocks/Mailing",
+    "src/BuildingBlocks/Persistence",
+    "src/BuildingBlocks/Quota",
+    "src/BuildingBlocks/Shared",
+    "src/BuildingBlocks/Storage",
+    "src/BuildingBlocks/Web",
+    "src/Host/GhaylStack.Api",
+    "src/Host/GhaylStack.PostgresSchema",
+    "src/Modules/Auditing/Modules.Auditing",
+    "src/Modules/Auditing/Modules.Auditing.Contracts",
+    "src/Modules/Billing/Modules.Billing",
+    "src/Modules/Billing/Modules.Billing.Contracts",
+    "src/Modules/Catalog/Modules.Catalog",
+    "src/Modules/Catalog/Modules.Catalog.Contracts",
+    "src/Modules/Chat/Modules.Chat",
+    "src/Modules/Chat/Modules.Chat.Contracts",
+    "src/Modules/Files/Modules.Files",
+    "src/Modules/Files/Modules.Files.Contracts",
+    "src/Modules/Identity/Modules.Identity",
+    "src/Modules/Identity/Modules.Identity.Contracts",
+    "src/Modules/Multitenancy/Modules.Multitenancy",
+    "src/Modules/Multitenancy/Modules.Multitenancy.Contracts",
+    "src/Modules/Notifications/Modules.Notifications",
+    "src/Modules/Notifications/Modules.Notifications.Contracts",
+    "src/Modules/Organizations/Modules.Organizations",
+    "src/Modules/Organizations/Modules.Organizations.Contracts",
+    "src/Modules/Reporting/Modules.Reporting",
+    "src/Modules/Reporting/Modules.Reporting.Contracts",
+    "src/Modules/Tickets/Modules.Tickets",
+    "src/Modules/Tickets/Modules.Tickets.Contracts",
+    "src/Modules/Webhooks/Modules.Webhooks",
+    "src/Modules/Webhooks/Modules.Webhooks.Contracts",
+    "src/Modules/Workflows/Modules.Workflows",
+    "src/Modules/Workflows/Modules.Workflows.Contracts",
+    "src/Tests/Integration.Tests"
+  ],
+  "examples": {
+    "grants": {
+      "Integration.Tests.Tests.Impersonation.PostgreSqlImpersonationTests.AFailedCloseRollsBackWithoutIssuingAnOperatorSessionOrChangingTheRefreshCredential": [
+        [
+          "0cc5de9df03beced25fd508c4c3fb558fb7521ee51ff7ba9ddd07d936ecaac40"
+        ]
+      ],
+      "Integration.Tests.Tests.Impersonation.PostgreSqlImpersonationTests.AGrantWithTheSameTokenIdentifierInAnotherDatabaseIsUntouchedByEnd": [
+        [
+          "b5872d4416736ae1622642788d1c9ecd507d8296b3441ba9ee1a27fd4339acdd"
+        ]
+      ],
+      "Integration.Tests.Tests.Impersonation.PostgreSqlImpersonationTests.AMatchingDedicatedSessionCannotAuthorizeTheRevokedOperatorCredential": [
+        [
+          "4e5a4a7aaab3a9b6eab8043bff393d4e3b9a4daf96d23b6a479f9cb526e40a98"
+        ]
+      ],
+      "Integration.Tests.Tests.Impersonation.PostgreSqlImpersonationTests.MissingHomeActorClosesTheGrantEvenWhenTheDedicatedAccountHasTheSameId": [
+        [
+          "2b8db0dab1bce0f52ecff09d7c23760cb9f7d6ab4b6f63017df168c3f833cfdb"
+        ]
+      ],
+      "Integration.Tests.Tests.Impersonation.PostgreSqlImpersonationTests.TwoEndRequestsWaitingOnTheSameGrantReturnExactlyOneReplacement": [
+        [
+          "c4300f182c14db525d908ff8be9a3887cb90e6b9cda30d283877c1a0a1cd71e3"
+        ]
+      ]
+    }
+  },
+  "factory_after": "ba454c2690a7461c2669ad316b3492c65e912084a7d860346ff021722cd99bad",
+  "factory_before": "e405e8b5f54d414be39728ef79f284dcaff4d550a85da4c2b154793bfeb27cc8",
+  "graph_sha": "b5110ecb8d64d7c98bed13d49825f1037df54f3e3cdc34d1147a3ccabcf3d099",
+  "selector": "9095a23da8584f9888d70aeea18f0d3551b468859bfea185c8663046ec66e41f",
+  "subject": "3da4ae21d9c31aa720bb69fbaf7ff298b5336b1b",
+  "tree": "80cc8e9237f32bc4fc81d0736328b01646e538bc",
+  "tree_sha": "16f7669c88bc667a51c903bff897eab9f8223fa7347e0b405a23f20669ef2992"
+}
