@@ -14,12 +14,6 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     private readonly List<TicketComment> _comments = [];
     private readonly List<SlaTarget> _slaTargets = [];
 
-    private Ticket()
-    {
-        Comments = _comments.AsReadOnly();
-        SlaTargets = _slaTargets.AsReadOnly();
-    }
-
     public string Number { get; private set; } = string.Empty;
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
@@ -55,6 +49,12 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         return new Ticket(
             number, RequiredTitle(title), description?.Trim(), priority,
             reporterUserId, assignedToUserId, createdAtUtc ?? DateTime.UtcNow);
+    }
+
+    private Ticket()
+    {
+        Comments = _comments.AsReadOnly();
+        SlaTargets = _slaTargets.AsReadOnly();
     }
 
     // Only opening a ticket records a creation event. EF uses the parameterless path.
