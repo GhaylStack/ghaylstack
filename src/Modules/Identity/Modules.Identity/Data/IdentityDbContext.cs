@@ -54,18 +54,9 @@ public class IdentityDbContext : MultiTenantIdentityDbContext<
         ArgumentNullException.ThrowIfNull(optionsBuilder);
         base.OnConfiguring(optionsBuilder);
 
-        // Finbuckle captured this tenant when the context was constructed.
         if (TenantInfo is AppTenantInfo tenant)
         {
-            var connection = tenant.ConnectionString;
-            if (!string.IsNullOrWhiteSpace(connection))
-            {
-                optionsBuilder.ConfigureGhaylDatabase(
-                    _database.Provider,
-                    connection,
-                    _database.MigrationsAssembly,
-                    _isDevelopment);
-            }
+            ApplyDedicatedConnection(optionsBuilder, tenant.ConnectionString);
         }
     }
 
@@ -73,7 +64,27 @@ public class IdentityDbContext : MultiTenantIdentityDbContext<
     {
         ArgumentNullException.ThrowIfNull(builder);
         base.OnModelCreating(builder);
-        builder.ApplyConfigurationsFromAssembly(typeof(IdentityDbContext).Assembly);
-        builder.ApplyTenantIsolationByDefault();
+        MapIdentityFeatures(builder);
+    }
+
+    private void ApplyDedicatedConnection(DbContextOptionsBuilder builder, string? connection)
+    {
+        if (string.IsNullOrWhiteSpace(connection))
+        {
+            return;
+        }
+
+        builder.ConfigureGhaylDatabase(
+            _database.Provider,
+            connection,
+            _database.MigrationsAssembly,
+            _isDevelopment);
+    }
+
+    private static void MapIdentityFeatures(ModelBuilder model)
+    {
+        // Assemble all feature mappings before deciding which entities still need isolation.
+        model.ApplyConfigurationsFromAssembly(typeof(IdentityDbContext).Assembly)
+            .ApplyTenantIsolationByDefault();
     }
 }

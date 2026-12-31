@@ -14,8 +14,10 @@ public sealed class GetImpersonationGrantsQueryValidator : AbstractValidator<Get
     {
         ArgumentNullException.ThrowIfNull(localizer);
 
+        RuleFor(query => query.Take).GreaterThan(0);
+
+        // Only the upper bound uses the application resource.
         RuleFor(query => query.Take)
-            .GreaterThan(0)
             .LessThanOrEqualTo(MaxTake)
             .WithMessage(_ => localizer["Validation.ImpersonationTakeRange", MaxTake]);
     }
