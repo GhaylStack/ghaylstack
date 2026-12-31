@@ -34,27 +34,23 @@ public sealed class SmtpEnvelopePrivacyTests
                 Security = SecureSocketOptions.None
             }
         };
-        IMailService service = new SmtpMailService(Options.Create(settings), NullLogger<SmtpMailService>.Instance);
-        MailRequest request = new()
-        {
-            From = "Embedded Name <dispatch@example.invalid>",
-            DisplayName = "Delivery Desk",
-            ReplyTo = "Embedded Reply <reply@example.invalid>",
-            ReplyToName = "Response Desk",
-            To = { "Primary Reader <reader@example.invalid>" },
-            Cc = { " ", "Visible Editor <editor@example.invalid>" },
-            Bcc = { $"{FirstName} <{FirstAddress}>", " ", $"{SecondName} <{SecondAddress}>" },
-            Subject = "Office notice",
-            TextBody = "Meeting confirmed.",
-            Body = "<p>Meeting confirmed.</p>"
-        };
+        SmtpMailService service = new(Options.Create(settings), NullLogger<SmtpMailService>.Instance);
+        MailRequest request = new(
+            to: ["Primary Reader <reader@example.invalid>"],
+            subject: "Office notice",
+            body: "<p>Meeting confirmed.</p>",
+            from: "Embedded Name <dispatch@example.invalid>",
+            displayName: "Delivery Desk",
+            replyTo: "Embedded Reply <reply@example.invalid>",
+            replyToName: "Response Desk",
+            bcc: [$"{FirstName} <{FirstAddress}>", " ", $"{SecondName} <{SecondAddress}>"],
+            cc: [" ", "Visible Editor <editor@example.invalid>"],
+            textBody: "Meeting confirmed.");
 
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         List<string> envelope = [];
-        Task<string> capture = CaptureAsync(listener, envelope, deadline.Token);
-        await Task.WhenAll(capture, service.SendAsync(request, deadline.Token));
-        string data = await capture;
+        string data = await SendAndCaptureAsync(service, request, listener, envelope, deadline.Token);
 
         string[] expected =
         [
@@ -68,7 +64,7 @@ public sealed class SmtpEnvelopePrivacyTests
         Assert.False(DisclosesIdentity(data), "A blind recipient appeared in SMTP DATA.");
 
         using MemoryStream content = new(Encoding.ASCII.GetBytes(data));
-        using MimeMessage message = MimeMessage.Load(content, deadline.Token);
+        using MimeMessage message = await MimeMessage.LoadAsync(content, deadline.Token);
         Assert.False(DisclosesIdentity(message.Headers), "A message header disclosed blind-copy information.");
         Assert.NotNull(message.Body);
         Assert.False(DisclosesIdentity(message.Body.Headers), "A MIME header disclosed blind-copy information.");
@@ -89,6 +85,15 @@ public sealed class SmtpEnvelopePrivacyTests
         AssertMailbox(Assert.Single(message.ReplyTo), "reply@example.invalid", "Response Desk");
         AssertMailbox(Assert.Single(message.To), "reader@example.invalid", "Primary Reader");
         AssertMailbox(Assert.Single(message.Cc), "editor@example.invalid", "Visible Editor");
+    }
+
+    private static async Task<string> SendAndCaptureAsync(
+        SmtpMailService service, MailRequest request, TcpListener listener, List<string> envelope, CancellationToken ct)
+    {
+        Task send = service.SendAsync(request, ct);
+        Task<string> capture = CaptureAsync(listener, envelope, ct);
+        await Task.WhenAll(send, capture);
+        return await capture;
     }
 
     private static void AssertMailbox(InternetAddress address, string expectedAddress, string expectedName)
