@@ -360,6 +360,7 @@ public sealed class ProductFileContractTests
     {
         public override void Customize(ModelBuilder modelBuilder, DbContext context)
         {
+            ArgumentNullException.ThrowIfNull(modelBuilder);
             base.Customize(modelBuilder, context);
             modelBuilder.Entity<Product>().Property(row => row.DeletedOnUtc).HasConversion<long>();
         }

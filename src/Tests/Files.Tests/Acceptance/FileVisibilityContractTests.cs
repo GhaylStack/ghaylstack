@@ -33,10 +33,11 @@ public sealed class FileVisibilityContractTests
 
         await Assert.ThrowsAsync<ArgumentNullException>("cmd",
             async () => await handler.Handle(null!, cancelled).ConfigureAwait(true));
-        var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            handler.Handle(invalid, cancelled).AsTask());
+        var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await handler.Handle(invalid, cancelled).ConfigureAwait(true));
         Assert.Equal(cancelled, cancellation.CancellationToken);
-        var error = await Assert.ThrowsAsync<CustomException>(() => handler.Handle(invalid, Token).AsTask());
+        var error = await Assert.ThrowsAsync<CustomException>(
+            async () => await handler.Handle(invalid, Token).ConfigureAwait(true));
         Check(error, HttpStatusCode.BadRequest, "Files.UnknownVisibility");
         Assert.Equal("Unknown visibility value '71'.", error.Message);
         Assert.Equal(invalid.Visibility, Assert.IsType<Visibility>(Assert.Single(error.MessageArgs)));
