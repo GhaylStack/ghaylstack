@@ -174,8 +174,10 @@ public sealed class ChatInputContractTests
                 Assert.Equal(request.Body, result.Errors[2].AttemptedValue);
                 Assert.Equal(32768, result.Errors[2].FormattedMessagePlaceholderValues["MaxLength"]);
                 var empty = request with { ChannelId = Guid.NewGuid(), Attachments = [], Body = null };
-                Assert.Equal(expected, Assert.Single(validator.Validate(empty).Errors).ErrorMessage);
-                Assert.True(validator.Validate(empty with { Body = new string('x', 32766) + "🌱" }).IsValid);
+                var withoutFiles = await validator.ValidateAsync(empty, TestContext.Current.CancellationToken);
+                Assert.Equal(expected, Assert.Single(withoutFiles.Errors).ErrorMessage);
+                var atLimit = empty with { Body = new string('x', 32766) + "🌱" };
+                Assert.True((await validator.ValidateAsync(atLimit, TestContext.Current.CancellationToken)).IsValid);
             }
         }
         finally

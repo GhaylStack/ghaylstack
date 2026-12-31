@@ -15,6 +15,7 @@ using Mediator;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -35,18 +36,18 @@ public sealed class ChatWriteContractTests
         var user = Substitute.For<ICurrentUser>();
         var handler = new UpdateChannelCommandHandler(db: null!, currentUser: user);
         await Assert.ThrowsAsync<ArgumentNullException>("cmd",
-            () => handler.Handle(null!, stopped.Token).AsTask());
+            () => ApplyAsync(handler, null!, stopped.Token));
         Assert.Empty(user.ReceivedCalls());
         var invalid = new UpdateChannelCommand(Guid.Empty, "", null, false);
         var denied = await Assert.ThrowsAsync<UnauthorizedException>(
-            () => handler.Handle(invalid, stopped.Token).AsTask());
+            () => ApplyAsync(handler, invalid, stopped.Token));
         CheckError(denied, HttpStatusCode.Unauthorized, "no current user", "Error.NoCurrentUser", null);
         Assert.Equal(nameof(ICurrentUser.GetUserId), Assert.Single(user.ReceivedCalls()).GetMethodInfo().Name);
 
         var failure = new InvalidOperationException("identity unavailable");
         user.GetUserId().Returns<Guid>(_ => throw failure);
         var actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.Handle(invalid, stopped.Token).AsTask());
+            () => ApplyAsync(handler, invalid, stopped.Token));
         Assert.Same(failure, actual);
     }
 
@@ -69,7 +70,7 @@ public sealed class ChatWriteContractTests
         foreach (var key in new[] { Guid.Empty, archived.Id, unjoined.Id, remote.Id })
         {
             var missing = await Assert.ThrowsAsync<NotFoundException>(
-                () => handler.Handle(new(key, null!, null, true), Token).AsTask());
+                () => ApplyAsync(handler, new(key, null!, null, true), Token));
             CheckMissing(missing);
         }
         Assert.Empty(request.ChangeTracker.Entries());
@@ -101,11 +102,11 @@ public sealed class ChatWriteContractTests
         var invalid = new UpdateChannelCommand(room.Id, " ", null, true);
         if (remove)
         {
-            CheckMissing(await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(invalid, Token).AsTask()));
+            CheckMissing(await Assert.ThrowsAsync<NotFoundException>(() => ApplyAsync(handler, invalid, Token)));
         }
         else
         {
-            var denied = await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(invalid, Token).AsTask());
+            var denied = await Assert.ThrowsAsync<ForbiddenException>(() => ApplyAsync(handler, invalid, Token));
             CheckError(denied, HttpStatusCode.Forbidden, "Channel admin role required.",
                 "Chat.ChannelAdminRoleRequired", typeof(ChatResources));
         }
@@ -129,18 +130,18 @@ public sealed class ChatWriteContractTests
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await stopped.CancelAsync();
         var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => handler.Handle(invalid, stopped.Token).AsTask());
+            () => ApplyAsync(handler, invalid, stopped.Token));
         Assert.Equal(stopped.Token, cancellation.CancellationToken);
         Assert.Empty(request.ChangeTracker.Entries());
 
-        await Assert.ThrowsAsync<ArgumentException>("name", () => handler.Handle(invalid, Token).AsTask());
+        await Assert.ThrowsAsync<ArgumentException>("name", () => ApplyAsync(handler, invalid, Token));
         var unchanged = Assert.Single(request.Channels.Local);
         Assert.Equal("Original", unchanged.Name);
         Assert.Equal("Details", unchanged.Description);
         Assert.False(unchanged.IsPrivate);
         Assert.Null(unchanged.UpdatedAtUtc);
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.Handle(invalid with { ChannelId = group.Id, IsPrivate = false }, Token).AsTask());
+            () => ApplyAsync(handler, invalid with { ChannelId = group.Id, IsPrivate = false }, Token));
         Assert.Equal("Only a named channel can change its details or privacy.", refusal.Message);
         Assert.True(request.Channels.Local.Single(c => c.Id == group.Id).IsPrivate);
         Assert.False(request.ChangeTracker.HasChanges());
@@ -167,7 +168,7 @@ public sealed class ChatWriteContractTests
         Assert.Equal(Unit.Value, answer);
         Assert.Equal(1, writes.Attempts);
         Assert.Equal(1, writes.Completions);
-        Assert.Equal(deadline.Token, writes.Token);
+        Assert.Equal(deadline.Token, writes.ObservedToken);
         Assert.Equal(nameof(ICurrentUser.GetUserId), Assert.Single(caller.ReceivedCalls()).GetMethodInfo().Name);
         var tracked = request.Channels.Local.Single(c => c.Id == room.Id);
         Assert.Empty(tracked.Members);
@@ -197,7 +198,7 @@ public sealed class ChatWriteContractTests
         await using var request = Context(store, observer: writes);
         var handler = new UpdateChannelCommandHandler(request, Caller());
         var error = await Assert.ThrowsAsync<DbUpdateException>(
-            () => handler.Handle(new(original.Id, " IN / use ", " new ", true), Token).AsTask());
+            () => ApplyAsync(handler, new(original.Id, " IN / use ", " new ", true), Token));
         Assert.Equal(19, Assert.IsType<SqliteException>(error.InnerException).SqliteErrorCode);
         Assert.Equal(1, writes.Attempts);
         Assert.Equal(0, writes.Completions);
@@ -248,6 +249,9 @@ public sealed class ChatWriteContractTests
         await Assert.ThrowsAsync<DbUpdateException>(() => read.SaveChangesAsync(Token));
     }
 
+    private static async Task ApplyAsync(UpdateChannelCommandHandler handler, UpdateChannelCommand command,
+        CancellationToken cancellationToken) => await handler.Handle(command, cancellationToken);
+
     private static ICurrentUser Caller()
     {
         var identity = Substitute.For<ICurrentUser>();
@@ -296,13 +300,13 @@ public sealed class ChatWriteContractTests
     {
         public int Attempts { get; private set; }
         public int Completions { get; private set; }
-        public CancellationToken Token { get; private set; }
+        public CancellationToken ObservedToken { get; private set; }
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
             InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             Attempts++;
-            Token = cancellationToken;
+            ObservedToken = cancellationToken;
             return ValueTask.FromResult(result);
         }
 
