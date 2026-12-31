@@ -257,17 +257,26 @@ public sealed class SessionService : ISessionService
             return;
         }
 
-        var (key, fallback) = action switch
+        throw action switch
         {
-            PersonalAction.View => ("Identity.CannotViewOthersSessions", "Cannot view sessions for another user"),
-            PersonalAction.RevokeOne => ("Identity.CannotRevokeOthersSession", "Cannot revoke session for another user"),
-            _ => ("Identity.CannotRevokeOthersSessions", "Cannot revoke sessions for another user")
-        };
-        throw new LocalizedUnauthorizedAccessException(fallback)
-        {
-            MessageKey = key,
-            ResourceSource = typeof(IdentityResources),
-            MessageArgs = []
+            PersonalAction.View => new LocalizedUnauthorizedAccessException("Cannot view sessions for another user")
+            {
+                MessageKey = "Identity.CannotViewOthersSessions",
+                ResourceSource = typeof(IdentityResources),
+                MessageArgs = []
+            },
+            PersonalAction.RevokeOne => new LocalizedUnauthorizedAccessException("Cannot revoke session for another user")
+            {
+                MessageKey = "Identity.CannotRevokeOthersSession",
+                ResourceSource = typeof(IdentityResources),
+                MessageArgs = []
+            },
+            _ => new LocalizedUnauthorizedAccessException("Cannot revoke sessions for another user")
+            {
+                MessageKey = "Identity.CannotRevokeOthersSessions",
+                ResourceSource = typeof(IdentityResources),
+                MessageArgs = []
+            }
         };
     }
 

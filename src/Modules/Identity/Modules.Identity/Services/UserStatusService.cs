@@ -47,7 +47,8 @@ internal sealed class UserStatusService(
         }
 
         var target = await accounts.SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
-            ?? throw AccountScope.UserNotFound();
+            ?? throw new NotFoundException("Resource not found.")
+                .Localized<IdentityResources>("Identity.UserNotFound");
         if (!activateUser)
         {
             await CheckDeactivationAsync(request, target, cancellationToken);
@@ -74,7 +75,8 @@ internal sealed class UserStatusService(
 
         if (currentUser.GetTenant() is { } claim && !string.Equals(tenant, claim, StringComparison.Ordinal))
         {
-            throw AccountScope.InvalidTenant();
+            throw new UnauthorizedException("Authentication failed.")
+                .Localized<SharedResources>("Error.InvalidTenant");
         }
 
         return new StatusRequest(actor.ToString("D"), targetId, tenant, activate);
@@ -228,7 +230,10 @@ internal sealed class UserStatusService(
 internal static class AccountScope
 {
     internal static string RequireTenant(string? tenantId) =>
-        string.IsNullOrWhiteSpace(tenantId) ? throw InvalidTenant() : tenantId;
+        string.IsNullOrWhiteSpace(tenantId)
+            ? throw new UnauthorizedException("Authentication failed.")
+                .Localized<SharedResources>("Error.InvalidTenant")
+            : tenantId;
 
     internal static IQueryable<GhaylUser> Users(UserManager<GhaylUser> manager, string tenantId)
     {
@@ -236,55 +241,75 @@ internal static class AccountScope
         return manager.Users.Where(user => EF.Property<string>(user, "TenantId") == tenant);
     }
 
-    internal static CustomException InvalidTenant() =>
-        new UnauthorizedException("Authentication failed.").Localized<SharedResources>("Error.InvalidTenant");
+    internal static CustomException AdminsCannotBeDeactivated() =>
+        new CustomException("Identity.AdminsCannotBeDeactivated", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.AdminsCannotBeDeactivated");
 
-    internal static CustomException UserNotFound() =>
-        new NotFoundException("Resource not found.").Localized<IdentityResources>("Identity.UserNotFound");
+    internal static CustomException CannotDeactivateSelf() =>
+        new CustomException("Identity.CannotDeactivateSelf", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.CannotDeactivateSelf");
 
-    internal static CustomException AdminsCannotBeDeactivated() => BadRequest(nameof(AdminsCannotBeDeactivated));
+    internal static CustomException TenantMustHaveActiveAdmin() =>
+        new CustomException("Identity.TenantMustHaveActiveAdmin", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.TenantMustHaveActiveAdmin");
 
-    internal static CustomException CannotDeactivateSelf() => BadRequest(nameof(CannotDeactivateSelf));
+    internal static CustomException ToggleStatusFailed() =>
+        new CustomException("Identity.ToggleStatusFailed", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.ToggleStatusFailed");
 
-    internal static CustomException TenantMustHaveActiveAdmin() => BadRequest(nameof(TenantMustHaveActiveAdmin));
+    internal static CustomException PasswordsDoNotMatch() =>
+        new CustomException("Identity.PasswordsDoNotMatch", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.PasswordsDoNotMatch");
 
-    internal static CustomException ToggleStatusFailed() => BadRequest(nameof(ToggleStatusFailed));
+    internal static CustomException ErrorResettingPassword() =>
+        new CustomException("Identity.ErrorResettingPassword", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.ErrorResettingPassword");
 
-    internal static CustomException PasswordsDoNotMatch() => BadRequest(nameof(PasswordsDoNotMatch));
+    internal static CustomException FailedToChangePassword() =>
+        new CustomException("Identity.FailedToChangePassword", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.FailedToChangePassword");
 
-    internal static CustomException ErrorResettingPassword() => BadRequest(nameof(ErrorResettingPassword));
+    internal static CustomException EmailClaimRequired() =>
+        new CustomException("Identity.EmailClaimRequired", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.EmailClaimRequired");
 
-    internal static CustomException FailedToChangePassword() => BadRequest(nameof(FailedToChangePassword));
+    internal static CustomException EmailConfirmationError() =>
+        new CustomException("Identity.EmailConfirmationError", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.EmailConfirmationError");
 
-    internal static CustomException EmailClaimRequired() => BadRequest(nameof(EmailClaimRequired));
+    internal static CustomException FailedToCreateUserFromPrincipal() =>
+        new CustomException("Identity.FailedToCreateUserFromPrincipal", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.FailedToCreateUserFromPrincipal");
 
-    internal static CustomException EmailConfirmationError() => BadRequest(nameof(EmailConfirmationError));
+    internal static CustomException PhoneConfirmationError() =>
+        new CustomException("Identity.PhoneConfirmationError", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.PhoneConfirmationError");
 
-    internal static CustomException FailedToCreateUserFromPrincipal() => BadRequest(nameof(FailedToCreateUserFromPrincipal));
+    internal static CustomException ProfileImageUrlNotAllowed() =>
+        new CustomException("Identity.ProfileImageUrlNotAllowed", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.ProfileImageUrlNotAllowed");
 
-    internal static CustomException PhoneConfirmationError() => BadRequest(nameof(PhoneConfirmationError));
+    internal static CustomException UnableToRegisterUser() =>
+        new CustomException("Identity.UnableToRegisterUser", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.UnableToRegisterUser");
 
-    internal static CustomException ProfileImageUrlNotAllowed() => BadRequest(nameof(ProfileImageUrlNotAllowed));
+    internal static CustomException UpdateProfileFailed() =>
+        new CustomException("Identity.UpdateProfileFailed", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.UpdateProfileFailed");
 
-    internal static CustomException UnableToRegisterUser() => BadRequest(nameof(UnableToRegisterUser));
-
-    internal static CustomException UpdateProfileFailed() => BadRequest(nameof(UpdateProfileFailed));
-
-    internal static CustomException UpdateProfileImageFailed() => BadRequest(nameof(UpdateProfileImageFailed));
+    internal static CustomException UpdateProfileImageFailed() =>
+        new CustomException("Identity.UpdateProfileImageFailed", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.UpdateProfileImageFailed");
 
     internal static CustomException EmailAlreadyConfirmed(string address) =>
-        BadRequest(nameof(EmailAlreadyConfirmed), address);
+        new CustomException("Identity.EmailAlreadyConfirmed", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.EmailAlreadyConfirmed", address);
 
     internal static CustomException EmailConfirmationFailedWithErrors(string address, string details) =>
-        BadRequest(nameof(EmailConfirmationFailedWithErrors), address, details);
+        new CustomException("Identity.EmailConfirmationFailedWithErrors", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.EmailConfirmationFailedWithErrors", address, details);
 
     internal static CustomException PhoneConfirmationFailedFor(string phone) =>
-        BadRequest(nameof(PhoneConfirmationFailedFor), phone);
-
-    private static CustomException BadRequest(string key, params object[] arguments)
-    {
-        string message = $"Identity.{key}";
-        return new CustomException(message, [], HttpStatusCode.BadRequest)
-            .Localized<IdentityResources>(message, arguments);
-    }
+        new CustomException("Identity.PhoneConfirmationFailedFor", [], HttpStatusCode.BadRequest)
+            .Localized<IdentityResources>("Identity.PhoneConfirmationFailedFor", phone);
 }
