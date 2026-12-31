@@ -39,23 +39,6 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
         await db.Database.EnsureCreatedAsync(Token);
     }
 
-    // Keep the deployed mapping intact. Only the unrelated plan's empty JSON
-    // default needs different SQL when EF creates this isolated SQLite database.
-    private sealed class SqliteDefaults(ModelCustomizerDependencies services) : RelationalModelCustomizer(services)
-    {
-        public override void Customize(ModelBuilder modelBuilder, DbContext context)
-        {
-            base.Customize(modelBuilder, context);
-            var defaults = modelBuilder.Model.GetEntityTypes()
-                .SelectMany(type => type.GetDeclaredProperties())
-                .Where(property => property.GetDefaultValueSql()?.Contains("::jsonb", StringComparison.Ordinal) == true);
-            var rates = Assert.Single(defaults);
-            Assert.Equal("_overageRates", rates.Name);
-            Assert.Equal("'{}'::jsonb", rates.GetDefaultValueSql());
-            rates.SetDefaultValueSql("'{}'");
-        }
-    }
-
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
 
     [Theory]
@@ -416,7 +399,7 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
     private BillingDbContext Open(bool observe = true)
     {
         var options = new DbContextOptionsBuilder<BillingDbContext>().UseSqlite(_connection)
-            .ReplaceService<IModelCustomizer, SqliteDefaults>()
+            .ReplaceService<IModelCustomizer, BillingSqliteDefaults>()
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (observe)
         {
@@ -518,5 +501,22 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
             Events.Add((@event, ct));
             return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
         }
+    }
+}
+
+// Keep the deployed mapping intact. Only the unrelated plan's empty JSON
+// default needs different SQL when EF creates this isolated SQLite database.
+public sealed class BillingSqliteDefaults(ModelCustomizerDependencies services) : RelationalModelCustomizer(services)
+{
+    public override void Customize(ModelBuilder modelBuilder, DbContext context)
+    {
+        base.Customize(modelBuilder, context);
+        var defaults = modelBuilder.Model.GetEntityTypes()
+            .SelectMany(type => type.GetDeclaredProperties())
+            .Where(property => property.GetDefaultValueSql()?.Contains("::jsonb", StringComparison.Ordinal) == true);
+        var rates = Assert.Single(defaults);
+        Assert.Equal("_overageRates", rates.Name);
+        Assert.Equal("'{}'::jsonb", rates.GetDefaultValueSql());
+        rates.SetDefaultValueSql("'{}'");
     }
 }
