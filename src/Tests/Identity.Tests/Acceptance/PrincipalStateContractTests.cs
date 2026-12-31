@@ -260,7 +260,7 @@ public sealed class PrincipalStateContractTests
         var ct = new CancellationToken(canceled: true);
         var missing = handler.HandleAsync(null!, ct);
         var error = await Assert.ThrowsAsync<ArgumentNullException>(async () => await missing);
-        Assert.Equal("event", error.ParamName);
+        Assert.Equal("@event", error.ParamName);
         await handler.HandleAsync(Registration() with { Email = null! }, ct);
         await handler.HandleAsync(Registration() with { Email = "  \u2003\t" }, ct);
         Assert.Empty(mail.ReceivedCalls());
