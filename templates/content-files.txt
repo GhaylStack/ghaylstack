@@ -2818,6 +2818,7 @@ src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
 src/Tests/Files.Tests/Acceptance/DownloadGrantBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
 src/Tests/Files.Tests/Acceptance/FilesValidationContractTests.cs
+src/Tests/Files.Tests/Acceptance/PendingUploadNameTests.cs
 src/Tests/Files.Tests/Acceptance/PublicFolderBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlAccessTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlDirectMetadataTests.cs
