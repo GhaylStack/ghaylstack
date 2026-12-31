@@ -62,7 +62,10 @@ export function describeUploadError(
   fallback?: string,
 ): string {
   if (isAbort(error)) return t("upload.cancelled")
-  if (error instanceof UploadError) return t(error.messageKey, error.params)
+  if (error instanceof UploadError) {
+    const { messageKey, params } = error
+    return params === undefined ? t(messageKey) : t(messageKey, params)
+  }
   if (error instanceof ApiRequestError) {
     const explanation = error.problem?.detail || error.problem?.title || error.message
     if (explanation) return explanation
