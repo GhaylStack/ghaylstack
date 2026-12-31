@@ -17,6 +17,21 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
         _imageView = _images.AsReadOnly();
     }
 
+    private Product(string normalizedSku, Money price, int stock, ProductDetails details)
+        : this()
+    {
+        Id = Guid.CreateVersion7();
+        Sku = normalizedSku;
+        Price = price;
+        Stock = stock;
+        ApplyDetails(details);
+
+        var created = DomainEvent.Create((eventId, time) =>
+            new ProductCreatedDomainEvent(Id, Sku, Name, eventId, time));
+        CreatedAtUtc = created.OccurredOnUtc.UtcDateTime;
+        AddDomainEvent(created);
+    }
+
     public string Sku { get; private set; } = string.Empty;
     public string Name { get; private set; } = string.Empty;
     public string Slug { get; private set; } = string.Empty;
@@ -49,25 +64,14 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
         ValidateAmount(price.Amount, nameof(price));
         ArgumentOutOfRangeException.ThrowIfNegative(stock);
 
-        var product = new Product
-        {
-            Id = Guid.CreateVersion7(),
-            Sku = sku.Trim().ToUpperInvariant(),
-            Price = price,
-            Stock = stock
-        };
-        product.ApplyDetails(name, description, brandId, categoryId, true);
-
-        var created = DomainEvent.Create((id, time) =>
-            new ProductCreatedDomainEvent(product.Id, product.Sku, product.Name, id, time));
-        product.CreatedAtUtc = created.OccurredOnUtc.UtcDateTime;
-        product.AddDomainEvent(created);
-        return product;
+        var details = new ProductDetails(name, description, brandId, categoryId, isActive: true);
+        return new Product(sku.Trim().ToUpperInvariant(), price, stock, details);
     }
 
     public void Update(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
     {
-        ApplyDetails(name, description, brandId, categoryId, isActive);
+        var details = new ProductDetails(name, description, brandId, categoryId, isActive);
+        ApplyDetails(details);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
@@ -197,50 +201,69 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
         }
     }
 
-    private void ApplyDetails(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
+    private void ApplyDetails(in ProductDetails details)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (brandId == Guid.Empty)
-        {
-            throw new ArgumentException("A brand is required.", nameof(brandId));
-        }
-
-        if (categoryId == Guid.Empty)
-        {
-            throw new ArgumentException("A category is required.", nameof(categoryId));
-        }
-
-        string trimmed = name.Trim();
-        string slug = BuildSlug(trimmed);
-        Name = trimmed;
-        Slug = slug;
-        Description = description?.Trim();
-        BrandId = brandId;
-        CategoryId = categoryId;
-        IsActive = isActive;
+        Name = details.Name;
+        Slug = details.Slug;
+        Description = details.Description;
+        BrandId = details.BrandId;
+        CategoryId = details.CategoryId;
+        IsActive = details.IsActive;
     }
 
-    private static string BuildSlug(string name)
+    // Prepare all editable fields together before allocating an identity or changing an existing product.
+    private readonly record struct ProductDetails
     {
-        var result = new StringBuilder(name.Length);
-        bool separator = false;
-        foreach (var scalar in name.EnumerateRunes())
+        public ProductDetails(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
         {
-            if (!Rune.IsLetterOrDigit(scalar))
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            if (brandId == Guid.Empty)
             {
-                separator = result.Length != 0;
-                continue;
+                throw new ArgumentException("A brand is required.", nameof(brandId));
             }
 
-            if (separator)
+            if (categoryId == Guid.Empty)
             {
-                result.Append('-');
-                separator = false;
+                throw new ArgumentException("A category is required.", nameof(categoryId));
             }
 
-            result.Append(Rune.ToLowerInvariant(scalar));
+            Name = name.Trim();
+            Slug = BuildSlug(Name);
+            Description = description?.Trim();
+            BrandId = brandId;
+            CategoryId = categoryId;
+            IsActive = isActive;
         }
 
-        return result.ToString();
+        public string Name { get; }
+        public string Slug { get; }
+        public string? Description { get; }
+        public Guid BrandId { get; }
+        public Guid CategoryId { get; }
+        public bool IsActive { get; }
+
+        private static string BuildSlug(string name)
+        {
+            var result = new StringBuilder(name.Length);
+            bool separator = false;
+            foreach (var scalar in name.EnumerateRunes())
+            {
+                if (!Rune.IsLetterOrDigit(scalar))
+                {
+                    separator = result.Length != 0;
+                    continue;
+                }
+
+                if (separator)
+                {
+                    result.Append('-');
+                    separator = false;
+                }
+
+                result.Append(Rune.ToLowerInvariant(scalar));
+            }
+
+            return result.ToString();
+        }
     }
 }
