@@ -3018,6 +3018,7 @@ src/Tests/Generic.Tests/Support/SharedResourcesLocalizerFactory.cs
 src/Tests/Generic.Tests/Support/TestUiCulture.cs
 src/Tests/Generic.Tests/Validators/DateRangeValidatorTests.cs
 src/Tests/Generic.Tests/Validators/PagedQueryValidatorTests.cs
+src/Tests/Identity.Tests/Acceptance/AccountAccessContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ClientHintBoundaryTests.cs
 src/Tests/Identity.Tests/Acceptance/DirectoryReadContractTests.cs
 src/Tests/Identity.Tests/Acceptance/IdentityCompositionContractTests.cs
@@ -3028,6 +3029,7 @@ src/Tests/Identity.Tests/Acceptance/MobileNotificationDeliveryTests.cs
 src/Tests/Identity.Tests/Acceptance/PagingContractTests.cs
 src/Tests/Identity.Tests/Acceptance/ProfileObjectRecognitionTests.cs
 src/Tests/Identity.Tests/Acceptance/RoleSelectionContractTests.cs
+src/Tests/Identity.Tests/Acceptance/SessionAccessContractTests.cs
 src/Tests/Identity.Tests/Acceptance/UserCountQuotaGaugeProviderTests.cs
 src/Tests/Identity.Tests/Authorization/DocumentationRouteContractTests.cs
 src/Tests/Identity.Tests/Authorization/FileGrantIdentityFixture.cs
