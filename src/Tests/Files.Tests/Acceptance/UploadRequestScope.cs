@@ -45,7 +45,7 @@ internal sealed class UploadRequestScope : IDisposable
     internal IQuotaService Quota { get; } = Substitute.For<IQuotaService>();
     internal IStorageService Storage { get; } = Substitute.For<IStorageService>();
     internal RequestUploadUrlCommandHandler Handler { get; }
-    internal Task<InterceptionResult<int>>? SaveBarrier { set => _saves.Barrier = value; }
+    internal void DeferSave(Task<InterceptionResult<int>> barrier) => _saves.Barrier = barrier;
     internal PresignedUploadUrl Grant { get; } = new(
         new Uri("https://upload.invalid/temporary"),
         new Dictionary<string, string>(StringComparer.Ordinal)

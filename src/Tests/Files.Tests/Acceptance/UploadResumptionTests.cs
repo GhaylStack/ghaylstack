@@ -56,8 +56,9 @@ public sealed class UploadResumptionTests
                 return () => decision.SetResult(true);
             case Boundary.Capacity:
                 var preview = new TaskCompletionSource<QuotaCheckResult>(separate);
-                scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, Stop)
-                    .Returns(new ValueTask<QuotaCheckResult>(preview.Task));
+                SubstituteExtensions.Returns<ValueTask<QuotaCheckResult>>(
+                    scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, Stop),
+                    _ => new ValueTask<QuotaCheckResult>(preview.Task));
                 return () => preview.SetResult(QuotaCheckResult.Unlimited(QuotaResource.StorageBytes, 5));
             case Boundary.Signature:
                 var signature = new TaskCompletionSource<PresignedUploadUrl>(separate);
@@ -66,7 +67,7 @@ public sealed class UploadResumptionTests
                 return () => signature.SetResult(scope.Grant);
             case Boundary.Save:
                 var save = new TaskCompletionSource<InterceptionResult<int>>(separate);
-                scope.SaveBarrier = save.Task;
+                scope.DeferSave(save.Task);
                 return () => save.SetResult(default);
             default:
                 throw new ArgumentOutOfRangeException(nameof(waitAt));
