@@ -1,18 +1,29 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.v1.Permissions.GetPermissionCatalog;
 using Mediator;
-using System.Runtime.CompilerServices;
 
 namespace GhaylStack.Modules.Identity.Features.v1.Permissions.GetPermissionCatalog;
 
-public sealed class GetPermissionCatalogQueryHandler(IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
+public sealed class GetPermissionCatalogQueryHandler
     : IQueryHandler<GetPermissionCatalogQuery, IReadOnlyList<PermissionCatalogEntryDto>>
 {
-    // The registry publishes a new list on change. Tie both views to that list's lifetime.
-    private static readonly ConditionalWeakTable<IReadOnlyList<GhaylPermission>, CatalogViews> Catalogs = new();
+    // One pair per published list. Obsolete publications can be collected independently.
+    private static readonly ConditionalWeakTable<IReadOnlyList<GhaylPermission>, CatalogViews> Views = new();
+
+    private readonly IMultiTenantContextAccessor<AppTenantInfo> _tenantAccessor;
+
+    public GetPermissionCatalogQueryHandler(IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
+    {
+        _tenantAccessor = tenantAccessor;
+    }
 
     public ValueTask<IReadOnlyList<PermissionCatalogEntryDto>> Handle(
         GetPermissionCatalogQuery query,
@@ -20,35 +31,41 @@ public sealed class GetPermissionCatalogQueryHandler(IMultiTenantContextAccessor
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        string? tenantId = tenantAccessor.MultiTenantContext.TenantInfo?.Id;
-        bool isRoot = string.Equals(tenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
-        CatalogViews views = Catalogs.GetValue(PermissionConstants.All, Project);
+        var tenantId = _tenantAccessor.MultiTenantContext.TenantInfo?.Id;
+        var isRoot = string.Equals(tenantId, MultitenancyConstants.Root.Id, StringComparison.Ordinal);
+        var views = Views.GetValue(PermissionConstants.All, static permissions => new CatalogViews(permissions));
         return ValueTask.FromResult(isRoot ? views.Root : views.Ordinary);
     }
 
-    private static CatalogViews Project(IReadOnlyList<GhaylPermission> permissions)
+    private sealed class CatalogViews
     {
-        List<PermissionCatalogEntryDto> ordinary = [];
-        List<PermissionCatalogEntryDto> rootOnly = [];
-        foreach (GhaylPermission permission in permissions)
+        public CatalogViews(IReadOnlyList<GhaylPermission> permissions)
         {
-            List<PermissionCatalogEntryDto> audience = permission.IsRoot ? rootOnly : ordinary;
-            string name = permission.Name;
-            audience.Add(new PermissionCatalogEntryDto(
-                name,
-                V1PermissionLabels.Resolve(name, permission.Description),
-                permission.Resource,
-                permission.Action,
-                permission.IsBasic,
-                permission.IsRoot));
+            var ordinary = new List<PermissionCatalogEntryDto>(permissions.Count);
+            var rootOnly = new List<PermissionCatalogEntryDto>();
+
+            foreach (var permission in permissions)
+            {
+                var name = permission.Name;
+                var audience = permission.IsRoot ? rootOnly : ordinary;
+                audience.Add(new PermissionCatalogEntryDto(
+                    name,
+                    V1PermissionLabels.Resolve(name, permission.Description),
+                    permission.Resource,
+                    permission.Action,
+                    permission.IsBasic,
+                    permission.IsRoot));
+            }
+
+            var root = new List<PermissionCatalogEntryDto>(permissions.Count);
+            root.AddRange(ordinary);
+            root.AddRange(rootOnly);
+
+            Ordinary = ordinary.AsReadOnly();
+            Root = root.AsReadOnly();
         }
 
-        return new CatalogViews(
-            ordinary.AsReadOnly(),
-            Array.AsReadOnly<PermissionCatalogEntryDto>([.. ordinary, .. rootOnly]));
+        public IReadOnlyList<PermissionCatalogEntryDto> Ordinary { get; }
+        public IReadOnlyList<PermissionCatalogEntryDto> Root { get; }
     }
-
-    private sealed record CatalogViews(
-        IReadOnlyList<PermissionCatalogEntryDto> Ordinary,
-        IReadOnlyList<PermissionCatalogEntryDto> Root);
 }
