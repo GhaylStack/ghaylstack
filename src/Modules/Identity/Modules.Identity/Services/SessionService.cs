@@ -517,19 +517,66 @@ public sealed class SessionService : ISessionService
                 if (device is null)
                 {
                     AddDevice(scope, sessionId, userId, nextFingerprint, ipAddress, userAgent, deadline);
+                    await scope.SaveAsync(token);
                 }
                 else
                 {
-                    device.UpdateRefreshToken(nextFingerprint, deadline);
+                    await PersistRotationAsync(scope, device, nextFingerprint, deadline, token);
                 }
 
-                await scope.SaveAsync(token);
                 return true;
             }, ct);
         }
         catch (DbUpdateConcurrencyException)
         {
             ct.ThrowIfCancellationRequested();
+            throw SessionRevoked();
+        }
+    }
+
+    private async Task PersistRotationAsync(
+        SessionWriteScope.Attempt scope, UserSession locked, string fingerprint, DateTime deadline, CancellationToken ct)
+    {
+        // Account refresh can change the tracked graph. Keep the original database lock and
+        // recover only its exact device if the instance returned by LockAsync is no longer tracked.
+        var device = locked;
+        if (_db.Entry(locked).State == EntityState.Detached)
+        {
+            var current = await scope.Sessions.AsTracking().SingleOrDefaultAsync(s => s.Id == locked.Id, ct);
+            scope.Check(ct);
+            if (current is null || current.UserId != locked.UserId || current.IsRevoked ||
+                current.RefreshTokenHash != locked.RefreshTokenHash || current.ExpiresAt != locked.ExpiresAt)
+            {
+                throw SessionRevoked();
+            }
+
+            device = current;
+        }
+
+        var now = Now;
+        if (device.ExpiresAt <= now || deadline <= now)
+        {
+            throw SessionRevoked();
+        }
+
+        device.UpdateRefreshToken(fingerprint, deadline);
+        // Limit the update to the rotation fields even when automatic change detection is disabled.
+        var entry = _db.Entry(device);
+        entry.Property(s => s.RefreshTokenHash).IsModified = true;
+        entry.Property(s => s.ExpiresAt).IsModified = true;
+        entry.Property(s => s.LastActivityAt).IsModified = true;
+        if (await scope.SaveAsync(ct) == 0)
+        {
+            throw SessionRevoked();
+        }
+
+        scope.Check(ct);
+        var persisted = await scope.Sessions.AsNoTracking().AnyAsync(s =>
+            s.Id == locked.Id && s.UserId == locked.UserId && !s.IsRevoked &&
+            s.RefreshTokenHash == fingerprint && s.ExpiresAt == deadline, ct);
+        scope.Check(ct);
+        if (!persisted)
+        {
             throw SessionRevoked();
         }
     }
