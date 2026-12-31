@@ -40,18 +40,27 @@ public static partial class StorageUploadKeys
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
 
-        foreach (char value in fileName)
+        int prefixLength = 0;
+        while (prefixLength < fileName.Length && IsAllowedIssuanceCharacter(fileName[prefixLength]))
         {
-            if (!IsAllowedIssuanceCharacter(value))
-            {
-                return string.Create(fileName.Length, fileName, WriteIssuanceFileName);
-            }
+            prefixLength++;
         }
 
-        return fileName;
+        if (prefixLength == fileName.Length)
+        {
+            return fileName;
+        }
+
+        return string.Create(fileName.Length, (Name: fileName, Prefix: prefixLength), static (destination, state) =>
+        {
+            state.Name.AsSpan(0, state.Prefix).CopyTo(destination);
+            destination[state.Prefix] = '_';
+            int suffix = state.Prefix + 1;
+            WriteIssuanceFileName(destination[suffix..], state.Name.AsSpan(suffix));
+        });
     }
 
-    private static void WriteIssuanceFileName(Span<char> destination, string fileName)
+    private static void WriteIssuanceFileName(Span<char> destination, ReadOnlySpan<char> fileName)
     {
         for (int index = 0; index < fileName.Length; index++)
         {
