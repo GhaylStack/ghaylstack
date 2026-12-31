@@ -222,7 +222,7 @@ public sealed class SendGridDeliveryContractTests
     public async Task SuccessfulResponseIsDisposedUnreadAndCompletesSilently(int status)
     {
         using var body = new ResponseBody();
-        var delivery = new Delivery(() => Respond(status, body));
+        var delivery = new Delivery(status, body);
         await delivery.SendAsync();
         body.AssertDisposedUnread();
         delivery.AssertSilentAttempt(Ct);
@@ -239,7 +239,7 @@ public sealed class SendGridDeliveryContractTests
     public async Task NonRetryableResponseEmitsOnlyTheStructuredRejection(int status)
     {
         using var body = new ResponseBody();
-        var delivery = new Delivery(() => Respond(status, body));
+        var delivery = new Delivery(status, body);
         await delivery.AssertRejectedAsync(status.ToString(CultureInfo.InvariantCulture));
         body.AssertDisposedUnread();
     }
@@ -251,7 +251,7 @@ public sealed class SendGridDeliveryContractTests
     public async Task RetryableResponseIsDisposedBeforeTheJobFails(int status, string expected)
     {
         using var body = new ResponseBody();
-        var delivery = new Delivery(() => Respond(status, body));
+        var delivery = new Delivery(status, body);
         await delivery.AssertFailureAsync(expected);
         body.AssertDisposedUnread();
     }
@@ -380,7 +380,7 @@ public sealed class SendGridDeliveryContractTests
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         using var body = new ResponseBody(caller.Cancel);
-        var delivery = new Delivery(() => Respond(status, body));
+        var delivery = new Delivery(status, body);
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             delivery.Service().SendAsync(Request(), caller.Token));
         Assert.Equal(caller.Token, error.CancellationToken);
@@ -421,12 +421,12 @@ public sealed class SendGridDeliveryContractTests
     public async Task DisposalFailureSupersedesTheResponseAndUsesTheClientFailurePolicy()
     {
         using var rejected = new ResponseBody(() => throw new Provider.UnauthorizedException(PrivateDetail));
-        var delivery = new Delivery(() => Respond(503, rejected));
+        var delivery = new Delivery(503, rejected);
         await delivery.AssertRejectedAsync("401");
         rejected.AssertDisposedUnread();
 
         using var faulty = new ResponseBody(() => throw new IOException(PrivateDetail));
-        var other = new Delivery(() => Respond(202, faulty));
+        var other = new Delivery(202, faulty);
         await other.AssertFailureAsync(ClientFailure);
         faulty.AssertDisposedUnread();
     }
@@ -447,8 +447,8 @@ public sealed class SendGridDeliveryContractTests
     private static HttpRequestException TransportFailure(HttpStatusCode? status) =>
         new(HttpRequestError.NameResolutionError, PrivateDetail, new IOException(PrivateDetail), status);
 
-    private static Task<Response> Respond(int status, HttpContent? body = null) =>
-        Task.FromResult(new Response((HttpStatusCode)status, body, null));
+    private static Task<Response> Respond(int status) =>
+        Task.FromResult(new Response((HttpStatusCode)status, null, null));
 
     private static IEnumerable<KeyValuePair<string, byte[]>> CancelBeforeSecondFile(CancellationTokenSource stop)
     {
@@ -457,7 +457,7 @@ public sealed class SendGridDeliveryContractTests
         yield return new("invalid", null!);
     }
 
-    private static async Task AssertDeniedAsync(IMailService service, MailRequest request, string message)
+    private static async Task AssertDeniedAsync(SendGridMailService service, MailRequest request, string message)
     {
         var task = service.SendAsync(request, Ct);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => task);
@@ -482,6 +482,13 @@ public sealed class SendGridDeliveryContractTests
                 DisplayName = "Provider"
             }
         };
+
+        internal Delivery(int status, ResponseBody content)
+        {
+            var response = new Response((HttpStatusCode)status, content, null);
+            Client.SendEmailAsync(Arg.Any<SendGridMessage>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(response));
+        }
 
         internal Delivery(Func<Task<Response>>? submit = null)
         {
