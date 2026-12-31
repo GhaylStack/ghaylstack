@@ -1,0 +1,131 @@
+{
+  "directories": [
+    "src/BuildingBlocks/Caching",
+    "src/BuildingBlocks/Core",
+    "src/BuildingBlocks/Eventing",
+    "src/BuildingBlocks/Eventing.Abstractions",
+    "src/BuildingBlocks/Jobs",
+    "src/BuildingBlocks/Mailing",
+    "src/BuildingBlocks/Persistence",
+    "src/BuildingBlocks/Quota",
+    "src/BuildingBlocks/Shared",
+    "src/BuildingBlocks/Storage",
+    "src/BuildingBlocks/Web",
+    "src/Host/GhaylStack.Api",
+    "src/Host/GhaylStack.PostgresSchema",
+    "src/Modules/Auditing/Modules.Auditing",
+    "src/Modules/Auditing/Modules.Auditing.Contracts",
+    "src/Modules/Billing/Modules.Billing",
+    "src/Modules/Billing/Modules.Billing.Contracts",
+    "src/Modules/Catalog/Modules.Catalog",
+    "src/Modules/Catalog/Modules.Catalog.Contracts",
+    "src/Modules/Chat/Modules.Chat",
+    "src/Modules/Chat/Modules.Chat.Contracts",
+    "src/Modules/Files/Modules.Files",
+    "src/Modules/Files/Modules.Files.Contracts",
+    "src/Modules/Identity/Modules.Identity",
+    "src/Modules/Identity/Modules.Identity.Contracts",
+    "src/Modules/Multitenancy/Modules.Multitenancy",
+    "src/Modules/Multitenancy/Modules.Multitenancy.Contracts",
+    "src/Modules/Notifications/Modules.Notifications",
+    "src/Modules/Notifications/Modules.Notifications.Contracts",
+    "src/Modules/Organizations/Modules.Organizations",
+    "src/Modules/Organizations/Modules.Organizations.Contracts",
+    "src/Modules/Reporting/Modules.Reporting",
+    "src/Modules/Reporting/Modules.Reporting.Contracts",
+    "src/Modules/Tickets/Modules.Tickets",
+    "src/Modules/Tickets/Modules.Tickets.Contracts",
+    "src/Modules/Webhooks/Modules.Webhooks",
+    "src/Modules/Webhooks/Modules.Webhooks.Contracts",
+    "src/Modules/Workflows/Modules.Workflows",
+    "src/Modules/Workflows/Modules.Workflows.Contracts",
+    "src/Tests/Integration.Tests"
+  ],
+  "examples": {
+    "tickets": {
+      "Integration.Tests.Tests.Tickets.TicketCommentsEndpointTests.AddComment_Should_Persist_And_BumpCommentCount_When_TicketExists": [
+        [
+          "8bd29e75cac13e7753cc6b7185dbb93254d8abc7a6022d7762fa827c2d904e22"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketCommentsEndpointTests.AddComment_Should_Return400_When_BodyIsEmpty": [
+        [
+          "c2fb9c76feee84a50209c6e6d08c1b9ae71c5366289fa70c528f394eb9761446"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketCommentsEndpointTests.ListComments_Should_ReturnInChronologicalOrder_When_MultipleComments": [
+        [
+          "85f10ea46f828849f0042cf77c82a43380bb219cbdaf22123668f112c582edf0"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketCrudAndCloseTests.DeleteTicket_Then_Restore_Should_BringItBack_WithComments": [
+        [
+          "bb3c3e487f3abaefa3a75b094d1c0f87f6d446aa744e57ab3579c1a61664fae3"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketPersistenceContractTests.Concurrent_submissions_reserve_deleted_numbers_only_in_their_own_tenant": [
+        [
+          "252edb7d6ba2ccadab92424ff6f84e4326f4f724de47f5ed78dd5760c09be8d0"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketPersistenceContractTests.Equal_comment_times_use_ascending_identity_and_search_counts_only_live_replies_per_ticket": [
+        [
+          "05ff535a45377e53a01e928051f86a9a9c6018ebf21d2017fc0c1a03c74c03a0"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketPersistenceContractTests.Scoped_tickets_hide_the_thread_and_reject_deletion_outside_the_unit_and_keep_targets_after_restore": [
+        [
+          "888627f9c186ba0ec19d29b24fe159d4ed38e952b6fbb513db9f4cfb7864692a"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketSearchAndLifecycleTests.SearchTickets_Should_ClampOutOfRange_PagingArgs_To_Defaults": [
+        [
+          "82fe669cf14ca09b2c7422b3921df1cc64ad6fba6964d087317dbd74f450d1e0"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketSearchAndLifecycleTests.SearchTickets_Should_Paginate_When_PageSizeSmallerThanResultSet": [
+        [
+          "5116ed990d4185d73db0ba45e5254a060e757999804a1ebaea0be68d24fbf622"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketSearchHttpTests.Loss_of_view_blocks_the_same_session_before_query_binding_even_with_create_permission": [
+        [
+          "fa4b3e2057fde57c3710f10eedb811873f4c66f0dae311aaf841b6a72efd64fe"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketSearchHttpTests.Search_reports_pinned_targets_and_excludes_out_of_scope_units_from_the_count": [
+        [
+          "d3e09b4bebc8b1af2dec2c44e50ab5964953ac9d5571ee80d70e0e728b59ad37"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketServiceLevelTests.Response_and_resolution_use_inclusive_pinned_deadlines": [
+        [
+          "00145f840806b1ca08af6cfa29c05886d3bcbcf441db78e91c38a92a857295cb"
+        ],
+        [
+          "16b59f69d7af0d523b5d4e032ca6173f6d9dc2e33a33368d597dd1ddba63ec60"
+        ],
+        [
+          "3c37b70ec94ee7953936012b0fe6998bab118ef9a8f44586d921119976697102"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketTenantIsolationTests.SearchTickets_Should_NotReturn_OtherTenants_Tickets": [
+        [
+          "211a901f03c66504fb4c380701f2d6ee2e60692eaefd232b48201f4d56cd0f41"
+        ]
+      ],
+      "Integration.Tests.Tests.Tickets.TicketsEndpointTests.CreateTicket_Should_AssignSequentialNumber_And_StartOpen_When_NoAssignee": [
+        [
+          "e92f8ed30aaa26a137e0d8b5c6fad35009f48ca9fdbff235183d69cbc6da8ba7"
+        ]
+      ]
+    }
+  },
+  "factory_after": "ba454c2690a7461c2669ad316b3492c65e912084a7d860346ff021722cd99bad",
+  "factory_before": "e405e8b5f54d414be39728ef79f284dcaff4d550a85da4c2b154793bfeb27cc8",
+  "graph_sha": "b5110ecb8d64d7c98bed13d49825f1037df54f3e3cdc34d1147a3ccabcf3d099",
+  "selector": "ebf80a30f1897e359afa2dc96301ec1eb453572b81bcf965d8cb7d2d6939d92a",
+  "subject": "8a677f345a117305146c746cad188526bd06e322",
+  "tree": "330920ce52761256d8e05f3e977fd18a31b1ec70",
+  "tree_sha": "dbd2c1d4c80544c8a387c0b54097e3160a2028374b88249ff3a540313af4f1be"
+}
