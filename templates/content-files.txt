@@ -2813,6 +2813,7 @@ src/Tests/Caching.Tests/ObservableHybridCacheTests.cs
 src/Tests/Caching.Tests/ScopedAddressTests.cs
 src/Tests/Catalog.Tests/Acceptance/BrandCreationContractTests.cs
 src/Tests/Catalog.Tests/Acceptance/CatalogValidationContractTests.cs
+src/Tests/Catalog.Tests/Acceptance/ProductFileContractTests.cs
 src/Tests/Catalog.Tests/Acceptance/ProductModelContractTests.cs
 src/Tests/Catalog.Tests/Catalog.Tests.csproj
 src/Tests/Catalog.Tests/Domain/BrandTests.cs
@@ -2836,6 +2837,7 @@ src/Tests/Chat.Tests/Localization/ChatResourcesTests.cs
 src/Tests/Chat.Tests/Support/ChatResourcesLocalizerFactory.cs
 src/Tests/Files.Tests/Acceptance/DownloadGrantBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/FilePolicyContractTests.cs
+src/Tests/Files.Tests/Acceptance/FileVisibilityContractTests.cs
 src/Tests/Files.Tests/Acceptance/FilesValidationContractTests.cs
 src/Tests/Files.Tests/Acceptance/PendingUploadNameTests.cs
 src/Tests/Files.Tests/Acceptance/PublicFolderBoundaryTests.cs
