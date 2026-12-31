@@ -102,6 +102,16 @@ test('an account without theme grants neither fetches nor edits branding', async
 test('a logo alone leaves the violet accent in place and loads only local resources', async ({ page, baseURL }) => {
   const origin = new URL('/', baseURL).origin
   const logoUrl = new URL('/icon-192.png', origin).href
+  // The overview also probes readiness. Keep that request in this browser test and
+  // verify that a temporarily unavailable backend does not hide the tenant brand.
+  const probes: string[] = []
+  await page.route(new URL('/health/ready', origin).href, async route => {
+    const request = route.request()
+    probes.push(request.method())
+    expect(await request.headerValue('authorization')).toBeNull()
+    expect(await request.headerValue('cookie')).toBeNull()
+    await route.fulfill({ status: 503, json: { status: 'Unhealthy', results: [] } })
+  })
   // Exercise the same-origin deployment profile even when Vite points to a separate API.
   await page.route(new URL('/config.json', origin).href, async route => {
     const response = await route.fetch({ maxRedirects: 0 })
@@ -123,9 +133,11 @@ test('a logo alone leaves the violet accent in place and loads only local resour
     brandAssets: { ...THEME.brandAssets, logoUrl },
   }, { method: 'GET' })
   await page.goto('/')
+  await expect.poll(() => probes.length).toBeGreaterThan(0)
   await expectLogo(page, logoUrl)
   await expect(page.locator(tenantStyles)).toHaveCount(0)
   await expect(page.locator('html')).toContainClass('accent-violet')
+  expect([...new Set(probes)]).toEqual(['GET'])
   expect(foreign).toEqual([])
 })
 
