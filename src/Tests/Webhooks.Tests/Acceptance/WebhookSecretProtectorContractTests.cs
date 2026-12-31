@@ -71,14 +71,29 @@ public sealed class WebhookSecretProtectorContractTests
     }
 
     [Fact]
-    public async Task AnAuthenticatedEmptyValueIsReadableButCannotAuthorizeUnsignedDelivery()
+    public async Task AnEmptyPayloadMatchesTheFrameworkReaderAndCannotAuthorizeUnsignedDelivery()
     {
         var token = TestContext.Current.CancellationToken;
         var ring = new EphemeralDataProtectionProvider();
         var peer = ring.CreateProtector(Purpose);
         var service = new WebhookSecretProtector(ring);
         var empty = peer.Protect(string.Empty);
-        Assert.Equal(string.Empty, service.Unprotect(empty));
+        Assert.NotEmpty(empty);
+
+        // A framework reader can reject its empty payload before the application sees any text.
+        string? decoded = null;
+        var failure = Record.Exception(() => { decoded = peer.Unprotect(empty); });
+        if (failure is null)
+        {
+            Assert.Equal(string.Empty, decoded);
+            Assert.Equal(decoded, service.Unprotect(empty));
+        }
+        else
+        {
+            Assert.IsType<CryptographicException>(failure);
+            Assert.Throws<CryptographicException>(() => service.Unprotect(empty));
+        }
+
         const string spaces = " \t\r\n ";
         var invalid = Subscription(empty);
         var signed = Subscription(peer.Protect(spaces));
@@ -88,12 +103,35 @@ public sealed class WebhookSecretProtectorContractTests
         var delivery = Substitute.For<IWebhookDeliveryService>();
         var handler = new TestWebhookSubscriptionCommandHandler(db, delivery, service);
 
-        var error = await Assert.ThrowsAsync<CryptographicException>(() =>
+        await Assert.ThrowsAsync<CryptographicException>(() =>
             handler.Handle(new TestWebhookSubscriptionCommand(invalid.Id), token).AsTask());
-        Assert.Equal("The saved webhook secret is invalid.", error.Message);
         Assert.Empty(delivery.ReceivedCalls());
+        Assert.False(await db.Deliveries.AnyAsync(token));
         Assert.True(await handler.Handle(new TestWebhookSubscriptionCommand(signed.Id), token));
         await delivery.Received(1).DeliverAsync(signed.Id, Destination, spaces, "webhook.test", Arg.Any<string>(), token);
+    }
+
+    [Fact]
+    public async Task AReaderReturningEmptyTextForAConfiguredSecretTriggersThePersistenceGuard()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var stored = Guid.NewGuid().ToString("N");
+        var configured = Subscription(stored);
+        await using var db = Database();
+        db.Add(configured);
+        await db.SaveChangesAsync(token);
+        var reader = Substitute.For<IWebhookSecretProtector>();
+        reader.Unprotect(stored).Returns(string.Empty);
+        var delivery = Substitute.For<IWebhookDeliveryService>();
+        var handler = new TestWebhookSubscriptionCommandHandler(db, delivery, reader);
+
+        var error = await Assert.ThrowsAsync<CryptographicException>(() =>
+            handler.Handle(new TestWebhookSubscriptionCommand(configured.Id), token).AsTask());
+        Assert.Equal("The saved webhook secret is invalid.", error.Message);
+        reader.Received(1).Unprotect(stored);
+        Assert.Single(reader.ReceivedCalls());
+        Assert.Empty(delivery.ReceivedCalls());
+        Assert.False(await db.Deliveries.AnyAsync(token));
     }
 
     [Fact]
