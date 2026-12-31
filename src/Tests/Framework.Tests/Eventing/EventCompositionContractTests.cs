@@ -231,6 +231,7 @@ public sealed class EventCompositionContractTests
 
     private sealed class Combined : BaseHandler, IIntegrationEventHandler<IIntegrationEvent>
     {
-        public Task HandleAsync(IIntegrationEvent @event, CancellationToken ct = default) => Task.CompletedTask;
+        Task IIntegrationEventHandler<IIntegrationEvent>.HandleAsync(IIntegrationEvent @event, CancellationToken ct)
+            => Task.CompletedTask;
     }
 }
