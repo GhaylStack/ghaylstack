@@ -1,5 +1,5 @@
-using System.Data;
 using System.Net;
+using System.Transactions;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Caching;
@@ -19,6 +19,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace GhaylStack.Modules.Identity.Services;
 
@@ -216,7 +217,7 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
     {
         if (reason is { Length: > 500 })
         {
-            throw new CustomException("Reason cannot exceed 500 characters.", null, HttpStatusCode.BadRequest)
+            throw new CustomException("Reason cannot exceed 500 characters.", errors: null, statusCode: HttpStatusCode.BadRequest)
                 .Localized<SharedResources>("Validation.ReasonMaxLength", 500);
         }
     }
