@@ -23,10 +23,13 @@ public sealed class AuditOwnershipContractTests
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         await stop.CancelAsync();
 
-        var missing = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => audit.SavingChangesAsync(null!, default, stop.Token).AsTask());
-        var tracked = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => audit.SavingChangesAsync(Starting(store), default, stop.Token).AsTask());
+        async Task SaveAsync(DbContextEventData data)
+        {
+            await audit.SavingChangesAsync(data, default, stop.Token);
+        }
+
+        var missing = await Assert.ThrowsAsync<OperationCanceledException>(() => SaveAsync(null!));
+        var tracked = await Assert.ThrowsAsync<OperationCanceledException>(() => SaveAsync(Starting(store)));
 
         Assert.Equal(stop.Token, missing.CancellationToken);
         Assert.Equal(stop.Token, tracked.CancellationToken);
