@@ -105,7 +105,7 @@ public sealed class TenantThemePersistenceTests : IAsyncLifetime
         await AssertStoredAsync(other, field => field.BuiltIn);
     }
 
-    public static TheoryData<string> AppearanceColumns => new(Appearance.Select(field => field.Name));
+    public static TheoryData<string> AppearanceColumns => new(Appearance.Select(column => column.Name));
 
     [Theory]
     [MemberData(nameof(AppearanceColumns))]
