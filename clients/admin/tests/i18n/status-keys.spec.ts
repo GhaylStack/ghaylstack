@@ -47,9 +47,9 @@ for (const { file, name, catalog, mapping } of [
     mapping: IMPERSONATION_STATUS_KEYS,
   },
 ]) {
-  for (const locale of ['en-US', 'pt-BR', 'ar-OM']) {
-    test(`${locale}/${catalog} has a label for every ${name} member`, () => {
-      const members = enumMembers(file, name)
+  const checkLabels = (locales: readonly string[]) => {
+    const members = enumMembers(file, name)
+    for (const locale of locales) {
       const labels = dictionary(locale, catalog)
       for (const member of members) {
         const key = mapping === null
@@ -62,12 +62,21 @@ for (const { file, name, catalog, mapping } of [
         const label = labels[key]
         if (locale === 'ar-OM' && typeof label === 'string') {
           // Require an Arabic letter, since digits and diacritics alone are not labels.
-          expect.soft(label, key).toMatch(/(?=\p{Script=Arabic})\p{Letter}/u)
-          expect.soft(label, key).not.toMatch(/\p{Script=Latin}/u)
+          const context = `${locale}/${catalog} — ${key}`
+          expect.soft(label, context).toMatch(/(?=\p{Script=Arabic})\p{Letter}/u)
+          expect.soft(label, context).not.toMatch(/\p{Script=Latin}/u)
         }
       }
-    })
+    }
   }
+
+  test(`every ${name} member has a label in both status catalogs`, () => {
+    checkLabels(['en-US', 'pt-BR'])
+  })
+
+  test(`ar-OM/${catalog} has a label for every ${name} member`, () => {
+    checkLabels(['ar-OM'])
+  })
 }
 
 test('status lookup distinguishes grant states from invalid or inherited names', () => {
