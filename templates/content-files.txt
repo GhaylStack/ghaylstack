@@ -2769,6 +2769,7 @@ src/Tests/Auditing.Tests/Localization/AuditingResourcesTests.cs
 src/Tests/Auditing.Tests/Persistence/AuditingSaveChangesInterceptorTests.cs
 src/Tests/Auditing.Tests/Serialization/JsonMaskingServiceTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingModelContractTests.cs
+src/Tests/Billing.Tests/Acceptance/BillingOperatorContractTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingValidationContractTests.cs
 src/Tests/Billing.Tests/Acceptance/BillingViewContractTests.cs
 src/Tests/Billing.Tests/Acceptance/MeteringRecordContractTests.cs
