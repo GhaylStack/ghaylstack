@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Net;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Framework.Core.Exceptions;
@@ -25,20 +27,19 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     public TicketPriority Priority { get; private set; }
     public Guid ReporterUserId { get; private set; }
     public Guid? AssignedToUserId { get; private set; }
-    public string? ResolutionNote { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
     public DateTime? ResolvedAtUtc { get; private set; }
+    public string? ResolutionNote { get; private set; }
     public DateTime? ClosedAtUtc { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedOnUtc { get; private set; }
     public string? DeletedBy { get; private set; }
-    public IReadOnlyCollection<TicketComment> Comments { get; }
-
     public string? Category { get; private set; }
     public Guid? SlaPolicyId { get; private set; }
     public Guid? SlaUnitId { get; private set; }
     public int? SlaVersion { get; private set; }
+    public IReadOnlyCollection<TicketComment> Comments { get; }
     public IReadOnlyCollection<SlaTarget> SlaTargets { get; }
 
     public static Ticket Create(
@@ -65,73 +66,39 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
             Status = ActiveStatus(assignedToUserId),
             CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow
         };
+
         ticket.AddDomainEvent(new TicketCreatedDomainEvent(
-            ticket.Id, ticket.Number, ticket.Title, priority, reporterUserId, assignedToUserId,
-            Guid.CreateVersion7(), UtcInstant(ticket.CreatedAtUtc)));
+            ticket.Id, ticket.Number, ticket.Title, ticket.Priority,
+            ticket.ReporterUserId, ticket.AssignedToUserId,
+            Guid.CreateVersion7(), EventTime(ticket.CreatedAtUtc)));
         return ticket;
-    }
-
-    internal void SetServiceLevel(string category, SlaPolicy? policy)
-    {
-        // A policy-free decision also belongs to the original ticket.
-        if (Category is not null || SlaPolicyId.HasValue)
-        {
-            return;
-        }
-
-        if (policy is not null)
-        {
-            var response = NewTarget(SlaTarget.Response, policy.FirstResponseMinutes, policy.TenantId);
-            var resolution = NewTarget(SlaTarget.Resolution, policy.ResolutionMinutes, policy.TenantId);
-
-            SlaPolicyId = policy.Id;
-            SlaUnitId = policy.UnitId;
-            SlaVersion = policy.Version;
-            _slaTargets.Add(response);
-            _slaTargets.Add(resolution);
-        }
-
-        Category = category;
-    }
-
-    private SlaTarget NewTarget(string kind, int minutes, string tenantId)
-    {
-        var deadline = CreatedAtUtc.AddMinutes(minutes);
-        return new SlaTarget
-        {
-            TicketId = Id,
-            TenantId = tenantId,
-            Kind = kind,
-            DueAtUtc = deadline,
-            NextCheckAtUtc = deadline
-        };
     }
 
     public void Assign(Guid? assigneeUserId)
     {
-        if (Status is TicketStatus.Closed or TicketStatus.Resolved)
+        if (Status is TicketStatus.Resolved or TicketStatus.Closed)
         {
-            throw Conflict("Tickets.CannotAssignInStatus").Localized<TicketsResources>("Tickets.CannotAssignInStatus", Status);
+            throw Conflict("Tickets.CannotAssignInStatus", Status);
         }
 
-        if (assigneeUserId == AssignedToUserId)
+        var previous = AssignedToUserId;
+        if (previous == assigneeUserId)
         {
             return;
         }
 
-        var previous = AssignedToUserId;
-        var now = DateTime.UtcNow;
+        var at = DateTime.UtcNow;
         AssignedToUserId = assigneeUserId;
-        ChangeStatus(ActiveStatus(assigneeUserId), now);
+        UpdateStatus(ActiveStatus(assigneeUserId), at);
         AddDomainEvent(new TicketAssignedDomainEvent(
-            Id, previous, assigneeUserId, Guid.CreateVersion7(), UtcInstant(now)));
+            Id, previous, assigneeUserId, Guid.CreateVersion7(), EventTime(at)));
     }
 
     public void Resolve(string? resolutionNote, DateTime? resolvedAtUtc = null)
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotResolve").Localized<TicketsResources>("Tickets.ClosedCannotResolve");
+            throw Conflict("Tickets.ClosedCannotResolve");
         }
 
         if (Status == TicketStatus.Resolved)
@@ -139,10 +106,10 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
             return;
         }
 
-        var now = resolvedAtUtc ?? DateTime.UtcNow;
-        ResolutionNote = TrimOptional(resolutionNote);
-        ResolvedAtUtc = now;
-        ChangeStatus(TicketStatus.Resolved, now);
+        var at = resolvedAtUtc ?? DateTime.UtcNow;
+        ResolutionNote = OptionalText(resolutionNote);
+        ResolvedAtUtc = at;
+        UpdateStatus(TicketStatus.Resolved, at);
     }
 
     public void Close()
@@ -154,12 +121,12 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 
         if (Status != TicketStatus.Resolved)
         {
-            throw Conflict("Tickets.OnlyResolvedCanClose").Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
+            throw Conflict("Tickets.OnlyResolvedCanClose", Status);
         }
 
-        var now = DateTime.UtcNow;
-        ClosedAtUtc = now;
-        ChangeStatus(TicketStatus.Closed, now);
+        var at = DateTime.UtcNow;
+        ClosedAtUtc = at;
+        UpdateStatus(TicketStatus.Closed, at);
     }
 
     public void Reopen()
@@ -172,19 +139,19 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         ResolutionNote = null;
         ResolvedAtUtc = null;
         ClosedAtUtc = null;
-        ChangeStatus(ActiveStatus(AssignedToUserId), DateTime.UtcNow);
+        UpdateStatus(ActiveStatus(AssignedToUserId), DateTime.UtcNow);
     }
 
     public void UpdateDetails(string title, string? description, TicketPriority priority)
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotEdit").Localized<TicketsResources>("Tickets.ClosedCannotEdit");
+            throw Conflict("Tickets.ClosedCannotEdit");
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         Title = title.Trim();
-        Description = TrimOptional(description);
+        Description = OptionalText(description);
         Priority = priority;
         UpdatedAtUtc = DateTime.UtcNow;
     }
@@ -196,14 +163,14 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
     {
         if (Status == TicketStatus.Closed)
         {
-            throw Conflict("Tickets.ClosedCannotComment").Localized<TicketsResources>("Tickets.ClosedCannotComment");
+            throw Conflict("Tickets.ClosedCannotComment");
         }
 
         var comment = TicketComment.Create(Id, authorUserId, body, atUtc);
         _comments.Add(comment);
         UpdatedAtUtc = atUtc;
         AddDomainEvent(new TicketCommentAddedDomainEvent(
-            Id, comment.Id, authorUserId, Guid.CreateVersion7(), UtcInstant(atUtc)));
+            Id, comment.Id, authorUserId, Guid.CreateVersion7(), EventTime(atUtc)));
         return comment.Id;
     }
 
@@ -220,29 +187,64 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    private void ChangeStatus(TicketStatus next, DateTime atUtc)
+    internal void SetServiceLevel(string category, SlaPolicy? policy)
     {
-        UpdatedAtUtc = atUtc;
-        if (Status == next)
+        if (Category is not null || SlaPolicyId.HasValue)
         {
             return;
         }
 
-        var previous = Status;
-        Status = next;
-        AddDomainEvent(new TicketStatusChangedDomainEvent(
-            Id, previous, next, Guid.CreateVersion7(), UtcInstant(atUtc)));
+        if (policy is not null)
+        {
+            // Both deadlines must be representable before changing any ticket state.
+            var response = MakeTarget(policy.TenantId, SlaTarget.Response, policy.FirstResponseMinutes);
+            var resolution = MakeTarget(policy.TenantId, SlaTarget.Resolution, policy.ResolutionMinutes);
+
+            _slaTargets.Add(response);
+            _slaTargets.Add(resolution);
+            SlaPolicyId = policy.Id;
+            SlaUnitId = policy.UnitId;
+            SlaVersion = policy.Version;
+        }
+
+        Category = category;
     }
 
-    private static TicketStatus ActiveStatus(Guid? assignee) =>
-        assignee.HasValue ? TicketStatus.InProgress : TicketStatus.Open;
+    private SlaTarget MakeTarget(string tenantId, string kind, int minutes)
+    {
+        var due = CreatedAtUtc.AddMinutes(minutes);
+        return new SlaTarget
+        {
+            TenantId = tenantId,
+            TicketId = Id,
+            Kind = kind,
+            DueAtUtc = due,
+            NextCheckAtUtc = due
+        };
+    }
 
-    private static string? TrimOptional(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private void UpdateStatus(TicketStatus next, DateTime at)
+    {
+        // Owner transfers update the timestamp even when the active status stays the same.
+        UpdatedAtUtc = at;
+        var previous = Status;
+        if (previous != next)
+        {
+            Status = next;
+            AddDomainEvent(new TicketStatusChangedDomainEvent(
+                Id, previous, next, Guid.CreateVersion7(), EventTime(at)));
+        }
+    }
 
-    private static DateTimeOffset UtcInstant(DateTime utc) =>
-        new(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+    private static TicketStatus ActiveStatus(Guid? owner) =>
+        owner.HasValue ? TicketStatus.InProgress : TicketStatus.Open;
 
-    private static CustomException Conflict(string message) =>
-        new(message, errors: [], statusCode: HttpStatusCode.Conflict);
+    private static string? OptionalText(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private static DateTimeOffset EventTime(DateTime at) => new(at.Ticks, TimeSpan.Zero);
+
+    private static CustomException Conflict(string key, params object[] arguments) =>
+        new CustomException(key, Array.Empty<string>(), HttpStatusCode.Conflict)
+            .Localized<TicketsResources>(key, arguments);
 }
