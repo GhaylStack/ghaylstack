@@ -11,6 +11,8 @@ namespace GhaylStack.Modules.Identity.Services;
 
 public sealed class SessionCleanupHostedService : BackgroundService
 {
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+
     private static readonly Action<ILogger, Exception?> DiscoveryFailed = LoggerMessage.Define(
         LogLevel.Error, new EventId(1, nameof(DiscoveryFailed)), "Session cleanup discovery failed.");
 
@@ -33,22 +35,51 @@ public sealed class SessionCleanupHostedService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Arm the next one-shot delay only after the preceding attempt has finished.
+        while (await WaitForIntervalAsync(stoppingToken))
+        {
+            await RunScheduledCycleAsync(stoppingToken);
+        }
+    }
+
+    private async Task<bool> WaitForIntervalAsync(CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                // Measure the interval from completion, including slow or failed attempts.
-                await Task.Delay(TimeSpan.FromHours(1), _clock, stoppingToken);
-                await CleanupExpiredSessionsAsync(stoppingToken);
+                await Task.Delay(Interval, _clock, stoppingToken);
+                // Shutdown can race timer completion before the continuation resumes.
+                return !stoppingToken.IsCancellationRequested;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                return;
+                return false;
             }
             catch (Exception)
             {
+                // A failed timer must not authorize an early cleanup.
                 DiscoveryFailed(_logger, null);
             }
+        }
+
+        return false;
+    }
+
+    private async Task RunScheduledCycleAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await CleanupExpiredSessionsAsync(stoppingToken);
+        }
+        catch (Exception failure)
+        {
+            if (failure is OperationCanceledException && stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            DiscoveryFailed(_logger, null);
         }
     }
 
