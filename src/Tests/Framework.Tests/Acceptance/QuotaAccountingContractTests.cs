@@ -61,10 +61,14 @@ public sealed class QuotaAccountingContractTests
         var expected = new QuotaCheckResult(true, storage, balance, long.MaxValue, null);
 
         Assert.Equal(expected, await quota.CheckAndRecordAsync(TenantId, storage, balance, ct));
-        await Assert.ThrowsAsync<OverflowException>(() =>
-            quota.CheckAsync(TenantId, storage, adjustment, ct).AsTask());
-        await Assert.ThrowsAsync<OverflowException>(() =>
-            quota.CheckAndRecordAsync(TenantId, storage, adjustment, ct).AsTask());
+        await Assert.ThrowsAsync<OverflowException>(async () =>
+        {
+            await quota.CheckAsync(TenantId, storage, adjustment, ct);
+        });
+        await Assert.ThrowsAsync<OverflowException>(async () =>
+        {
+            await quota.CheckAndRecordAsync(TenantId, storage, adjustment, ct);
+        });
         Assert.Equal(expected, await quota.CheckAsync(TenantId, storage, 0, ct));
         Assert.Equal(0L, await quota.GetCurrentAsync("tenant-b", storage, ct));
     }
