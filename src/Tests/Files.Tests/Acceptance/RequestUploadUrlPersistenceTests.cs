@@ -217,7 +217,11 @@ public sealed class RequestUploadUrlPersistenceTests
 
         public override ValueTask<int> SavedChangesAsync(
             SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
-            => AfterSave is null ? ValueTask.FromResult(ReportZero ? 0 : result) : ValueTask.FromException<int>(AfterSave);
+        {
+            if (AfterSave is not null)
+                return ValueTask.FromException<int>(AfterSave);
+            return ValueTask.FromResult(ReportZero ? 0 : result);
+        }
 
         internal async Task VerifyAsync(bool saveReached, bool committed, CancellationToken token)
         {

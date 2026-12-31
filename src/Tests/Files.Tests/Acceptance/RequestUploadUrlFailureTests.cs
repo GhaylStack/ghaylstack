@@ -166,8 +166,8 @@ public sealed class RequestUploadUrlFailureTests
         if (ownerFault)
             scope.Ticket.CanAttachAsync(Owner, Actor.ToString("D"), Stop).Returns(_ => Task.FromException<bool>(failure));
         else
-            scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, Stop)
-                .Returns(_ => ValueTask.FromException<QuotaCheckResult>(failure));
+            SetPreview(scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, Stop),
+                () => ValueTask.FromException<QuotaCheckResult>(failure));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => scope.DispatchAsync(Sample, Stop));
         Assert.Same(failure, error);
@@ -187,14 +187,15 @@ public sealed class RequestUploadUrlFailureTests
         using var scope = new UploadRequestScope();
         await scope.InitializeAsync();
         using var source = CancellationTokenSource.CreateLinkedTokenSource(Stop);
-        scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, source.Token).Returns(_ =>
-        {
-            source.Cancel();
-            scope.Caller.GetTenant().Returns(OtherTenant);
-            return refused
-                ? ValueTask.FromResult(new QuotaCheckResult(false, QuotaResource.StorageBytes, 3, 100, null))
-                : ValueTask.FromCanceled<QuotaCheckResult>(source.Token);
-        });
+        SetPreview(scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, source.Token),
+            async () =>
+            {
+                await source.CancelAsync();
+                scope.Caller.GetTenant().Returns(OtherTenant);
+                if (!refused)
+                    source.Token.ThrowIfCancellationRequested();
+                return new QuotaCheckResult(false, QuotaResource.StorageBytes, 3, 100, null);
+            });
 
         if (refused)
         {
@@ -216,4 +217,8 @@ public sealed class RequestUploadUrlFailureTests
         await scope.Quota.Received(1).CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, source.Token);
         await scope.AssertNoGrantAsync();
     }
+
+    // Configure the call once. Each invocation receives its own completion.
+    private static void SetPreview(ValueTask<QuotaCheckResult> call, Func<ValueTask<QuotaCheckResult>> respond)
+        => call.Returns(_ => respond());
 }
