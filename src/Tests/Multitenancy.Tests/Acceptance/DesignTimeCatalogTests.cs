@@ -6,10 +6,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Multitenancy.Tests.Acceptance;
 
 // The design tools read the working directory and process environment.
-[CollectionDefinition(DisableParallelization = true)]
-internal sealed class CatalogToolingScope;
-
-[Collection<CatalogToolingScope>]
+[CollectionDefinition(nameof(DesignTimeCatalogTests), DisableParallelization = true)]
+[Collection(nameof(DesignTimeCatalogTests))]
 public sealed class DesignTimeCatalogTests
 {
     private const string Provider = "DatabaseOptions__Provider";
