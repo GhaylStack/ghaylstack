@@ -92,14 +92,9 @@ public static class ServiceCollectionExtensions
         params Assembly[] assemblies)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (assemblies is not { Length: > 0 })
+        if (assemblies is null || assemblies.Length == 0)
         {
             return services;
-        }
-
-        foreach (var assembly in assemblies)
-        {
-            ArgumentNullException.ThrowIfNull(assembly, nameof(assemblies));
         }
 
         var seen = new HashSet<Assembly>();
