@@ -78,15 +78,9 @@ internal static class EntityEntryExtensions
 {
     public static bool HasChangedOwnedEntities(this EntityEntry entry)
     {
-        foreach (var row in SaveRow.Capture(entry.Context))
-        {
-            if (ReferenceEquals(row.Entry.Metadata, entry.Metadata) && ReferenceEquals(row.Entry.Entity, entry.Entity))
-            {
-                return row.HasChangedDescendant;
-            }
-        }
-
-        return false;
+        var match = SaveRow.Capture(entry.Context).Find(row =>
+            ReferenceEquals(row.Entry.Metadata, entry.Metadata) && ReferenceEquals(row.Entry.Entity, entry.Entity));
+        return match?.HasChangedDescendant ?? false;
     }
 }
 
