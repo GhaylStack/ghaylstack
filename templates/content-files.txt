@@ -2750,6 +2750,8 @@ src/Tests/Architecture.Tests/ModuleAssemblyDiscovery.cs
 src/Tests/Architecture.Tests/NamespaceConventionsTests.cs
 src/Tests/Architecture.Tests/PublicContractDefaultsTests.cs
 src/Tests/Architecture.Tests/TenantIsolationTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditCompositionTests.cs
+src/Tests/Auditing.Tests/Acceptance/AuditDeliveryTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditEmissionContractTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditEventContractTests.cs
 src/Tests/Auditing.Tests/Acceptance/AuditHttpExchange.cs
