@@ -1,5 +1,6 @@
 using Amazon.S3;
 using Amazon.S3.Model;
+using GhaylStack.Tests.Fresh;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Jobs.Services;
@@ -67,6 +68,7 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _s3.StartAsync());
+        FreshStorage.RequireLoopback(S3ServiceUrl);
         await CreateS3BucketAsync();
 
         // Force host creation via the Server property (no leaked HttpClient)
@@ -202,9 +204,8 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
                 delivery.PathPrefix = S3Bucket;
             });
 
-            // Only this in-process fixture can authorize the disposable database it just started.
-            services.AddKeyedSingleton<Func<string?, bool>>("FreshInstallationDatabase",
-                (string? value) => string.Equals(value, _postgres.GetConnectionString(), StringComparison.Ordinal));
+            FreshStorage.Bind(services, _postgres.GetConnectionString(), S3ServiceUrl,
+                S3Bucket, S3AccessKey, S3SecretKey);
 
             // Stamp the connection IP from a test header so forwarded-headers trust checks are testable.
             services.AddSingleton<IStartupFilter, TestRemoteIpStartupFilter>();
@@ -265,8 +266,6 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
             foreach (var h in existingHandlers) services.Remove(h);
             services.AddExceptionHandler<DetailedTestExceptionHandler>();
 
-            // The API chooses a provider before the test overlay. Exercise the production S3 registrations.
-            RewireStorageForS3(services);
             if (ScannerPort is { } port)
             {
                 // Files also selects its scanner eagerly. Bind the scoped production
@@ -314,18 +313,6 @@ public sealed class GhaylWebApplicationFactory : WebApplicationFactory<Program>,
         ["Files:UploadCleanup:MaximumRequestDuration"] = "00:00:10",
         ["Files:UploadCleanup:ClockSkewAllowance"] = "00:00:03",
     };
-
-    private void RewireStorageForS3(IServiceCollection services)
-    {
-        services.RemoveAll<GhaylStack.Framework.Storage.Services.IStorageService>();
-        services.RemoveAll<GhaylStack.Framework.Storage.Services.IUploadSnapshotStore>();
-        services.RemoveAll<GhaylStack.Framework.Storage.Services.IUploadRetirementStore>();
-        services.RemoveAll<GhaylStack.Framework.Storage.Local.LocalStorageService>();
-        services.RemoveAll<GhaylStack.Framework.Storage.S3.S3StorageService>();
-        services.RemoveAll<IAmazonS3>();
-        var storage = new ConfigurationBuilder().AddInMemoryCollection(StorageSettings()).Build();
-        GhaylStack.Framework.Storage.Extensions.AddGhaylStorage(services, storage);
-    }
 
     protected override IHost CreateHost(IHostBuilder builder)
     {

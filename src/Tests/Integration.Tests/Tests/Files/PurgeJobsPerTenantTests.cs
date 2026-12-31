@@ -81,9 +81,11 @@ public sealed class PurgeJobsPerTenantTests
         await using var metered = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             services.AddSingleton<IQuotaService>(quotas);
-            services.AddScoped<IStorageService>(provider =>
+            services.AddScoped(provider =>
                 ActivatorUtilities.CreateInstance<GhaylStack.Framework.Storage.QuotaMeteredStorageService>(provider,
                     provider.GetRequiredService<GhaylStack.Framework.Storage.S3.S3StorageService>()));
+            services.AddScoped<IStorageService>(provider =>
+                provider.GetRequiredService<GhaylStack.Framework.Storage.QuotaMeteredStorageService>());
         }));
         using (var jobScope = metered.Services.CreateScope())
         {

@@ -34,6 +34,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="..\Integration.Tests\Infrastructure\FreshStorage.cs" Link="Infrastructure\FreshStorage.cs" />
         <ProjectReference Include="..\..\Host\GhaylStack.Api\GhaylStack.Api.csproj" />
     </ItemGroup>
 

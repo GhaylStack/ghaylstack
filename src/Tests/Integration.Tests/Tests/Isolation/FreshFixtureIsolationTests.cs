@@ -1,5 +1,4 @@
-// Detached companion for Integration.Tests in the disposable fresh experiment only.
-// The owning fixture provisions its disposable services before these assertions run.
+using GhaylStack.Tests.Fresh;
 using GhaylStack.Framework.Storage.S3;
 using Integration.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -11,6 +10,19 @@ namespace Integration.Tests.Tests.Isolation;
 [Collection(GhaylCollectionDefinition.Name)]
 public sealed class FreshFixtureIsolationTests(GhaylWebApplicationFactory factory)
 {
+    [Theory]
+    [InlineData("http://localhost")]
+    [InlineData("https://localhost:19342")]
+    [InlineData("http://unconfigured.invalid:19000")]
+    [InlineData("http://127.0.0.1:19342/foreign")]
+    [InlineData("http://localhost:19342?unowned=true")]
+    [InlineData("http://localhost:19342#foreign")]
+    public void Unowned_object_store_locations_are_refused_without_a_request(string target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        Assert.Throws<InvalidOperationException>(() => FreshStorage.RequireLoopback(target));
+    }
+
     [Fact]
     public void Only_the_current_fixture_target_is_accepted()
     {
@@ -35,11 +47,10 @@ public sealed class FreshFixtureIsolationTests(GhaylWebApplicationFactory factor
         var settings = services.GetRequiredService<IConfiguration>();
         var storage = services.GetRequiredService<IOptions<S3StorageOptions>>().Value;
         var endpoint = factory.S3ServiceUrl;
-        Assert.True(string.Equals(settings["Storage:S3:ServiceUrl"], endpoint, StringComparison.Ordinal));
-        Assert.True(string.Equals(storage.ServiceUrl, endpoint, StringComparison.Ordinal));
-        Assert.True(string.IsNullOrWhiteSpace(storage.PresignServiceUrl) ||
-            string.Equals(storage.PresignServiceUrl, endpoint, StringComparison.Ordinal));
-        Assert.True(string.Equals(storage.Bucket, GhaylWebApplicationFactory.S3Bucket, StringComparison.Ordinal));
+        Assert.Equal(endpoint, settings["Storage:S3:ServiceUrl"]);
+        Assert.Equal(endpoint, storage.ServiceUrl);
+        Assert.Equal(endpoint, storage.PresignServiceUrl);
+        Assert.Equal(GhaylWebApplicationFactory.S3Bucket, storage.Bucket);
         Assert.True(storage.ForcePathStyle);
         Assert.False(storage.PublicRead);
     }

@@ -1,5 +1,6 @@
 using Amazon.S3;
 using Amazon.S3.Model;
+using GhaylStack.Tests.Fresh;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Jobs.Services;
@@ -83,6 +84,7 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(_postgres.StartAsync(), _s3.StartAsync());
+        FreshStorage.RequireLoopback(S3ServiceUrl);
         await CreateS3BucketAsync();
 
         // Force host creation via the Server property (no leaked HttpClient)
@@ -197,9 +199,8 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
 
         builder.ConfigureServices(services =>
         {
-            // Match the container started by this host, independently of the API test suite.
-            services.AddKeyedSingleton<Func<string?, bool>>("FreshInstallationDatabase",
-                (string? candidate) => string.Equals(_postgres.GetConnectionString(), candidate, StringComparison.Ordinal));
+            FreshStorage.Bind(services, _postgres.GetConnectionString(), S3ServiceUrl,
+                S3Bucket, S3AccessKey, S3SecretKey);
 
             // Remove hosted services that need unavailable infra or race migrations: RolePermissionSync,
             // OutboxDispatcher (query tables pre-migration), and Hangfire server/cleanup (InMemory below).
@@ -233,7 +234,7 @@ public sealed class MiddlewareWebApplicationFactory : WebApplicationFactory<Prog
             services.AddSingleton<IMailService, NoOpMailService>();
 
             // DELIBERATELY keep the production GlobalExceptionHandler (no swap) so /__test/throw yields real
-            // RFC 9457 output; storage stays unrewired (no test hits it; RustFS + S3 keys kept so host binds).
+            // RFC 9457 output. Both test hosts use fixture-owned storage.
 
             // Append a throwing endpoint via IStartupFilter: run next(app) first (UseRouting stamps the real
             // IEndpointRouteBuilder into app.Properties), then MapGet onto it — lazy data sources still match.
