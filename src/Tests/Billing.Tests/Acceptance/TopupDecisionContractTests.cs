@@ -510,6 +510,8 @@ public sealed class BillingSqliteDefaults(ModelCustomizerDependencies services) 
 {
     public override void Customize(ModelBuilder modelBuilder, DbContext context)
     {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
+        ArgumentNullException.ThrowIfNull(context);
         base.Customize(modelBuilder, context);
         var defaults = modelBuilder.Model.GetEntityTypes()
             .SelectMany(type => type.GetDeclaredProperties())
