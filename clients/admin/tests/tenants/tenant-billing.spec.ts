@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
-import { mockJsonResponse } from '../helpers/api-mocks'
+import { expect, type Locator, type Page, type Request } from '@playwright/test'
+import type { BillingPlanDto } from '../../src/api/billing'
+import { mockJsonResponse, testWithListChecks as test } from '../helpers/api-mocks'
 import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
 import { ADMIN_PERMS, installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
@@ -7,10 +8,10 @@ const registry = '/api/v1/tenants/'
 const catalog = '/api/v1/billing/plans'
 const id = 'acme-corp'
 const detail = registry + id
-const plans = [
-  { key: 'free', name: 'Free', isTrial: true, monthlyBasePrice: 0 },
-  { key: 'pro', name: 'Pro', isTrial: false, monthlyBasePrice: 50 },
-].map(plan => ({ ...plan, currency: 'OMR', interval: 'Monthly', isActive: true }))
+const terms = { currency: 'OMR', interval: 'Monthly', isActive: true, overageRates: {} }
+const free = { ...terms, id: '5403173c-b954-44db-bdc9-9a5611acd7e6', key: 'free', name: 'Free', monthlyBasePrice: 0 }
+const pro = { ...terms, id: '5f49e25a-6c66-49d0-bfc1-3c06ea671716', key: 'pro', name: 'Pro', monthlyBasePrice: 50 }
+const plans = [free, pro] satisfies BillingPlanDto[]
 
 function postedTo(request: Request, path: string) {
   return request.method() === 'POST' && new URL(request.url()).pathname === path
@@ -47,7 +48,9 @@ test.beforeEach(async ({ page }) => {
   await mockJsonResponse(page, `**${detail}/provisioning`, {
     tenantId: id, status: 'Completed', currentStep: 'CacheWarm', steps: [],
   }, { method: 'GET' })
-  await mockJsonResponse(page, `**${detail}/renew`, { tenantId: id }, { method: 'POST' })
+  await mockJsonResponse(page, `**${detail}/renew`, {
+    tenantId: id, planKey: pro.key, planChanged: false, validUpto: new Date(now + 30 * day).toISOString(),
+  }, { method: 'POST' })
   await mockJsonResponse(page, `**${detail}/adjust-validity`, { tenantId: id }, { method: 'POST' })
   await mockJsonResponse(page, '**/api/v1/identity/impersonation/grants**', [])
   await mockJsonResponse(page, '**/api/v1/tenants/theme', { isDefault: true })
@@ -81,6 +84,7 @@ test('renew the current Pro subscription during its grace period', async ({ page
   await renew.click()
   const dialog = page.getByRole('dialog', { name: 'Renew subscription' })
   await expect(dialog.getByRole('heading', { name: 'Renew subscription' })).toBeVisible()
+  await expect(dialog.getByRole('option', { name: 'Free', exact: true })).toHaveAttribute('value', free.key)
   const request = await submit(page, dialog.getByRole('button', { name: 'Renew' }), detail + '/renew')
   expect(request).toMatchObject({ tenantId: id, planKey: 'pro' })
 })
@@ -153,4 +157,24 @@ test('editing Pro loads its display name and locks the existing key', async ({ p
   await expect(dialog.getByRole('heading', { name: 'Edit plan' })).toBeVisible()
   await expect(dialog.getByLabel('Display name')).toHaveValue('Pro')
   await expect(dialog.getByLabel('Key', { exact: true })).toBeDisabled()
+
+  const name = 'Pro Plus'
+  const target = `${catalog}/${pro.id}`
+  await page.route(`**${catalog}/*`, async route => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    const update = route.request().postDataJSON()
+    const revised = plans.map(plan => plan.id === update.planId ? { ...plan, name: update.name } : plan)
+    await mockJsonResponse(page, `**${catalog}**`, revised, { method: 'GET' })
+    await route.fulfill({ json: pro.id })
+  })
+  await dialog.getByLabel('Display name').fill(name)
+  const [request] = await Promise.all([
+    page.waitForRequest(request => request.method() === 'PUT' && new URL(request.url()).pathname.startsWith(catalog + '/')),
+    dialog.getByRole('button', { name: 'Save changes', exact: true }).click(),
+  ])
+  expect(new URL(request.url()).pathname).toBe(target)
+  expect(request.postDataJSON()).toMatchObject({ planId: pro.id, name, monthlyBasePrice: 50 })
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: free.name, exact: true })).toBeVisible()
 })

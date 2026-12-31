@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
-import { mockJsonResponse } from '../helpers/api-mocks'
+import { expect, type Page } from '@playwright/test'
+import type { InvoiceDto } from '../../src/api/billing'
+import { mockJsonResponse, testWithListChecks as test } from '../helpers/api-mocks'
 import { seedAuthedSession, TEST_USER } from '../helpers/auth-seed'
 import { installAdminShellMocks, paged } from '../helpers/shell-mocks'
 
@@ -26,13 +27,14 @@ async function openInvoices(page: Page, items = [draft]) {
   await mockJsonResponse(page, `**/api/v1/billing/invoices/${draft.id}`, {
     ...draft,
     lineItems: [{
+      id: '128bba13-8bf9-4aeb-9de3-60259b6bd105',
       kind: 'BaseFee',
       description: 'July subscription',
       quantity: 1,
       unitPrice: draft.subtotalAmount,
       amount: draft.subtotalAmount,
     }],
-  }, { method: 'GET' })
+  } satisfies InvoiceDto, { method: 'GET' })
   await page.goto('/billing/invoices')
   return page.getByRole('main')
 }
