@@ -32,22 +32,23 @@ public class Group : IAuditableEntity, ISoftDeletable
         string? description = null,
         bool isDefault = false,
         bool isSystemGroup = false,
-        string? createdBy = null) =>
-        new()
+        string? createdBy = null)
+    {
+        var group = new Group
         {
             Id = Guid.NewGuid(),
-            Name = name,
-            Description = description,
             IsDefault = isDefault,
-            IsSystemGroup = isSystemGroup,
-            CreatedOnUtc = TimeProvider.System.GetUtcNow(),
-            CreatedBy = createdBy
+            IsSystemGroup = isSystemGroup
         };
+
+        group.SetDetails(name, description);
+        (group.CreatedOnUtc, group.CreatedBy) = Stamp(createdBy);
+        return group;
+    }
 
     public void Update(string name, string? description, string? modifiedBy = null)
     {
-        Name = name;
-        Description = description;
+        SetDetails(name, description);
         RecordModification(modifiedBy);
     }
 
@@ -60,13 +61,18 @@ public class Group : IAuditableEntity, ISoftDeletable
     public void Delete(string? deletedBy = null)
     {
         IsDeleted = true;
-        DeletedOnUtc = TimeProvider.System.GetUtcNow();
-        DeletedBy = deletedBy;
+        (DeletedOnUtc, DeletedBy) = Stamp(deletedBy);
     }
 
-    private void RecordModification(string? modifiedBy)
+    private void SetDetails(string name, string? description)
     {
-        LastModifiedOnUtc = TimeProvider.System.GetUtcNow();
-        LastModifiedBy = modifiedBy;
+        Name = name;
+        Description = description;
     }
+
+    private void RecordModification(string? actor) =>
+        (LastModifiedOnUtc, LastModifiedBy) = Stamp(actor);
+
+    private static (DateTimeOffset AtUtc, string? Actor) Stamp(string? actor) =>
+        (TimeProvider.System.GetUtcNow(), actor);
 }

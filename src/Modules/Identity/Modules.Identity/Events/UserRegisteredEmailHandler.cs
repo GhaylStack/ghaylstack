@@ -11,49 +11,51 @@ using Microsoft.Extensions.Logging;
 
 namespace GhaylStack.Modules.Identity.Events;
 
-public sealed class UserRegisteredEmailHandler : IIntegrationEventHandler<UserRegisteredIntegrationEvent>
+public sealed class UserRegisteredEmailHandler(
+    IMailService mailService,
+    ILogger<UserRegisteredEmailHandler> logger)
+    : IIntegrationEventHandler<UserRegisteredIntegrationEvent>
 {
     private static readonly Action<ILogger, Exception?> ReportFailure = LoggerMessage.Define(
         LogLevel.Warning,
         new EventId(6109, "WelcomeEmailFailed"),
         "Welcome email delivery failed.");
 
-    private readonly IMailService _mailService;
-    private readonly ILogger<UserRegisteredEmailHandler> _logger;
-
-    public UserRegisteredEmailHandler(IMailService mailService, ILogger<UserRegisteredEmailHandler> logger)
-    {
-        _mailService = mailService;
-        _logger = logger;
-    }
-
     public async Task HandleAsync(UserRegisteredIntegrationEvent @event, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        if (string.IsNullOrWhiteSpace(@event.Email))
+
+        var recipient = @event.Email;
+        if (string.IsNullOrWhiteSpace(recipient))
         {
             return;
         }
 
         try
         {
-            var greeting = $"Hi {@event.FirstName}, thanks for registering.";
-            var request = new MailRequest(
-                to: [@event.Email],
-                subject: "Welcome!",
-                body: $"<p>{WebUtility.HtmlEncode(greeting)}</p>",
-                bcc: [],
-                cc: [],
-                attachmentData: new Dictionary<string, byte[]>(),
-                headers: new Dictionary<string, string>(),
-                textBody: greeting);
-
-            await _mailService.SendAsync(request, ct).ConfigureAwait(false);
+            var welcome = PrepareWelcome(recipient, @event.FirstName);
+            await mailService.SendAsync(welcome, ct).ConfigureAwait(false);
         }
         catch (Exception)
         {
             // Delivery is best effort even on cancellation. Transport errors can expose recipient data.
-            ReportFailure(_logger, null);
+            ReportFailure(logger, null);
         }
+    }
+
+    private static MailRequest PrepareWelcome(string recipient, string? firstName)
+    {
+        var text = $"Hi {firstName}, thanks for registering.";
+        var html = $"<p>{WebUtility.HtmlEncode(text)}</p>";
+
+        return new MailRequest(
+            to: [recipient],
+            subject: "Welcome!",
+            body: html,
+            bcc: [],
+            cc: [],
+            attachmentData: new Dictionary<string, byte[]>(),
+            headers: new Dictionary<string, string>(),
+            textBody: text);
     }
 }
