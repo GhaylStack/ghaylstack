@@ -763,6 +763,7 @@ clients/dashboard/tests/system/audits.spec.ts
 clients/dashboard/tests/system/health.spec.ts
 clients/dashboard/tests/system/sessions.spec.ts
 clients/dashboard/tests/system/tenant-deactivated.spec.ts
+clients/dashboard/tests/system/trash-visibility.spec.ts
 clients/dashboard/tests/system/trash.spec.ts
 clients/dashboard/tests/tickets/service-levels.spec.ts
 clients/dashboard/tests/tickets/tickets-list.spec.ts
