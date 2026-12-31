@@ -45,6 +45,7 @@ internal sealed class UploadRequestScope : IDisposable
     internal IQuotaService Quota { get; } = Substitute.For<IQuotaService>();
     internal IStorageService Storage { get; } = Substitute.For<IStorageService>();
     internal RequestUploadUrlCommandHandler Handler { get; }
+    internal Task<InterceptionResult<int>>? SaveBarrier { set => _saves.Barrier = value; }
     internal PresignedUploadUrl Grant { get; } = new(
         new Uri("https://upload.invalid/temporary"),
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -167,6 +168,7 @@ internal sealed class UploadRequestScope : IDisposable
 
     private sealed class SaveProbe : SaveChangesInterceptor
     {
+        internal Task<InterceptionResult<int>>? Barrier { get; set; }
         internal List<CancellationToken> Tokens { get; } = [];
 
         public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -176,7 +178,7 @@ internal sealed class UploadRequestScope : IDisposable
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             Tokens.Add(cancellationToken);
-            return ValueTask.FromResult(result);
+            return Barrier is null ? ValueTask.FromResult(result) : new ValueTask<InterceptionResult<int>>(Barrier);
         }
     }
 }

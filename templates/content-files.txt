@@ -2835,6 +2835,7 @@ src/Tests/Files.Tests/Acceptance/UploadFilenameLifecycleTests.cs
 src/Tests/Files.Tests/Acceptance/UploadFilenamePolicyTests.cs
 src/Tests/Files.Tests/Acceptance/UploadFilenameRetentionTests.cs
 src/Tests/Files.Tests/Acceptance/UploadRequestScope.cs
+src/Tests/Files.Tests/Acceptance/UploadResumptionTests.cs
 src/Tests/Files.Tests/Authorization/DefaultUploaderOnlyPolicyTests.cs
 src/Tests/Files.Tests/Domain/FileAssetTests.cs
 src/Tests/Files.Tests/DownloadOriginTests.cs
