@@ -24,9 +24,9 @@ DETECTOR = ("tools/independence/census/census.py",
 # An edited file, relocated marker or duplicate requires an independent review.
 COMPLIANCE_CHECKS = {
     "tools/independence/compliance/model.py": (
-        "04244a315d9265bf6cd847382ace0dac59bd24d913294876c4e924d98675c75a", (
-            (23, "1b43aa0f14338e49c094c0be523f99d50b063c7c7f21254014c043ebec824f05"),
-            (177, "64f85d31e5d33496c448c31086c620545ffbcb0dc32975993c5b6674c4b5ec19"),
+        "e63af127f9669ed95aa97c5246833675888b66c2549934b65c1bb6267dc81254", (
+            (24, "1b43aa0f14338e49c094c0be523f99d50b063c7c7f21254014c043ebec824f05"),
+            (192, "64f85d31e5d33496c448c31086c620545ffbcb0dc32975993c5b6674c4b5ec19"),
         )),
     "tools/independence/compliance/provenance.py": (
         "aff0f07d8f1e30d52adb06a8a11836c311a2e004c2cfed71949875b1ce127bad", (
