@@ -2852,6 +2852,7 @@ src/Tests/Files.Tests/Services/StorageKeyBuilderTests.cs
 src/Tests/Files.Tests/TenantAccessWindowTests.cs
 src/Tests/Framework.Tests/Acceptance/DomainEventInterceptionTests.cs
 src/Tests/Framework.Tests/Acceptance/EventValueContractTests.cs
+src/Tests/Framework.Tests/Acceptance/ExporterAddressContractTests.cs
 src/Tests/Framework.Tests/Acceptance/FeatureFilterCompletionTests.cs
 src/Tests/Framework.Tests/Acceptance/FeatureFilterContractTests.cs
 src/Tests/Framework.Tests/Acceptance/HttpHistogramHostTests.cs
