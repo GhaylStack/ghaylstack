@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Collections.Immutable;
 using System.Reflection;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Framework.Eventing.Inbox;
@@ -22,6 +23,41 @@ public static class ServiceCollectionExtensions
     // The completed plan doubles as a collection-local marker. Only these
     // choices are fixed at composition time. Both options bindings remain live.
     private sealed record StartupPlan(bool UseRabbitMq, bool RunDispatcher);
+
+    // Descriptors hold types and a stateless alias factory. Only the system
+    // clock is an instance shared by providers.
+    private static class Defaults
+    {
+        internal static ServiceDescriptor LocalBus { get; } =
+            ServiceDescriptor.Singleton<IEventBus, InMemoryEventBus>();
+
+        internal static ServiceDescriptor BrokerBus { get; } =
+            ServiceDescriptor.Singleton<IEventBus, RabbitMqEventBus>();
+
+        internal static ImmutableArray<ServiceDescriptor> Infrastructure { get; } =
+        [
+            ServiceDescriptor.Singleton<IEventSerializer, JsonEventSerializer>(),
+            ServiceDescriptor.Singleton<IEventTenantScope, NullEventTenantScope>(),
+            ServiceDescriptor.Singleton<IEventingDrainTargetProvider, SingleDatabaseDrainTargetProvider>(),
+            ServiceDescriptor.Singleton<IEventingDrainScope, NullEventingDrainScope>(),
+            ServiceDescriptor.Singleton(TimeProvider.System),
+            ServiceDescriptor.Scoped<AmbientDbTransactionRegistry, AmbientDbTransactionRegistry>()
+        ];
+
+        internal static ServiceDescriptor Initializer { get; } =
+            ServiceDescriptor.Scoped<IDbInitializer, EventingDbInitializer>();
+
+        internal static ImmutableArray<ServiceDescriptor> MessageProcessing { get; } =
+        [
+            ServiceDescriptor.Scoped<IInboxStore, EfCoreInboxStore>(),
+            ServiceDescriptor.Scoped<IOutboxStore, EfCoreOutboxStore>(),
+            ServiceDescriptor.Scoped<IOutboxWriter>(static scope => scope.GetRequiredService<IOutboxStore>()),
+            ServiceDescriptor.Scoped<OutboxDispatcher, OutboxDispatcher>()
+        ];
+
+        internal static ServiceDescriptor Worker { get; } =
+            ServiceDescriptor.Singleton<IHostedService, OutboxDispatcherHostedService>();
+    }
 
     /// <summary>Chooses the bus and dispatcher once for this collection and binds eventing options.</summary>
     public static IServiceCollection AddEventingCore(
@@ -47,43 +83,30 @@ public static class ServiceCollectionExtensions
         {
             broker.Validate(static options => options.IsConfigured(), RabbitMqOptions.ConfigurationError)
                 .ValidateOnStart();
-            services.TryAddSingleton<IEventBus, RabbitMqEventBus>();
-        }
-        else
-        {
-            services.TryAddSingleton<IEventBus, InMemoryEventBus>();
         }
 
-        services.TryAddSingleton<IEventSerializer, JsonEventSerializer>();
-        services.TryAddSingleton<IEventTenantScope, NullEventTenantScope>();
-        services.TryAddSingleton<IEventingDrainTargetProvider, SingleDatabaseDrainTargetProvider>();
-        services.TryAddSingleton<IEventingDrainScope, NullEventingDrainScope>();
-        services.TryAddSingleton(TimeProvider.System);
-
-        AddStorage(services);
-        services.TryAddScoped<OutboxDispatcher>();
-        if (plan.RunDispatcher)
-        {
-            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OutboxDispatcherHostedService>());
-        }
-
+        ApplyDefaults(services, plan);
         services.AddSingleton(plan);
         return services;
     }
 
-    private static void AddStorage(IServiceCollection services)
+    private static void ApplyDefaults(IServiceCollection services, StartupPlan plan)
     {
-        services.TryAddScoped<AmbientDbTransactionRegistry>();
+        services.TryAdd(plan.UseRabbitMq ? Defaults.BrokerBus : Defaults.LocalBus);
+        services.TryAdd(Defaults.Infrastructure);
+
         // Even a keyed context means the host owns the database setup.
         if (!services.Any(static entry => entry.ServiceType == typeof(EventingDbContext)))
         {
             services.AddGhaylDbContext<EventingDbContext>();
         }
 
-        services.TryAddEnumerable(ServiceDescriptor.Scoped<IDbInitializer, EventingDbInitializer>());
-        services.TryAddScoped<IInboxStore, EfCoreInboxStore>();
-        services.TryAddScoped<IOutboxStore, EfCoreOutboxStore>();
-        services.TryAddScoped<IOutboxWriter>(static scope => scope.GetRequiredService<IOutboxStore>());
+        services.TryAddEnumerable(Defaults.Initializer);
+        services.TryAdd(Defaults.MessageProcessing);
+        if (plan.RunDispatcher)
+        {
+            services.TryAddEnumerable(Defaults.Worker);
+        }
     }
 
     /// <summary>Adds scoped handlers from the supplied assemblies in discovery order.</summary>
