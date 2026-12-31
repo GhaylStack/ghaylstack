@@ -773,6 +773,57 @@ cat /tmp/list
         return discover_cases(group, output.read(8 << 20))
 
 
+# The pinned test sources define these sites. Never include a match, a path or a message in the receipt.
+SITES = {
+    30: "storage-origin", 38: "loopback-origin", 49: "bindings", 137: "connection-before-guard",
+    141: "single-start", 144: "bucket-name", 148: "distinct-values", 174: "open", 175: "before-bucket",
+    176: "object-setup", 177: "after-bucket", 202: "platform", 207: "uid", 209: "privilege",
+    212: "capabilities", 215: "interface-count", 216: "interface-kind", 218: "addresses", 223: "engine-socket",
+    233: "metadata", 236: "environment", 271: "catalog", 287: "list-before", 290: "empty-store",
+    294: "head", 295: "existing-bucket", 302: "create", 303: "create-status", 304: "list-after",
+    305: "owner-after", 307: "contents", 308: "empty-bucket", 313: "anonymous-list", 314: "list-denial",
+    319: "upload-origin", 325: "upload-path", 338: "anonymous-get", 339: "read-denial",
+    363: "setup-request", 367: "setup-send", 371: "redirect",
+}
+HINTS = {
+    "sealed fixture could not verify": "guard", "sealed fixture requires": "guard-origin",
+    "missing a required resource": "binding", "fixture type": "fixture", "collection fixture": "collection",
+    "constructor parameters": "constructor", "invalidoperationexception": "operation",
+    "argumentexception": "argument", "typeinitializationexception": "type-init",
+    "filenotfoundexception": "file", "directorynotfoundexception": "directory", "access to the path": "file-access",
+    "read-only file system": "readonly", "unauthorizedaccessexception": "permissions",
+    "unable to resolve service": "service", "service for type": "registration", "optionsvalidationexception": "options",
+    "application startup": "startup", "webapplicationfactory": "factory", "hostexception": "host",
+    "npgsql": "provider", "postgresexception": "postgres", "authentication": "authentication",
+    "password authentication failed": "login", "scram": "auth-method", "permission denied": "denied",
+    "not supported": "unsupported", "does not exist": "missing", "not found": "missing",
+    "already exists": "duplicate", "connection refused": "connect", "socketexception": "socket",
+    "s3exception": "storage", "amazons3": "object-client", "amazon.runtime": "object-sdk",
+    "invalidaccesskeyid": "object-identity", "signaturedoesnotmatch": "object-signing",
+    "accessdenied": "object-access", "forbidden": "forbidden", "unauthorized": "unauthorized",
+    "assert.": "assertion", "xunitexception": "assertion", "http": "http", "badrequest": "bad-request",
+    "internalservererror": "server", "exception has been thrown": "wrapper", "httprequestexception": "transport",
+    "timeout": "timeout", "canceled": "cancelled", "cancelled": "cancelled", "timed out": "timeout",
+    "freshstorage.bind(": "binding-frame", "sealedfixture.": "setup-frame", "requireprivateprocess": "process-frame",
+    "requireemptydatabaseasync": "database-frame", "createprivatebucketasync": "bucket-frame",
+    "signedsetuphandler": "setup-frame-http", "provisionroottenantasync": "root-frame",
+    "migrateasync": "migration-frame", "buildserviceprovider": "services-frame", "createclient": "client-frame",
+    "getconnectionstring": "connection-frame", "initializeasync": "init-frame", "ensurecreated": "schema-frame",
+    "microsoft.entityframeworkcore": "orm", "aspnetcore": "web", "testcontainers": "unexpected-engine",
+}
+
+
+def failure_signature(row):
+    base = "./{*}Output/{*}ErrorInfo/{*}"
+    message = row.findtext(base + "Message", default="")[:32768].lower()
+    trace = row.findtext(base + "StackTrace", default="")[:65536].lower()
+    matchable = message + "\n" + trace
+    sites = {tag for number, tag in SITES.items()
+             if re.search(r"freshstorage\.cs(?::line\s+|\()" + str(number) + r"\b", matchable)}
+    hints = {tag for marker, tag in HINTS.items() if marker in matchable}
+    return tuple(sorted(sites)), tuple(sorted(hints))
+
+
 def trx_result(raw, discovered, group):
     require(0 < len(raw) < 16_777_216 and b"<!DOCTYPE" not in raw.upper() and b"\0" not in raw, "invalid-test-log")
     xml = ElementTree.fromstring(raw)
@@ -802,6 +853,7 @@ def trx_result(raw, discovered, group):
         labels[case] = label
         tests[ident] = (execution, case, label)
     require(labels == discovered, "not-all-cases")
+    failures = collections.Counter()
     failed, observed = collections.Counter(), collections.Counter()
     for row in results:
         uid = row.get("testId")
@@ -811,10 +863,14 @@ def trx_result(raw, discovered, group):
         observed[case[0]] += 1
         if row.get("outcome") != "Passed":
             failed[case[0]] += 1
+            failures[failure_signature(row)] += 1
     # No parameter values, error messages, identifiers, credentials or unreviewed text.
     emit("cases", group=group, expected=len(discovered), rows=len(results),
          passed=len(results)-sum(failed.values()), trx=sha(raw), labels=fingerprint(sorted(labels.values())),
          methods=[dict(id=sha(name.encode()), rows=observed[name], failed=failed[name]) for name in expected])
+    if failures:
+        emit("diagnostic", group=group, failures=[dict(count=n, sites=sites, hints=hints)
+             for (sites, hints), n in sorted(failures.items())])
     require(not tests and observed == collections.Counter(expected) and not failed, "test-or-count-mismatch")
     summaries = xml.findall("./{*}ResultSummary")
     require(len(summaries) == 1 and summaries[0].get("outcome") == "Completed", "test-outcome")
