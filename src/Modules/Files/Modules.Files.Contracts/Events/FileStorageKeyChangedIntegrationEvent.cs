@@ -1,9 +1,10 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
 using GhaylStack.Framework.Eventing.Abstractions;
 using GhaylStack.Modules.Files.Contracts.v1.DTOs;
 
 namespace GhaylStack.Modules.Files.Contracts.Events;
 
-/// <summary>Notify projections of a committed object move. Consumers must verify the current asset first.</summary>
 public sealed record FileStorageKeyChangedIntegrationEvent(
     Guid Id,
     DateTime OccurredOnUtc,
@@ -18,23 +19,27 @@ public sealed record FileStorageKeyChangedIntegrationEvent(
     Visibility Visibility,
     string? NewPublicUrl = null) : IIntegrationEvent
 {
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1055",
-        Justification = "Projection consumers also store plain keys and relative paths.")]
-    public string? ResolveUrl(string? currentUrl) =>
-        RewriteUrl(currentUrl) is { } rewritten ? NewPublicUrl ?? rewritten : null;
+    [SuppressMessage("Design", "CA1055", Justification = "The contract returns raw storage keys and preserves the exact spelling of address prefixes.")]
+    public string? RewriteUrl(string? url) => Relocate(url, null);
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1055",
-        Justification = "The exact stored prefix must survive without URI normalization.")]
-    public string? RewriteUrl(string? url)
+    [SuppressMessage("Design", "CA1055", Justification = "The contract permits a bare key or a verbatim public address, including the empty string.")]
+    public string? ResolveUrl(string? currentUrl) => Relocate(currentUrl, NewPublicUrl);
+
+    private string? Relocate(string? address, string? replacement)
     {
-        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrEmpty(OldStorageKey) ||
-            !url.EndsWith(OldStorageKey, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(address) || string.IsNullOrEmpty(OldStorageKey))
         {
             return null;
         }
 
-        var start = url.Length - OldStorageKey.Length;
-        return start == 0 || url[start - 1] == '/'
-            ? string.Concat(url.AsSpan(0, start), NewStorageKey) : null;
+        // Only the final occurrence can identify the object. Keep all earlier text untouched.
+        int start = address.Length - OldStorageKey.Length;
+        if (start < 0 || (start > 0 && address[start - 1] != '/') ||
+            !address.AsSpan(start).SequenceEqual(OldStorageKey.AsSpan()))
+        {
+            return null;
+        }
+
+        return replacement ?? string.Concat(address.AsSpan(0, start), NewStorageKey.AsSpan());
     }
 }
