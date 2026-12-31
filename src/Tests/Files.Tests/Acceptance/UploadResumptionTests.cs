@@ -19,10 +19,11 @@ public sealed class UploadResumptionTests
     [InlineData(Boundary.Save)]
     public async Task ADelayedOperationDoesNotRequireTheCallingContextToResume(Boundary waitAt)
     {
-        using var scope = new UploadRequestScope();
+        var preview = new DeferredPreview();
+        using var scope = new UploadRequestScope(admission: waitAt == Boundary.Capacity ? preview : null);
         await scope.InitializeAsync();
         var caller = new CountingContext();
-        var release = Defer(scope, waitAt);
+        var release = Defer(scope, waitAt, preview);
         var token = Stop;
         var previous = SynchronizationContext.Current;
         Task<PresignedUploadResponse> pending;
@@ -45,7 +46,7 @@ public sealed class UploadResumptionTests
         Assert.Equal(0, caller.Posts);
     }
 
-    private static Action Defer(UploadRequestScope scope, Boundary waitAt)
+    private static Action Defer(UploadRequestScope scope, Boundary waitAt, DeferredPreview preview)
     {
         const TaskCreationOptions separate = TaskCreationOptions.RunContinuationsAsynchronously;
         switch (waitAt)
@@ -55,11 +56,7 @@ public sealed class UploadResumptionTests
                 scope.Ticket.CanAttachAsync(Owner, Actor.ToString("D"), Stop).Returns(decision.Task);
                 return () => decision.SetResult(true);
             case Boundary.Capacity:
-                var preview = new TaskCompletionSource<QuotaCheckResult>(separate);
-                SubstituteExtensions.Returns<ValueTask<QuotaCheckResult>>(
-                    scope.Quota.CheckAsync(Tenant, QuotaResource.StorageBytes, Sample.SizeBytes, Stop),
-                    _ => new ValueTask<QuotaCheckResult>(preview.Task));
-                return () => preview.SetResult(QuotaCheckResult.Unlimited(QuotaResource.StorageBytes, 5));
+                return preview.Release;
             case Boundary.Signature:
                 var signature = new TaskCompletionSource<PresignedUploadUrl>(separate);
                 scope.Storage.GenerateUploadUrlAsync(Arg.Any<string>(), Arg.Any<string>(),
@@ -72,6 +69,40 @@ public sealed class UploadResumptionTests
             default:
                 throw new ArgumentOutOfRangeException(nameof(waitAt));
         }
+    }
+
+    private sealed class DeferredPreview : IQuotaService
+    {
+        private readonly TaskCompletionSource<QuotaCheckResult> _source =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal void Release() => _source.SetResult(QuotaCheckResult.Unlimited(QuotaResource.StorageBytes, 5));
+
+        public ValueTask<QuotaCheckResult> CheckAsync(
+            string tenantId, QuotaResource resource, long amount, CancellationToken ct = default)
+        {
+            Assert.Equal(Tenant, tenantId);
+            Assert.Equal(QuotaResource.StorageBytes, resource);
+            Assert.Equal(Sample.SizeBytes, amount);
+            Assert.Equal(Stop, ct);
+            return new(_source.Task);
+        }
+
+        public ValueTask<QuotaCheckResult> CheckAndRecordAsync(
+            string tenantId, QuotaResource resource, long amount, CancellationToken ct = default) =>
+            throw new InvalidOperationException("A grant may only preview storage.");
+
+        public ValueTask<long> RecordAsync(
+            string tenantId, QuotaResource resource, long amount, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Unexpected storage charge.");
+
+        public ValueTask<long> GetCurrentAsync(
+            string tenantId, QuotaResource resource, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Unexpected current usage lookup.");
+
+        public ValueTask<long> GetForPeriodAsync(
+            string tenantId, QuotaResource resource, int year, int month, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Unexpected period lookup.");
     }
 
     // Keep captured continuations runnable so a regression fails with a count, never a blocked thread.

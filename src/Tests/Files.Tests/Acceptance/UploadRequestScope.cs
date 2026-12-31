@@ -55,7 +55,7 @@ internal sealed class UploadRequestScope : IDisposable
         },
         new DateTimeOffset(2099, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
-    internal UploadRequestScope(string selectedTenant = Tenant)
+    internal UploadRequestScope(string selectedTenant = Tenant, IQuotaService? admission = null)
     {
         _db = _store.Open(selectedTenant, _saves);
         Caller.GetTenant().Returns(selectedTenant);
@@ -78,7 +78,7 @@ internal sealed class UploadRequestScope : IDisposable
             }
         };
         var policies = new FileAccessPolicyRegistry([new PrivateOwner(Ticket), new DefaultUploaderOnlyPolicy("MyFiles")]);
-        Handler = new(_db, Storage, policies, Quota, Caller, Options.Create(options));
+        Handler = new(_db, Storage, policies, admission ?? Quota, Caller, Options.Create(options));
         Caller.ClearReceivedCalls();
         Ticket.ClearReceivedCalls();
         Quota.ClearReceivedCalls();
