@@ -57,11 +57,11 @@ public sealed class TopupDecisionContractTests : IAsyncLifetime
         {
             var tenant = Context(reason == "cancelled" ? Owner : null);
             var id = Guid.NewGuid();
+            var approval = reason == "missing-command" ? null : new ApproveTopupRequestCommand(id, null);
+            var rejection = reason == "missing-command" ? null : new RejectTopupRequestCommand(id, null);
             var task = approve
-                ? new ApproveTopupRequestCommandHandler(db, Billing(db, tenant), tenant)
-                    .Handle(reason == "missing-command" ? null! : new ApproveTopupRequestCommand(id, null), stop.Token).AsTask()
-                : new RejectTopupRequestCommandHandler(db, tenant)
-                    .Handle(reason == "missing-command" ? null! : new RejectTopupRequestCommand(id, null), stop.Token).AsTask();
+                ? new ApproveTopupRequestCommandHandler(db, Billing(db, tenant), tenant).Handle(approval!, stop.Token).AsTask()
+                : new RejectTopupRequestCommandHandler(db, tenant).Handle(rejection!, stop.Token).AsTask();
 
             switch (reason)
             {
