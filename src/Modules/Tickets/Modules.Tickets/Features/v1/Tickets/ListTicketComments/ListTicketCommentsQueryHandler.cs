@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using GhaylStack.Framework.Core.Exceptions;
 using GhaylStack.Modules.Tickets.Contracts.Dtos;
 using GhaylStack.Modules.Tickets.Contracts.v1.Tickets;
@@ -9,9 +14,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GhaylStack.Modules.Tickets.Features.v1.Tickets.ListTicketComments;
 
-public sealed class ListTicketCommentsQueryHandler(
-    TicketsDbContext dbContext,
-    TicketServiceLevels sla) : IQueryHandler<ListTicketCommentsQuery, IReadOnlyList<TicketCommentDto>>
+public sealed class ListTicketCommentsQueryHandler(TicketsDbContext dbContext, TicketServiceLevels sla)
+    : IQueryHandler<ListTicketCommentsQuery, IReadOnlyList<TicketCommentDto>>
 {
     public async ValueTask<IReadOnlyList<TicketCommentDto>> Handle(
         ListTicketCommentsQuery query,
@@ -20,18 +24,20 @@ public sealed class ListTicketCommentsQueryHandler(
         ArgumentNullException.ThrowIfNull(query);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var scope = await sla.VisibleAsync(cancellationToken).ConfigureAwait(false);
-        if (!await scope.AnyAsync(t => t.Id == query.TicketId, cancellationToken).ConfigureAwait(false))
+        var visible = await sla.VisibleAsync(cancellationToken);
+        var id = query.TicketId;
+        if (!await visible.AsNoTracking().AnyAsync(ticket => ticket.Id == id, cancellationToken))
         {
             const string key = "Tickets.TicketNotFound";
-            throw new NotFoundException(key).Localized<TicketsResources>("Tickets.TicketNotFound", query.TicketId);
+            throw new NotFoundException(key).Localized<TicketsResources>(key, id);
         }
 
         return await dbContext.TicketComments.AsNoTracking()
-            .Where(c => c.TicketId == query.TicketId)
-            .OrderBy(c => c.CreatedAtUtc)
-            .ThenBy(c => c.Id)
-            .Select(c => new TicketCommentDto(c.Id, c.TicketId, c.AuthorUserId, c.Body, c.CreatedAtUtc))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+            .Where(comment => comment.TicketId == id)
+            .OrderBy(comment => comment.CreatedAtUtc)
+            .ThenBy(comment => comment.Id)
+            .Select(comment => new TicketCommentDto(
+                comment.Id, comment.TicketId, comment.AuthorUserId, comment.Body, comment.CreatedAtUtc))
+            .ToListAsync(cancellationToken);
     }
 }
