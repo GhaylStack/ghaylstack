@@ -2201,6 +2201,7 @@ src/Modules/Identity/Modules.Identity/Features/v1/Permissions/GetPermissionCatal
 src/Modules/Identity/Modules.Identity/Features/v1/Permissions/GetPermissionCatalog/V1PermissionLabels.cs
 src/Modules/Identity/Modules.Identity/Features/v1/PermissionsOperations.cs
 src/Modules/Identity/Modules.Identity/Features/v1/ProfileInput.cs
+src/Modules/Identity/Modules.Identity/Features/v1/RequiredEmailPolicy.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Roles/DeleteRole/DeleteRoleCommandHandler.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Roles/DeleteRole/DeleteRoleCommandValidator.cs
 src/Modules/Identity/Modules.Identity/Features/v1/Roles/GetRoleById/GetRoleByIdQueryHandler.cs
