@@ -1082,6 +1082,7 @@ src/BuildingBlocks/Persistence/Pagination/PaginationExtensions.cs
 src/BuildingBlocks/Persistence/Persistence.csproj
 src/BuildingBlocks/Persistence/PersistenceExtensions.cs
 src/BuildingBlocks/Persistence/QueryFilters.cs
+src/BuildingBlocks/Persistence/ResourceMapTracking.cs
 src/BuildingBlocks/Persistence/ScopedDbConnectionProvider.cs
 src/BuildingBlocks/Persistence/Specifications/ISpecification.cs
 src/BuildingBlocks/Persistence/Specifications/ISpecificationOfTResult.cs

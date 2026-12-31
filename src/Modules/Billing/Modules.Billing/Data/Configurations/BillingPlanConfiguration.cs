@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Linq.Expressions;
 using System.Text.Json;
 using GhaylStack.Framework.Core.Domain;
+using GhaylStack.Framework.Persistence;
 using GhaylStack.Modules.Billing.Contracts;
 using GhaylStack.Modules.Billing.Domain;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using RateTable = System.Collections.Generic.Dictionary<GhaylStack.Framework.Shared.Quota.QuotaResource, decimal>;
 
@@ -41,10 +40,7 @@ public sealed class BillingPlanConfiguration : IEntityTypeConfiguration<BillingP
     private static void ConfigureOverageRates(EntityTypeBuilder<BillingPlan> builder)
     {
         // Track the order read from jsonb, even if it differs from the order originally written.
-        var changes = new ValueComparer<RateTable>(
-            (a, b) => ReferenceEquals(a, b) || (a != null && b != null && a.SequenceEqual(b)),
-            rates => HashRates(rates),
-            rates => new RateTable(rates, rates.Comparer));
+        var changes = ResourceMapTracking.Rates();
 
         builder.Ignore(plan => plan.OverageRates);
         builder.Property<RateTable>("_overageRates")
@@ -63,18 +59,6 @@ public sealed class BillingPlanConfiguration : IEntityTypeConfiguration<BillingP
         => string.IsNullOrWhiteSpace(json)
             ? []
             : JsonSerializer.Deserialize<RateTable>(json, JsonSerializerOptions.Default) ?? [];
-
-    private static int HashRates(RateTable rates)
-    {
-        var hash = new HashCode();
-        foreach (var (resource, rate) in rates)
-        {
-            hash.Add(resource);
-            hash.Add(rate);
-        }
-
-        return hash.ToHashCode();
-    }
 }
 
 internal static class BillingMapping
