@@ -227,7 +227,7 @@ public sealed class PrincipalStateContractTests
         Assert.Null(group.LastModifiedBy);
         group.SetAsDefault(false, "manager");
         var modified = group.LastModifiedOnUtc;
-        Assert.InRange(modified!.Value, start, TimeProvider.System.GetUtcNow());
+        Assert.InRange(modified.Value, start, TimeProvider.System.GetUtcNow());
         group.Delete("first");
         Assert.Equal("first", group.DeletedBy);
         group.Delete();
