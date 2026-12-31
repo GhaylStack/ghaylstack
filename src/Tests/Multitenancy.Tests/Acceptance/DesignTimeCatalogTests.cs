@@ -7,7 +7,7 @@ namespace Multitenancy.Tests.Acceptance;
 
 // The design tools read the working directory and process environment.
 [CollectionDefinition(DisableParallelization = true)]
-public sealed class CatalogToolingScope;
+internal sealed class CatalogToolingScope;
 
 [Collection<CatalogToolingScope>]
 public sealed class DesignTimeCatalogTests
