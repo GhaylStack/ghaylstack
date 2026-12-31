@@ -1,0 +1,138 @@
+name: GhaylStack focused sites integration
+on:
+  push:
+    branches: [codex/qa-site-contract]
+permissions: {}
+jobs:
+  sites:
+    if: github.repository == 'GhaylStack/ghaylstack' && github.event.repository.private == false && github.ref == 'refs/heads/codex/qa-site-contract'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Compare pinned nginx policies on loopback with disposable static fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ runner.environment }}" = github-hosted
+          test "$RUNNER_ARCH" = X64
+          python3 -I -B - <<'PY'
+          """Exercise each proposed site alongside its corresponding public control in an offline container."""
+          from email.utils import parsedate_to_datetime
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import hashlib,http.client,json,re,subprocess,time
+          IMAGE='nginx:1.30.8-alpine@sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5'
+          BASE='f48de0b4d3a3d7c388ada2d7ddeef0050d41b604'
+          HEAD='d2a1893da6b4ba27824bfc31258cd4e134895a37'
+          PINS={BASE:dict(admin='86d4f74bbcf4939bad1780dde5f16621e9685b2b5879ca109e04133cde52c8d6',dashboard='09299a9d67e0c004be050f6de63aa7fdf3e6fe2656a66cb6171a2824299effca'),
+                HEAD:dict.fromkeys(['admin','dashboard'],'8dc745ccbc085bab9801809f85c714806cc7ae091dd0f4e8a4ad9006dc5e3806')}
+          def need(ok,why):
+              if not ok:
+                  raise ValueError(why)
+          def sha(b):
+              return hashlib.sha256(b).hexdigest()
+          def run(*args,body=None,timeout=30):
+              return subprocess.run(args,check=True,input=body,stdout=subprocess.PIPE,timeout=timeout).stdout
+          def docker(*a,**kw):
+              return run('docker',*a,**kw)
+          def config(side,site):
+              url='https://raw.githubusercontent.com/GhaylStack/ghaylstack/'+side+'/clients/'+site+'/docker/nginx.conf'
+              content=run('curl','--fail','--silent','--show-error','--retry','3','--max-time','12','--max-filesize','4096','--proto','=https',url,timeout=58)
+              need(sha(content)==PINS[side][site],'site digest')
+              return content
+          def probe(side,site,conf,folder):
+              assets=['app.js','site.css','body.woff','body.woff2','icon.png','image.jpg','image.jpeg','vector.svg','icon.ico','screen.webp','uppercase.Js','.reserved/mark.CSS']
+              disk={'index.html':('shell-'+site).encode(),'docs/notes.txt':b'notes','.reserved/readme':b'hidden','.internal':b'hidden'}
+              disk.update({name:('asset-'+name).encode() for name in assets})
+              settings=json.dumps({'app':site,'defaultLanguage':'ar-OM'},sort_keys=True).encode()
+              root=folder/'html'
+              for path,b in disk.items():
+                  dest=root/path
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(b)
+                  dest.chmod(0o644)
+              for p in [root,*root.rglob('*')]:
+                  if p.is_dir():p.chmod(0o755)
+              cf=folder/'site.conf'
+              cf.write_bytes(conf)
+              cf.chmod(0o644)
+              cid=docker('create','--network','none','--user','101:101','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--cpus','1','--memory','128m',
+                         '--tmpfs','/run:rw,noexec,nosuid,nodev,size=1m,uid=101,gid=101',
+                         '--tmpfs','/var/cache/nginx:rw,noexec,nosuid,nodev,size=16m,uid=101,gid=101',
+                         '--entrypoint','nginx',IMAGE,'-g','daemon off;').decode().strip()
+              need(re.fullmatch('[0-9a-f]{64}',cid),'container id')
+              def request(path):
+                  raw=docker('exec','-i',cid,'busybox','nc','127.0.0.1','80',body=('GET '+path+' HTTP/1.0\r\nHost: public.example.invalid\r\nConnection: close\r\n\r\n').encode(),timeout=7)
+                  headers,body=raw.split(b'\r\n\r\n',1)
+                  status=int(headers.splitlines()[0].split()[1])
+                  values={}
+                  for line in headers.decode('latin-1').split('\r\n')[1:]:
+                      k,v=line.split(':',1)
+                      values.setdefault(k.lower(),[]).append(v.strip())
+                  return status,values,body
+              results=[]
+              def verify(path,status,content,policy,mime=None):
+                  s,v,b=request(path)
+                  need(s==status and (content is None or b==content),(path,s,policy))
+                  if mime:
+                      need(v['content-type'][0].split(';')[0]==mime,path+' MIME')
+                  meta={k:sorted(v[k]) for k in ('cache-control','x-content-type-options','x-frame-options','referrer-policy') if k in v}
+                  want={'page':{'x-frame-options':['DENY'],'x-content-type-options':['nosniff'],'referrer-policy':['strict-origin-when-cross-origin']},
+                        'settings':{'cache-control':['no-store'],'x-content-type-options':['nosniff']},'blocked':{},
+                        'asset':{'cache-control':['max-age=31536000','public, immutable']}}[policy]
+                  need(meta==want,(path,meta))
+                  need(('expires' in v)==(policy=='asset'),path+' expires')
+                  if policy=='asset':
+                      seconds=(parsedate_to_datetime(v['expires'][0])-parsedate_to_datetime(v['date'][0])).total_seconds()
+                      need(seconds==31536000,'expiry')
+                  results.append([path,s,meta,v.get('content-type'),sha(b)])
+              try:
+                  docker('cp',str(cf),cid+':/etc/nginx/conf.d/default.conf')
+                  docker('cp',str(root)+'/.',cid+':/usr/share/nginx/html/')
+                  flags=json.loads(docker('inspect',cid))[0]
+                  need(flags['HostConfig']['NetworkMode']=='none' and not flags['HostConfig']['Binds'] and not flags['HostConfig']['PortBindings'],'container isolation')
+                  docker('start',cid)
+                  for i in range(12):
+                      try:
+                          if request('/')[0]==200:break
+                      except (subprocess.CalledProcessError,ValueError):
+                          time.sleep(0.25)
+                  else:raise RuntimeError('nginx unavailable')
+                  verify('/config.json',404,None,'blocked')
+                  cfg=folder/'config.json'
+                  cfg.write_bytes(settings)
+                  cfg.chmod(0o644)
+                  docker('cp',str(cfg),cid+':/usr/share/nginx/html/config.json')
+                  for path in ('/config.json','/config.json?version=2'):
+                      verify(path,200,settings,'settings','application/json')
+                  for path in ('/','/index.html','/tenant/overview','/docs/missing.txt','/CONFIG.json'):
+                      verify(path,200,disk['index.html'],'page','text/html')
+                  verify('/docs/notes.txt',200,b'notes','page','text/plain')
+                  for path in ('/.reserved/readme','/a/.directory/note','/.internal'):
+                      verify(path,403,None,'blocked')
+                  for path in ('/missing.js','/nested/font.WOFF2'):
+                      verify(path,404,None,'blocked')
+                  for path in assets:
+                      verify('/'+path+'?v=1',200,disk[path],'asset')
+              except Exception:
+                  subprocess.run(['docker','logs','--tail','6',cid],timeout=6,check=False)
+                  raise
+              finally:
+                  need(docker('rm','--force','--volumes',cid).decode().strip()==cid,'container cleanup')
+              print(json.dumps(dict(source=side,site=site,config=sha(conf),cases=len(results),results=sha(json.dumps(results,sort_keys=True).encode()),removed=True),sort_keys=True))
+              return results
+          def main():
+              allsites={(rev,site):config(rev,site) for rev in PINS for site in PINS[rev]}
+              docker('pull','--platform','linux/amd64',IMAGE,timeout=160)
+              desc=json.loads(docker('image','inspect',IMAGE))[0]
+              need(desc['Architecture']=='amd64' and desc['Os']=='linux' and any(v.endswith(IMAGE.split('@')[1]) for v in desc['RepoDigests']),'platform pin')
+              for site in ('admin','dashboard'):
+                  answers=[]
+                  for rev in [BASE,HEAD]:
+                      with TemporaryDirectory() as d:
+                          answers.append(probe(rev,site,allsites[rev,site],Path(d)))
+                  need(answers[0]==answers[1] and len(answers[0])==26,'HTTP contract drift')
+              print(json.dumps(dict(baseline=BASE,subject=HEAD,image=IMAGE,sites=2,checksPerSide=52,parity=True),sort_keys=True))
+          if __name__=='__main__':
+              main()
+          PY
