@@ -158,7 +158,7 @@ public sealed class FileTenantIsolationTests
         var presigned = await urlResponse.DeserializeAsync<PresignedUploadResponse>();
 
 #if GHAYL_SEALED_FIXTURE
-        using var raw = GhaylStack.Tests.Fresh.SealedFixture.IsolatedUpload(presigned.UploadUrl);
+        using var raw = GhaylStack.Tests.Fresh.SealedFixture.IsolatedUpload(presigned.UploadUrl, presigned.FileAssetId);
 #else
         using var raw = new HttpClient();
 #endif
@@ -174,7 +174,7 @@ public sealed class FileTenantIsolationTests
         putResp.EnsureSuccessStatusCode();
 #if GHAYL_SEALED_FIXTURE
         await GhaylStack.Tests.Fresh.SealedFixture.RequirePrivateObjectAsync(
-            presigned.UploadUrl, TestContext.Current.CancellationToken);
+            presigned.UploadUrl, presigned.FileAssetId, TestContext.Current.CancellationToken);
 #endif
 
         using var finalize = await client.PostAsync($"{FilesBasePath}/{presigned.FileAssetId}/finalize", null);

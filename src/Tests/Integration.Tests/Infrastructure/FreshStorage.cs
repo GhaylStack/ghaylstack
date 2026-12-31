@@ -314,20 +314,26 @@ internal sealed class SealedFixture(string bucket)
         Require(denial.StatusCode == HttpStatusCode.Forbidden);
     }
 
-    internal static HttpClient IsolatedUpload(Uri url)
+    internal static HttpClient IsolatedUpload(Uri url, Guid asset)
     {
         Require(url.IsAbsoluteUri && url.GetLeftPart(UriPartial.Authority) == StorageOrigin &&
             url.UserInfo.Length == 0 && url.Fragment.Length == 0 &&
-            url.AbsolutePath.StartsWith("/ghayl-integration-test-uploads/", StringComparison.Ordinal) &&
-            url.AbsolutePath.Contains("/staging/tenants/", StringComparison.Ordinal) && url.Query.Length > 1);
+            url.Query.Contains("X-Amz-Signature=", StringComparison.OrdinalIgnoreCase));
+        // The two selected writes belong to the root tenant. A snapshot or a
+        // retirement marker is not the object the uploader was authorized to stage.
+        var parts = url.AbsolutePath.Split('/');
+        Require(asset != Guid.Empty && parts.Length == 13 &&
+            parts[1] == "ghayl-integration-test-uploads" && parts[2] == "staging" &&
+            parts[3] == "tenants" && parts[4] == "root" && parts[5] == "pending" &&
+            parts[^2] == asset.ToString("N", CultureInfo.InvariantCulture) && parts[^1].Length != 0);
         return new HttpClient(DirectTransport()) { Timeout = TimeSpan.FromSeconds(15) };
     }
 
-    internal static async Task RequirePrivateObjectAsync(Uri url, CancellationToken token)
+    internal static async Task RequirePrivateObjectAsync(Uri url, Guid asset, CancellationToken token)
     {
         // The successful write immediately before this check establishes object existence.
         // A new client has no signing state, cookies, proxy credentials or automatic redirects.
-        using var anonymous = IsolatedUpload(url);
+        using var anonymous = IsolatedUpload(url, asset);
         var objectUri = new Uri(url.GetLeftPart(UriPartial.Path));
         using var response = await anonymous.GetAsync(objectUri, HttpCompletionOption.ResponseHeadersRead, token);
         Require(response.StatusCode == HttpStatusCode.Forbidden);
