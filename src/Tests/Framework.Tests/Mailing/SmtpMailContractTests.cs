@@ -141,10 +141,7 @@ public sealed class SmtpMailContractTests
         request.AttachmentData.Add("z.bin", bytes);
         request.AttachmentData.Add("a.bin", []);
 
-        Task prepared = SmtpMailService.AddAttachmentsAsync(email, request, CancellationToken.None);
-        var completedImmediately = prepared.IsCompletedSuccessfully;
-        await prepared;
-        Assert.True(completedImmediately);
+        await PrepareAndCheckCompletionAsync(email, request);
         bytes[0] = 0;
 
         Assert.Equal("Existing subject", email.Subject);
@@ -153,6 +150,14 @@ public sealed class SmtpMailContractTests
         Assert.Collection(email.Attachments,
             part => CheckPart(part, "z.bin", [255, 0, 1]),
             part => CheckPart(part, "a.bin", []));
+
+        static async Task PrepareAndCheckCompletionAsync(MimeMessage message, MailRequest input)
+        {
+            var prepared = SmtpMailService.AddAttachmentsAsync(message, input, CancellationToken.None);
+            var completedImmediately = prepared.IsCompletedSuccessfully;
+            await prepared;
+            Assert.True(completedImmediately);
+        }
 
         static void CheckPart(MimeEntity entity, string filename, byte[] expected)
         {
