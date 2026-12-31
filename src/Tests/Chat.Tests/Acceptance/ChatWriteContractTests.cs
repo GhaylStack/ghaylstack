@@ -243,8 +243,10 @@ public sealed class ChatWriteContractTests
         var index = Assert.Single(read.Model.FindEntityType(typeof(MessageReaction))!.GetIndexes(), i => i.IsUnique);
         Assert.Equal("UX_MessageReactions_Message_User_Emoji", index.GetDatabaseName());
         Assert.Equal(["MessageId", "UserId", "Emoji", "TenantId"], index.Properties.Select(p => p.Name));
-        Assert.Equal(64, index.Properties[1].GetMaxLength());
-        Assert.Equal(64, index.Properties[2].GetMaxLength());
+        var table = StoreObjectIdentifier.Create(index.DeclaringEntityType, StoreObjectType.Table);
+        Assert.True(table.HasValue);
+        Assert.Equal(64, index.Properties[1].GetMaxLength(table.Value));
+        Assert.Equal(64, index.Properties[2].GetMaxLength(table.Value));
         read.Set<MessageReaction>().Add(MessageReaction.Create(message.Id, "peer", "🌱"));
         await Assert.ThrowsAsync<DbUpdateException>(() => read.SaveChangesAsync(Token));
     }
