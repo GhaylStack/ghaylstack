@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Finbuckle.MultiTenant.Abstractions;
@@ -72,22 +73,16 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
 
     private string? GetChargeableTenantId(HttpContext context)
     {
-        if (!_options.Enabled)
+        if (!_options.Enabled || IsExempt(context.Request.Path))
         {
             return null;
         }
 
-        var path = context.Request.Path;
-        foreach (var prefix in ExemptPaths)
-        {
-            if (path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return null;
-            }
-        }
-
         return _tenantAccessor.MultiTenantContext?.TenantInfo?.Id;
     }
+
+    private static bool IsExempt(PathString path) =>
+        ExemptPaths.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase));
 
     private Task RejectAsync(HttpContext context, QuotaCheckResult decision)
     {
@@ -107,7 +102,7 @@ public sealed class QuotaEnforcementMiddleware : IMiddleware
             Title = "Quota Exceeded",
             Type = "https://datatracker.ietf.org/doc/html/rfc6585#section-4",
             Instance = request.Path.Value,
-            Detail = FormattableString.Invariant(
+            Detail = string.Create(CultureInfo.InvariantCulture,
                 $"Monthly quota for {decision.Resource} exceeded ({decision.CurrentUsage}/{decision.Limit})."),
             Extensions =
             {
