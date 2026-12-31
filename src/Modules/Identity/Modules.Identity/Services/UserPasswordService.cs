@@ -1,19 +1,20 @@
-using System.Buffers.Text;
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
-using System.Text.Encodings.Web;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Transactions;
 using Finbuckle.MultiTenant.Abstractions;
 using GhaylStack.Framework.Core.Exceptions;
-using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Jobs.Services;
-using GhaylStack.Framework.Mailing.Services;
 using GhaylStack.Framework.Mailing;
+using GhaylStack.Framework.Mailing.Services;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.Services;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
-using GhaylStack.Modules.Identity.Localization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -34,48 +35,46 @@ internal sealed class UserPasswordService(
         cancellationToken.ThrowIfCancellationRequested();
         string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
         var frontend = AccountLinks.Origin(origin);
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            return;
-        }
-
-        var user = await ByEmailAsync(email, tenant, cancellationToken).ConfigureAwait(false);
+        var user = await ByEmailAsync(tenant, email, cancellationToken);
         if (user is null || string.IsNullOrWhiteSpace(user.Email))
         {
             return;
         }
 
-        var token = await userManager.GeneratePasswordResetTokenAsync(user).ConfigureAwait(false);
-        string url = QueryHelpers.AddQueryString(new Uri(frontend, "/reset-password").AbsoluteUri,
-            new Dictionary<string, string?>(StringComparer.Ordinal)
-            {
-                ["token"] = AccountLinks.Encode(token),
-                ["email"] = user.Email,
-                [MultitenancyConstants.Identifier] = tenant,
-            });
-
-        var mail = AccountLinks.Message(user.Email, "Reset Password", url);
+        string recipient = user.Email;
+        var token = await userManager.GeneratePasswordResetTokenAsync(user);
+        string url = frontend.GetLeftPart(UriPartial.Authority) + "/reset-password" +
+            "?token=" + Uri.EscapeDataString(AccountLinks.Encode(token)) +
+            "&email=" + Uri.EscapeDataString(recipient) +
+            "&tenant=" + Uri.EscapeDataString(tenant);
+        var message = AccountLinks.Message(recipient, "Reset Password", url);
         cancellationToken.ThrowIfCancellationRequested();
-        jobService.Enqueue(() => mailService.SendAsync(mail, CancellationToken.None));
+        jobService.Enqueue(() => mailService.SendAsync(message, CancellationToken.None));
     }
 
     public async Task ResetPasswordAsync(
-        string email, string password, string token, CancellationToken cancellationToken)
+        string email,
+        string password,
+        string token,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string tenant = AccountWrites.Tenant(multiTenantContextAccessor, db);
-        var user = await ByEmailAsync(email, tenant, cancellationToken).ConfigureAwait(false)
-            ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
-        if (string.IsNullOrWhiteSpace(user.Email) || !AccountLinks.TryDecode(token, out var decoded))
+        var user = await ByEmailAsync(tenant, email, cancellationToken)
+            ?? throw AccountScope.UserNotFound();
+        if (string.IsNullOrWhiteSpace(user.Email) || !AccountLinks.TryDecode(token, out var proof))
         {
             throw AccountScope.ErrorResettingPassword();
         }
 
-        await ReplaceAsync(user, tenant, password, decoded, wasReset: true, cancellationToken).ConfigureAwait(false);
+        await ReplaceAsync(tenant, user, proof, password, wasReset: true, cancellationToken);
     }
 
     public async Task ChangePasswordAsync(
-        string password, string newPassword, string confirmNewPassword, string userId,
+        string password,
+        string newPassword,
+        string confirmNewPassword,
+        string userId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -85,56 +84,64 @@ internal sealed class UserPasswordService(
             throw AccountScope.PasswordsDoNotMatch();
         }
 
-        // The authenticated command supplies its subject. Identity still verifies the current password.
         var user = await AccountScope.Users(userManager, tenant)
             .SingleOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken)
-            .ConfigureAwait(false) ?? throw new NotFoundException().Localized<IdentityResources>("Identity.UserNotFound");
-        await ReplaceAsync(user, tenant, newPassword, password, wasReset: false, cancellationToken)
-            .ConfigureAwait(false);
+            ?? throw AccountScope.UserNotFound();
+        await ReplaceAsync(tenant, user, password, newPassword, wasReset: false, cancellationToken);
     }
 
-    private Task<GhaylUser?> ByEmailAsync(string email, string tenant, CancellationToken cancellationToken)
+    private Task<GhaylUser?> ByEmailAsync(string tenant, string email, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(email))
         {
             return Task.FromResult<GhaylUser?>(null);
         }
 
-        var normalized = userManager.NormalizeEmail(email);
+        string? normalized = userManager.NormalizeEmail(email);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return Task.FromResult<GhaylUser?>(null);
+        }
+
         return AccountScope.Users(userManager, tenant)
-            .SingleOrDefaultAsync(user => user.NormalizedEmail == normalized, cancellationToken);
+            .SingleOrDefaultAsync(user => user.NormalizedEmail == normalized, ct);
     }
 
     private async Task ReplaceAsync(
-        GhaylUser user, string tenant, string newPassword, string proof, bool wasReset,
+        string tenant,
+        GhaylUser user,
+        string proof,
+        string proposed,
+        bool wasReset,
         CancellationToken cancellationToken)
     {
-        static CustomException Failure(bool reset) =>
-            reset ? AccountScope.ErrorResettingPassword() : AccountScope.FailedToChangePassword();
-        if (await passwordHistoryService.IsPasswordInHistoryAsync(user.Id, newPassword, cancellationToken)
-            .ConfigureAwait(false))
+        if (await passwordHistoryService.IsPasswordInHistoryAsync(user.Id, proposed, cancellationToken))
         {
-            throw Failure(wasReset);
+            throw Failure();
         }
 
-        await AccountWrites.ExecuteAsync(db, async token =>
+        await AccountWrites.ExecuteAsync(db, async ct =>
         {
-            token.ThrowIfCancellationRequested();
-            var change = wasReset
-                ? await userManager.ResetPasswordAsync(user, proof, newPassword).ConfigureAwait(false)
-                : await userManager.ChangePasswordAsync(user, proof, newPassword).ConfigureAwait(false);
-            if (!change.Succeeded)
+            var result = wasReset
+                ? await userManager.ResetPasswordAsync(user, proof, proposed)
+                : await userManager.ChangePasswordAsync(user, proof, proposed);
+            if (!result.Succeeded)
             {
-                throw Failure(wasReset);
+                throw Failure();
             }
 
             user.RecordPasswordChanged(wasReset, tenant);
             user.RefreshToken = null;
             user.RefreshTokenExpiryTime = DateTime.UnixEpoch;
-            await passwordExpiryService.UpdateLastPasswordChangeDateAsync(user.Id, token).ConfigureAwait(false);
-            await passwordHistoryService.SavePasswordHistoryAsync(user.Id, token).ConfigureAwait(false);
-            await db.SaveChangesAsync(token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+
+            await passwordExpiryService.UpdateLastPasswordChangeDateAsync(user.Id, ct);
+            await passwordHistoryService.SavePasswordHistoryAsync(user.Id, ct);
+            await db.SaveChangesAsync(ct);
+        }, cancellationToken);
+
+        CustomException Failure() => wasReset
+            ? AccountScope.ErrorResettingPassword()
+            : AccountScope.FailedToChangePassword();
     }
 }
 
@@ -142,42 +149,57 @@ internal static class AccountWrites
 {
     internal static string Tenant(IMultiTenantContextAccessor<AppTenantInfo> accessor, IdentityDbContext db)
     {
-        string tenant = AccountScope.RequireTenant(accessor.MultiTenantContext.TenantInfo?.Id);
-        return db.TenantInfo?.Id == tenant ? tenant : throw new UnauthorizedException().Localized<SharedResources>("Error.InvalidTenant");
+        string selected = AccountScope.RequireTenant(accessor.MultiTenantContext?.TenantInfo?.Id);
+        if (!string.Equals(selected, db.TenantInfo?.Id, StringComparison.Ordinal))
+        {
+            throw AccountScope.InvalidTenant();
+        }
+
+        return selected;
     }
 
     internal static async Task ExecuteAsync(
-        IdentityDbContext db, Func<CancellationToken, Task> write, CancellationToken cancellationToken)
+        IdentityDbContext db,
+        Func<CancellationToken, Task> write,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null ||
-            System.Transactions.Transaction.Current is not null)
+        var database = db.Database;
+        if (!database.IsRelational() || database.CurrentTransaction is not null ||
+            Transaction.Current is not null || database.GetEnlistedTransaction() is not null)
         {
-            await write(cancellationToken).ConfigureAwait(false);
+            await write(cancellationToken);
             return;
         }
 
-        // Let the provider retry opening the transaction. Once the write starts, an outbox delivery
-        // or an ambiguous commit may have succeeded, so propagate the original error outside the strategy.
-        var strategy = db.Database.CreateExecutionStrategy();
-        var failure = await strategy.ExecuteAsync(async token =>
+        // EF needs the strategy active throughout a manual transaction. Expose only
+        // the open failure to it, as even a failed commit may have taken effect.
+        ExceptionDispatchInfo? failure = null;
+        await database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
-            var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+            var transaction = await database.BeginTransactionAsync(ct);
             try
             {
-                await using (transaction.ConfigureAwait(false))
-                {
-                    await write(token).ConfigureAwait(false);
-                    await transaction.CommitAsync(token).ConfigureAwait(false);
-                }
-
-                return null;
+                await write(ct);
+                await transaction.CommitAsync(ct);
             }
             catch (Exception error)
             {
-                return ExceptionDispatchInfo.Capture(error);
+                failure = ExceptionDispatchInfo.Capture(error);
             }
-        }, cancellationToken).ConfigureAwait(false);
+            finally
+            {
+                try
+                {
+                    await transaction.DisposeAsync();
+                }
+                catch (Exception cleanup)
+                {
+                    failure ??= ExceptionDispatchInfo.Capture(cleanup);
+                }
+            }
+        }, cancellationToken);
+
         failure?.Throw();
     }
 }
@@ -186,37 +208,67 @@ internal static class AccountLinks
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    // Host authorization is performed by the caller's frontend origin resolver.
-    internal static bool TryOrigin(string? value, [NotNullWhen(true)] out Uri? origin) =>
-        Uri.TryCreate(value, UriKind.Absolute, out origin) && origin.IsWellFormedOriginalString() &&
-        (origin.Scheme == Uri.UriSchemeHttps || (origin.Scheme == Uri.UriSchemeHttp && origin.IsLoopback)) &&
-        origin.UserInfo.Length == 0 && origin.Query.Length == 0 && origin.Fragment.Length == 0 &&
-        origin.AbsolutePath == "/" && !value.Contains('\\', StringComparison.Ordinal);
+    internal static Uri Origin(string value) =>
+        TryOrigin(value, out var origin)
+            ? origin
+            : throw new ArgumentException("Expected a resolved frontend origin.", nameof(value));
 
-    internal static Uri Origin(string value) => TryOrigin(value, out var origin)
-        ? origin
-        : throw new ArgumentException("Expected a resolved frontend origin.", nameof(value));
+    internal static bool TryOrigin(string? value, [NotNullWhen(true)] out Uri? origin)
+    {
+        origin = null;
+        if (string.IsNullOrWhiteSpace(value) ||
+            value.Contains('\\', StringComparison.Ordinal) || value.Contains('?', StringComparison.Ordinal) ||
+            value.Contains('#', StringComparison.Ordinal) || value.Contains('@', StringComparison.Ordinal) ||
+            !Uri.TryCreate(value, UriKind.Absolute, out var candidate) ||
+            !candidate.IsWellFormedOriginalString() ||
+            (candidate.Scheme != Uri.UriSchemeHttps && !(candidate.Scheme == Uri.UriSchemeHttp && candidate.IsLoopback)) ||
+            candidate.Host.Length == 0 || candidate.UserInfo.Length != 0 || candidate.AbsolutePath != "/")
+        {
+            return false;
+        }
 
-    internal static string Encode(string token) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(token));
+        // Uri normalizes dot segments. Also require the supplied path itself to be empty or "/".
+        int separator = value.IndexOf("://", StringComparison.Ordinal);
+        if (separator != candidate.Scheme.Length)
+        {
+            return false;
+        }
+
+        var authorityAndPath = value.AsSpan(separator + 3);
+        int slash = authorityAndPath.IndexOf('/');
+        if (slash >= 0 && slash != authorityAndPath.Length - 1)
+        {
+            return false;
+        }
+
+        origin = candidate;
+        return true;
+    }
+
+    internal static string Encode(string token) => WebEncoders.Base64UrlEncode(StrictUtf8.GetBytes(token));
 
     internal static bool TryDecode(string value, [NotNullWhen(true)] out string? token)
     {
         token = null;
-        if (string.IsNullOrWhiteSpace(value) || !Base64Url.IsValid(value))
+        if (string.IsNullOrWhiteSpace(value))
         {
             return false;
         }
 
         try
         {
-            var bytes = Base64Url.DecodeFromChars(value);
-            if (Base64Url.EncodeToString(bytes) != value)
+            var bytes = WebEncoders.Base64UrlDecode(value);
+            if (bytes.Length == 0 || !string.Equals(WebEncoders.Base64UrlEncode(bytes), value, StringComparison.Ordinal))
             {
                 return false;
             }
 
             token = StrictUtf8.GetString(bytes);
-            return token.Length != 0;
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
         }
         catch (DecoderFallbackException)
         {
@@ -226,8 +278,8 @@ internal static class AccountLinks
 
     internal static MailRequest Message(string recipient, string subject, string url)
     {
-        var encoder = HtmlEncoder.Default;
-        string html = $"<p><a href=\"{encoder.Encode(url)}\">{encoder.Encode(subject)}</a></p>";
-        return new MailRequest([recipient], subject, body: html, textBody: $"{subject}\n{url}");
+        var html = HtmlEncoder.Default;
+        string body = $"<p><a href=\"{html.Encode(url)}\">{html.Encode(subject)}</a></p>";
+        return new MailRequest([recipient], subject, body, textBody: subject + "\n" + url);
     }
 }
