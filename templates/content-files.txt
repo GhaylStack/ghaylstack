@@ -2828,6 +2828,7 @@ src/Tests/Files.Tests/Acceptance/RequestUploadUrlGrantTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlPersistenceTests.cs
 src/Tests/Files.Tests/Acceptance/RequestUploadUrlValidationTests.cs
 src/Tests/Files.Tests/Acceptance/RestoreFileContractTests.cs
+src/Tests/Files.Tests/Acceptance/UploadConfigurationBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/UploadFilenameBoundaryTests.cs
 src/Tests/Files.Tests/Acceptance/UploadFilenameFixture.cs
 src/Tests/Files.Tests/Acceptance/UploadFilenameLifecycleTests.cs
