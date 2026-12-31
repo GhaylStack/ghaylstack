@@ -19,22 +19,15 @@ public sealed class RejectTopupRequestCommandHandler(
     IMultiTenantContextAccessor<AppTenantInfo> tenantAccessor)
     : ICommandHandler<RejectTopupRequestCommand, Guid>
 {
-    public ValueTask<Guid> Handle(RejectTopupRequestCommand command, CancellationToken cancellationToken)
+    public async ValueTask<Guid> Handle(RejectTopupRequestCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var scope = new BillingReadScope(tenantAccessor);
-        cancellationToken.ThrowIfCancellationRequested();
 
-        return new(TopupDecision.ApplyAsync(db, command.Id, RejectAsync, cancellationToken));
+        return await TopupAuthorization.Rejection.ApplyAsync(
+            db, tenantAccessor, command.Id, RejectAsync, cancellationToken).ConfigureAwait(false);
 
         async Task<Guid> RejectAsync(TopupRequest request, CancellationToken token)
         {
-            if (!scope.CanAccess(request.TenantId))
-            {
-                throw new UnauthorizedException("You can only reject top-up requests for your own tenant.")
-                    .Localized<BillingResources>("Billing.CannotRejectTopupForOtherTenant");
-            }
-
             var status = request.Status;
             if (status != TopupRequestStatus.Pending)
             {
