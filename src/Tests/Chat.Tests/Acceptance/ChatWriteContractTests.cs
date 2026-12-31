@@ -245,8 +245,10 @@ public sealed class ChatWriteContractTests
         Assert.Equal(["MessageId", "UserId", "Emoji", "TenantId"], index.Properties.Select(p => p.Name));
         var table = StoreObjectIdentifier.Create(index.DeclaringEntityType, StoreObjectType.Table);
         Assert.True(table.HasValue);
-        Assert.Equal(64, index.Properties[1].GetMaxLength(table.Value));
-        Assert.Equal(64, index.Properties[2].GetMaxLength(table.Value));
+        var user = Assert.IsAssignableFrom<IReadOnlyProperty>(index.Properties[1]);
+        var emoji = Assert.IsAssignableFrom<IReadOnlyProperty>(index.Properties[2]);
+        Assert.Equal(64, user.GetMaxLength(table.Value));
+        Assert.Equal(64, emoji.GetMaxLength(table.Value));
         read.Set<MessageReaction>().Add(MessageReaction.Create(message.Id, "peer", "🌱"));
         await Assert.ThrowsAsync<DbUpdateException>(() => read.SaveChangesAsync(Token));
     }
