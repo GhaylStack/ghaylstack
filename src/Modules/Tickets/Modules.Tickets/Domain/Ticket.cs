@@ -105,39 +105,37 @@ public sealed class Ticket : AggregateRoot<Guid>, ISoftDeletable
 
     public void Resolve(string? resolutionNote, DateTime? resolvedAtUtc = null)
     {
-        if (Status == TicketStatus.Closed)
+        switch (Status)
         {
-            throw new CustomException("Tickets.ClosedCannotResolve", Array.Empty<string>(), HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.ClosedCannotResolve");
+            case TicketStatus.Resolved:
+                return;
+            case TicketStatus.Closed:
+                throw new CustomException("Tickets.ClosedCannotResolve", Array.Empty<string>(), HttpStatusCode.Conflict)
+                    .Localized<TicketsResources>("Tickets.ClosedCannotResolve");
+            default:
+                var at = resolvedAtUtc ?? DateTime.UtcNow;
+                ResolutionNote = OptionalText(resolutionNote);
+                ResolvedAtUtc = at;
+                UpdateStatus(TicketStatus.Resolved, at);
+                break;
         }
-
-        if (Status == TicketStatus.Resolved)
-        {
-            return;
-        }
-
-        var at = resolvedAtUtc ?? DateTime.UtcNow;
-        ResolutionNote = OptionalText(resolutionNote);
-        ResolvedAtUtc = at;
-        UpdateStatus(TicketStatus.Resolved, at);
     }
 
     public void Close()
     {
-        if (Status == TicketStatus.Closed)
+        switch (Status)
         {
-            return;
+            case TicketStatus.Resolved:
+                var at = DateTime.UtcNow;
+                ClosedAtUtc = at;
+                UpdateStatus(TicketStatus.Closed, at);
+                break;
+            case TicketStatus.Closed:
+                return;
+            default:
+                throw new CustomException("Tickets.OnlyResolvedCanClose", Array.Empty<string>(), HttpStatusCode.Conflict)
+                    .Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
         }
-
-        if (Status != TicketStatus.Resolved)
-        {
-            throw new CustomException("Tickets.OnlyResolvedCanClose", Array.Empty<string>(), HttpStatusCode.Conflict)
-                .Localized<TicketsResources>("Tickets.OnlyResolvedCanClose", Status);
-        }
-
-        var at = DateTime.UtcNow;
-        ClosedAtUtc = at;
-        UpdateStatus(TicketStatus.Closed, at);
     }
 
     public void Reopen()
