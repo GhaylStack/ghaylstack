@@ -64,6 +64,7 @@ public sealed class AuditQueryTests
     [InlineData("routeOrLocation", "/V1/part_3%/more")]
     public async Task OnlyTopLevelStringPropertiesWithTheExactKeyCanSatisfyAnActiveFilter(string key, string value)
     {
+        ArgumentNullException.ThrowIfNull(key);
         var store = new SummaryStore();
         var valid = JsonSerializer.Serialize(new Dictionary<string, string> { [key] = value });
         await store.SeedAsync(Local,
@@ -153,10 +154,14 @@ public sealed class AuditQueryTests
         var store = new SummaryStore();
         using var reader = store.Open(Local);
         var handler = new GetExceptionAuditsQueryHandler(reader);
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            handler.Handle(null!, TestContext.Current.CancellationToken).AsTask());
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            handler.Handle(new GetExceptionAuditsQuery(), new CancellationToken(canceled: true)).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+        {
+            _ = await handler.Handle(null!, TestContext.Current.CancellationToken);
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            _ = await handler.Handle(new GetExceptionAuditsQuery(), new CancellationToken(canceled: true));
+        });
     }
 
     private static void AssertSummary(AuditRecord source, AuditSummaryDto result)
@@ -251,16 +256,17 @@ public sealed class AuditQueryTests
 internal sealed class AuditQueryTenant(AppTenantInfo tenant, bool retainPrior = false)
     : IMultiTenantContextAccessor<AppTenantInfo>, IMultiTenantContextSetter
 {
-    private readonly IMultiTenantContext<AppTenantInfo> original = new MultiTenantContext<AppTenantInfo> { TenantInfo = tenant };
+    private readonly IMultiTenantContext<AppTenantInfo> original = new MultiTenantContext<AppTenantInfo>(tenant);
     private IMultiTenantContext<AppTenantInfo>? selected;
 
-    public IMultiTenantContext<AppTenantInfo> MultiTenantContext => retainPrior ? original : selected ?? original;
-    IMultiTenantContext IMultiTenantContextAccessor.MultiTenantContext => MultiTenantContext;
+    internal IMultiTenantContext<AppTenantInfo> Effective => retainPrior ? original : selected ?? original;
+    IMultiTenantContext<AppTenantInfo> IMultiTenantContextAccessor<AppTenantInfo>.MultiTenantContext => Effective;
     internal bool Restored => ReferenceEquals(selected, original);
     internal List<string?> Selections { get; } = [];
 
-    IMultiTenantContext IMultiTenantContextSetter.MultiTenantContext
+    public IMultiTenantContext MultiTenantContext
     {
+        get => Effective;
         set
         {
             selected = (IMultiTenantContext<AppTenantInfo>)value;

@@ -76,7 +76,7 @@ public sealed class AuditHttpTests
     {
         using var exchange = new AuditHttpExchange
         {
-            Options = new AuditHttpOptions { ExcludePathStartsWith = ["/aPI/PriVate"] },
+            Options = new AuditHttpOptions { ExcludePathStartsWith = { "/aPI/PriVate" } },
         };
         switch (reason)
         {
@@ -241,18 +241,10 @@ public sealed class AuditHttpTests
         {
             var body = http.Response.Body;
             AssertWriteOnly(body);
-            const string first = "{\"label\":\"out-λ\",";
-            const string second = "\"nested\":{";
+            WriteSynchronousPrefix(body, exchange.Destination);
             const string last = "\"password\":\"synthetic-out-private\"}}";
-            var padded = Encoding.UTF8.GetBytes("xx" + first + "yy");
-            body.Write(padded, 2, padded.Length - 4);
-            AssertBytes(exchange.Destination, first);
-            body.Write(Encoding.UTF8.GetBytes(second).AsSpan());
-            AssertBytes(exchange.Destination, first + second);
-            body.Flush();
-            Assert.True(exchange.Destination.Flushed);
             await body.WriteAsync(Encoding.UTF8.GetBytes(last), http.RequestAborted);
-            AssertBytes(exchange.Destination, first + second + last);
+            AssertBytes(exchange.Destination, AuditHttpExchange.Output);
             if (fail)
             {
                 throw failure;
@@ -347,6 +339,19 @@ public sealed class AuditHttpTests
         Assert.Same(exchange.Destination, exchange.Context.Response.Body);
     }
 
+    private static void WriteSynchronousPrefix(Stream body, AuditHttpExchange.FlushDestination destination)
+    {
+        const string first = "{\"label\":\"out-λ\",";
+        const string second = "\"nested\":{";
+        var padded = Encoding.UTF8.GetBytes("xx" + first + "yy");
+        body.Write(padded, 2, padded.Length - 4);
+        AssertBytes(destination, first);
+        body.Write(Encoding.UTF8.GetBytes(second).AsSpan());
+        AssertBytes(destination, first + second);
+        body.Flush();
+        Assert.True(destination.Flushed);
+    }
+
     private static void AssertWriteOnly(Stream stream)
     {
         Assert.True(stream.CanWrite);
@@ -416,7 +421,7 @@ public sealed class AuditHttpTests
 
     private sealed class SelectiveMasker(bool rejectInput, bool rejectOutput, bool cancel = false) : IAuditMaskingService
     {
-        private readonly IAuditMaskingService inner = new JsonMaskingService();
+        private readonly JsonMaskingService inner = new();
         internal bool ReceivedPayload { get; private set; }
 
         public MaskingResult ApplyMasking(object payload)

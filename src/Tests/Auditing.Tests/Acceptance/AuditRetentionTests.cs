@@ -81,12 +81,15 @@ public sealed class AuditRetentionTests
     public async Task CatalogCancellationWinsEvenWhenTheLookupReportsAnOrdinaryError(bool ordinaryError)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        using var run = new LocalRun(Policy(), () =>
+        using var run = new LocalRun(Policy(), async () =>
         {
-            stop.Cancel();
-            return ordinaryError
-                ? Task.FromException<IEnumerable<AppTenantInfo>>(new InvalidDataException(ProviderDetail))
-                : Task.FromCanceled<IEnumerable<AppTenantInfo>>(stop.Token);
+            await stop.CancelAsync();
+            if (ordinaryError)
+            {
+                throw new InvalidDataException(ProviderDetail);
+            }
+
+            return await Task.FromCanceled<IEnumerable<AppTenantInfo>>(stop.Token);
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.Job.RunAsync(stop.Token));
         Assert.True(stop.IsCancellationRequested);
@@ -263,7 +266,7 @@ public sealed class AuditRetentionTests
 
         private InvalidDataException ResolutionFailure()
         {
-            attempts.Add(context.MultiTenantContext.TenantInfo?.Id);
+            attempts.Add(context.Effective.TenantInfo?.Id);
             onResolve?.Invoke();
             return new InvalidDataException(ProviderDetail);
         }
