@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Immutable;
 using GhaylStack.Framework.Web.Observability.OpenTelemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -9,8 +11,25 @@ using Serilog.Sinks.OpenTelemetry;
 
 namespace GhaylStack.Framework.Web.Observability.Logging.Serilog;
 
+/// <summary>Configures host logging and optional OTLP log export.</summary>
 public static partial class Extensions
 {
+    private static readonly ImmutableArray<(string Category, LogEventLevel Minimum)> CategoryThresholds =
+    [
+        ("Finbuckle.MultiTenant", LogEventLevel.Warning),
+        ("Hangfire", LogEventLevel.Warning),
+        ("Microsoft", LogEventLevel.Warning),
+        ("Microsoft.EntityFrameworkCore", LogEventLevel.Error),
+        ("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
+    ];
+
+    private static readonly SearchValues<char> HeaderNameCharacters = SearchValues.Create(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~");
+
+    /// <summary>Registers the host's Serilog pipeline and request context services.</summary>
+    /// <param name="builder">The application builder being configured.</param>
+    /// <returns>The supplied builder.</returns>
+    /// <exception cref="ArgumentNullException">The builder is null.</exception>
     public static IHostApplicationBuilder AddGhaylLogging(this IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -19,64 +38,79 @@ public static partial class Extensions
         builder.Services.TryAddSingleton<HttpRequestContextEnricher>();
         builder.Services.AddSerilog((services, logger) =>
         {
-            logger.ReadFrom.Configuration(builder.Configuration)
-                .ReadFrom.Services(services)
-                .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
-                .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
-                .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Error)
-                .MinimumLevel.Override("Hangfire", LogEventLevel.Warning)
-                .MinimumLevel.Override("Finbuckle.MultiTenant", LogEventLevel.Warning)
-                .Enrich.FromLogContext()
-                .Enrich.With(services.GetRequiredService<HttpRequestContextEnricher>())
-                .Enrich.With<LogPrivacy>()
-                .Filter.ByExcluding(Matching.FromSource("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware"))
-                .Filter.ByExcluding(LogPrivacy.ContainsSensitiveText);
+            logger.ReadFrom.Configuration(builder.Configuration);
+            logger.ReadFrom.Services(services);
 
-            var destination = OtlpDestination.Resolve(builder.Configuration);
-            if (destination is null)
+            foreach (var (category, minimum) in CategoryThresholds)
             {
-                return;
+                logger.MinimumLevel.Override(category, minimum);
             }
 
-            logger.WriteTo.OpenTelemetry(sink =>
-            {
-                sink.Protocol = destination.Http ? OtlpProtocol.HttpProtobuf : OtlpProtocol.Grpc;
-                sink.Endpoint = null;
-                sink.LogsEndpoint = destination.ForSignal("logs").AbsoluteUri;
-                sink.ResourceAttributes = new Dictionary<string, object>
-                {
-                    ["service.name"] = OtlpDestination.ServiceName(builder)
-                };
-                sink.Headers = Headers(builder.Configuration["OTEL_EXPORTER_OTLP_HEADERS"]);
-            }, ignoreEnvironment: true);
+            var requestContext = services.GetRequiredService<HttpRequestContextEnricher>();
+            logger.Enrich.FromLogContext()
+                .Enrich.With(requestContext)
+                .Enrich.With(new LogPrivacy());
+
+            logger.Filter.ByExcluding(Matching.FromSource("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware"))
+                .Filter.ByExcluding(LogPrivacy.ContainsSensitiveText);
+
+            ConfigureLogExport(builder, logger);
         });
 
         return builder;
     }
 
+    private static void ConfigureLogExport(IHostApplicationBuilder builder, LoggerConfiguration logger)
+    {
+        if (OtlpDestination.Resolve(builder.Configuration) is not { } destination)
+        {
+            return;
+        }
+
+        logger.WriteTo.OpenTelemetry(options =>
+        {
+            // Leave the shared endpoint unset so only the logs signal has a target.
+            options.Endpoint = null;
+            options.LogsEndpoint = destination.ForSignal("logs").AbsoluteUri;
+            options.Protocol = destination.Http ? OtlpProtocol.HttpProtobuf : OtlpProtocol.Grpc;
+            options.ResourceAttributes = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["service.name"] = OtlpDestination.ServiceName(builder)
+            };
+            options.Headers = Headers(builder.Configuration["OTEL_EXPORTER_OTLP_HEADERS"]);
+        }, ignoreEnvironment: true);
+    }
+
+    /// <summary>Parses printable OTLP header fields without decoding their values.</summary>
     internal static IDictionary<string, string> Headers(string? input)
     {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in input?.Split(',') ?? [])
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fields = input.AsSpan();
+        foreach (var range in fields.Split(','))
         {
-            var equals = entry.IndexOf('=');
-            if (equals < 1 || entry.Any(static c => c < ' ' || c > '~'))
+            var field = fields[range];
+            var separator = field.IndexOf('=');
+            // Check the entire original field, including whitespace around both parts.
+            if (separator <= 0 || field.ContainsAnyExceptInRange(' ', '~'))
             {
                 continue;
             }
 
-            var name = entry[..equals].Trim();
-            var value = entry[(equals + 1)..].Trim();
-            if (name.Length != 0 && value.Length != 0
-                && name.All(static c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c))
-                && !name.Equals("Host", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+            var name = field[..separator].Trim(' ');
+            var value = field[(separator + 1)..].Trim(' ');
+            if (!value.IsEmpty && CanForwardHeader(name))
             {
-                result[name] = value;
+                headers[name.ToString()] = value.ToString();
             }
         }
 
-        return result;
+        return headers;
     }
+
+    private static bool CanForwardHeader(ReadOnlySpan<char> name) =>
+        !name.IsEmpty &&
+        !name.ContainsAnyExcept(HeaderNameCharacters) &&
+        !name.Equals("Host", StringComparison.OrdinalIgnoreCase) &&
+        !name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) &&
+        !name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase);
 }
