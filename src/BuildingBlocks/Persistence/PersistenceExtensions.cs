@@ -23,12 +23,12 @@ public static partial class PersistenceExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddOptions<DatabaseOptions>()
-            .Bind(configuration.GetSection(nameof(DatabaseOptions)))
-            .ValidateDataAnnotations()
-            .Validate(static settings => !string.IsNullOrWhiteSpace(settings.Provider),
-                "Database provider is required.")
-            .ValidateOnStart();
+        var options = services.AddOptions<DatabaseOptions>();
+        var section = configuration.GetSection(nameof(DatabaseOptions));
+        options.Bind(section);
+        options.ValidateDataAnnotations();
+        options.Validate(HasProviderName, "Database provider is required.");
+        options.ValidateOnStart();
 
         services.AddHostedService<DatabaseOptionsStartupLogger>();
         services.TryAddSingleton(TimeProvider.System);
@@ -50,6 +50,10 @@ public static partial class PersistenceExtensions
 
         return services.AddDbContext<TContext>(ConfigureScopedContext);
     }
+
+    // The connection owner checks driver support when a consumer requests a connection.
+    private static bool HasProviderName(DatabaseOptions settings) =>
+        !string.IsNullOrWhiteSpace(settings.Provider);
 
     private static void ConfigureScopedContext(IServiceProvider scope, DbContextOptionsBuilder builder)
     {
