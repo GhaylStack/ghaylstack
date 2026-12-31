@@ -9,6 +9,7 @@ using GhaylStack.Framework.Shared.Constants;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Contracts.DTOs;
 using GhaylStack.Modules.Identity.Contracts.Services;
+using GhaylStack.Modules.Identity.Contracts.v1.Impersonation;
 using GhaylStack.Modules.Identity.Data;
 using GhaylStack.Modules.Identity.Domain;
 using GhaylStack.Modules.Identity.Localization;
@@ -216,8 +217,8 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
     {
         if (reason is { Length: > 500 })
         {
-            throw new CustomException(typeof(SharedResources), "Validation.ReasonMaxLength",
-                "Reason cannot exceed 500 characters.", statusCode: HttpStatusCode.BadRequest);
+            throw new CustomException("Reason cannot exceed 500 characters.", statusCode: HttpStatusCode.BadRequest)
+                .Localized<SharedResources>("Validation.ReasonMaxLength", 500);
         }
     }
 
@@ -314,8 +315,8 @@ internal sealed class ImpersonationGrantService : IImpersonationGrantService, II
         var actor = new Revocation(revokedByUserId, revokedByUserName, reason);
         var result = await TransitionAsync(new Closure(id, null, Revoker: actor), ct);
         return result.Row is null
-            ? throw new NotFoundException(typeof(IdentityResources), "Identity.ImpersonationGrantNotFound",
-                "Impersonation grant not found.")
+            ? throw new NotFoundException("Impersonation grant not found.")
+                .Localized<IdentityResources>("Identity.ImpersonationGrantNotFound")
             : Describe(result.Row, Now);
     }
 

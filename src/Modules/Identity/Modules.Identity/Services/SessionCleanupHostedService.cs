@@ -1,10 +1,7 @@
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
-using GhaylStack.Framework.Core.Exceptions;
-using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Multitenancy;
 using GhaylStack.Modules.Identity.Data;
-using GhaylStack.Modules.Identity.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -91,7 +88,7 @@ public sealed class SessionCleanupHostedService : BackgroundService
         var id = tenant.Id;
         if (string.IsNullOrWhiteSpace(id))
         {
-            throw InvalidTenant();
+            throw SessionWriteScope.InvalidTenant();
         }
 
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -104,13 +101,10 @@ public sealed class SessionCleanupHostedService : BackgroundService
             setter.MultiTenantContext = new MultiTenantContext<AppTenantInfo> { TenantInfo = tenant };
             ct.ThrowIfCancellationRequested();
             var db = services.GetRequiredService<IdentityDbContext>();
-            if (db.TenantInfo?.Id != id || accessor.MultiTenantContext.TenantInfo?.Id != id)
-            {
-                throw InvalidTenant();
-            }
-
-            await db.Set<UserSession>()
-                .Where(row => EF.Property<string>(row, "TenantId") == id && row.ExpiresAt < cutoff)
+            var sessions = new SessionWriteScope(db, accessor);
+            var selected = sessions.RequireTenant(ct, id);
+            await sessions.Sessions(selected)
+                .Where(row => row.ExpiresAt < cutoff)
                 .ExecuteDeleteAsync(ct);
         }
         finally
@@ -118,7 +112,4 @@ public sealed class SessionCleanupHostedService : BackgroundService
             setter.MultiTenantContext = previous;
         }
     }
-
-    private static UnauthorizedException InvalidTenant() =>
-        new(typeof(SharedResources), "Error.InvalidTenant", "Invalid tenant.");
 }

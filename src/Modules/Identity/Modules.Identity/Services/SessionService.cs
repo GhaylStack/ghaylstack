@@ -20,9 +20,8 @@ public sealed class SessionService : ISessionService
 {
     private readonly IdentityDbContext _db;
     private readonly ICurrentUser _caller;
-    private readonly IMultiTenantContextAccessor<AppTenantInfo> _selection;
+    private readonly SessionWriteScope _writes;
     private readonly TimeProvider _clock;
-    private readonly string? _databaseTenant;
 
     public SessionService(
         IdentityDbContext db,
@@ -34,65 +33,38 @@ public sealed class SessionService : ISessionService
         ArgumentNullException.ThrowIfNull(logger);
         _db = db;
         _caller = currentUser;
-        _selection = multiTenantContextAccessor;
+        _writes = new SessionWriteScope(db, multiTenantContextAccessor);
         _clock = timeProvider;
-        _databaseTenant = db.TenantInfo?.Id;
     }
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
-    internal string RequireTenant(string? tenant, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        var selected = _selection.MultiTenantContext.TenantInfo?.Id;
-        if (string.IsNullOrWhiteSpace(selected) || selected != _databaseTenant ||
-            selected != _db.TenantInfo?.Id || (tenant is not null && tenant != selected))
-        {
-            throw InvalidTenant();
-        }
+    internal string RequireTenant(string? tenant, CancellationToken ct) => _writes.RequireTenant(ct, tenant);
 
-        return selected;
-    }
-
-    private static UnauthorizedException InvalidTenant() =>
-        new(typeof(SharedResources), "Error.InvalidTenant", "Invalid tenant.");
-
-    private static UnauthorizedException SessionRevoked() =>
-        new(typeof(IdentityResources), "Identity.SessionRevoked", "Session revoked.");
+    private static CustomException SessionRevoked() =>
+        new UnauthorizedException("Session revoked.").Localized<IdentityResources>("Identity.SessionRevoked");
 
     private IQueryable<UserSession> Devices(string tenant) =>
-        _db.Set<UserSession>().AsNoTracking().Where(s => EF.Property<string>(s, "TenantId") == tenant);
+        _writes.Sessions(tenant).AsNoTracking();
 
-    private IQueryable<ApplicationUser> Accounts(string tenant) =>
-        _db.Users.AsNoTracking().Where(u => EF.Property<string>(u, "TenantId") == tenant);
+    private IQueryable<GhaylUser> Accounts(string tenant) =>
+        _writes.Accounts(tenant).AsNoTracking();
 
     // Every write, including compensation and bulk deletion, uses the scoped context's guards.
     private Task<T> WriteAsync<T>(
-        string tenant, Func<SessionWriteScope, CancellationToken, Task<T>> change, CancellationToken ct) =>
-        SessionWriteScope.ExecuteAsync(_db, tenant, RequireTenant, change, ct);
-
-    private async Task<IReadOnlyList<UserSession>> LockAsync(
-        SessionWriteScope scope, string tenant, IReadOnlyList<Guid> ids, CancellationToken ct)
-    {
-        var locked = await scope.LockAsync(ids, ct);
-        RequireTenant(tenant, ct);
-        foreach (var device in locked)
+        string tenant, Func<SessionWriteScope.Attempt, CancellationToken, Task<T>> change, CancellationToken ct) =>
+        _writes.WriteAsync(async (attempt, token) =>
         {
-            if (_db.Entry(device).Property<string>("TenantId").CurrentValue != tenant)
+            attempt.Check(token);
+            if (attempt.Tenant != tenant)
             {
-                throw InvalidTenant();
+                throw SessionWriteScope.InvalidTenant();
             }
-        }
 
-        return locked;
-    }
-
-    private async Task SaveAsync(SessionWriteScope scope, string tenant, CancellationToken ct)
-    {
-        RequireTenant(tenant, ct);
-        await scope.SaveAsync(ct);
-        RequireTenant(tenant, ct);
-    }
+            var result = await change(attempt, token);
+            attempt.Check(token);
+            return result;
+        }, ct);
 
     public Task<UserSessionDto> CreateSessionAsync(
         string userId, string refreshTokenHash, string ipAddress, string userAgent, DateTime expiresAt,
@@ -106,8 +78,9 @@ public sealed class SessionService : ISessionService
         var tenant = RequireTenant(null, cancellationToken);
         return WriteAsync(tenant, async (scope, ct) =>
         {
-            AddDevice(tenant, sessionId, userId, refreshTokenHash, ipAddress, userAgent, expiresAt);
-            await SaveAsync(scope, tenant, ct);
+            AddDevice(scope, sessionId, userId, refreshTokenHash, ipAddress, userAgent, expiresAt);
+            await scope.SaveAsync(ct);
+            scope.Check(ct);
             var created = await Project(tenant, Now, includeAccount: false, sessionId)
                 .SingleAsync(s => s.Id == sessionId, ct);
             RequireTenant(tenant, ct);
@@ -115,15 +88,15 @@ public sealed class SessionService : ISessionService
         }, cancellationToken);
     }
 
-    private void AddDevice(
-        string tenant, Guid id, string owner, string fingerprint, string ip, string userAgent, DateTime expiresAt)
+    private static void AddDevice(
+        SessionWriteScope.Attempt scope, Guid id, string owner, string fingerprint,
+        string ip, string userAgent, DateTime expiresAt)
     {
         var client = Parser.GetDefault().Parse(userAgent);
-        var device = UserSession.Create(id, owner, fingerprint, ip, userAgent,
-            DeviceTypeClassifier.Classify(userAgent), client.UA.Family, client.UA.Major,
-            client.OS.Family, client.OS.Major, expiresAt, tenant);
-        var entry = _db.Set<UserSession>().Add(device);
-        entry.Property<string>("TenantId").CurrentValue = tenant;
+        var device = UserSession.Create(owner, fingerprint, ip, userAgent, expiresAt,
+            DeviceTypeClassifier.Classify(client.Device.Family), client.UA.Family, client.UA.Major,
+            client.OS.Family, client.OS.Major, id);
+        scope.Add(device);
     }
 
     // Keep the self-service query independent of the accounts table. The shared projection
@@ -244,7 +217,7 @@ public sealed class SessionService : ISessionService
         Guid? current = null;
         foreach (var claim in _caller.GetUserClaims() ?? [])
         {
-            if (!string.Equals(claim.Type, "sid", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(claim.Type, ClaimConstants.SessionId, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -267,7 +240,7 @@ public sealed class SessionService : ISessionService
         var owner = AuthenticatedAccount.RequireId(_caller).ToString("D");
         if (_caller.GetTenant() != tenant)
         {
-            throw InvalidTenant();
+            throw SessionWriteScope.InvalidTenant();
         }
 
         EnsureSelf(owner, requested, action);
@@ -287,7 +260,7 @@ public sealed class SessionService : ISessionService
             PersonalAction.RevokeOne => ("Identity.CannotRevokeOthersSession", "Cannot revoke session for another user"),
             _ => ("Identity.CannotRevokeOthersSessions", "Cannot revoke sessions for another user")
         };
-        throw new LocalizedUnauthorizedAccessException(typeof(IdentityResources), key, fallback);
+        throw new LocalizedUnauthorizedAccessException(fallback).Localized<IdentityResources>(key);
     }
 
     public Task<bool> RevokeSessionAsync(
@@ -330,7 +303,8 @@ public sealed class SessionService : ISessionService
         string tenant, Guid id, string actor, string reason, Func<UserSession, bool> authorize, CancellationToken ct) =>
         WriteAsync(tenant, async (scope, token) =>
         {
-            var locked = await LockAsync(scope, tenant, [id], token);
+            var locked = await scope.LockAsync([id], token);
+            scope.Check(token);
             var row = locked.SingleOrDefault(s => s.Id == id);
             if (row is null || row.IsRevoked || !authorize(row))
             {
@@ -338,7 +312,7 @@ public sealed class SessionService : ISessionService
             }
 
             row.Revoke(actor, reason, tenant);
-            await SaveAsync(scope, tenant, token);
+            await scope.SaveAsync(token);
             return true;
         }, ct);
 
@@ -364,16 +338,17 @@ public sealed class SessionService : ISessionService
         string tenant, string owner, string actor, Guid? except, string reason, CancellationToken ct) =>
         WriteAsync(tenant, async (scope, token) =>
         {
-            var candidates = await Devices(tenant)
+            var candidates = await scope.Sessions.AsNoTracking()
                 .Where(s => s.UserId == owner && !s.IsRevoked && (!except.HasValue || s.Id != except))
                 .OrderBy(s => s.Id).Select(s => s.Id).ToArrayAsync(token);
-            RequireTenant(tenant, token);
+            scope.Check(token);
             if (candidates.Length == 0)
             {
                 return 0;
             }
 
-            var locked = await LockAsync(scope, tenant, candidates, token);
+            var locked = await scope.LockAsync(candidates, token);
+            scope.Check(token);
             var count = 0;
             foreach (var row in locked)
             {
@@ -386,7 +361,7 @@ public sealed class SessionService : ISessionService
 
             if (count != 0)
             {
-                await SaveAsync(scope, tenant, token);
+                await scope.SaveAsync(token);
             }
 
             return count;
@@ -451,7 +426,8 @@ public sealed class SessionService : ISessionService
                 return false;
             }
 
-            var locked = await LockAsync(scope, tenant, [candidate.Id], token);
+            var locked = await scope.LockAsync([candidate.Id], token);
+            scope.Check(token);
             var row = locked.SingleOrDefault(s => s.Id == candidate.Id);
             if (row is null || row.IsRevoked || row.RefreshTokenHash != fingerprint)
             {
@@ -465,7 +441,7 @@ public sealed class SessionService : ISessionService
             }
 
             apply(row);
-            await SaveAsync(scope, tenant, token);
+            await scope.SaveAsync(token);
             return true;
         }, ct);
     }
@@ -476,28 +452,29 @@ public sealed class SessionService : ISessionService
         var cutoff = Now.AddDays(-30);
         return WriteAsync(tenant, async (scope, ct) =>
         {
-            var expired = Devices(tenant).Where(s => s.ExpiresAt < cutoff);
+            var expired = scope.Sessions.AsNoTracking().Where(s => s.ExpiresAt < cutoff);
             if (_db.Database.IsRelational())
             {
-                RequireTenant(tenant, ct);
+                scope.Check(ct);
                 var deleted = await expired.ExecuteDeleteAsync(ct);
-                RequireTenant(tenant, ct);
+                scope.Check(ct);
                 return deleted;
             }
 
             var ids = await expired.OrderBy(s => s.Id).Select(s => s.Id).ToArrayAsync(ct);
-            RequireTenant(tenant, ct);
+            scope.Check(ct);
             if (ids.Length == 0)
             {
                 return 0;
             }
 
-            var locked = await LockAsync(scope, tenant, ids, ct);
+            var locked = await scope.LockAsync(ids, ct);
+            scope.Check(ct);
             var removable = locked.Where(s => s.ExpiresAt < cutoff).ToArray();
             if (removable.Length > 0)
             {
                 _db.RemoveRange(removable);
-                await SaveAsync(scope, tenant, ct);
+                await scope.SaveAsync(ct);
             }
 
             return removable.Length;
@@ -527,18 +504,18 @@ public sealed class SessionService : ISessionService
             await WriteAsync(tenant, async (scope, token) =>
             {
                 var device = await RotationDeviceAsync(
-                    scope, tenant, sessionId, userId, previousFingerprint, upgradeLegacy, token);
-                await SwapCredentialAsync(tenant, userId, previousHash, nextHash, deadline, device, token);
+                    scope, sessionId, userId, previousFingerprint, upgradeLegacy, token);
+                await SwapCredentialAsync(scope, userId, previousHash, nextHash, deadline, device, token);
                 if (device is null)
                 {
-                    AddDevice(tenant, sessionId, userId, nextFingerprint, ipAddress, userAgent, deadline);
+                    AddDevice(scope, sessionId, userId, nextFingerprint, ipAddress, userAgent, deadline);
                 }
                 else
                 {
                     device.UpdateRefreshToken(nextFingerprint, deadline);
                 }
 
-                await SaveAsync(scope, tenant, token);
+                await scope.SaveAsync(token);
                 return true;
             }, ct);
         }
@@ -550,11 +527,12 @@ public sealed class SessionService : ISessionService
     }
 
     private async Task<UserSession?> RotationDeviceAsync(
-        SessionWriteScope scope, string tenant, Guid id, string owner, string fingerprint,
+        SessionWriteScope.Attempt scope, Guid id, string owner, string fingerprint,
         bool upgrade, CancellationToken ct)
     {
-        var locked = await LockAsync(scope, tenant, [id], ct);
-        var matches = await MatchAsync(tenant, fingerprint, ct);
+        var locked = await scope.LockAsync([id], ct);
+        scope.Check(ct);
+        var matches = await MatchAsync(scope.Tenant, fingerprint, ct);
         if (upgrade)
         {
             if (locked.Count != 0 || matches.Length != 0)
@@ -576,13 +554,13 @@ public sealed class SessionService : ISessionService
     }
 
     private async Task SwapCredentialAsync(
-        string tenant, string subject, string oldHash, string newHash, DateTime newDeadline,
+        SessionWriteScope.Attempt scope, string subject, string oldHash, string newHash, DateTime newDeadline,
         UserSession? device, CancellationToken ct)
     {
-        var account = await TrackAccountAsync(tenant, subject, ct) ?? throw SessionRevoked();
-        DateTime? observed = account.Entity.RefreshTokenExpiryTime;
+        var account = await TrackAccountAsync(scope, subject, ct) ?? throw SessionRevoked();
+        DateTime? observed = account.RefreshTokenExpiryTime;
         var now = Now;
-        if (account.Entity.RefreshToken != oldHash || observed is null || observed.Value <= now ||
+        if (account.RefreshToken != oldHash || observed is null || observed.Value <= now ||
             newDeadline <= now || (device is not null && device.ExpiresAt <= now))
         {
             throw SessionRevoked();
@@ -592,14 +570,14 @@ public sealed class SessionService : ISessionService
         var relational = _db.Database.IsRelational();
         if (relational)
         {
-            var changed = await Accounts(tenant)
+            var changed = await scope.Accounts
                 .Where(u => u.Id == subject && u.RefreshToken == oldHash &&
                     u.RefreshTokenExpiryTime == observed.Value && u.RefreshTokenExpiryTime > now)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(u => u.RefreshToken, newHash)
                     .SetProperty(u => u.RefreshTokenExpiryTime, newDeadline)
                     .SetProperty(u => u.ConcurrencyStamp, stamp), ct);
-            RequireTenant(tenant, ct);
+            scope.Check(ct);
             if (changed != 1)
             {
                 throw SessionRevoked();
@@ -607,7 +585,7 @@ public sealed class SessionService : ISessionService
 
             // ExecuteUpdate bypasses tracking. Keep the scoped instance in sync with the provider's
             // stored timestamp precision without issuing a second account update.
-            _ = await TrackAccountAsync(tenant, subject, ct) ?? throw SessionRevoked();
+            _ = await TrackAccountAsync(scope, subject, ct) ?? throw SessionRevoked();
         }
 
         // Account contention can consume the remaining lifetime of either credential or the device.
@@ -620,41 +598,20 @@ public sealed class SessionService : ISessionService
 
         if (!relational)
         {
-            account.Entity.RefreshToken = newHash;
-            account.Entity.RefreshTokenExpiryTime = newDeadline;
-            account.Entity.ConcurrencyStamp = stamp;
+            account.RefreshToken = newHash;
+            account.RefreshTokenExpiryTime = newDeadline;
+            account.ConcurrencyStamp = stamp;
         }
     }
 
-    private async Task<EntityEntry<ApplicationUser>?> TrackAccountAsync(
-        string tenant, string subject, CancellationToken ct)
+    private static async Task<GhaylUser?> TrackAccountAsync(
+        SessionWriteScope.Attempt scope, string subject, CancellationToken ct)
     {
-        var snapshot = await Accounts(tenant).SingleOrDefaultAsync(user => user.Id == subject, ct);
-        RequireTenant(tenant, ct);
-        if (snapshot is null || snapshot.Id != subject)
-        {
-            return null;
-        }
-
-        var existing = _db.Users.Local.SingleOrDefault(user => user.Id == subject);
-        var entry = existing is null ? _db.Users.Attach(snapshot) : _db.Entry(existing);
-        var mappedTenant = entry.Property<string>("TenantId");
-        if (existing is not null && mappedTenant.CurrentValue != tenant)
-        {
-            throw InvalidTenant();
-        }
-
-        if (existing is not null)
-        {
-            entry.CurrentValues.SetValues(snapshot);
-            entry.OriginalValues.SetValues(snapshot);
-        }
-
-        // A shadow property is not copied when an untracked CLR object is attached.
-        mappedTenant.OriginalValue = tenant;
-        mappedTenant.CurrentValue = tenant;
-        entry.State = EntityState.Unchanged;
-        return entry;
+        scope.Check(ct);
+        scope.RefreshAccount(subject);
+        var current = await scope.Accounts.AsTracking().SingleOrDefaultAsync(user => user.Id == subject, ct);
+        scope.Check(ct);
+        return current?.Id == subject ? current : null;
     }
 
     internal async Task StoreIssuedAsync(
@@ -678,7 +635,7 @@ public sealed class SessionService : ISessionService
         {
             await WriteAsync(tenant, async (scope, ct) =>
             {
-                var account = await TrackAccountAsync(tenant, subject, ct) ?? throw SessionRevoked();
+                var account = await TrackAccountAsync(scope, subject, ct) ?? throw SessionRevoked();
                 if (deadline <= Now)
                 {
                     throw SessionRevoked();
@@ -686,19 +643,20 @@ public sealed class SessionService : ISessionService
 
                 if (recoverable)
                 {
-                    former = new PreviousCredential(account.Entity);
+                    former = new PreviousCredential(account);
                 }
 
-                AddDevice(tenant, id, subject, fingerprint, ipAddress, userAgent, deadline);
-                RequireTenant(tenant, ct);
+                AddDevice(scope, id, subject, fingerprint, ipAddress, userAgent, deadline);
+                scope.Check(ct);
                 await scope.SaveAsync(ct);
                 saved = true;
-                RequireTenant(tenant, ct);
-                await identity.UpdateRefreshTokenAsync(subject, refresh, deadline, ct);
-                RequireTenant(tenant, ct);
-                var persisted = await Accounts(tenant).AnyAsync(u => u.Id == subject &&
+                scope.Check(ct);
+                scope.RefreshAccount(subject);
+                await identity.StoreRefreshTokenAsync(subject, refresh, deadline, ct);
+                scope.Check(ct);
+                var persisted = await scope.Accounts.AsNoTracking().AnyAsync(u => u.Id == subject &&
                     u.RefreshToken == hash && u.RefreshTokenExpiryTime == deadline, ct);
-                RequireTenant(tenant, ct);
+                scope.Check(ct);
                 if (!persisted || deadline <= Now)
                 {
                     throw SessionRevoked();
@@ -722,7 +680,7 @@ public sealed class SessionService : ISessionService
         }
     }
 
-    private sealed class PreviousCredential(ApplicationUser user)
+    private sealed class PreviousCredential(GhaylUser user)
     {
         private readonly string? _hash = user.RefreshToken;
         private readonly DateTime? _expiry = user.RefreshTokenExpiryTime;
@@ -730,9 +688,9 @@ public sealed class SessionService : ISessionService
 
         internal void Restore(PropertyValues current)
         {
-            current[nameof(ApplicationUser.RefreshToken)] = _hash;
-            current[nameof(ApplicationUser.RefreshTokenExpiryTime)] = _expiry;
-            current[nameof(ApplicationUser.ConcurrencyStamp)] = _stamp;
+            current[nameof(GhaylUser.RefreshToken)] = _hash;
+            current[nameof(GhaylUser.RefreshTokenExpiryTime)] = _expiry;
+            current[nameof(GhaylUser.ConcurrencyStamp)] = _stamp;
         }
     }
 
@@ -740,12 +698,13 @@ public sealed class SessionService : ISessionService
         string tenant, Guid id, string owner, string fingerprint, string hash, DateTime deadline, PreviousCredential former) =>
         WriteAsync(tenant, async (scope, ct) =>
         {
-            var locked = await LockAsync(scope, tenant, [id], ct);
+            var locked = await scope.LockAsync([id], ct);
+            scope.Check(ct);
             var device = locked.SingleOrDefault(s =>
                 s.Id == id && s.UserId == owner && s.RefreshTokenHash == fingerprint);
-            var account = await TrackAccountAsync(tenant, owner, ct);
-            var restore = account is not null && account.Entity.RefreshToken == hash &&
-                account.Entity.RefreshTokenExpiryTime == deadline;
+            var account = await TrackAccountAsync(scope, owner, ct);
+            var restore = account is not null && account.RefreshToken == hash &&
+                account.RefreshTokenExpiryTime == deadline;
             if (device is not null)
             {
                 _db.Remove(device);
@@ -753,12 +712,12 @@ public sealed class SessionService : ISessionService
 
             if (restore)
             {
-                former.Restore(account!.CurrentValues);
+                former.Restore(_db.Entry(account!).CurrentValues);
             }
 
             if (restore || device is not null)
             {
-                await SaveAsync(scope, tenant, ct);
+                await scope.SaveAsync(ct);
             }
 
             return true;
