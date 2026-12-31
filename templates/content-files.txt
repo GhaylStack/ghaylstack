@@ -3193,6 +3193,7 @@ src/Tests/Integration.Tests/Tests/Impersonation/GrantTransitionConcurrencyTests.
 src/Tests/Integration.Tests/Tests/Impersonation/ImpersonationTests.cs
 src/Tests/Integration.Tests/Tests/Impersonation/PostgreSqlImpersonationTests.Concurrency.cs
 src/Tests/Integration.Tests/Tests/Impersonation/PostgreSqlImpersonationTests.cs
+src/Tests/Integration.Tests/Tests/Isolation/FreshFixtureIsolationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/AdjustTenantValidityTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/ChangeTenantActivationValidationTests.cs
 src/Tests/Integration.Tests/Tests/Multitenancy/MissingTenantTests.cs
