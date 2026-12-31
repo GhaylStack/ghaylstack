@@ -1,6 +1,6 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using FluentValidation;
 using GhaylStack.Framework.Core.Localization;
 using GhaylStack.Framework.Shared.Storage;
@@ -11,6 +11,8 @@ namespace GhaylStack.Modules.Identity.Features.v1.Users;
 
 public sealed class UserImageValidator : AbstractValidator<FileUploadRequest>
 {
+    private readonly IStringLocalizer<SharedResources> _localizer;
+
     public UserImageValidator(IStringLocalizer<SharedResources> localizer)
         : this(FileType.Image, localizer)
     {
@@ -18,26 +20,62 @@ public sealed class UserImageValidator : AbstractValidator<FileUploadRequest>
 
     public UserImageValidator(FileType fileType, IStringLocalizer<SharedResources> localizer)
     {
+        _localizer = localizer;
         var policy = FileTypeMetadata.GetRules(fileType);
-        var maxBytes = checked(policy.MaxSizeInMB * 1024 * 1024);
-        var suffixes = policy.AllowedExtensions;
 
+        RequireFileName(policy.AllowedExtensions);
+        LimitPayload(policy.MaxSizeInMB);
+        CheckFileSignature();
+    }
+
+    private void RequireFileName(IReadOnlyList<string> allowed)
+    {
         RuleFor(upload => upload.FileName)
             .NotEmpty()
-            .Must(name => name is not null &&
-                suffixes.Any(suffix => name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)))
-            .WithMessage(_ => localizer["Validation.AllowedExtensions", string.Join(", ", suffixes)]);
+            .Must(HasAllowedSuffix)
+            .WithMessage(_ => _localizer["Validation.AllowedExtensions", string.Join(", ", allowed)]);
 
+        bool HasAllowedSuffix(string? name)
+        {
+            if (name is null)
+            {
+                return false;
+            }
+
+            foreach (var suffix in allowed)
+            {
+                if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private void LimitPayload(int megabytes)
+    {
+        var byteLimit = checked(megabytes * 1024 * 1024);
         RuleFor(upload => upload.Data)
             .NotEmpty()
-            .Must(data => data is null || data.Count <= maxBytes)
-            .WithMessage(_ => localizer["Validation.MaxFileSize", policy.MaxSizeInMB]);
+            .Must(bytes => bytes is null || bytes.Count <= byteLimit)
+            .WithMessage(_ => _localizer["Validation.MaxFileSize", megabytes]);
+    }
 
-        // Keep the entire request as the attempted value for a signature failure.
+    private void CheckFileSignature()
+    {
+        // A suffix or size error can coexist with a mismatch. Only missing inputs disable this check.
         RuleFor(upload => upload)
-            .Must(upload => FileSignatures.Matches(Path.GetExtension(upload.FileName), upload.Data))
+            .Must(MatchesHeader)
             .WithName(nameof(FileUploadRequest.Data))
-            .WithMessage(upload => localizer["Validation.FileContentMismatch", Path.GetExtension(upload.FileName)])
-            .When(upload => !string.IsNullOrWhiteSpace(upload.FileName) && upload.Data is { Count: > 0 });
+            .WithMessage(upload => _localizer["Validation.FileContentMismatch", Path.GetExtension(upload.FileName)])
+            .When(CanCheckHeader);
+
+        static bool CanCheckHeader(FileUploadRequest upload) =>
+            upload.Data is { Count: > 0 } && !string.IsNullOrWhiteSpace(upload.FileName);
+
+        static bool MatchesHeader(FileUploadRequest upload) =>
+            FileSignatures.Matches(Path.GetExtension(upload.FileName), upload.Data);
     }
 }
