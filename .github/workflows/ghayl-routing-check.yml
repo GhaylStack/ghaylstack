@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   exercise:
-    name: PostgreSQL / routing / 8fd690868629
+    name: PostgreSQL / routing / 940e5637e097
     if: >-
       github.repository == 'GhaylStack/ghaylstack' &&
       github.event_name == 'push' &&
@@ -39,9 +39,9 @@ jobs:
           revision = os.environ['GITHUB_SHA']
           public = 'https://github.com/GhaylStack/ghaylstack.git'
           approved = {
-              'ticket_probe.py': '8efab9bed8abe3379b4c272bd7be51841108afac1d67401d195eb842e4cd71b8',
+              'ticket_probe.py': 'ee39bc2aedd486ce8bcb5b5c6194bdb4669816563765b10989151f4d500d3eb0',
               'fixture_packages.json': '06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb',
-              'approved.json': '513add8cf4b974e3b732dfd407bdb3957a06f33b6fbf48501c9397adcb83800b'
+              'approved.json': '5d11d16cb06bf2f64505e60bde7c9c5dcc8daa4b354c0cc1ee9eaae5a2bea8fc'
           }
           env = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0', 'HOME': '/nonexistent',
                  'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}

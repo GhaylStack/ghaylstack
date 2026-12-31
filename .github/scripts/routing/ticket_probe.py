@@ -24,8 +24,8 @@ import time
 from xml.etree import ElementTree
 
 # All inputs except the run-specific data are pinned in the reviewed driver.
-SUBJECT = "8fd690868629e598167db6fe8367c5848db7e3c2"
-TREE = "c4a5245e4dfc4b019faa2e15c6c4a51dc12b2cc9"
+SUBJECT = "940e5637e097bdaffcf97851d4b2b6d33fc052cc"
+TREE = "2695516e49d5025d3bf1f5564901fbc42cd834b2"
 SOURCE = "https://github.com/GhaylStack/ghaylstack.git"
 REF = "refs/heads/codex/qa-tenant-routing"
 IMAGES = {
@@ -110,7 +110,7 @@ PINNED = {
         "user": "",
     },
 }
-APPROVAL = "513add8cf4b974e3b732dfd407bdb3957a06f33b6fbf48501c9397adcb83800b"
+APPROVAL = "5d11d16cb06bf2f64505e60bde7c9c5dcc8daa4b354c0cc1ee9eaae5a2bea8fc"
 LEDGER = "06bf6fa61fe02db0c57effd64527afdb5786ab017c70bcd4ca0cea12e1b6cbeb"
 LABEL = "org.ghaylstack.ticket-sdk"
 HEX = re.compile("[0-9a-f]{64}")
