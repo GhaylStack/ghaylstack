@@ -109,7 +109,8 @@ public sealed class SendGridDeliveryContractTests
             attachmentData: new Dictionary<string, byte[]>
             {
                 [AttachmentName] = [251, 255, 0, 1],
-                ["a.txt"] = []
+                ["empty.txt"] = [],
+                ["a.txt"] = [0, 65, 10]
             },
             headers: new Dictionary<string, string> { ["X-Private"] = PrivateDetail },
             textBody: "");
@@ -130,8 +131,9 @@ public sealed class SendGridDeliveryContractTests
         Assert.Empty(envelope.Headers ?? []);
         Assert.Equal([("text/plain", ""), ("text/html", "<p>Receipt</p>")],
             message.Contents.Select(part => (part.Type, part.Value)));
-        Assert.Equal([(AttachmentName, "+/8AAQ=="), ("a.txt", "")],
+        Assert.Equal([(AttachmentName, "+/8AAQ=="), ("a.txt", "AEEK")],
             message.Attachments.Select(file => (file.Filename, file.Content)));
+        Assert.Empty(request.AttachmentData["empty.txt"]);
 
         // The SDK owns the optional metadata defaults.
         var reference = new SendGridMessage();
@@ -146,6 +148,24 @@ public sealed class SendGridDeliveryContractTests
         Assert.Equal([" primary ", "omitted@example.invalid"], request.To);
         Assert.Equal(PrivateDetail, request.Headers["X-Private"]);
         Assert.Equal(new byte[] { 251, 255, 0, 1 }, request.AttachmentData[AttachmentName]);
+    }
+
+    [Fact]
+    public async Task TheInstalledProviderOmitsEmptyFilesWithoutChangingTheRequest()
+    {
+        // Record the behavior of the installed SDK separately from the application.
+        var direct = new SendGridMessage();
+        direct.AddAttachment("empty.txt", string.Empty);
+        Assert.Empty(direct.Attachments ?? []);
+
+        var delivery = new Delivery();
+        var request = Request();
+        request.AttachmentData.Add("empty.txt", []);
+        await delivery.Service().SendAsync(request, Ct);
+        var submitted = delivery.SingleSubmission(Ct);
+        Assert.Empty(submitted.Attachments ?? []);
+        Assert.Empty(request.AttachmentData["empty.txt"]);
+        Assert.Empty(delivery.Log.Entries);
     }
 
     [Fact]
