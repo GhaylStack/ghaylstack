@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using GhaylStack.Framework.Core.Domain;
 using GhaylStack.Modules.Catalog.Domain.Events;
@@ -14,29 +17,35 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
         _imageView = _images.AsReadOnly();
     }
 
-    public string Sku { get; private set; } = null!;
-    public string Name { get; private set; } = null!;
-    public string Slug { get; private set; } = null!;
+    public string Sku { get; private set; } = string.Empty;
+    public string Name { get; private set; } = string.Empty;
+    public string Slug { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public Guid BrandId { get; private set; }
     public Guid CategoryId { get; private set; }
     public Money Price { get; private set; } = null!;
     public int Stock { get; private set; }
     public bool IsActive { get; private set; }
-    public IReadOnlyList<ProductImage> Images => _imageView;
-    public string? ThumbnailUrl => _images.Find(image => image.IsThumbnail)?.Url;
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? UpdatedAtUtc { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedOnUtc { get; private set; }
     public string? DeletedBy { get; private set; }
 
+    public IReadOnlyList<ProductImage> Images => _imageView;
+    public string? ThumbnailUrl => _images.FirstOrDefault(image => image.IsThumbnail)?.Url;
+
     public static Product Create(
-        string sku, string name, string? description, Guid brandId, Guid categoryId, Money price, int stock)
+        string sku,
+        string name,
+        string? description,
+        Guid brandId,
+        Guid categoryId,
+        Money price,
+        int stock)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sku);
-        ArgumentNullException.ThrowIfNull(price);
-        ValidateAmount(price.Amount, nameof(price));
+        ValidatePrice(price, nameof(price));
         ArgumentOutOfRangeException.ThrowIfNegative(stock);
 
         var product = new Product
@@ -46,9 +55,10 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
             Price = price,
             Stock = stock
         };
-        product.SetDetails(name, description, brandId, categoryId, isActive: true);
-        var created = DomainEvent.Create((id, at) =>
-            new ProductCreatedDomainEvent(product.Id, product.Sku, product.Name, id, at));
+        product.ApplyDetails(name, description, brandId, categoryId, true);
+
+        var created = DomainEvent.Create((id, time) =>
+            new ProductCreatedDomainEvent(product.Id, product.Sku, product.Name, id, time));
         product.CreatedAtUtc = created.OccurredOnUtc.UtcDateTime;
         product.AddDomainEvent(created);
         return product;
@@ -56,21 +66,20 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
 
     public void Update(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
     {
-        SetDetails(name, description, brandId, categoryId, isActive);
+        ApplyDetails(name, description, brandId, categoryId, isActive);
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
     public void ChangePrice(Money newPrice)
     {
-        ArgumentNullException.ThrowIfNull(newPrice);
-        ValidateAmount(newPrice.Amount, nameof(newPrice));
+        ValidatePrice(newPrice, nameof(newPrice));
         if (Price == newPrice)
         {
             return;
         }
 
-        var changed = DomainEvent.Create((id, at) =>
-            new ProductPriceChangedDomainEvent(Id, Price.Amount, newPrice.Amount, newPrice.Currency, id, at));
+        var changed = DomainEvent.Create((id, time) =>
+            new ProductPriceChangedDomainEvent(Id, Price.Amount, newPrice.Amount, newPrice.Currency, id, time));
         Price = newPrice;
         UpdatedAtUtc = changed.OccurredOnUtc.UtcDateTime;
         AddDomainEvent(changed);
@@ -78,24 +87,37 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
 
     public void AdjustStock(int delta)
     {
-        long balance = (long)Stock + delta;
-        if (balance is < 0 or > int.MaxValue)
+        long result = (long)Stock + delta;
+        if (result is < 0 or > int.MaxValue)
         {
             throw new InvalidOperationException("The adjustment would put stock outside its supported range.");
         }
 
-        var adjusted = DomainEvent.Create((id, at) =>
-            new ProductStockAdjustedDomainEvent(Id, Stock, (int)balance, delta, id, at));
-        Stock = (int)balance;
+        var adjusted = DomainEvent.Create((id, time) =>
+            new ProductStockAdjustedDomainEvent(Id, Stock, (int)result, delta, id, time));
+        Stock = (int)result;
         UpdatedAtUtc = adjusted.OccurredOnUtc.UtcDateTime;
         AddDomainEvent(adjusted);
+    }
+
+    public void Restore()
+    {
+        if (!IsDeleted)
+        {
+            return;
+        }
+
+        IsDeleted = false;
+        DeletedOnUtc = null;
+        DeletedBy = null;
+        UpdatedAtUtc = DateTime.UtcNow;
     }
 
     public ProductImage AddImage(Guid? fileAssetId, string url)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
-        var first = _images.Count == 0;
-        var rank = first ? 0 : checked(_images.Max(image => image.SortOrder) + 1);
+        bool first = _images.Count == 0;
+        int rank = first ? 0 : checked(_images.Max(image => image.SortOrder) + 1);
         var image = ProductImage.Create(Id, fileAssetId, url.Trim(), first, rank);
         _images.Add(image);
         UpdatedAtUtc = DateTime.UtcNow;
@@ -106,9 +128,9 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
     {
         var image = FindImage(imageId);
         _images.Remove(image);
-        if (image.IsThumbnail && _images.MinBy(item => item.SortOrder) is { } next)
+        if (image.IsThumbnail)
         {
-            next.MarkThumbnail(true);
+            _images.MinBy(remaining => remaining.SortOrder)?.MarkThumbnail(true);
         }
 
         UpdatedAtUtc = DateTime.UtcNow;
@@ -124,7 +146,7 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
 
         foreach (var image in _images)
         {
-            image.MarkThumbnail(image.Id == selected.Id);
+            image.MarkThumbnail(ReferenceEquals(image, selected));
         }
 
         UpdatedAtUtc = DateTime.UtcNow;
@@ -133,38 +155,48 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
     public void ReorderImages(IReadOnlyList<Guid> orderedImageIds)
     {
         ArgumentNullException.ThrowIfNull(orderedImageIds);
-        // Every known occurrence consumes a rank, including repetitions. Keep the
-        // last assigned rank without reordering the tracked navigation itself.
+
+        // Compute every rank before changing the images. A repeated ID consumes another position.
         var ranks = _images.ToDictionary(image => image.Id, _ => -1);
-        var next = 0;
-        foreach (var id in orderedImageIds.Where(ranks.ContainsKey))
+        long position = 0;
+        foreach (var id in orderedImageIds)
         {
-            ranks[id] = next++;
+            if (ranks.ContainsKey(id))
+            {
+                ranks[id] = checked((int)position++);
+            }
         }
 
-        foreach (var image in _images.OrderBy(item => item.SortOrder))
+        foreach (var image in _images.OrderBy(image => image.SortOrder))
         {
-            int rank = ranks[image.Id];
-            image.SetSortOrder(rank < 0 ? next++ : rank);
+            if (ranks[image.Id] < 0)
+            {
+                ranks[image.Id] = checked((int)position++);
+            }
+        }
+
+        foreach (var image in _images)
+        {
+            image.SetSortOrder(ranks[image.Id]);
         }
 
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    public void Restore()
+    private ProductImage FindImage(Guid imageId) =>
+        _images.Find(image => image.Id == imageId)
+        ?? throw new InvalidOperationException("The image does not belong to this product.");
+
+    private static void ValidatePrice(Money value, string parameter)
     {
-        if (!IsDeleted)
+        ArgumentNullException.ThrowIfNull(value, parameter);
+        if (value.Amount < 0)
         {
-            return;
+            throw new ArgumentOutOfRangeException(parameter, value.Amount, "A price cannot be negative.");
         }
-
-        IsDeleted = false;
-        DeletedBy = null;
-        DeletedOnUtc = null;
-        UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    private void SetDetails(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
+    private void ApplyDetails(string name, string? description, Guid brandId, Guid categoryId, bool isActive)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (brandId == Guid.Empty)
@@ -177,8 +209,10 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
             throw new ArgumentException("A category is required.", nameof(categoryId));
         }
 
-        Name = name.Trim();
-        Slug = BuildSlug(Name);
+        string trimmed = name.Trim();
+        string slug = BuildSlug(trimmed);
+        Name = trimmed;
+        Slug = slug;
         Description = description?.Trim();
         BrandId = brandId;
         CategoryId = categoryId;
@@ -188,10 +222,10 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
     private static string BuildSlug(string name)
     {
         var result = new StringBuilder(name.Length);
-        var separator = false;
-        foreach (var rune in name.EnumerateRunes())
+        bool separator = false;
+        foreach (var scalar in name.EnumerateRunes())
         {
-            if (!Rune.IsLetterOrDigit(rune))
+            if (!Rune.IsLetterOrDigit(scalar))
             {
                 separator = result.Length != 0;
                 continue;
@@ -203,21 +237,9 @@ public sealed class Product : AggregateRoot<Guid>, ISoftDeletable
                 separator = false;
             }
 
-            result.Append(Rune.ToLowerInvariant(rune));
+            result.Append(Rune.ToLowerInvariant(scalar).ToString());
         }
 
         return result.ToString();
     }
-
-    private static void ValidateAmount(decimal amount, string parameterName)
-    {
-        if (amount < 0m)
-        {
-            throw new ArgumentOutOfRangeException(parameterName, amount, "A price cannot be negative.");
-        }
-    }
-
-    private ProductImage FindImage(Guid imageId)
-        => _images.Find(image => image.Id == imageId)
-            ?? throw new InvalidOperationException("The image does not belong to this product.");
 }
